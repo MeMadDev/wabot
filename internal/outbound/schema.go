@@ -1,0 +1,137 @@
+package outbound
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+// This file defines the JSON contract the generator LLM must follow and the
+// parser that turns that JSON into typed Messages. Pairing a strict contract
+// with Validate() is what makes the generate -> validate -> correct loop work.
+
+// wireBatch is the top-level JSON object the model returns.
+type wireBatch struct {
+	Messages []wireMessage `json:"messages"`
+}
+
+type wireMessage struct {
+	Type         string        `json:"type"`
+	Body         string        `json:"body,omitempty"`
+	ImageLink    string        `json:"image_link,omitempty"`
+	ImageCaption string        `json:"image_caption,omitempty"`
+	BodyText     string        `json:"body_text,omitempty"`
+	Buttons      []wireButton  `json:"buttons,omitempty"`
+	ListCTA      string        `json:"list_cta,omitempty"`
+	Sections     []wireSection `json:"sections,omitempty"`
+}
+
+type wireButton struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+type wireRow struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Description string `json:"description,omitempty"`
+}
+
+type wireSection struct {
+	Title string    `json:"title,omitempty"`
+	Rows  []wireRow `json:"rows"`
+}
+
+// ParseMessages decodes the model's JSON batch into typed Messages. It tolerates
+// markdown code fences the model may wrap around the JSON. It does NOT validate
+// WhatsApp limits — call Message.Validate on each result for that.
+func ParseMessages(s string) ([]Message, error) {
+	cleaned := stripCodeFence(strings.TrimSpace(s))
+
+	var batch wireBatch
+	if err := json.Unmarshal([]byte(cleaned), &batch); err != nil {
+		return nil, fmt.Errorf("invalid JSON: %w", err)
+	}
+	if len(batch.Messages) == 0 {
+		return nil, fmt.Errorf("no messages in batch (expected a non-empty \"messages\" array)")
+	}
+
+	msgs := make([]Message, 0, len(batch.Messages))
+	for i, wm := range batch.Messages {
+		m, err := wm.toMessage()
+		if err != nil {
+			return nil, fmt.Errorf("messages[%d]: %w", i, err)
+		}
+		msgs = append(msgs, m)
+	}
+	return msgs, nil
+}
+
+func (wm wireMessage) toMessage() (Message, error) {
+	switch Type(wm.Type) {
+	case TypeText:
+		return Message{Type: TypeText, Body: wm.Body}, nil
+	case TypeImage:
+		return Message{Type: TypeImage, ImageLink: wm.ImageLink, ImageCaption: wm.ImageCaption}, nil
+	case TypeButtons:
+		btns := make([]Button, len(wm.Buttons))
+		for i, b := range wm.Buttons {
+			btns[i] = Button{ID: b.ID, Title: b.Title}
+		}
+		return Message{Type: TypeButtons, BodyText: wm.BodyText, Buttons: btns}, nil
+	case TypeList:
+		secs := make([]Section, len(wm.Sections))
+		for i, s := range wm.Sections {
+			rows := make([]Row, len(s.Rows))
+			for j, r := range s.Rows {
+				rows[j] = Row{ID: r.ID, Title: r.Title, Description: r.Description}
+			}
+			secs[i] = Section{Title: s.Title, Rows: rows}
+		}
+		return Message{Type: TypeList, BodyText: wm.BodyText, ListCTA: wm.ListCTA, Sections: secs}, nil
+	default:
+		return Message{}, fmt.Errorf("unknown type %q (use text|image|buttons|list)", wm.Type)
+	}
+}
+
+// stripCodeFence removes a leading ```json / ``` and trailing ``` if present.
+func stripCodeFence(s string) string {
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	s = strings.TrimPrefix(s, "```")
+	s = strings.TrimPrefix(s, "json")
+	s = strings.TrimPrefix(s, "JSON")
+	if i := strings.LastIndex(s, "```"); i >= 0 {
+		s = s[:i]
+	}
+	return strings.TrimSpace(s)
+}
+
+// FormatInstructions returns the contract appended to a bot's system prompt so
+// the generator emits valid JSON the first time (fewer correction round-trips =
+// faster). The limits embedded here mirror Validate().
+func FormatInstructions() string {
+	return fmt.Sprintf(`OUTPUT FORMAT (STRICT):
+Respond with ONLY a JSON object, no prose, no code fences:
+{"messages": [ <one or more message objects> ]}
+
+Each message object has a "type" and the fields for that type:
+- text:    {"type":"text","body":"..."}                      // body <= %d chars
+- image:   {"type":"image","image_link":"https://...","image_caption":"..."}  // link MUST be https; caption <= %d
+- buttons: {"type":"buttons","body_text":"...","buttons":[{"id":"unique_id","title":"..."}]}
+           // 1-%d buttons; title <= %d chars; ids unique
+- list:    {"type":"list","body_text":"...","list_cta":"...","sections":[{"title":"...","rows":[{"id":"unique_id","title":"...","description":"..."}]}]}
+           // cta <= %d; <= %d rows TOTAL; row title <= %d; description <= %d; ids unique
+
+Rules:
+- IMPORTANT — be interactive: whenever you present choices, options, a menu, services,
+  time slots, or anything the user should pick from, you MUST use an interactive "list"
+  (for 4+ options) or "buttons" (for 1-3 options). NEVER write a numbered text list like
+  "1. ... 2. ... reply with the number" — interactive messages are tappable and are far
+  better UX. Give every option a stable "id" (e.g. "svc_haircut") and a short title.
+- Use "image" to show a picture; use "text" only for prose that has no options to pick.
+- Split long answers into multiple short message objects instead of one huge text block.
+- Keep messages WhatsApp-friendly and concise.`,
+		MaxTextBody, MaxCaption, MaxButtons, MaxButtonTitle, MaxListButton, MaxListRows, MaxRowTitle, MaxRowDesc)
+}

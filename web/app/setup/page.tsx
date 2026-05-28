@@ -1,0 +1,215 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { api, type BotConfig } from "@/lib/api";
+import TemplateEditor from "@/components/TemplateEditor";
+import { PromptTips, TemplateTips } from "@/components/Guidance";
+
+const inputCls =
+  "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
+const labelCls = "block text-sm font-medium text-neutral-700 mb-1";
+
+const SAMPLE_PROMPT = `You are a friendly WhatsApp assistant for my business.
+
+Your job is to:
+- Greet customers warmly
+- Answer questions about products, pricing, and hours
+- Help customers place or track orders
+
+Rules:
+- Keep replies short and WhatsApp-friendly (2-4 sentences)
+- Use emojis naturally but not excessively
+- Ask one thing at a time and guide the user step by step
+- If you don't know something, say so and offer to connect a human
+- Never invent prices or policies you weren't told about`;
+
+const STEPS = ["Connect number", "Behaviour prompt", "Templates", "Review"];
+
+export default function SetupWizard() {
+  const router = useRouter();
+  const [step, setStep] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+
+  const [draft, setDraft] = useState<BotConfig>({
+    name: "",
+    phone_number_id: "",
+    model: "",
+    system_prompt: "",
+    templates: [],
+  });
+
+  const set = (patch: Partial<BotConfig>) => setDraft({ ...draft, ...patch });
+
+  const canNext = () => {
+    if (step === 0) return draft.name.trim() && draft.phone_number_id.trim();
+    if (step === 1) return draft.system_prompt.trim().length > 0;
+    return true;
+  };
+
+  const create = async () => {
+    setCreating(true);
+    setError(null);
+    try {
+      const saved = await api.createBot(draft);
+      router.push(`/bots/${saved.id}`);
+    } catch (e) {
+      setError((e as Error).message);
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      <h1 className="text-2xl font-semibold">Set up a new bot</h1>
+
+      <ol className="flex flex-wrap gap-2 text-sm">
+        {STEPS.map((s, i) => (
+          <li
+            key={s}
+            className={`rounded-full px-3 py-1 ${
+              i === step
+                ? "bg-[#25D366] text-white"
+                : i < step
+                  ? "bg-[#25D366]/15 text-[#1ebe5b]"
+                  : "bg-neutral-200 text-neutral-500"
+            }`}
+          >
+            {i + 1}. {s}
+          </li>
+        ))}
+      </ol>
+
+      {error && (
+        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+          {error}
+        </div>
+      )}
+
+      <div className="rounded-xl border border-neutral-200 bg-white p-6">
+        {step === 0 && (
+          <div className="space-y-4">
+            <div>
+              <label className={labelCls}>Bot name</label>
+              <input
+                className={inputCls}
+                value={draft.name}
+                onChange={(e) => set({ name: e.target.value })}
+                placeholder="My Coffee Shop Bot"
+              />
+            </div>
+            <div>
+              <label className={labelCls}>WhatsApp phone number ID</label>
+              <input
+                className={inputCls}
+                value={draft.phone_number_id}
+                onChange={(e) => set({ phone_number_id: e.target.value })}
+                placeholder="From Meta → WhatsApp → API Setup"
+              />
+              <p className="mt-2 text-xs text-neutral-500">
+                In the Meta App dashboard, open <b>WhatsApp → API Setup</b> and
+                copy the <b>Phone number ID</b>. This binds incoming messages on
+                that number to this bot.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {step === 1 && (
+          <div className="space-y-3">
+            <PromptTips />
+            <div className="flex items-center justify-between">
+              <label className={labelCls}>Behaviour prompt</label>
+              <button
+                type="button"
+                className="text-xs text-[#25D366] hover:underline"
+                onClick={() => set({ system_prompt: SAMPLE_PROMPT })}
+              >
+                Use a starter example
+              </button>
+            </div>
+            <textarea
+              className={`${inputCls} font-mono`}
+              rows={16}
+              value={draft.system_prompt}
+              onChange={(e) => set({ system_prompt: e.target.value })}
+              placeholder="Describe how your bot should behave…"
+            />
+          </div>
+        )}
+
+        {step === 2 && (
+          <div className="space-y-3">
+            <TemplateTips />
+            <TemplateEditor
+              templates={draft.templates}
+              onChange={(templates) => set({ templates })}
+            />
+          </div>
+        )}
+
+        {step === 3 && (
+          <div className="space-y-3 text-sm">
+            <Row label="Name" value={draft.name} />
+            <Row label="Phone number ID" value={draft.phone_number_id} mono />
+            <Row
+              label="Prompt"
+              value={`${draft.system_prompt.slice(0, 200)}${
+                draft.system_prompt.length > 200 ? "…" : ""
+              }`}
+            />
+            <Row label="Templates" value={`${draft.templates.length}`} />
+          </div>
+        )}
+      </div>
+
+      <div className="flex items-center justify-between">
+        <button
+          onClick={() => setStep((s) => Math.max(0, s - 1))}
+          disabled={step === 0}
+          className="rounded-lg border border-neutral-300 px-4 py-2 text-sm disabled:opacity-40"
+        >
+          Back
+        </button>
+
+        {step < STEPS.length - 1 ? (
+          <button
+            onClick={() => setStep((s) => s + 1)}
+            disabled={!canNext()}
+            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+          >
+            Next
+          </button>
+        ) : (
+          <button
+            onClick={create}
+            disabled={creating}
+            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+          >
+            {creating ? "Creating…" : "Create bot"}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Row({
+  label,
+  value,
+  mono,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  return (
+    <div className="flex gap-3">
+      <span className="w-36 shrink-0 text-neutral-500">{label}</span>
+      <span className={mono ? "font-mono" : "whitespace-pre-wrap"}>
+        {value || "—"}
+      </span>
+    </div>
+  );
+}

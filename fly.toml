@@ -1,0 +1,31 @@
+# Fly.io deployment. Edit `app` to your chosen name, then:
+#   fly launch --no-deploy        (first time, creates the app)
+#   fly secrets set WHATSAPP_VERIFY_TOKEN=... WHATSAPP_GRAPH_TOKEN=... \
+#                   WHATSAPP_APP_SECRET=... GEMINI_API_KEY=...
+#   fly deploy
+app = "wabot-logy"       # globally unique Fly app name
+primary_region = "bom"   # Mumbai — closest to Supabase (ap-south-1) and India users
+
+[build]
+  dockerfile = "Dockerfile"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Webhook receiver: keep one machine always warm so we never miss / cold-start
+  # a Meta delivery. This is the reliability fix.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[http_service.checks]]
+  method = "GET"
+  path = "/healthz"
+  interval = "30s"
+  timeout = "5s"
+
+[env]
+  PORT = "8080"
+  LLM_PROVIDER = "gemini"
+  GEMINI_MODEL = "gemini-2.5-flash"
+  BOTS_DIR = "bots"

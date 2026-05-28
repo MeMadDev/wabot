@@ -1,0 +1,35 @@
+# Render Blueprint for the Go backend (webhook + management API).
+# Deploy: push this repo to GitHub, then in Render → New → Blueprint → pick the repo.
+# Secret env vars (sync:false) are entered in the Render dashboard, never committed.
+#
+# Note: Render's free web service spins down after ~15 min idle (first request
+# cold-starts). The frontend deploys separately on Vercel (see web/).
+services:
+  - type: web
+    name: wabot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    region: singapore        # closest free region to India / Supabase ap-south-1
+    plan: free
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: BOTS_DIR
+        value: bots
+      # Render injects PORT automatically; the app reads it.
+      - key: WHATSAPP_VERIFY_TOKEN
+        sync: false
+      - key: WHATSAPP_GRAPH_TOKEN
+        sync: false
+      - key: WHATSAPP_APP_SECRET
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: ADMIN_CORS_ORIGIN
+        sync: false

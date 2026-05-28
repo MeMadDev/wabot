@@ -1,0 +1,112 @@
+// Command server runs the WhatsApp AI bot Phase 0 backend: a webhook receiver
+// that replies to inbound messages using per-bot templates and an LLM, plus a
+// management API for the configuration UI.
+package main
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/logyai/wabot/internal/bot"
+	"github.com/logyai/wabot/internal/config"
+	"github.com/logyai/wabot/internal/httpapi"
+	"github.com/logyai/wabot/internal/llm"
+	"github.com/logyai/wabot/internal/store"
+	"github.com/logyai/wabot/internal/whatsapp"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	cfg, err := config.Load()
+	if err != nil {
+		log.Error("config", "error", err)
+		os.Exit(1)
+	}
+
+	botStore, err := openStore(cfg, log)
+	if err != nil {
+		log.Error("open store", "error", err)
+		os.Exit(1)
+	}
+
+	reg, err := bot.LoadRegistry(botStore)
+	if err != nil {
+		log.Error("load bots", "error", err)
+		os.Exit(1)
+	}
+	for _, b := range reg.Bots() {
+		log.Info("loaded bot", "name", b.Name, "phone_number_id", b.PhoneNumberID, "templates", len(b.Templates))
+	}
+
+	var provider llm.Provider
+	switch cfg.Provider {
+	case config.ProviderOpenAI:
+		provider = llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel)
+		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
+	default: // gemini
+		provider = llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel)
+		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel)
+	}
+
+	sender := whatsapp.NewClient(cfg.GraphToken)
+	convos := store.NewConversationStore(20)
+	processor := bot.NewProcessor(reg, provider, sender, convos, log)
+
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, log)
+
+	httpServer := &http.Server{
+		Addr:              ":" + cfg.Port,
+		Handler:           srv.Router(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	log.Info("listening", "port", cfg.Port)
+	if err := httpServer.ListenAndServe(); err != nil {
+		log.Error("server stopped", "error", err)
+		os.Exit(1)
+	}
+}
+
+// openStore selects Postgres when DATABASE_URL is set (migrating the schema and
+// seeding from the file bots if the DB is empty), otherwise file-backed storage.
+func openStore(cfg config.Config, log *slog.Logger) (bot.Store, error) {
+	if cfg.DatabaseURL == "" {
+		log.Info("storage", "backend", "file", "dir", cfg.BotsDir)
+		return bot.NewFileStore(cfg.BotsDir), nil
+	}
+
+	ctx := context.Background()
+	pg, err := bot.NewPostgresStore(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return nil, err
+	}
+	if err := pg.Migrate(ctx); err != nil {
+		return nil, err
+	}
+
+	// Seed an empty database from the file bots so the first switch to Postgres
+	// keeps existing bots.
+	existing, err := pg.List()
+	if err != nil {
+		return nil, err
+	}
+	if len(existing) == 0 {
+		fs := bot.NewFileStore(cfg.BotsDir)
+		fileBots, ferr := fs.List()
+		if ferr == nil {
+			for _, b := range fileBots {
+				if _, serr := pg.Save(b); serr != nil {
+					log.Warn("seed bot into postgres failed", "id", b.ID, "error", serr)
+				} else {
+					log.Info("seeded bot into postgres", "id", b.ID)
+				}
+			}
+		}
+	}
+	log.Info("storage", "backend", "postgres")
+	return pg, nil
+}

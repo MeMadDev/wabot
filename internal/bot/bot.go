@@ -1,0 +1,205 @@
+// Package bot loads per-bot configuration from disk (Phase 0) and exposes a
+// registry that maps an inbound WhatsApp phone_number_id to its Bot.
+package bot
+
+import (
+	"fmt"
+	"sync"
+
+	"github.com/logyai/wabot/internal/outbound"
+)
+
+// TriggerType selects how a template's pattern is matched against inbound text.
+type TriggerType string
+
+const (
+	TriggerExact   TriggerType = "exact"   // full message equals pattern (case-insensitive)
+	TriggerKeyword TriggerType = "keyword" // message contains pattern as a word
+	TriggerRegex   TriggerType = "regex"   // pattern is a Go regular expression
+)
+
+// ButtonSpec / RowSpec / SectionSpec mirror the interactive structures in
+// templates.yaml.
+type ButtonSpec struct {
+	ID    string `yaml:"id" json:"id"`
+	Title string `yaml:"title" json:"title"`
+}
+
+type RowSpec struct {
+	ID          string `yaml:"id" json:"id"`
+	Title       string `yaml:"title" json:"title"`
+	Description string `yaml:"description" json:"description"`
+}
+
+type SectionSpec struct {
+	Title string    `yaml:"title" json:"title"`
+	Rows  []RowSpec `yaml:"rows" json:"rows"`
+}
+
+// Template is a canned reply with a trigger. Type selects which outbound
+// message kind it produces (defaults to text).
+type Template struct {
+	Name     string      `yaml:"name" json:"name"`
+	Trigger  TriggerType `yaml:"trigger" json:"trigger"`
+	Pattern  string      `yaml:"pattern" json:"pattern"`
+	Priority int         `yaml:"priority" json:"priority"` // higher wins when multiple match
+
+	Type string `yaml:"type" json:"type"` // text|image|buttons|list (default text)
+
+	// text
+	Response string `yaml:"response" json:"response,omitempty"`
+	// image
+	Image   string `yaml:"image" json:"image,omitempty"`
+	Caption string `yaml:"caption" json:"caption,omitempty"`
+	// interactive (buttons/list)
+	Body     string        `yaml:"body" json:"body,omitempty"`
+	CTA      string        `yaml:"cta" json:"cta,omitempty"`
+	Buttons  []ButtonSpec  `yaml:"buttons" json:"buttons,omitempty"`
+	Sections []SectionSpec `yaml:"sections" json:"sections,omitempty"`
+}
+
+// ToMessage converts a template into a typed outbound message.
+func (t Template) ToMessage() (outbound.Message, error) {
+	switch t.Type {
+	case "", string(outbound.TypeText):
+		return outbound.Text(t.Response), nil
+	case string(outbound.TypeImage):
+		return outbound.Image(t.Image, t.Caption), nil
+	case string(outbound.TypeButtons):
+		btns := make([]outbound.Button, len(t.Buttons))
+		for i, b := range t.Buttons {
+			btns[i] = outbound.Button{ID: b.ID, Title: b.Title}
+		}
+		return outbound.Message{Type: outbound.TypeButtons, BodyText: t.Body, Buttons: btns}, nil
+	case string(outbound.TypeList):
+		secs := make([]outbound.Section, len(t.Sections))
+		for i, s := range t.Sections {
+			rows := make([]outbound.Row, len(s.Rows))
+			for j, r := range s.Rows {
+				rows[j] = outbound.Row{ID: r.ID, Title: r.Title, Description: r.Description}
+			}
+			secs[i] = outbound.Section{Title: s.Title, Rows: rows}
+		}
+		return outbound.Message{Type: outbound.TypeList, BodyText: t.Body, ListCTA: t.CTA, Sections: secs}, nil
+	default:
+		return outbound.Message{}, fmt.Errorf("template %q: unknown type %q", t.Name, t.Type)
+	}
+}
+
+// Bot is a single configured assistant bound to one WhatsApp number.
+type Bot struct {
+	Name          string
+	PhoneNumberID string
+	Model         string // optional per-bot model override (advisory; Phase 0 uses global)
+	Disabled      bool   // when true, the bot ignores inbound messages
+
+	SystemPrompt string     // loaded from prompt.txt
+	Templates    []Template // loaded from templates.yaml
+}
+
+// botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
+type botMeta struct {
+	Name          string `yaml:"name"`
+	PhoneNumberID string `yaml:"phone_number_id"`
+	Model         string `yaml:"model"`
+	Disabled      bool   `yaml:"disabled,omitempty"`
+}
+
+type templatesFile struct {
+	Templates []Template `yaml:"templates"`
+}
+
+// toBot converts a stored config into a runtime Bot.
+func (c BotConfig) toBot() *Bot {
+	return &Bot{
+		Name:          c.Name,
+		PhoneNumberID: c.PhoneNumberID,
+		Model:         c.Model,
+		Disabled:      c.Disabled,
+		SystemPrompt:  c.SystemPrompt,
+		Templates:     c.Templates,
+	}
+}
+
+// Registry maps phone_number_id -> Bot, built from a Store. It is safe for
+// concurrent use: the webhook processor reads it while the management API
+// reloads it after edits.
+type Registry struct {
+	store     Store
+	mu        sync.RWMutex
+	byPhoneID map[string]*Bot
+}
+
+// Lookup returns the bot bound to a phone_number_id, or nil.
+func (r *Registry) Lookup(phoneNumberID string) *Bot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byPhoneID[phoneNumberID]
+}
+
+// Bots returns all loaded bots.
+func (r *Registry) Bots() []*Bot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]*Bot, 0, len(r.byPhoneID))
+	for _, b := range r.byPhoneID {
+		out = append(out, b)
+	}
+	return out
+}
+
+// Reload rebuilds the registry from the store and atomically swaps it in. The
+// management API calls this after a create/update/delete so the running webhook
+// picks up changes without a restart.
+func (r *Registry) Reload() error {
+	m, err := buildRegistry(r.store)
+	if err != nil {
+		return err
+	}
+	r.mu.Lock()
+	r.byPhoneID = m
+	r.mu.Unlock()
+	return nil
+}
+
+// LoadRegistry builds a registry from a store. An empty store is allowed (the
+// UI can create the first bot); only malformed config is an error.
+func LoadRegistry(store Store) (*Registry, error) {
+	m, err := buildRegistry(store)
+	if err != nil {
+		return nil, err
+	}
+	return &Registry{store: store, byPhoneID: m}, nil
+}
+
+func buildRegistry(store Store) (map[string]*Bot, error) {
+	configs, err := store.List()
+	if err != nil {
+		return nil, err
+	}
+	byPhoneID := make(map[string]*Bot)
+	for _, c := range configs {
+		if c.PhoneNumberID == "" {
+			return nil, fmt.Errorf("bot %q: phone_number_id is required", c.ID)
+		}
+		if existing := byPhoneID[c.PhoneNumberID]; existing != nil {
+			return nil, fmt.Errorf("bot %q: phone_number_id %q already used by bot %q", c.ID, c.PhoneNumberID, existing.Name)
+		}
+		// Validate static (non-text) templates up front so config errors surface
+		// at boot, not mid-conversation.
+		for _, t := range c.Templates {
+			if t.Type == "" || t.Type == string(outbound.TypeText) {
+				continue
+			}
+			m, err := t.ToMessage()
+			if err != nil {
+				return nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
+			}
+			if err := m.Validate(); err != nil {
+				return nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
+			}
+		}
+		byPhoneID[c.PhoneNumberID] = c.toBot()
+	}
+	return byPhoneID, nil
+}

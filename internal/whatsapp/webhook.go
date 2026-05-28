@@ -1,0 +1,113 @@
+package whatsapp
+
+import "encoding/json"
+
+// InboundPayload models the subset of the Cloud API webhook body we need.
+// Meta nests messages under entry[].changes[].value.messages[].
+type InboundPayload struct {
+	Object string `json:"object"`
+	Entry  []struct {
+		ID      string `json:"id"`
+		Changes []struct {
+			Field string `json:"field"`
+			Value struct {
+				Metadata struct {
+					DisplayPhoneNumber string `json:"display_phone_number"`
+					PhoneNumberID      string `json:"phone_number_id"`
+				} `json:"metadata"`
+				Contacts []struct {
+					WaID    string `json:"wa_id"`
+					Profile struct {
+						Name string `json:"name"`
+					} `json:"profile"`
+				} `json:"contacts"`
+				Messages []InboundMessage `json:"messages"`
+			} `json:"value"`
+		} `json:"changes"`
+	} `json:"entry"`
+}
+
+// InboundMessage is a single received message.
+type InboundMessage struct {
+	From      string `json:"from"` // sender wa_id
+	ID        string `json:"id"`
+	Timestamp string `json:"timestamp"`
+	Type      string `json:"type"`
+	Text      struct {
+		Body string `json:"body"`
+	} `json:"text"`
+	// Interactive is present when the user taps a reply button or picks a list
+	// row (type == "interactive"). We treat the chosen title as the user's text.
+	Interactive struct {
+		Type        string `json:"type"` // "button_reply" | "list_reply"
+		ButtonReply struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"button_reply"`
+		ListReply struct {
+			ID          string `json:"id"`
+			Title       string `json:"title"`
+			Description string `json:"description"`
+		} `json:"list_reply"`
+	} `json:"interactive"`
+}
+
+// body returns the text to process for this message, flattening interactive
+// button/list selections to their chosen title. Returns "" for types we ignore.
+func (m InboundMessage) body() string {
+	switch m.Type {
+	case "text":
+		return m.Text.Body
+	case "interactive":
+		switch m.Interactive.Type {
+		case "button_reply":
+			return m.Interactive.ButtonReply.Title
+		case "list_reply":
+			return m.Interactive.ListReply.Title
+		}
+	}
+	return ""
+}
+
+// ParsedMessage is a flattened, easy-to-process inbound text message.
+type ParsedMessage struct {
+	PhoneNumberID string // our number that received it (binds to a Bot)
+	From          string // sender wa_id (reply target)
+	Name          string // sender profile name, if present
+	Body          string // text content
+	MessageID     string
+}
+
+// ParseInbound decodes the webhook body and returns the flattened text messages
+// it contains (non-text message types are skipped for Phase 0).
+func ParseInbound(body []byte) ([]ParsedMessage, error) {
+	var p InboundPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, err
+	}
+
+	var out []ParsedMessage
+	for _, entry := range p.Entry {
+		for _, ch := range entry.Changes {
+			v := ch.Value
+			name := ""
+			if len(v.Contacts) > 0 {
+				name = v.Contacts[0].Profile.Name
+			}
+			for _, m := range v.Messages {
+				body := m.body()
+				if body == "" {
+					continue // unsupported type (image, status, etc.) for now
+				}
+				out = append(out, ParsedMessage{
+					PhoneNumberID: v.Metadata.PhoneNumberID,
+					From:          m.From,
+					Name:          name,
+					Body:          body,
+					MessageID:     m.ID,
+				})
+			}
+		}
+	}
+	return out, nil
+}

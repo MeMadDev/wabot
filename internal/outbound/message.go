@@ -1,0 +1,191 @@
+// Package outbound defines a strictly-typed model for messages we send back to
+// WhatsApp. Each WhatsApp message type uses a different Cloud API payload, so we
+// model them explicitly, validate against WhatsApp's hard limits BEFORE sending,
+// and build the exact JSON payload per type. A message that fails Validate is
+// never sent (WhatsApp would reject it anyway).
+package outbound
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+)
+
+// Type is the message kind. Anything outside this set is rejected.
+type Type string
+
+const (
+	TypeText    Type = "text"
+	TypeImage   Type = "image"
+	TypeButtons Type = "buttons" // interactive reply buttons (max 3)
+	TypeList    Type = "list"    // interactive list (max 10 rows total)
+)
+
+// WhatsApp Cloud API limits (as of Graph API v21). Kept here as the single
+// source of truth for validation.
+const (
+	MaxTextBody     = 4096
+	MaxCaption      = 1024
+	MaxBodyText     = 1024 // interactive body text
+	MaxButtons      = 3
+	MaxButtonTitle  = 20
+	MaxListButton   = 20
+	MaxListRows     = 10 // total rows across all sections
+	MaxRowTitle     = 24
+	MaxRowDesc      = 72
+	MaxSectionTitle = 24
+	MaxRowID        = 200
+)
+
+// Button is one interactive reply button.
+type Button struct {
+	ID    string // returned to us when tapped; must be unique within the message
+	Title string
+}
+
+// Row is one selectable item in an interactive list.
+type Row struct {
+	ID          string
+	Title       string
+	Description string
+}
+
+// Section groups rows in an interactive list.
+type Section struct {
+	Title string
+	Rows  []Row
+}
+
+// Message is a single outbound message. Exactly one payload field is populated
+// according to Type.
+type Message struct {
+	Type Type
+
+	// text
+	Body string
+
+	// image
+	ImageLink    string
+	ImageCaption string
+
+	// buttons / list share BodyText as the prompt shown above the controls
+	BodyText string
+	Buttons  []Button  // TypeButtons
+	ListCTA  string    // TypeList: the menu button label
+	Sections []Section // TypeList
+}
+
+// Text builds a plain text message.
+func Text(body string) Message { return Message{Type: TypeText, Body: body} }
+
+// Image builds an image message from an https link with an optional caption.
+func Image(link, caption string) Message {
+	return Message{Type: TypeImage, ImageLink: link, ImageCaption: caption}
+}
+
+// Validate enforces the WhatsApp limits for the message's type and returns a
+// descriptive error if the payload would be rejected.
+func (m Message) Validate() error {
+	switch m.Type {
+	case TypeText:
+		if strings.TrimSpace(m.Body) == "" {
+			return fmt.Errorf("text: body is empty")
+		}
+		if len(m.Body) > MaxTextBody {
+			return fmt.Errorf("text: body %d exceeds max %d", len(m.Body), MaxTextBody)
+		}
+	case TypeImage:
+		if err := validateHTTPSURL(m.ImageLink); err != nil {
+			return fmt.Errorf("image: %w", err)
+		}
+		if len(m.ImageCaption) > MaxCaption {
+			return fmt.Errorf("image: caption %d exceeds max %d", len(m.ImageCaption), MaxCaption)
+		}
+	case TypeButtons:
+		if err := validateBodyText(m.BodyText); err != nil {
+			return err
+		}
+		if len(m.Buttons) == 0 || len(m.Buttons) > MaxButtons {
+			return fmt.Errorf("buttons: need 1-%d buttons, got %d", MaxButtons, len(m.Buttons))
+		}
+		seen := map[string]bool{}
+		for i, b := range m.Buttons {
+			if strings.TrimSpace(b.Title) == "" || len(b.Title) > MaxButtonTitle {
+				return fmt.Errorf("buttons[%d]: title must be 1-%d chars", i, MaxButtonTitle)
+			}
+			if b.ID == "" || len(b.ID) > MaxRowID {
+				return fmt.Errorf("buttons[%d]: id must be 1-%d chars", i, MaxRowID)
+			}
+			if seen[b.ID] {
+				return fmt.Errorf("buttons[%d]: duplicate id %q", i, b.ID)
+			}
+			seen[b.ID] = true
+		}
+	case TypeList:
+		if err := validateBodyText(m.BodyText); err != nil {
+			return err
+		}
+		if strings.TrimSpace(m.ListCTA) == "" || len(m.ListCTA) > MaxListButton {
+			return fmt.Errorf("list: cta must be 1-%d chars", MaxListButton)
+		}
+		if len(m.Sections) == 0 {
+			return fmt.Errorf("list: need at least one section")
+		}
+		total := 0
+		seen := map[string]bool{}
+		for si, s := range m.Sections {
+			if len(s.Title) > MaxSectionTitle {
+				return fmt.Errorf("list section[%d]: title exceeds %d", si, MaxSectionTitle)
+			}
+			for ri, r := range s.Rows {
+				total++
+				if strings.TrimSpace(r.Title) == "" || len(r.Title) > MaxRowTitle {
+					return fmt.Errorf("list section[%d] row[%d]: title must be 1-%d chars", si, ri, MaxRowTitle)
+				}
+				if len(r.Description) > MaxRowDesc {
+					return fmt.Errorf("list section[%d] row[%d]: description exceeds %d", si, ri, MaxRowDesc)
+				}
+				if r.ID == "" || len(r.ID) > MaxRowID {
+					return fmt.Errorf("list section[%d] row[%d]: id must be 1-%d chars", si, ri, MaxRowID)
+				}
+				if seen[r.ID] {
+					return fmt.Errorf("list: duplicate row id %q", r.ID)
+				}
+				seen[r.ID] = true
+			}
+		}
+		if total == 0 || total > MaxListRows {
+			return fmt.Errorf("list: need 1-%d rows total, got %d", MaxListRows, total)
+		}
+	default:
+		return fmt.Errorf("unknown message type %q", m.Type)
+	}
+	return nil
+}
+
+func validateBodyText(s string) error {
+	if strings.TrimSpace(s) == "" {
+		return fmt.Errorf("body text is empty")
+	}
+	if len(s) > MaxBodyText {
+		return fmt.Errorf("body text %d exceeds max %d", len(s), MaxBodyText)
+	}
+	return nil
+}
+
+func validateHTTPSURL(s string) error {
+	if s == "" {
+		return fmt.Errorf("link is empty")
+	}
+	u, err := url.Parse(s)
+	if err != nil {
+		return fmt.Errorf("invalid link: %w", err)
+	}
+	if u.Scheme != "https" {
+		return fmt.Errorf("link must be https, got %q", u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("link has no host")
+	}
+	return nil
+}

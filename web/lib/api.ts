@@ -1,0 +1,83 @@
+// Typed client for the wabot Go management API.
+
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
+
+export type Trigger = "exact" | "keyword" | "regex";
+export type TemplateType = "text" | "image" | "buttons" | "list";
+
+export interface ButtonSpec {
+  id: string;
+  title: string;
+}
+export interface RowSpec {
+  id: string;
+  title: string;
+  description?: string;
+}
+export interface SectionSpec {
+  title?: string;
+  rows: RowSpec[];
+}
+
+export interface Template {
+  name: string;
+  trigger: Trigger;
+  pattern: string;
+  priority?: number;
+  type: TemplateType;
+  // text
+  response?: string;
+  // image
+  image?: string;
+  caption?: string;
+  // interactive
+  body?: string;
+  cta?: string;
+  buttons?: ButtonSpec[];
+  sections?: SectionSpec[];
+}
+
+export interface BotConfig {
+  id?: string;
+  name: string;
+  phone_number_id: string;
+  model?: string;
+  disabled?: boolean;
+  system_prompt: string;
+  templates: Template[];
+}
+
+async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.error) msg = body.error;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  if (res.status === 204) return undefined as T;
+  return res.json() as Promise<T>;
+}
+
+export const api = {
+  listBots: () => req<BotConfig[]>("/api/bots"),
+  getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
+  createBot: (cfg: BotConfig) =>
+    req<BotConfig>("/api/bots", { method: "POST", body: JSON.stringify(cfg) }),
+  updateBot: (id: string, cfg: BotConfig) =>
+    req<BotConfig>(`/api/bots/${id}`, {
+      method: "PUT",
+      body: JSON.stringify(cfg),
+    }),
+  deleteBot: (id: string) =>
+    req<void>(`/api/bots/${id}`, { method: "DELETE" }),
+};

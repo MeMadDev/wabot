@@ -1,0 +1,119 @@
+package bot
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+
+	"github.com/logyai/wabot/internal/llm"
+	"github.com/logyai/wabot/internal/outbound"
+	"github.com/logyai/wabot/internal/store"
+	"github.com/logyai/wabot/internal/whatsapp"
+)
+
+// fallbackReply is sent when the generator can't produce a valid reply after
+// the correction loop, so the user is never left hanging.
+const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
+
+// Processor turns an inbound message into one or more typed replies (template
+// or LLM) and sends them. It is deliberately decoupled from HTTP so it can
+// later run behind a job queue (River) without changes.
+type Processor struct {
+	registry *Registry
+	llm      llm.Provider
+	sender   *whatsapp.Client
+	convos   *store.ConversationStore
+	log      *slog.Logger
+}
+
+// NewProcessor wires the dependencies needed to handle a message.
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos *store.ConversationStore, log *slog.Logger) *Processor {
+	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, log: log}
+}
+
+// Handle processes a single inbound text message end to end.
+func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
+	b := p.registry.Lookup(msg.PhoneNumberID)
+	if b == nil {
+		p.log.Warn("no bot for phone_number_id", "phone_number_id", msg.PhoneNumberID)
+		return
+	}
+	if b.Disabled {
+		p.log.Info("bot disabled, ignoring message", "bot", b.Name, "from", msg.From)
+		return
+	}
+
+	p.convos.Append(msg.From, llm.RoleUser, msg.Body)
+
+	replies, source := p.reply(ctx, b, msg)
+	if len(replies) == 0 {
+		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "from", msg.From)
+		return
+	}
+
+	for _, m := range replies {
+		if err := p.sender.Send(ctx, msg.PhoneNumberID, msg.From, m); err != nil {
+			// One bad part shouldn't abort the rest (e.g. a transient send error).
+			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)
+			continue
+		}
+	}
+	if t := transcript(replies); t != "" {
+		p.convos.Append(msg.From, llm.RoleAssistant, t)
+	}
+	types := make([]string, len(replies))
+	for i, m := range replies {
+		types[i] = string(m.Type)
+	}
+	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types)
+}
+
+// reply resolves the response: templates first (cheap, deterministic, typed),
+// then the LLM via the validated generation loop. On total failure it returns a
+// safe fallback so the user always gets a response.
+func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessage) ([]outbound.Message, string) {
+	if t, ok := b.MatchTemplate(msg.Body); ok {
+		m, err := t.ToMessage()
+		if err != nil {
+			p.log.Error("template to message failed", "error", err, "template", t.Name)
+		} else {
+			return []outbound.Message{m}, "template:" + t.Name
+		}
+	}
+
+	history := p.convos.History(msg.From)
+	// History already includes the just-appended user message as its last item;
+	// pass the prior turns as context and the latest message separately.
+	var prior []llm.Message
+	if len(history) > 0 {
+		prior = history[:len(history)-1]
+	}
+
+	msgs, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt, prior, msg.Body)
+	if err != nil {
+		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
+		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
+	}
+	return msgs, "llm"
+}
+
+// transcript flattens a batch of outbound messages to plain text for storing in
+// conversation history (so the model has context of what it already said).
+func transcript(msgs []outbound.Message) string {
+	parts := make([]string, 0, len(msgs))
+	for _, m := range msgs {
+		switch m.Type {
+		case outbound.TypeText:
+			parts = append(parts, m.Body)
+		case outbound.TypeImage:
+			if m.ImageCaption != "" {
+				parts = append(parts, m.ImageCaption)
+			} else {
+				parts = append(parts, "[image]")
+			}
+		default:
+			parts = append(parts, m.BodyText)
+		}
+	}
+	return strings.TrimSpace(strings.Join(parts, "\n"))
+}

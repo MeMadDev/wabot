@@ -1,0 +1,209 @@
+package bot
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/logyai/wabot/internal/outbound"
+)
+
+// BotConfig is the JSON-friendly, editable representation of a bot used by the
+// management API. ID is the folder slug under the bots directory.
+type BotConfig struct {
+	ID            string     `json:"id"`
+	Name          string     `json:"name"`
+	PhoneNumberID string     `json:"phone_number_id"`
+	Model         string     `json:"model"`
+	Disabled      bool       `json:"disabled"`
+	SystemPrompt  string     `json:"system_prompt"`
+	Templates     []Template `json:"templates"`
+}
+
+// Store is the persistence contract the management API depends on. FileStore
+// implements it today; a Postgres-backed store (Phase 1, Supabase) will
+// implement the same interface, so handlers and wiring don't change.
+type Store interface {
+	List() ([]BotConfig, error)
+	Get(id string) (BotConfig, error)
+	Save(cfg BotConfig) (BotConfig, error)
+	Delete(id string) error
+}
+
+// FileStore persists bots as folders (bot.yaml + prompt.txt + templates.yaml)
+// under a base directory.
+type FileStore struct {
+	dir string
+}
+
+// compile-time check that FileStore satisfies Store.
+var _ Store = (*FileStore)(nil)
+
+// NewFileStore returns a store rooted at dir (e.g. "bots").
+func NewFileStore(dir string) *FileStore { return &FileStore{dir: dir} }
+
+var slugRe = regexp.MustCompile(`[^a-z0-9]+`)
+
+// Slugify turns a name into a safe folder id.
+func Slugify(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	s = slugRe.ReplaceAllString(s, "-")
+	return strings.Trim(s, "-")
+}
+
+var validID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// List returns all bot configs, sorted by id.
+func (s *FileStore) List() ([]BotConfig, error) {
+	entries, err := os.ReadDir(s.dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	var out []BotConfig
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		cfg, err := s.Get(e.Name())
+		if err != nil {
+			return nil, fmt.Errorf("read bot %q: %w", e.Name(), err)
+		}
+		out = append(out, cfg)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out, nil
+}
+
+// Get loads a single bot config by id.
+func (s *FileStore) Get(id string) (BotConfig, error) {
+	if !validID.MatchString(id) {
+		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
+	}
+	dir := filepath.Join(s.dir, id)
+
+	metaRaw, err := os.ReadFile(filepath.Join(dir, "bot.yaml"))
+	if err != nil {
+		return BotConfig{}, err
+	}
+	var meta botMeta
+	if err := yaml.Unmarshal(metaRaw, &meta); err != nil {
+		return BotConfig{}, fmt.Errorf("parse bot.yaml: %w", err)
+	}
+
+	promptRaw, _ := os.ReadFile(filepath.Join(dir, "prompt.txt"))
+
+	cfg := BotConfig{
+		ID:            id,
+		Name:          meta.Name,
+		PhoneNumberID: meta.PhoneNumberID,
+		Model:         meta.Model,
+		Disabled:      meta.Disabled,
+		SystemPrompt:  string(promptRaw),
+	}
+
+	if tplRaw, err := os.ReadFile(filepath.Join(dir, "templates.yaml")); err == nil {
+		var tf templatesFile
+		if err := yaml.Unmarshal(tplRaw, &tf); err != nil {
+			return BotConfig{}, fmt.Errorf("parse templates.yaml: %w", err)
+		}
+		cfg.Templates = tf.Templates
+	}
+	return cfg, nil
+}
+
+// validateConfig checks a config is well-formed and resolves its ID. It does
+// NOT check phone_number_id uniqueness (that's store-specific). Shared by every
+// Store implementation so validation rules can't drift.
+func validateConfig(cfg *BotConfig) error {
+	if strings.TrimSpace(cfg.Name) == "" {
+		return fmt.Errorf("name is required")
+	}
+	if strings.TrimSpace(cfg.PhoneNumberID) == "" {
+		return fmt.Errorf("phone_number_id is required")
+	}
+	if cfg.ID == "" {
+		cfg.ID = Slugify(cfg.Name)
+	}
+	if !validID.MatchString(cfg.ID) {
+		return fmt.Errorf("invalid bot id %q (use lowercase letters, digits, hyphens)", cfg.ID)
+	}
+	// Validate non-text templates against WhatsApp limits before persisting.
+	for _, t := range cfg.Templates {
+		if t.Type == "" || t.Type == string(outbound.TypeText) {
+			if strings.TrimSpace(t.Response) == "" {
+				return fmt.Errorf("template %q: text response is empty", t.Name)
+			}
+			continue
+		}
+		m, err := t.ToMessage()
+		if err != nil {
+			return fmt.Errorf("template %q: %w", t.Name, err)
+		}
+		if err := m.Validate(); err != nil {
+			return fmt.Errorf("template %q: %w", t.Name, err)
+		}
+	}
+	return nil
+}
+
+// Save validates and writes a bot config, creating the folder if needed. If
+// cfg.ID is empty it is derived from the name. It returns the stored config
+// (with its resolved ID).
+func (s *FileStore) Save(cfg BotConfig) (BotConfig, error) {
+	if err := validateConfig(&cfg); err != nil {
+		return BotConfig{}, err
+	}
+
+	// Reject a phone_number_id already used by a different bot.
+	existing, err := s.List()
+	if err != nil {
+		return BotConfig{}, err
+	}
+	for _, e := range existing {
+		if e.PhoneNumberID == cfg.PhoneNumberID && e.ID != cfg.ID {
+			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by bot %q", cfg.PhoneNumberID, e.ID)
+		}
+	}
+
+	dir := filepath.Join(s.dir, cfg.ID)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return BotConfig{}, err
+	}
+
+	meta := botMeta{Name: cfg.Name, PhoneNumberID: cfg.PhoneNumberID, Model: cfg.Model, Disabled: cfg.Disabled}
+	metaRaw, err := yaml.Marshal(meta)
+	if err != nil {
+		return BotConfig{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "bot.yaml"), metaRaw, 0o644); err != nil {
+		return BotConfig{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "prompt.txt"), []byte(cfg.SystemPrompt), 0o644); err != nil {
+		return BotConfig{}, err
+	}
+	tplRaw, err := yaml.Marshal(templatesFile{Templates: cfg.Templates})
+	if err != nil {
+		return BotConfig{}, err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "templates.yaml"), tplRaw, 0o644); err != nil {
+		return BotConfig{}, err
+	}
+
+	return cfg, nil
+}
+
+// Delete removes a bot folder.
+func (s *FileStore) Delete(id string) error {
+	if !validID.MatchString(id) {
+		return fmt.Errorf("invalid bot id %q", id)
+	}
+	return os.RemoveAll(filepath.Join(s.dir, id))
+}

@@ -1,0 +1,106 @@
+// Package httpapi wires the HTTP routes: the Meta webhook (verify + receive)
+// and a health check.
+package httpapi
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"github.com/logyai/wabot/internal/bot"
+	"github.com/logyai/wabot/internal/whatsapp"
+)
+
+// Server holds dependencies for the HTTP handlers.
+type Server struct {
+	verifyToken string
+	appSecret   string
+	processor   *bot.Processor
+	store       bot.Store
+	registry    *bot.Registry
+	allowOrigin string // CORS origin for the management UI ("" => "*")
+	log         *slog.Logger
+}
+
+// NewServer builds the HTTP server dependencies.
+func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin string, log *slog.Logger) *Server {
+	return &Server{
+		verifyToken: verifyToken,
+		appSecret:   appSecret,
+		processor:   processor,
+		store:       store,
+		registry:    registry,
+		allowOrigin: allowOrigin,
+		log:         log,
+	}
+}
+
+// Router returns the configured chi router.
+func (s *Server) Router() http.Handler {
+	r := chi.NewRouter()
+	r.Use(middleware.RequestID)
+	r.Use(middleware.Recoverer)
+
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	})
+
+	r.Get("/webhook", s.verify)
+	r.Post("/webhook", s.receive)
+
+	// Management API for the configuration UI.
+	r.Route("/api", s.adminRoutes)
+	return r
+}
+
+// verify handles Meta's webhook verification handshake (GET).
+func (s *Server) verify(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if q.Get("hub.mode") == "subscribe" && q.Get("hub.verify_token") == s.verifyToken {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(q.Get("hub.challenge")))
+		return
+	}
+	http.Error(w, "verification failed", http.StatusForbidden)
+}
+
+// receive validates the signature, ACKs immediately, then processes messages
+// asynchronously so we never block Meta's webhook (which would trigger retries
+// and eventual endpoint disablement).
+func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(r.Body)
+	if err != nil {
+		http.Error(w, "read error", http.StatusBadRequest)
+		return
+	}
+
+	if !whatsapp.VerifySignature(s.appSecret, body, r.Header.Get("X-Hub-Signature-256")) {
+		s.log.Warn("invalid webhook signature")
+		http.Error(w, "invalid signature", http.StatusUnauthorized)
+		return
+	}
+
+	// ACK first.
+	w.WriteHeader(http.StatusOK)
+
+	msgs, err := whatsapp.ParseInbound(body)
+	if err != nil {
+		s.log.Error("parse inbound failed", "error", err)
+		return
+	}
+
+	for _, m := range msgs {
+		m := m
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			defer cancel()
+			s.processor.Handle(ctx, m)
+		}()
+	}
+}

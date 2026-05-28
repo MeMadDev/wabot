@@ -1,0 +1,180 @@
+# RUNBOOK — setup & migration steps
+
+Operational, copy-pasteable steps. For *what/why* see [DESIGN.md](DESIGN.md); for a fast
+orientation see [CLAUDE.md](CLAUDE.md).
+
+---
+
+## 1. Local development
+
+### 1.1 Prerequisites
+- Go 1.23+ (`brew install go`)
+- Node 18+ / npm (`brew install node`) — for the web console
+- A free Gemini API key — https://aistudio.google.com/apikey
+
+### 1.2 Configure
+```bash
+cp .env.example .env
+# edit .env: set GEMINI_API_KEY. WHATSAPP_* can stay placeholders until step 3.
+```
+
+### 1.3 Run the backend
+```bash
+go mod tidy
+set -a; source .env; set +a
+go run ./cmd/server          # listens on :8080
+```
+Sanity checks:
+```bash
+curl localhost:8080/healthz                      # -> ok
+curl localhost:8080/api/bots                      # -> JSON array of bots
+GEMINI_API_KEY=$GEMINI_API_KEY go test -run TestLiveGemini ./internal/bot/ -v   # live LLM
+```
+
+**Storage backend**: by default the server uses file-backed storage (`bots/<id>/`). Set
+`DATABASE_URL` in `.env` (Supabase Postgres **session-pooler** URI) to use Postgres
+instead — on first start the server applies `migrations/0001_init.sql` and seeds the DB
+from the file bots if it's empty. Unset `DATABASE_URL` to fall back to file mode (useful
+to keep the bot alive if the DB is unreachable).
+
+### 1.4 Run the web console
+```bash
+cd web
+npm install          # first time
+npm run dev          # http://localhost:3000
+```
+The console reads `NEXT_PUBLIC_API_BASE` (`web/.env.local`, defaults to `:8080`).
+Open http://localhost:3000 → **Dashboard**; **+ New bot** runs the setup wizard.
+
+---
+
+## 2. Configure a bot (UI or files)
+
+**Via UI:** Dashboard → **+ New bot** → wizard: name + phone number ID → prompt →
+templates → review → create. Edits hot-reload into the running server.
+
+**Via files:** create `bots/<id>/` with:
+- `bot.yaml` — `name`, `phone_number_id`, optional `model`
+- `prompt.txt` — the behaviour prompt
+- `templates.yaml` — canned replies (see `bots/barber/templates.yaml` for all types)
+
+---
+
+## 3. Connect the WhatsApp test number
+
+These steps are manual in the Meta dashboard (need your login).
+
+1. **Meta App** → add the **WhatsApp** product → **API Setup**.
+2. Copy the **Phone number ID** → set it on the bot (UI editor or `bot.yaml`).
+3. Copy the temporary **access token** → `.env` `WHATSAPP_GRAPH_TOKEN` (restart server).
+4. Add your personal number to the **recipient allow-list** (test numbers only message
+   ~5 whitelisted recipients).
+5. Expose the server publicly:
+   ```bash
+   ngrok http 8080        # copy the https URL
+   ```
+6. Meta → WhatsApp → **Configuration** → Edit webhook:
+   - Callback URL: `https://<public-host>/webhook`
+   - Verify token: value of `WHATSAPP_VERIFY_TOKEN` in `.env`
+   - **Verify and Save**, then **Subscribe** to the `messages` field.
+7. Set `WHATSAPP_APP_SECRET` (App Settings → Basic) in `.env` before going live so
+   webhook signatures are verified.
+8. Message the test number → expect a reply.
+
+---
+
+## 4. Deploy
+
+### 4.1 Backend → Fly.io
+```bash
+fly launch --no-deploy        # edit app name in fly.toml first
+fly secrets set WHATSAPP_VERIFY_TOKEN=... WHATSAPP_GRAPH_TOKEN=... \
+                WHATSAPP_APP_SECRET=... GEMINI_API_KEY=...
+fly deploy
+```
+Point `api.<domain>` at the Fly app; webhook URL becomes `https://api.<domain>/webhook`.
+Note: file-backed bots are baked into the image (Phase 0). Until the DB migration,
+config changes via the UI on a deployed instance are ephemeral — do the DB migration
+(§5.1) before relying on the UI in production.
+
+### 4.2 Web console → Vercel
+```bash
+cd web && vercel            # set NEXT_PUBLIC_API_BASE=https://api.<domain> in project env
+```
+Point `dashboard.<domain>` at Vercel. Set `ADMIN_CORS_ORIGIN=https://dashboard.<domain>`
+on the backend.
+
+---
+
+## 5. Migration procedures (future)
+
+These are the planned migrations. Each is written so a future agent can execute it.
+
+### 5.1 File-backed storage → Supabase Postgres (Phase 1) — IMPLEMENTED
+
+The store abstraction and Postgres backend are built. To switch a deployment to Postgres:
+
+1. **Create the project**: Supabase → new project. **Connect → Connection string → URI →
+   Session pooler** (IPv4, port 5432). Replace `[YOUR-PASSWORD]` with your DB password.
+   - ⚠️ Use an **alphanumeric** password, or URL-encode special chars (`@`→`%40`, etc.) —
+     a bad/unencoded password gives `SQLSTATE 28P01: password authentication failed`.
+2. Put it in `.env` / Fly secrets as `DATABASE_URL=postgresql://postgres.<ref>:<pw>@...:5432/postgres`.
+3. Start the server. It automatically:
+   - applies the schema (`migrations/0001_init.sql`, mirrored in `bot` `schemaSQL`),
+   - **seeds** the DB from the file bots if the DB is empty,
+   - builds the `Registry` from the store (so the webhook routes from the DB).
+4. **Verify**: `curl /api/bots`, create/update/delete via the API, confirm hot-reload, and
+   a webhook smoke test (§1.3 checks).
+
+Implementation: `bot.Store` interface (`store.go`); `bot.PostgresStore` (`postgres.go`,
+`pgx`/`pgxpool`); `openStore` in `cmd/server/main.go` picks Postgres vs file by
+`DATABASE_URL`. Templates are stored as JSONB; `phone_number_id` is `UNIQUE` in the DB.
+Future: per-number `access_token`s + `contacts`/`messages` tables (conversation viewer),
+encrypted at rest.
+
+### 5.2 Inline processing → River job queue (Phase 1)
+
+1. Add River (`github.com/riverqueue/river`) on the same Postgres.
+2. Webhook handler enqueues a job instead of `go processor.Handle(...)`; a worker pool
+   runs `processor.Handle`. The processor is already HTTP-decoupled, so this is a thin
+   change at the call site in `internal/httpapi/webhook.go`.
+3. Verify retries/idempotency: dedupe on the WhatsApp `message id`.
+
+### 5.3 Single test number → verified production number (Phase 3)
+
+1. Meta **Business verification**; add a real phone number to the WABA.
+2. Submit **Message Templates** (HSM) for any out-of-24h-window / proactive messaging;
+   add opt-in capture.
+3. Move per-number `access_token`s into `whatsapp_numbers` (no longer a single env var).
+
+### 5.4 Fly/Supabase → AWS (Phase 4, only if needed)
+
+Containers + Postgres are portable: build the same image to ECR, run on ECS/Fargate,
+move the DB to RDS/Aurora, secrets to Secrets Manager. No application rewrite expected.
+
+---
+
+## 6. Troubleshooting
+
+- **`401 Malformed access token` on send** → `WHATSAPP_GRAPH_TOKEN` is a placeholder or
+  expired. Get a fresh token from Meta API Setup.
+- **Webhook verification fails** → `WHATSAPP_VERIFY_TOKEN` in `.env` must match the value
+  entered in the Meta dashboard.
+- **UI can't reach API** → backend not running on `:8080`, or `ADMIN_CORS_ORIGIN`
+  blocks the origin. For local dev leave it unset (`*`).
+- **Bot doesn't answer after editing** → check server logs for a reload error
+  (`registry reload ... failed`); a malformed template blocks reload.
+- **Real WhatsApp messages never arrive (only dashboard "Test" works)** → the Meta app is
+  in **Development** mode. Set a Privacy Policy URL (App Settings → Basic) and flip App
+  Mode to **Live**. In dev mode Meta shows the payload but does not POST it to you.
+- **Bot replied once then went silent** → the **ngrok tunnel died** (free tunnels are
+  flaky and the URL changes on restart). Check `pgrep -fl "ngrok http"`; restart it and
+  re-paste the new URL in Meta. Real fix: deploy to Fly.io (§4.1) for a stable always-on
+  URL — laptop + ngrok is not a 24/7 setup.
+- **Postgres `SQLSTATE 28P01 password authentication failed`** → wrong DB password, or
+  special chars in `DATABASE_URL` not URL-encoded. Reset to an alphanumeric password
+  (Supabase → Settings → Database) and update `.env`. The server stays up in file mode if
+  `DATABASE_URL` is unset.
+- **Tapping a button does nothing** → handled: interactive `button_reply`/`list_reply` are
+  parsed to their title in `whatsapp.ParseInbound`. If a tap loops, a template keyword is
+  too broad (e.g. "book" re-matching) — narrow it or route on the button id.

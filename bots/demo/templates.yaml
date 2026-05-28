@@ -1,0 +1,49 @@
+templates:
+    - name: greeting
+      trigger: keyword
+      pattern: hello
+      priority: 10
+      type: ""
+      response: "Hi there! \U0001F44B Welcome to Demo Store. How can I help you today — orders, shipping, or our candles?"
+      image: ""
+      caption: ""
+      body: ""
+      cta: ""
+      buttons: []
+      sections: []
+    - name: greeting-hi
+      trigger: keyword
+      pattern: hi
+      priority: 10
+      type: ""
+      response: "Hi there! \U0001F44B Welcome to Demo Store. How can I help you today?"
+      image: ""
+      caption: ""
+      body: ""
+      cta: ""
+      buttons: []
+      sections: []
+    - name: hours
+      trigger: keyword
+      pattern: hours
+      priority: 5
+      type: ""
+      response: Our support team is available 10am–7pm IST, Monday to Saturday. I'm here 24/7 for quick questions!
+      image: ""
+      caption: ""
+      body: ""
+      cta: ""
+      buttons: []
+      sections: []
+    - name: shipping
+      trigger: keyword
+      pattern: shipping
+      priority: 5
+      type: ""
+      response: "Shipping is free on orders over ₹999 (₹59 flat otherwise), and delivery takes 3–5 business days. \U0001F4E6"
+      image: ""
+      caption: ""
+      body: ""
+      cta: ""
+      buttons: []
+      sections: []

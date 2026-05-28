@@ -1,0 +1,10 @@
+# The Go image only needs the backend. Exclude the frontend, VCS, secrets, docs.
+web/
+.git/
+.env
+*.env
+.DS_Store
+bin/
+tmp/
+*.md
+.claude/

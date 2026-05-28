@@ -1,0 +1,231 @@
+# WhatsApp AI Bot Platform — System Design
+
+A multi-tenant SaaS where a business connects its own WhatsApp number, configures a
+bot with (a) a **behavior prompt** and (b) a set of **canned reply templates**, and the
+bot answers inbound messages — using a matching template when one fits, otherwise an
+LLM reply that follows the prompt.
+
+> Status: **Phase 0 complete** — full loop on a WhatsApp Cloud API *test number*, plus a
+> management API and Next.js console for configuring bots (file-backed; DB is Phase 1).
+> See [CLAUDE.md](CLAUDE.md) for orientation and [RUNBOOK.md](RUNBOOK.md) for procedures.
+
+---
+
+## 1. Decisions (locked)
+
+| Area | Choice |
+|---|---|
+| Backend | **Go** (`chi` router, stdlib HTTP clients) |
+| LLM | **Gemini** (free tier, default `gemini-2.5-flash`) behind a `llm.Provider` interface; OpenAI is a drop-in alternative |
+| Backend hosting | **Fly.io** (always-on webhook + workers, custom domain) |
+| DB | **Supabase** Postgres (also gives auth + storage later) |
+| Frontend | **Next.js** console in `web/` (dashboard + setup wizard); deploys on Vercel |
+| Storage (now) | **file-backed** (`bot.FileStore` over `bots/<id>/`) behind a store surface; swaps to Supabase in Phase 1 |
+| Queue | **River** (Postgres-backed job queue) — added in Phase 1 |
+| WhatsApp | **Official Meta Cloud API** (test number now, verified number later) |
+
+Domain plan: `api.<domain>` → Fly.io, `dashboard.<domain>` → Vercel.
+
+Everything is **containers + Postgres**, so a later lift to AWS (ECS/Fargate + RDS) is
+mechanical — no rewrite. That is the scalability story: stateless API + workers scale
+horizontally, the queue absorbs spikes, Postgres scales up then out.
+
+---
+
+## 2. Entity model
+
+```
+Tenant (business account)
+  └─ WhatsApp Number (Meta phone_number_id + access token)
+       └─ Bot (system prompt + model + settings)
+            ├─ Templates (canned replies, trigger-based)
+            └─ Conversations → Messages
+```
+
+---
+
+## 3. Three WhatsApp rules that shape the design
+
+1. **"Template" is overloaded.**
+   - *Our* templates = canned replies we control freely (reactive, in-window). ✅
+   - *Meta's* "Message Templates" (HSM) = pre-approved messages **required** to message a
+     user **outside the 24h window**. Needed only for proactive/outbound (Phase 3).
+2. **24-hour customer service window.** Within 24h of the user's last message we can send
+   any free-form reply (covers the "Hello → reply" flow). Outside 24h, only approved
+   templates.
+3. **Business verification** is required to go live on a real number. The **test number**
+   works instantly for dev but only messages ~5 whitelisted recipients.
+
+---
+
+## 4. Architecture
+
+```
+                 ┌─────────────────────────────────────────┐
+   WhatsApp ───► │  Webhook Receiver (Go)                   │  verify HMAC, ACK 200 fast
+   Cloud API     │  - validate X-Hub-Signature-256          │
+        ▲        │  - hand off to processor, return 200      │
+        │        └──────────────────┬──────────────────────┘
+        │                           │  (Phase 0: goroutine; Phase 1: enqueue → River)
+        │                  ┌────────▼─────────┐
+        │  send reply      │  Processor/Worker │
+        └──────────────────┤  1. find bot      │
+                           │  2. match template│──► matched? send canned reply
+                           │  3. else LLM call │──► system prompt + history → OpenAI
+                           │  4. persist msgs  │
+                           └────────┬──────────┘
+                                    │
+   ┌────────────────┐      ┌────────▼─────────┐      ┌──────────────────┐
+   │ Dashboard      │◄────►│  Management API  │◄────►│  Postgres        │
+   │ Next.js/Vercel │      │  (Go, chi)       │      │  Supabase        │
+   └────────────────┘      └──────────────────┘      └──────────────────┘
+```
+
+**Why a queue (Phase 1+):** Meta requires a fast `200` or it retries and disables the
+endpoint. LLM calls take seconds → receive, ACK, process async. Free retries + a clean
+scaling knob (more workers). In Phase 0 we ACK then process in a goroutine to keep infra
+to zero; the processing code is written to move behind River unchanged.
+
+---
+
+## 5. Inbound message flow ("Hello" example)
+
+1. User sends "Hello" → Meta POSTs `api.<domain>/webhook`.
+2. Handler verifies `X-Hub-Signature-256` (HMAC-SHA256 of the raw body with the app
+   secret), hands the message to the processor, returns `200`.
+3. Processor loads the Bot bound to that `phone_number_id`.
+4. **Template match (tiered):** `exact` → `keyword` → `regex` → (later) intent/embeddings.
+   On match, send the canned reply. Cheap, instant, predictable, $0.
+5. **No match → LLM:** build context = `system_prompt` + last N turns + (optionally) the
+   template library as on-brand guidance → OpenAI → send reply.
+6. Persist inbound + outbound; update `contacts.last_message_at`.
+
+Hybrid recommendation: deterministic match first, **and** pass the template list into the
+LLM context so free-form answers stay on-brand and reuse canned phrasing.
+
+### 5b. Strictly-typed outbound messages
+
+The Cloud API uses a **different JSON payload per message type** (text / image /
+interactive buttons / interactive list), each with hard limits. We model this in
+`internal/outbound`:
+
+- One `Message` type with a `Type` enum; unknown types are rejected.
+- `Validate()` enforces WhatsApp's limits **before** any network call — e.g. max 3
+  buttons (title ≤ 20), list ≤ 10 rows (title ≤ 24, desc ≤ 72), image link must be
+  `https`, text ≤ 4096. A message that fails validation is never sent (the API would
+  reject it anyway), so we fail fast and log precisely.
+- `BuildPayload(to)` produces the exact Cloud API body per type.
+- Static template types are validated **at boot**, so config errors surface on startup.
+
+This keeps sends **fast** (validation is local, replies go out the moment they're
+built) and **correctly formatted**.
+
+### 5c. Two-layer generation: Generator → Validator → self-correct
+
+The LLM reply path uses the **Generator–Validator** pattern with a **self-correction
+loop** (a.k.a. guardrails / reflection):
+
+```
+                 ┌──────────────────────────────────────────────┐
+  user msg ─────►│ Layer 1 — Generator (LLM, JSON mode)          │
+                 │   returns {"messages":[ typed message, ... ]} │
+                 └───────────────────┬──────────────────────────┘
+                                     ▼
+                 ┌──────────────────────────────────────────────┐
+                 │ Layer 2 — Validator (deterministic, in code)  │
+                 │   parse JSON + outbound.Validate each message │
+                 └───────────────────┬──────────────────────────┘
+                       valid?         │ no  → feed exact error back to Layer 1
+                        │ yes         └───── retry (bounded: 2 attempts) ⟲
+                        ▼                     exhausted → safe fallback reply
+                     send to WhatsApp
+```
+
+- **Layer 1** returns a JSON batch of typed messages (Gemini/OpenAI JSON mode). The
+  format contract is appended to the bot's prompt (`outbound.FormatInstructions`) so it
+  usually gets it right first try — fewer round-trips = faster.
+- **Layer 2** is **deterministic code** (`outbound.ParseMessages` + `Message.Validate`),
+  not a second LLM — it's instant, free, and 100% reliable for format/schema. On failure
+  the precise error is fed back and the generator is asked to fix its output, bounded to
+  2 attempts; if it still fails, a safe fallback message is sent so the user is never
+  left hanging.
+- A future **Layer 2b** (LLM-as-judge) can add *semantic* checks (on-brand, no
+  hallucinated prices, booking consistency) per-bot — deliberately out of scope for now
+  to keep replies fast and cheap.
+
+Implemented in `internal/bot/generate.go`; see `generate_test.go` for the
+bad-output → auto-correct → valid path.
+
+---
+
+## 6. Data model (Postgres — Phase 1)
+
+- `tenants` / `users` — accounts + auth
+- `whatsapp_numbers` — `phone_number_id`, `waba_id`, `access_token` (**encrypted at rest**), `tenant_id`
+- `bots` — `tenant_id`, `number_id`, `system_prompt`, `model`, `settings` (JSONB)
+- `templates` — `bot_id`, `trigger_type` (exact|keyword|regex), `pattern`, `response`, `priority`
+- `contacts` — `wa_id`, `name`, `last_message_at`, `tenant_id`
+- `messages` — `conversation_id`, `direction`, `body`, `status`, `wa_message_id`, timestamps
+- (later) `usage` / `billing`
+
+Multi-tenancy: `tenant_id` on every row, enforced in queries (or Supabase RLS).
+
+**Storage is pluggable** behind the `bot.Store` interface (`List/Get/Save/Delete`):
+- **FileStore** — a folder per bot (`bot.yaml`, `prompt.txt`, `templates.yaml`); zero-infra
+  default that mirrors the "a text file for the prompt + sample templates" idea.
+- **PostgresStore** (Phase 1, Supabase, via `pgx`) — used when `DATABASE_URL` is set. A
+  `bots` table with templates as JSONB and a UNIQUE `phone_number_id` (the webhook routing
+  key). Schema in `migrations/0001_init.sql`; on first connect the server migrates and
+  seeds from the file bots if the DB is empty.
+
+The `Registry` (the phone_number_id → bot map the webhook uses) is built from whichever
+store is active, so the management API and webhook behave identically on either backend.
+The richer multi-table model above (tenants, whatsapp_numbers, contacts, messages) lands
+as Phase 1/2 progresses; the current `bots` table maps 1:1 to `BotConfig`.
+
+---
+
+## 7. Repo layout
+
+```
+cmd/server/main.go         entrypoint: load config + bots, wire router, serve
+internal/config/           env loading + LLM provider selection
+internal/whatsapp/         Cloud API client (typed send) + webhook types + signature verify
+internal/llm/              Provider interface + Gemini + OpenAI implementations
+internal/outbound/         strictly-typed outbound messages: per-type payloads + validation
+internal/bot/              config load, template match, processor, generate-validate loop,
+                           Registry (thread-safe hot-reload) + FileStore (CRUD)
+internal/httpapi/          webhook routes + /api management routes (admin.go) + CORS
+internal/store/            in-memory conversation history (Phase 0) → Postgres (Phase 1)
+bots/demo/                 sample bot: bot.yaml + prompt.txt + templates.yaml
+bots/barber/               "BarberShow AI" sample with typed list/buttons/image templates
+web/                       Next.js console: dashboard, /setup wizard, /bots/[id] editor
+```
+
+---
+
+## 8. Phased roadmap
+
+- **Phase 0 — prove the loop (DONE):** test number, file-based bot config, webhook →
+  processor → template/LLM → reply, in-memory history, **plus** the management API and
+  Next.js console (dashboard + setup wizard + editor) over file-backed storage with
+  hot-reload. Bot/template CRUD from the UI works today.
+- **Phase 1:** Supabase Postgres + River queue/worker; replace `FileStore` with a
+  Postgres store (same surface) and move inline processing behind the queue. Execution
+  steps in [RUNBOOK.md](RUNBOOK.md) §5.1–5.2.
+- **Phase 2:** Auth + true multi-tenancy; conversation viewer in the console; semantic
+  LLM-as-judge layer (per-bot).
+- **Phase 3 — go live:** business verification, Meta Message Templates + opt-in, human
+  handoff, observability (logs/metrics/traces), billing/usage metering.
+- **Phase 4 (if needed):** migrate to AWS (ECS/Fargate + RDS) — containers already
+  portable.
+
+---
+
+## 9. Security notes
+
+- Verify every webhook with the `X-Hub-Signature-256` HMAC; reject mismatches.
+- Store WhatsApp access tokens and LLM API keys as secrets (Fly secrets / env), never in
+  the repo. Encrypt tokens at rest in the DB (Phase 1).
+- Per-tenant data isolation enforced server-side.
+- Rate-limit inbound and respect Cloud API send limits.

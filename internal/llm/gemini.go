@@ -1,0 +1,133 @@
+package llm
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"time"
+)
+
+// Gemini implements Provider against Google's Generative Language API
+// (generateContent). It uses the free-tier-eligible models such as
+// gemini-2.5-flash. We call REST directly to keep dependencies minimal.
+type Gemini struct {
+	apiKey string
+	model  string
+	http   *http.Client
+}
+
+// NewGemini builds a Gemini provider. model defaults to gemini-2.5-flash.
+func NewGemini(apiKey, model string) *Gemini {
+	if model == "" {
+		model = "gemini-2.5-flash"
+	}
+	return &Gemini{
+		apiKey: apiKey,
+		model:  model,
+		http:   &http.Client{Timeout: 30 * time.Second},
+	}
+}
+
+type geminiPart struct {
+	Text string `json:"text"`
+}
+
+type geminiContent struct {
+	Role  string       `json:"role,omitempty"` // "user" or "model"
+	Parts []geminiPart `json:"parts"`
+}
+
+type geminiGenConfig struct {
+	ResponseMIMEType string `json:"responseMimeType,omitempty"`
+}
+
+type geminiRequest struct {
+	SystemInstruction *geminiContent   `json:"system_instruction,omitempty"`
+	Contents          []geminiContent  `json:"contents"`
+	GenerationConfig  *geminiGenConfig `json:"generationConfig,omitempty"`
+}
+
+type geminiResponse struct {
+	Candidates []struct {
+		Content geminiContent `json:"content"`
+	} `json:"candidates"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// Generate returns free-form text.
+func (g *Gemini) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+	return g.generate(ctx, systemPrompt, history, userMessage, false)
+}
+
+// GenerateJSON constrains the response to JSON via responseMimeType.
+func (g *Gemini) GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+	return g.generate(ctx, systemPrompt, history, userMessage, true)
+}
+
+func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Message, userMessage string, jsonMode bool) (string, error) {
+	contents := make([]geminiContent, 0, len(history)+1)
+	for _, m := range history {
+		contents = append(contents, geminiContent{
+			Role:  geminiRole(m.Role),
+			Parts: []geminiPart{{Text: m.Text}},
+		})
+	}
+	contents = append(contents, geminiContent{Role: "user", Parts: []geminiPart{{Text: userMessage}}})
+
+	reqBody := geminiRequest{Contents: contents}
+	if systemPrompt != "" {
+		reqBody.SystemInstruction = &geminiContent{Parts: []geminiPart{{Text: systemPrompt}}}
+	}
+	if jsonMode {
+		reqBody.GenerationConfig = &geminiGenConfig{ResponseMIMEType: "application/json"}
+	}
+
+	buf, err := json.Marshal(reqBody)
+	if err != nil {
+		return "", err
+	}
+
+	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", g.model)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("x-goog-api-key", g.apiKey)
+
+	resp, err := g.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+	var out geminiResponse
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return "", fmt.Errorf("decode gemini response (status %d): %w", resp.StatusCode, err)
+	}
+	if out.Error != nil {
+		return "", fmt.Errorf("gemini error: %s", out.Error.Message)
+	}
+	if len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 {
+		return "", fmt.Errorf("gemini returned no content (status %d)", resp.StatusCode)
+	}
+
+	var sb []byte
+	for _, p := range out.Candidates[0].Content.Parts {
+		sb = append(sb, p.Text...)
+	}
+	return string(sb), nil
+}
+
+func geminiRole(r Role) string {
+	if r == RoleAssistant {
+		return "model"
+	}
+	return "user"
+}

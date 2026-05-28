@@ -1,0 +1,148 @@
+# WhatsApp AI Bot Platform
+
+A multi-tenant platform to run business WhatsApp bots. Each bot has a **behavior
+prompt** and a set of **canned reply templates**. Inbound messages are answered
+with a matching template when one fits, otherwise an AI reply (Gemini by default)
+that follows the prompt. A **Next.js console** configures bots.
+
+Docs: **[DESIGN.md](DESIGN.md)** (system design & roadmap) ·
+**[RUNBOOK.md](RUNBOOK.md)** (setup & migration steps) ·
+**[CLAUDE.md](CLAUDE.md)** (fast orientation for agents).
+
+- **Backend:** Go (`chi`) — webhook + processor + management API
+- **LLM:** **Gemini** (free tier, default) — OpenAI available, both behind a swappable `llm.Provider` interface
+- **Frontend:** Next.js console in [web/](web/) (dashboard + setup wizard + editor)
+- **Storage:** pluggable `bot.Store` — **Supabase Postgres** when `DATABASE_URL` is set (via `pgx`), else file-backed (`bots/<id>/`)
+- **Hosting:** Fly.io (API) + Vercel (web)
+
+> **Status:** Phase 0 done and working live on a WhatsApp test number (text + interactive
+> button/list replies). Phase 1 in progress — Postgres store wired; deploy to Fly next.
+
+## Project layout
+
+```
+cmd/server/         entrypoint
+internal/config/    env loading + LLM provider selection
+internal/whatsapp/  Cloud API client (typed Send) + webhook parsing + signature verify
+internal/llm/       Provider interface + Gemini + OpenAI impls (both have JSON mode)
+internal/outbound/  STRICT typed outbound messages: per-type payloads + validation
+internal/bot/       config load, template match, processor, generate-validate loop,
+                    Registry (hot-reload, built from a Store),
+                    Store interface + FileStore + PostgresStore
+internal/httpapi/   webhook routes + /api management routes (admin.go) + CORS
+internal/store/     in-memory conversation history
+migrations/         0001_init.sql (bots table)
+bots/demo/, bots/barber/   sample bots (barber = typed list/buttons/image templates)
+web/                Next.js console: dashboard, /setup wizard, /bots/[id] editor
+```
+
+A bot is just a folder under `bots/` (created/edited by the UI or by hand):
+- `bot.yaml` — name + the WhatsApp `phone_number_id` it's bound to (+ optional `model`)
+- `prompt.txt` — the behavior prompt (your "AI prompt" text file)
+- `templates.yaml` — canned replies with `exact` / `keyword` / `regex` triggers and a `type`
+
+### Message types (strict)
+
+Every reply is a typed [`outbound.Message`](internal/outbound/message.go) — `text`,
+`image`, `buttons`, or `list`. Each builds a different Cloud API payload and is
+**validated against WhatsApp's hard limits before sending** (e.g. max 3 buttons,
+title ≤ 20 chars; list ≤ 10 rows; image link must be `https`; text ≤ 4096). A
+message that fails validation is never sent. Static template types are validated
+at boot, so config mistakes fail fast.
+
+- **Templates** declare their type in `templates.yaml` (see `bots/barber/`).
+- **LLM replies** use a two-layer **Generator → Validator → self-correct** loop
+  (below) and can emit any of the typed messages directly.
+
+### Two-layer AI (generate → validate → correct)
+
+The LLM path uses the **Generator–Validator** pattern with a self-correction loop:
+
+1. **Generator** (LLM, JSON mode) returns `{"messages":[ ...typed messages... ]}`.
+2. **Validator** (deterministic code — `outbound.Validate`) parses + checks every
+   message against WhatsApp's limits.
+3. If invalid, the exact error is fed back and the generator is asked to fix it
+   (bounded to 2 attempts); if it still fails, a safe **fallback** reply is sent.
+
+The validator is code, not a second LLM — instant, free, and reliable for format
+checks. A semantic *LLM-as-judge* layer can be added later per-bot. See
+[generate.go](internal/bot/generate.go) and [generate_test.go](internal/bot/generate_test.go).
+
+## Run locally
+
+Prereqs: Go 1.23+ and Node 18+. Full step-by-step (incl. WhatsApp + migrations) is in
+**[RUNBOOK.md](RUNBOOK.md)**.
+
+**Backend** (`:8080`):
+```bash
+cp .env.example .env        # fill in GEMINI_API_KEY (free) + WHATSAPP_* values
+go mod tidy                 # resolves deps, generates go.sum
+set -a; source .env; set +a
+go run ./cmd/server
+```
+Get a free Gemini key at https://aistudio.google.com/apikey. To use OpenAI instead,
+set `LLM_PROVIDER=openai` and `OPENAI_API_KEY`.
+
+**Storage:** set `DATABASE_URL` (Supabase Postgres session-pooler URI) to use Postgres —
+the server runs `migrations/0001_init.sql` and seeds from the file bots on an empty DB.
+Leave it unset for file mode. Use an **alphanumeric** DB password (or URL-encode special
+chars). See [RUNBOOK.md](RUNBOOK.md) §5.1.
+
+**Web console** (`:3000`):
+```bash
+cd web && npm install && npm run dev
+```
+Open http://localhost:3000 → dashboard; **+ New bot** runs the setup wizard.
+
+**Tests / loop without WhatsApp** (server must be running):
+```bash
+go test ./...                                   # offline unit tests
+GEMINI_API_KEY=... go test -run TestLiveGemini ./internal/bot/ -v   # live LLM
+PHONE_NUMBER_ID=<id from bots/barber/bot.yaml> ./scripts/test-webhook.sh "Hello"
+```
+
+### Management API
+
+The console talks to a small REST API on the Go server (CORS-enabled). After any write
+it hot-reloads the running registry, so changes take effect without a restart.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/api/bots` | list bots |
+| POST | `/api/bots` | create a bot |
+| GET | `/api/bots/{id}` | get one bot |
+| PUT | `/api/bots/{id}` | update a bot |
+| DELETE | `/api/bots/{id}` | delete a bot |
+
+## Connect the WhatsApp test number
+
+1. Create a Meta app → add the **WhatsApp** product → note the **Phone number ID**
+   and a temporary **access token**. Put the Phone number ID in
+   `bots/demo/bot.yaml` and the token in `WHATSAPP_GRAPH_TOKEN`.
+2. Add up to ~5 recipient numbers to the test number's allow-list.
+3. Expose the server publicly (dev: `ngrok http 8080`) and set the webhook URL to
+   `https://<public-host>/webhook` with your `WHATSAPP_VERIFY_TOKEN`. Subscribe to
+   the **messages** field.
+4. Message the test number "Hello" from a whitelisted phone → expect a reply.
+
+## Deploy (Fly.io)
+
+```bash
+fly launch --no-deploy           # edit app name in fly.toml first
+fly secrets set WHATSAPP_VERIFY_TOKEN=... WHATSAPP_GRAPH_TOKEN=... \
+                WHATSAPP_APP_SECRET=... GEMINI_API_KEY=...
+fly deploy
+```
+
+Point `api.<yourdomain>` at the Fly app and use `https://api.<yourdomain>/webhook`
+as the Meta webhook URL.
+
+> Note: `fly.toml` scales to zero (free-friendly). Fly auto-starts on the first
+> webhook request; if cold-start latency ever risks Meta's webhook timeout, set
+> `min_machines_running = 1`.
+
+## What's next (Phase 1)
+
+Supabase Postgres + the River job queue (replacing file-backed storage and inline
+processing), then auth + multi-tenancy. Migration steps are scripted for execution in
+[RUNBOOK.md](RUNBOOK.md) §5; rationale in [DESIGN.md](DESIGN.md).
