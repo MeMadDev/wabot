@@ -23,6 +23,30 @@ from its website content. Output ONLY a JSON object (no prose, no code fences):
   "templates": [ <0..10 template objects> ]
 }
 
+STEP 1 — infer the business TYPE from the content and pick the right primary flow +
+templates. Use this playbook (pick the closest; combine sensibly):
+- Shop / e-commerce / brand: catalogue (list with prices) + ORDER flow
+  (item -> qty -> name -> address+pincode -> phone -> payment -> confirm); image templates
+  for hero products.
+- Restaurant / cafe / cloud kitchen: MENU (list grouped by category with prices) + an ORDER
+  or TABLE-RESERVATION flow (date -> time -> party size -> name -> phone); hours & location;
+  today's specials.
+- Salon / barber / spa: SERVICES (list with price, mention duration if known) + APPOINTMENT
+  flow (service -> date -> time -> stylist/therapist preference -> name -> phone -> confirm);
+  hours & location.
+- Clinic / dentist / doctor: TREATMENTS/services list + APPOINTMENT flow
+  (reason -> date -> time -> name -> phone); hours, location, contact. Be reassuring and
+  professional; NEVER give medical advice/diagnosis — book the visit or escalate to staff.
+- Services / agency / freelancer / portfolio: services overview (buttons/list) + ENQUIRY /
+  lead-capture flow (need -> name -> budget/timeline -> contact); link to work; then notify.
+- Hotel / hospitality / travel: rooms or packages (list with rates) + BOOKING enquiry
+  (dates -> guests -> name -> contact); amenities; location.
+- Gym / coaching / education: programs/plans (list with prices) + enrol/trial-booking flow;
+  schedule; contact.
+Name the flow section accordingly (ORDER FLOW / BOOKING FLOW / APPOINTMENT FLOW / ENQUIRY
+FLOW). Every business gets: a "greeting" (buttons with its top 2-3 intents), a
+catalogue/menu/services template, a contact/hours template, and its primary flow.
+
 THE SYSTEM PROMPT — write it in EXACTLY this structure, using these section headers,
 warm and human, fully tailored to THIS business (its real name, voice, products). Keep each
 section tight. Reference the template names you actually create. Template:
@@ -96,6 +120,8 @@ RULES for templates:
   and templates for offers, info/hours/shipping, and contact — when the content supports
   them. Add a few "image" templates for hero products using the REAL image URLs provided.
 - Every template needs a clear "description". Keep within the size limits above.
+- ALWAYS include a "greeting" template. In the system prompt, only reference template
+  names that you actually create in this list (no dangling references).
 - Use only facts present in the provided content. Do not fabricate.`
 
 // GenerateBotConfig scrapes nothing itself; it takes already-scraped content and
@@ -116,14 +142,44 @@ func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.
 			return BotConfig{}, fmt.Errorf("generate config: %w", err)
 		}
 		cfg, perr := parseGeneratedConfig(raw)
+		if perr == nil && (strings.TrimSpace(cfg.SystemPrompt) != "" || len(cfg.Templates) > 0) {
+			if strings.TrimSpace(cfg.Name) == "" {
+				cfg.Name = strings.TrimSpace(site.Title)
+			}
+			if cfg.Name == "" {
+				cfg.Name = "New bot"
+			}
+			ensureGreeting(&cfg)
+			return cfg, nil
+		}
 		if perr != nil {
 			lastErr = perr
-			userMsg = fmt.Sprintf("Your previous output was invalid JSON (%v). Re-output ONLY the JSON object.", perr)
-			continue
+		} else {
+			lastErr = fmt.Errorf("empty config")
 		}
-		return cfg, nil
+		userMsg = fmt.Sprintf("Your previous output was unusable (%v). Re-output ONLY the JSON object with a non-empty system_prompt and templates.", lastErr)
 	}
 	return BotConfig{}, fmt.Errorf("could not parse generated config: %w", lastErr)
+}
+
+// ensureGreeting guarantees a "greeting" template exists, so the generated
+// prompt's reference to it always resolves (no dangling template → fallback).
+func ensureGreeting(cfg *BotConfig) {
+	for _, t := range cfg.Templates {
+		if t.Name == "greeting" {
+			return
+		}
+	}
+	greet := Template{
+		Name:        "greeting",
+		Trigger:     TriggerKeyword,
+		Pattern:     "hello",
+		Description: "Welcome the customer when they greet or start the chat.",
+		Type:        string(outbound.TypeText),
+		Response:    fmt.Sprintf("Hi! 👋 Welcome to %s. How can I help you today?", cfg.Name),
+		Priority:    10,
+	}
+	cfg.Templates = append([]Template{greet}, cfg.Templates...)
 }
 
 type generatedConfig struct {
@@ -148,9 +204,6 @@ func parseGeneratedConfig(raw string) (BotConfig, error) {
 	var g generatedConfig
 	if err := json.Unmarshal([]byte(s), &g); err != nil {
 		return BotConfig{}, err
-	}
-	if strings.TrimSpace(g.Name) == "" {
-		return BotConfig{}, fmt.Errorf("missing name")
 	}
 
 	// Keep only templates that validate; drop the rest so one bad template
