@@ -39,6 +39,18 @@ export interface Template {
   sections?: SectionSpec[];
 }
 
+export interface Product {
+  id?: number;
+  name: string;
+  description?: string;
+  price?: string;
+  image_url?: string;
+  buy_url?: string;
+  category?: string;
+  position?: number;
+  active?: boolean;
+}
+
 export interface BotConfig {
   id?: string;
   name: string;
@@ -47,6 +59,7 @@ export interface BotConfig {
   disabled?: boolean;
   system_prompt: string;
   templates: Template[];
+  products?: Product[]; // used on create/generate to seed the catalogue
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -130,6 +143,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  listProducts: (botId: string) => req<Product[]>(`/api/bots/${botId}/products`),
+  saveProduct: (botId: string, p: Product) =>
+    p.id
+      ? req<Product>(`/api/bots/${botId}/products/${p.id}`, { method: "PUT", body: JSON.stringify(p) })
+      : req<Product>(`/api/bots/${botId}/products`, { method: "POST", body: JSON.stringify(p) }),
+  deleteProduct: (botId: string, pid: number) =>
+    req<void>(`/api/bots/${botId}/products/${pid}`, { method: "DELETE" }),
   botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
   handleEvent: (botId: string, eventId: number) =>

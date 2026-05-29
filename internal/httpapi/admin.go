@@ -35,6 +35,71 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Get("/bots/{id}/stats", s.botStats)
 	r.Get("/bots/{id}/events", s.listEvents)
 	r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
+	r.Get("/bots/{id}/products", s.listProducts)
+	r.Post("/bots/{id}/products", s.saveProduct)
+	r.Put("/bots/{id}/products/{pid}", s.saveProduct)
+	r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
+}
+
+func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
+	ps, ok := s.store.(bot.ProductStore)
+	if !ok {
+		writeJSON(w, http.StatusOK, []bot.Product{})
+		return
+	}
+	list, err := ps.ListProducts(chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if list == nil {
+		list = []bot.Product{}
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
+	ps, ok := s.store.(bot.ProductStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
+		return
+	}
+	var p bot.Product
+	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if pid := chi.URLParam(r, "pid"); pid != "" {
+		p.ID, _ = strconv.ParseInt(pid, 10, 64)
+	}
+	if strings.TrimSpace(p.Name) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
+		return
+	}
+	saved, err := ps.SaveProduct(chi.URLParam(r, "id"), p)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
+	ps, ok := s.store.(bot.ProductStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
+		return
+	}
+	pid, err := strconv.ParseInt(chi.URLParam(r, "pid"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("bad product id"))
+		return
+	}
+	if err := ps.DeleteProduct(chi.URLParam(r, "id"), pid); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
@@ -205,6 +270,14 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
+	}
+	// Seed products if provided (e.g. from AI generation) and supported.
+	if len(cfg.Products) > 0 {
+		if ps, ok := s.store.(bot.ProductStore); ok {
+			if err := ps.ReplaceProducts(saved.ID, cfg.Products); err != nil {
+				s.log.Error("seed products failed", "id", saved.ID, "error", err)
+			}
+		}
 	}
 	if err := s.registry.Reload(); err != nil {
 		// The config was written but the live registry failed to reload.

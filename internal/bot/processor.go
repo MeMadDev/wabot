@@ -23,12 +23,14 @@ type Processor struct {
 	llm      llm.Provider
 	sender   *whatsapp.Client
 	convos   ConvoLog
+	products ProductLister // nil in file mode
 	log      *slog.Logger
 }
 
-// NewProcessor wires the dependencies needed to handle a message.
-func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, log *slog.Logger) *Processor {
-	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, log: log}
+// NewProcessor wires the dependencies needed to handle a message. products may
+// be nil (file mode has no product catalogue).
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, log *slog.Logger) *Processor {
+	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, log: log}
 }
 
 // UpdateStatus records a delivery/read status update from a Meta status webhook.
@@ -137,9 +139,16 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 		prior = history[:len(history)-1]
 	}
 
-	// Give the AI the template catalog so it can pick one by name (AI-judged
-	// selection); the server substitutes exact content, avoiding hallucination.
-	systemPrompt := b.SystemPrompt + b.templateCatalog()
+	// Load the bot's products (Postgres only) — the AI references them and the
+	// server substitutes the exact catalogue/cards (no hallucinated prices).
+	var prods []Product
+	if p.products != nil {
+		prods, _ = p.products.ListProducts(b.ID)
+	}
+
+	// Give the AI the template catalog + product catalogue so it can reference
+	// them by name; the server substitutes exact content.
+	systemPrompt := b.SystemPrompt + b.templateCatalog() + productInstructions(prods)
 
 	msgs, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, msg.Body)
 	if err != nil {
@@ -147,6 +156,7 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
 	}
 	msgs = b.expandTemplates(msgs, p.log)
+	msgs = expandProducts(msgs, prods, p.log)
 	if len(msgs) == 0 {
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
 	}

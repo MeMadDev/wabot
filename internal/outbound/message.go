@@ -15,12 +15,14 @@ import (
 type Type string
 
 const (
-	TypeText     Type = "text"
-	TypeImage    Type = "image"
-	TypeButtons  Type = "buttons"  // interactive reply buttons (max 3)
-	TypeList     Type = "list"     // interactive list (max 10 rows total)
-	TypeTemplate Type = "template" // indirection: the bot substitutes a stored template by name (expanded before send)
-	TypeNotify   Type = "notify"   // internal: flags the conversation for staff; never sent to WhatsApp
+	TypeText      Type = "text"
+	TypeImage     Type = "image"
+	TypeButtons   Type = "buttons"   // interactive reply buttons (max 3)
+	TypeList      Type = "list"      // interactive list (max 10 rows total)
+	TypeTemplate  Type = "template"  // indirection: substitute a stored template by name (expanded before send)
+	TypeNotify    Type = "notify"    // internal: flags the conversation for staff; never sent to WhatsApp
+	TypeCatalogue Type = "catalogue" // indirection: server builds a list from the bot's products
+	TypeProduct   Type = "product"   // indirection: server builds a card from one product (by name)
 )
 
 // WhatsApp Cloud API limits (as of Graph API v21). Kept here as the single
@@ -82,6 +84,9 @@ type Message struct {
 	// notify
 	Note string // TypeNotify: short summary for staff (order placed / needs human)
 	Kind string // TypeNotify: "order" or "enquiry"
+
+	// product
+	ProductName string // TypeProduct: name of the product to substitute
 }
 
 // Text builds a plain text message.
@@ -173,6 +178,12 @@ func (m Message) Validate() error {
 	case TypeNotify:
 		if strings.TrimSpace(m.Note) == "" {
 			return fmt.Errorf("notify: note is required")
+		}
+	case TypeCatalogue:
+		// no fields; server builds it from products (expanded before send)
+	case TypeProduct:
+		if strings.TrimSpace(m.ProductName) == "" {
+			return fmt.Errorf("product: name is required")
 		}
 	default:
 		return fmt.Errorf("unknown message type %q", m.Type)

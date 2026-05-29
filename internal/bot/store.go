@@ -23,6 +23,9 @@ type BotConfig struct {
 	Disabled      bool       `json:"disabled"`
 	SystemPrompt  string     `json:"system_prompt"`
 	Templates     []Template `json:"templates"`
+	// Products is only used when generating/creating a bot (to seed the catalogue);
+	// it is not persisted by Save (products live in their own table).
+	Products []Product `json:"products,omitempty"`
 }
 
 // Store is the persistence contract the management API depends on. FileStore

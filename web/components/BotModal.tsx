@@ -97,6 +97,9 @@ export default function BotModal({
             <Link href={`/bots/${bot.id}/orders`} className="font-medium text-[#25D366] hover:underline">
               Orders &amp; enquiries →
             </Link>
+            <Link href={`/bots/${bot.id}/products`} className="font-medium text-[#25D366] hover:underline">
+              Products →
+            </Link>
             <Link href={`/bots/${bot.id}/chats`} className="font-medium text-[#25D366] hover:underline">
               Conversations →
             </Link>

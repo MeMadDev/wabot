@@ -73,6 +73,21 @@ create table if not exists bot_usage (
     calls      bigint      not null default 0,
     updated_at timestamptz not null default now()
 );
+
+create table if not exists products (
+    id          bigserial   primary key,
+    bot_id      text        not null,
+    name        text        not null,
+    description text        not null default '',
+    price       text        not null default '',  -- display string, e.g. "₹1,799"
+    image_url   text        not null default '',
+    buy_url     text        not null default '',
+    category    text        not null default '',
+    position    int         not null default 0,
+    active      boolean     not null default true,
+    created_at  timestamptz not null default now()
+);
+create index if not exists products_bot on products (bot_id, position, id);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
@@ -378,4 +393,68 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 		out = append(out, m)
 	}
 	return out, rows.Err()
+}
+
+// --- products ---
+
+func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id,name,description,price,image_url,buy_url,category,position,active
+		 from products where bot_id=$1 order by position, id`, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Product
+	for rows.Next() {
+		var p Product
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) SaveProduct(botID string, p Product) (Product, error) {
+	ctx := context.Background()
+	if p.ID == 0 {
+		err := s.pool.QueryRow(ctx,
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active).Scan(&p.ID)
+		return p, err
+	}
+	_, err := s.pool.Exec(ctx,
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10
+		 where bot_id=$1 and id=$2`,
+		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active)
+	return p, err
+}
+
+func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
+	_, err := s.pool.Exec(context.Background(), `delete from products where bot_id=$1 and id=$2`, botID, id)
+	return err
+}
+
+// ReplaceProducts swaps a bot's whole product set (used when seeding from AI generation).
+func (s *PostgresStore) ReplaceProducts(botID string, ps []Product) error {
+	ctx := context.Background()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from products where bot_id=$1`, botID); err != nil {
+		return err
+	}
+	for i, p := range ps {
+		if _, err := tx.Exec(ctx,
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }

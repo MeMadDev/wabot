@@ -20,7 +20,8 @@ from its website content. Output ONLY a JSON object (no prose, no code fences):
 {
   "name": "<short business/bot name>",
   "system_prompt": "<the bot's behaviour instructions>",
-  "templates": [ <0..10 template objects> ]
+  "templates": [ <template objects: greeting, offers, hours, contact — NOT the catalogue> ],
+  "products": [ <every product/service with its real price/image> ]
 }
 
 STEP 1 — infer the business TYPE from the content and pick the right primary flow +
@@ -44,8 +45,9 @@ templates. Use this playbook (pick the closest; combine sensibly):
 - Gym / coaching / education: programs/plans (list with prices) + enrol/trial-booking flow;
   schedule; contact.
 Name the flow section accordingly (ORDER FLOW / BOOKING FLOW / APPOINTMENT FLOW / ENQUIRY
-FLOW). Every business gets: a "greeting" (buttons with its top 2-3 intents), a
-catalogue/menu/services template, a contact/hours template, and its primary flow.
+FLOW). Every business gets: a "greeting" (buttons with its top 2-3 intents), its
+products/services in "products" (these ARE the catalogue), a contact/hours template, and
+its primary flow.
 
 THE SYSTEM PROMPT — write it in EXACTLY this structure, using these section headers,
 warm and human, fully tailored to THIS business (its real name, voice, products). Keep each
@@ -71,14 +73,15 @@ it does>. You help customers <top 3-4 things> in a <tone, e.g. warm, friendly, e
 <2-4 lines describing the products/services in the brand's own voice>
 
 # KEY FACTS YOU MAY SHARE
-- Catalogue / prices → send the "<your catalogue template name>" template.
+- Catalogue / prices → send {"type":"catalogue"} (built from our products).
+- A specific item's photo & price → send {"type":"product","name":"<exact name>"}.
 - <Offers / hours / shipping / returns / contact → name the matching templates you created>
 - <any other concrete facts found on the site>
 
 # HELPING A CUSTOMER
 - Greeting or chat start → send the "greeting" template.
-- Browsing / "what do you have" / prices → send the "<catalogue>" template.
-- Wants to SEE a specific item → send that item's image template, then offer to help order.
+- Browsing / "what do you have" / prices → send {"type":"catalogue"}.
+- Wants to SEE a specific item → send {"type":"product","name":"<name>"}, then offer to help.
 - Recommending → ask 1-2 preferences (e.g. colour, occasion, budget), then suggest 2-3.
 
 # ORDER / BOOKING FLOW (one step at a time; confirm before finalizing)
@@ -116,15 +119,20 @@ EACH TEMPLATE is fixed, pre-written content the bot can send. Shape:
 }
 
 RULES for templates:
-- Put PRICES and the product/service catalogue ONLY in templates (a "list" works well),
-  using the REAL names/prices from the website content. Never put prices in the prompt.
-- Create a "greeting" (buttons with the top 2-3 intents), a catalogue/services template,
-  and templates for offers, info/hours/shipping, and contact — when the content supports
-  them. Add a few "image" templates for hero products using the REAL image URLs provided.
+- The catalogue/prices live in "products" (below), NOT in templates — do NOT create a
+  catalogue/menu/prices "list" template, and never put prices in templates or the prompt.
+- Create a "greeting" (buttons with the top 2-3 intents), and templates for offers,
+  info/hours/shipping, and contact — when the content supports them.
 - Every template needs a clear "description". Keep within the size limits above.
 - ALWAYS include a "greeting" template. In the system prompt, only reference template
   names that you actually create in this list (no dangling references).
-- Use only facts present in the provided content. Do not fabricate.`
+
+PRODUCTS — extract the real products/services into "products". Each:
+{"name":"...","description":"<short>","price":"<as shown, e.g. ₹1,799 or From ₹500>",
+ "image_url":"https://... (a REAL image URL from the content, if any)",
+ "buy_url":"https://... (product page if available)","category":"<group, e.g. Sarees / Haircuts>"}
+Include EVERY distinct product/service you find, with its real price. These power the
+catalogue and product cards. Use only facts in the content — do not fabricate.`
 
 // GenerateBotConfig scrapes nothing itself; it takes already-scraped content and
 // asks the LLM to draft a BotConfig (name + system prompt + templates). Invalid
@@ -188,6 +196,7 @@ type generatedConfig struct {
 	Name         string     `json:"name"`
 	SystemPrompt string     `json:"system_prompt"`
 	Templates    []Template `json:"templates"`
+	Products     []Product  `json:"products"`
 }
 
 func parseGeneratedConfig(raw string) (BotConfig, error) {
@@ -223,5 +232,14 @@ func parseGeneratedConfig(raw string) (BotConfig, error) {
 		}
 	}
 
-	return BotConfig{Name: g.Name, SystemPrompt: g.SystemPrompt, Templates: ok}, nil
+	// keep products that have at least a name
+	var prods []Product
+	for _, p := range g.Products {
+		if strings.TrimSpace(p.Name) != "" {
+			p.Active = true
+			prods = append(prods, p)
+		}
+	}
+
+	return BotConfig{Name: g.Name, SystemPrompt: g.SystemPrompt, Templates: ok, Products: prods}, nil
 }

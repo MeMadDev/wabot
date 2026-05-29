@@ -56,6 +56,7 @@ export default function SetupWizard() {
         name: cfg.name || d.name,
         system_prompt: cfg.system_prompt || d.system_prompt,
         templates: cfg.templates ?? [],
+        products: cfg.products ?? [],
       }));
       setStep(1); // jump to review the generated prompt
     } catch (e) {

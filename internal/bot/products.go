@@ -1,0 +1,167 @@
+package bot
+
+import (
+	"fmt"
+	"log/slog"
+	"strings"
+
+	"github.com/memaddev/wabot/internal/outbound"
+)
+
+// Product is a catalogue item / service. Prices are stored as display strings
+// (e.g. "₹1,799", "From ₹2500") so any format from a site works. The AI reads
+// products as context and references them by name; the server substitutes the
+// exact content (no hallucinated prices).
+type Product struct {
+	ID          int64  `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Price       string `json:"price,omitempty"`
+	ImageURL    string `json:"image_url,omitempty"`
+	BuyURL      string `json:"buy_url,omitempty"`
+	Category    string `json:"category,omitempty"`
+	Position    int    `json:"position"`
+	Active      bool   `json:"active"`
+}
+
+// ProductLister loads a bot's products at runtime (Postgres only).
+type ProductLister interface {
+	ListProducts(botID string) ([]Product, error)
+}
+
+// ProductStore is the CRUD surface the management API needs.
+type ProductStore interface {
+	ProductLister
+	SaveProduct(botID string, p Product) (Product, error)
+	DeleteProduct(botID string, id int64) error
+	ReplaceProducts(botID string, ps []Product) error
+}
+
+// productInstructions builds the prompt addition + catalogue the AI sees when a
+// bot has products. Returns "" if there are none.
+func productInstructions(prods []Product) string {
+	var b strings.Builder
+	n := 0
+	for _, p := range prods {
+		if !p.Active {
+			continue
+		}
+		n++
+		line := fmt.Sprintf("- %s", p.Name)
+		if p.Price != "" {
+			line += " (" + p.Price + ")"
+		}
+		if p.Category != "" {
+			line += " [" + p.Category + "]"
+		}
+		b.WriteString(line + "\n")
+	}
+	if n == 0 {
+		return ""
+	}
+	return "\n\nCATALOGUE (these are the ONLY products/services and prices — never invent others):\n" +
+		b.String() +
+		`To show the full catalogue, send {"type":"catalogue"}. To show ONE item's photo + price, ` +
+		`send {"type":"product","name":"<exact product name>"}. These are sent exactly from the catalogue.`
+}
+
+// expandProducts replaces TypeCatalogue / TypeProduct placeholders with real
+// messages built from the bot's products (server-substituted, exact).
+func expandProducts(msgs []outbound.Message, prods []Product, log *slog.Logger) []outbound.Message {
+	out := make([]outbound.Message, 0, len(msgs))
+	for _, m := range msgs {
+		switch m.Type {
+		case outbound.TypeCatalogue:
+			if cat, ok := buildCatalogue(prods); ok {
+				out = append(out, cat)
+			} else {
+				log.Warn("catalogue requested but no products")
+			}
+		case outbound.TypeProduct:
+			p := findProduct(prods, m.ProductName)
+			if p == nil {
+				log.Warn("ai referenced unknown product", "name", m.ProductName)
+				continue
+			}
+			out = append(out, buildProductCard(*p))
+		default:
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func findProduct(prods []Product, name string) *Product {
+	name = strings.TrimSpace(strings.ToLower(name))
+	for i := range prods {
+		if strings.ToLower(prods[i].Name) == name {
+			return &prods[i]
+		}
+	}
+	return nil
+}
+
+// buildCatalogue makes an interactive list from up to 10 active products,
+// grouped by category. Returns false if there are no active products.
+func buildCatalogue(prods []Product) (outbound.Message, bool) {
+	bySection := map[string][]outbound.Row{}
+	var order []string
+	count := 0
+	for _, p := range prods {
+		if !p.Active || count >= outbound.MaxListRows {
+			continue
+		}
+		cat := p.Category
+		if cat == "" {
+			cat = "Our range"
+		}
+		if _, ok := bySection[cat]; !ok {
+			order = append(order, cat)
+		}
+		bySection[cat] = append(bySection[cat], outbound.Row{
+			ID:          fmt.Sprintf("prod_%d", p.ID),
+			Title:       truncate(p.Name, outbound.MaxRowTitle),
+			Description: truncate(p.Price, outbound.MaxRowDesc),
+		})
+		count++
+	}
+	if count == 0 {
+		return outbound.Message{}, false
+	}
+	secs := make([]outbound.Section, 0, len(order))
+	for _, cat := range order {
+		secs = append(secs, outbound.Section{Title: truncate(cat, outbound.MaxSectionTitle), Rows: bySection[cat]})
+	}
+	return outbound.Message{
+		Type:     outbound.TypeList,
+		BodyText: "Here's what we offer — tap one to see it:",
+		ListCTA:  "View catalogue",
+		Sections: secs,
+	}, true
+}
+
+// buildProductCard makes an image message (or text fallback) for one product.
+func buildProductCard(p Product) outbound.Message {
+	caption := p.Name
+	if p.Price != "" {
+		caption += " — " + p.Price
+	}
+	if p.Description != "" {
+		caption += "\n" + p.Description
+	}
+	if p.BuyURL != "" {
+		caption += "\nOrder: " + p.BuyURL
+	}
+	caption = truncate(caption, outbound.MaxCaption)
+	if p.ImageURL != "" {
+		return outbound.Image(p.ImageURL, caption)
+	}
+	return outbound.Text(caption)
+}
+
+func truncate(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	return s[:max]
+}
