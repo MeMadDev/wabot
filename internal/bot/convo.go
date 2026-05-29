@@ -14,10 +14,11 @@ type ConvoLog interface {
 	RecordOutbound(botID, waID, body, waMessageID string)
 	// UpdateStatus records sent|delivered|read|failed for a sent message.
 	UpdateStatus(waMessageID, status string)
-	// Flag marks a conversation as needing staff attention (e.g. an order or an
-	// enquiry the bot escalated), with a short note shown in the dashboard.
-	Flag(botID, waID, note string)
-	// SetHandled clears the attention flag (e.g. after a staff member replies).
+	// Flag records an order/enquiry event for staff (kind is "order" or
+	// "enquiry"), shown in the dashboard.
+	Flag(botID, waID, kind, note string)
+	// SetHandled marks a conversation's open events handled (e.g. after a staff
+	// member replies).
 	SetHandled(botID, waID string)
 	// History returns recent turns for (botID, waID), oldest first.
 	History(botID, waID string) []llm.Message
@@ -44,9 +45,31 @@ type ConversationSummary struct {
 	Note           string `json:"note,omitempty"`  // summary of why it's flagged
 }
 
-// ConversationReader exposes stored conversations for the dashboard. Only the
-// Postgres store implements it; file mode has no persisted history.
+// Event is an order or enquiry surfaced for staff.
+type Event struct {
+	ID        int64  `json:"id"`
+	WaID      string `json:"wa_id"`
+	Kind      string `json:"kind"` // order | enquiry
+	Summary   string `json:"summary"`
+	Status    string `json:"status"` // new | handled
+	CreatedAt string `json:"created_at"`
+}
+
+// BotStats are the dashboard overview counters for a bot.
+type BotStats struct {
+	Conversations int `json:"conversations"`
+	Orders        int `json:"orders"`
+	Enquiries     int `json:"enquiries"`
+	NeedsReply    int `json:"needs_reply"`
+	Tokens        int `json:"tokens"`
+}
+
+// ConversationReader exposes stored conversations + events + stats for the
+// dashboard. Only the Postgres store implements it; file mode has none.
 type ConversationReader interface {
 	Conversations(botID string) ([]ConversationSummary, error)
 	ConversationMessages(botID, waID string) ([]StoredMessage, error)
+	Events(botID string) ([]Event, error)
+	HandleEvent(botID string, eventID int64) error
+	Stats(botID string) (BotStats, error)
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -31,6 +32,58 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Get("/bots/{id}/conversations", s.listConversations)
 	r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 	r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+	r.Get("/bots/{id}/stats", s.botStats)
+	r.Get("/bots/{id}/events", s.listEvents)
+	r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
+}
+
+func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
+	reader, ok := s.store.(bot.ConversationReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, bot.BotStats{})
+		return
+	}
+	st, err := reader.Stats(chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
+	reader, ok := s.store.(bot.ConversationReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, []bot.Event{})
+		return
+	}
+	evs, err := reader.Events(chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if evs == nil {
+		evs = []bot.Event{}
+	}
+	writeJSON(w, http.StatusOK, evs)
+}
+
+func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
+	reader, ok := s.store.(bot.ConversationReader)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("events require postgres"))
+		return
+	}
+	eid, err := strconv.ParseInt(chi.URLParam(r, "eventId"), 10, 64)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("bad event id"))
+		return
+	}
+	if err := reader.HandleEvent(chi.URLParam(r, "id"), eid); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // generateBot scrapes a business URL and returns a DRAFT bot config (not saved)

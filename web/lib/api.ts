@@ -92,6 +92,23 @@ export interface StoredMessage {
   created_at: string;
 }
 
+export interface BotStats {
+  conversations: number;
+  orders: number;
+  enquiries: number;
+  needs_reply: number;
+  tokens: number;
+}
+
+export interface BotEvent {
+  id: number;
+  wa_id: string;
+  kind: "order" | "enquiry";
+  summary: string;
+  status: "new" | "handled";
+  created_at: string;
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -113,6 +130,10 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
+  listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
+  handleEvent: (botId: string, eventId: number) =>
+    req<void>(`/api/bots/${botId}/events/${eventId}/handle`, { method: "POST" }),
   // Scrape a URL and draft a bot config with AI (not saved).
   generateBot: (url: string) =>
     req<BotConfig>("/api/bots/generate", {

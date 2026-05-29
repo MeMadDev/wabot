@@ -81,6 +81,7 @@ type Message struct {
 
 	// notify
 	Note string // TypeNotify: short summary for staff (order placed / needs human)
+	Kind string // TypeNotify: "order" or "enquiry"
 }
 
 // Text builds a plain text message.

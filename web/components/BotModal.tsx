@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import type { BotConfig } from "@/lib/api";
+import { api, type BotConfig, type BotStats } from "@/lib/api";
 
 // BotModal shows a bot's full details with Disable/Edit/Delete actions at the top.
 export default function BotModal({
@@ -16,12 +16,19 @@ export default function BotModal({
   onToggle: () => void;
   onDelete: () => void;
 }) {
+  const [stats, setStats] = useState<BotStats | null>(null);
+
   // Close on Escape.
   useEffect(() => {
     const h = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", h);
     return () => window.removeEventListener("keydown", h);
   }, [onClose]);
+
+  // Load overview stats.
+  useEffect(() => {
+    if (bot.id) api.botStats(bot.id).then(setStats).catch(() => {});
+  }, [bot.id]);
 
   return (
     <div
@@ -77,6 +84,24 @@ export default function BotModal({
 
         {/* body: details */}
         <div className="space-y-5 px-6 py-5 text-sm">
+          {/* overview stats */}
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+            <Stat label="Chats" value={stats?.conversations} />
+            <Stat label="Orders" value={stats?.orders} />
+            <Stat label="Enquiries" value={stats?.enquiries} />
+            <Stat label="Needs reply" value={stats?.needs_reply} accent={!!stats?.needs_reply} />
+            <Stat label="Tokens" value={stats?.tokens} />
+          </div>
+
+          <div className="flex gap-4 text-sm">
+            <Link href={`/bots/${bot.id}/orders`} className="font-medium text-[#25D366] hover:underline">
+              Orders &amp; enquiries →
+            </Link>
+            <Link href={`/bots/${bot.id}/chats`} className="font-medium text-[#25D366] hover:underline">
+              Conversations →
+            </Link>
+          </div>
+
           <Detail label="WhatsApp number ID" value={bot.phone_number_id} mono />
           {bot.model ? <Detail label="Model" value={bot.model} /> : null}
 
@@ -117,6 +142,29 @@ export default function BotModal({
           </Link>
         </div>
       </div>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  accent,
+}: {
+  label: string;
+  value?: number;
+  accent?: boolean;
+}) {
+  return (
+    <div
+      className={`rounded-lg border p-3 text-center ${
+        accent ? "border-amber-300 bg-amber-50" : "border-neutral-200 bg-neutral-50"
+      }`}
+    >
+      <div className={`text-xl font-semibold ${accent ? "text-amber-700" : "text-neutral-800"}`}>
+        {value ?? "—"}
+      </div>
+      <div className="text-[11px] text-neutral-500">{label}</div>
     </div>
   );
 }

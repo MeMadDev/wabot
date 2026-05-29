@@ -55,13 +55,23 @@ create index if not exists messages_out_wamid
     on messages (wa_message_id) where direction = 'out' and wa_message_id is not null;
 create index if not exists messages_bot_wa_time on messages (bot_id, wa_id, created_at);
 
-create table if not exists conversation_state (
+create table if not exists events (
+    id         bigserial   primary key,
     bot_id     text        not null,
     wa_id      text        not null,
-    needs_attention boolean not null default false,
-    note       text        not null default '',
-    updated_at timestamptz not null default now(),
-    primary key (bot_id, wa_id)
+    kind       text        not null default 'enquiry', -- order | enquiry
+    summary    text        not null default '',
+    status     text        not null default 'new',      -- new | handled
+    created_at timestamptz not null default now()
+);
+create index if not exists events_bot_status on events (bot_id, status, created_at);
+create index if not exists events_bot_wa on events (bot_id, wa_id);
+
+create table if not exists bot_usage (
+    bot_id     text        primary key,
+    tokens     bigint      not null default 0,
+    calls      bigint      not null default 0,
+    updated_at timestamptz not null default now()
 );
 `
 
@@ -228,22 +238,67 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status string) {
 		waMessageID, status, statusRank[status])
 }
 
-// Flag marks a conversation as needing staff attention with a note.
-func (s *PostgresStore) Flag(botID, waID, note string) {
+// Flag records an order/enquiry event for staff attention.
+func (s *PostgresStore) Flag(botID, waID, kind, note string) {
+	if kind != "order" {
+		kind = "enquiry"
+	}
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into conversation_state (bot_id,wa_id,needs_attention,note,updated_at)
-		 values ($1,$2,true,$3,now())
-		 on conflict (bot_id,wa_id) do update set needs_attention=true, note=$3, updated_at=now()`,
-		botID, waID, note)
+		`insert into events (bot_id,wa_id,kind,summary) values ($1,$2,$3,$4)`,
+		botID, waID, kind, note)
 }
 
-// SetHandled clears the attention flag for a conversation.
+// SetHandled marks all open events for a conversation as handled.
 func (s *PostgresStore) SetHandled(botID, waID string) {
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into conversation_state (bot_id,wa_id,needs_attention,updated_at)
-		 values ($1,$2,false,now())
-		 on conflict (bot_id,wa_id) do update set needs_attention=false, updated_at=now()`,
+		`update events set status='handled' where bot_id=$1 and wa_id=$2 and status='new'`,
 		botID, waID)
+}
+
+// Events lists recent orders/enquiries for a bot (newest first).
+func (s *PostgresStore) Events(botID string) ([]Event, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id, wa_id, kind, summary, status, created_at from events
+		 where bot_id=$1 order by (status='new') desc, created_at desc limit 200`, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Event
+	for rows.Next() {
+		var e Event
+		var at time.Time
+		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Status, &at); err != nil {
+			return nil, err
+		}
+		e.CreatedAt = at.Format(time.RFC3339)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// HandleEvent marks one event handled.
+func (s *PostgresStore) HandleEvent(botID string, eventID int64) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update events set status='handled' where bot_id=$1 and id=$2`, botID, eventID)
+	return err
+}
+
+// Stats returns the dashboard overview counters (tokens added in a later phase).
+func (s *PostgresStore) Stats(botID string) (BotStats, error) {
+	var st BotStats
+	ctx := context.Background()
+	_ = s.pool.QueryRow(ctx,
+		`select count(distinct wa_id) from messages where bot_id=$1`, botID).Scan(&st.Conversations)
+	_ = s.pool.QueryRow(ctx,
+		`select
+		   count(*) filter (where kind='order'),
+		   count(*) filter (where kind='enquiry'),
+		   count(*) filter (where status='new')
+		 from events where bot_id=$1`, botID).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+	_ = s.pool.QueryRow(ctx,
+		`select coalesce(tokens,0) from bot_usage where bot_id=$1`, botID).Scan(&st.Tokens)
+	return st, nil
 }
 
 // History returns the most recent turns for (botID, waID), oldest first.
@@ -279,12 +334,12 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		`select m.wa_id, count(*) as cnt, max(m.created_at) as last_at,
 		    (select body from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
 		     order by created_at desc, id desc limit 1) as last_body,
-		    coalesce(cs.needs_attention,false), coalesce(cs.note,'')
-		 from messages m
-		 left join conversation_state cs on cs.bot_id=m.bot_id and cs.wa_id=m.wa_id
-		 where m.bot_id=$1
-		 group by m.wa_id, cs.needs_attention, cs.note
-		 order by coalesce(cs.needs_attention,false) desc, last_at desc`, botID)
+		    exists(select 1 from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new') as needs_attention,
+		    coalesce((select summary from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new'
+		              order by created_at desc limit 1),'') as note
+		 from messages m where m.bot_id=$1
+		 group by m.wa_id
+		 order by needs_attention desc, last_at desc`, botID)
 	if err != nil {
 		return nil, err
 	}

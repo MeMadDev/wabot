@@ -88,8 +88,8 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	var sendable []outbound.Message
 	for _, m := range replies {
 		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, msg.From, m.Note)
-			p.log.Info("conversation flagged for staff", "bot", b.Name, "from", msg.From, "note", m.Note)
+			p.convos.Flag(b.ID, msg.From, m.Kind, m.Note)
+			p.log.Info("event flagged for staff", "bot", b.Name, "from", msg.From, "kind", m.Kind, "note", m.Note)
 			continue
 		}
 		sendable = append(sendable, m)
