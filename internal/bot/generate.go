@@ -22,7 +22,7 @@ const maxCorrectionAttempts = 2
 // On failure we feed the exact error back to the generator and ask it to fix
 // its output, up to maxCorrectionAttempts. If it never produces valid output we
 // return an error and the caller sends a safe fallback.
-func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Logger, systemPrompt string, history []llm.Message, userMessage string) ([]outbound.Message, error) {
+func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Logger, systemPrompt string, history []llm.Message, userMessage string) ([]outbound.Message, int, error) {
 	system := systemPrompt + "\n\n" + outbound.FormatInstructions()
 
 	// The correction turns are appended to history as the loop progresses, so
@@ -30,17 +30,19 @@ func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Log
 	convo := append([]llm.Message(nil), history...)
 	prompt := userMessage
 
+	tokens := 0
 	var lastErr error
 	for attempt := 1; attempt <= maxCorrectionAttempts; attempt++ {
-		raw, err := provider.GenerateJSON(ctx, system, convo, prompt)
+		raw, used, err := provider.GenerateJSON(ctx, system, convo, prompt)
+		tokens += used
 		if err != nil {
-			return nil, fmt.Errorf("generate (attempt %d): %w", attempt, err)
+			return nil, tokens, fmt.Errorf("generate (attempt %d): %w", attempt, err)
 		}
 
 		msgs, perr := outbound.ParseMessages(raw)
 		if perr == nil {
 			if verr := validateAll(msgs); verr == nil {
-				return msgs, nil // both layers passed
+				return msgs, tokens, nil // both layers passed
 			} else {
 				lastErr = verr
 			}
@@ -63,7 +65,7 @@ func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Log
 		}
 	}
 
-	return nil, fmt.Errorf("no valid reply after %d attempts: %w", maxCorrectionAttempts, lastErr)
+	return nil, tokens, fmt.Errorf("no valid reply after %d attempts: %w", maxCorrectionAttempts, lastErr)
 }
 
 // validateAll returns the combined validation errors across a batch, or nil.

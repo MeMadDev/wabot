@@ -65,9 +65,10 @@ func (s *ConversationStore) RecordOutbound(botID, waID, body, _ string) {
 // UpdateStatus is a no-op in memory.
 func (s *ConversationStore) UpdateStatus(_, _ string) {}
 
-// Flag / SetHandled are no-ops in memory (file mode has no dashboard inbox).
-func (s *ConversationStore) Flag(_, _, _, _ string) {}
-func (s *ConversationStore) SetHandled(_, _ string) {}
+// Flag / SetHandled / AddUsage are no-ops in memory (file mode has no dashboard).
+func (s *ConversationStore) Flag(_, _, _, _ string)   {}
+func (s *ConversationStore) SetHandled(_, _ string)   {}
+func (s *ConversationStore) AddUsage(_ string, _ int) {}
 
 // History returns a copy of the stored turns for (botID, waID).
 func (s *ConversationStore) History(botID, waID string) []llm.Message {

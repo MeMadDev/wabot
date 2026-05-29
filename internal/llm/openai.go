@@ -52,22 +52,25 @@ type chatResponse struct {
 	Choices []struct {
 		Message chatMessage `json:"message"`
 	} `json:"choices"`
+	Usage struct {
+		TotalTokens int `json:"total_tokens"`
+	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
-// Generate returns free-form text.
-func (o *OpenAI) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+// Generate returns free-form text + tokens used.
+func (o *OpenAI) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error) {
 	return o.generate(ctx, systemPrompt, history, userMessage, false)
 }
 
 // GenerateJSON constrains the response to a JSON object via response_format.
-func (o *OpenAI) GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+func (o *OpenAI) GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error) {
 	return o.generate(ctx, systemPrompt, history, userMessage, true)
 }
 
-func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Message, userMessage string, jsonMode bool) (string, error) {
+func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Message, userMessage string, jsonMode bool) (string, int, error) {
 	msgs := make([]chatMessage, 0, len(history)+2)
 	msgs = append(msgs, chatMessage{Role: "system", Content: systemPrompt})
 	for _, m := range history {
@@ -82,32 +85,32 @@ func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Me
 
 	body, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, openAIChatURL, bytes.NewReader(body))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+o.apiKey)
 
 	resp, err := o.http.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	var out chatResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("decode openai response (status %d): %w", resp.StatusCode, err)
+		return "", 0, fmt.Errorf("decode openai response (status %d): %w", resp.StatusCode, err)
 	}
 	if out.Error != nil {
-		return "", fmt.Errorf("openai error: %s", out.Error.Message)
+		return "", 0, fmt.Errorf("openai error: %s", out.Error.Message)
 	}
 	if len(out.Choices) == 0 {
-		return "", fmt.Errorf("openai returned no choices (status %d)", resp.StatusCode)
+		return "", 0, fmt.Errorf("openai returned no choices (status %d)", resp.StatusCode)
 	}
-	return out.Choices[0].Message.Content, nil
+	return out.Choices[0].Message.Content, out.Usage.TotalTokens, nil
 }

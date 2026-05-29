@@ -20,12 +20,11 @@ type Message struct {
 }
 
 // Provider generates an assistant reply given a system prompt (the bot's
-// behavior definition), prior history, and the latest user message.
+// behavior definition), prior history, and the latest user message. The second
+// return value is the total tokens the call used (0 if unavailable).
 type Provider interface {
-	// Generate returns free-form text.
-	Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error)
-	// GenerateJSON returns a JSON string, instructing the model (via the
-	// vendor's JSON mode) to emit only JSON. The expected shape is conveyed by
-	// the system prompt; this just constrains the output to parseable JSON.
-	GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error)
+	// Generate returns free-form text + tokens used.
+	Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error)
+	// GenerateJSON returns a JSON string (vendor JSON mode) + tokens used.
+	GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error)
 }

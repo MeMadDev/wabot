@@ -20,6 +20,8 @@ type ConvoLog interface {
 	// SetHandled marks a conversation's open events handled (e.g. after a staff
 	// member replies).
 	SetHandled(botID, waID string)
+	// AddUsage adds LLM tokens used to the bot's running total.
+	AddUsage(botID string, tokens int)
 	// History returns recent turns for (botID, waID), oldest first.
 	History(botID, waID string) []llm.Message
 }

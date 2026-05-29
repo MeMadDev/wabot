@@ -16,12 +16,12 @@ type scriptedProvider struct {
 	calls     int
 }
 
-func (s *scriptedProvider) Generate(_ context.Context, _ string, _ []llm.Message, _ string) (string, error) {
-	return s.next(), nil
+func (s *scriptedProvider) Generate(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
+	return s.next(), 0, nil
 }
 
-func (s *scriptedProvider) GenerateJSON(_ context.Context, _ string, _ []llm.Message, _ string) (string, error) {
-	return s.next(), nil
+func (s *scriptedProvider) GenerateJSON(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
+	return s.next(), 0, nil
 }
 
 func (s *scriptedProvider) next() string {
@@ -36,7 +36,7 @@ func quietLogger() *slog.Logger {
 
 func TestGenerateValidatedFirstTry(t *testing.T) {
 	p := &scriptedProvider{responses: []string{`{"messages":[{"type":"text","body":"Hello!"}]}`}}
-	msgs, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "hi")
+	msgs, _, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "hi")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestGenerateValidatedSelfCorrects(t *testing.T) {
 		`{"messages":[{"type":"buttons","body_text":"pick","buttons":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"},{"id":"d","title":"D"}]}]}`,
 		`{"messages":[{"type":"buttons","body_text":"pick","buttons":[{"id":"a","title":"A"},{"id":"b","title":"B"},{"id":"c","title":"C"}]}]}`,
 	}}
-	msgs, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "show options")
+	msgs, _, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "show options")
 	if err != nil {
 		t.Fatalf("expected self-correction to succeed, got %v", err)
 	}
@@ -69,7 +69,7 @@ func TestGenerateValidatedSelfCorrects(t *testing.T) {
 func TestGenerateValidatedGivesUp(t *testing.T) {
 	// Always invalid JSON -> exhausts attempts -> returns error (caller falls back).
 	p := &scriptedProvider{responses: []string{"not json", "still not json"}}
-	_, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "hi")
+	_, _, err := generateValidated(context.Background(), p, quietLogger(), "sys", nil, "hi")
 	if err == nil {
 		t.Fatal("expected error after exhausting attempts")
 	}

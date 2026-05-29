@@ -26,7 +26,7 @@ func TestLiveGeminiGenerateValidated(t *testing.T) {
 
 	const prompt = "You are BarberShow AI, a friendly WhatsApp assistant for a barber shop. Keep replies short."
 
-	msgs, err := generateValidated(ctx, p, quietLogger(), prompt, nil, "hi, what services do you offer?")
+	msgs, _, err := generateValidated(ctx, p, quietLogger(), prompt, nil, "hi, what services do you offer?")
 	if err != nil {
 		t.Fatalf("live generate failed: %v", err)
 	}

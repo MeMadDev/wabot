@@ -150,7 +150,10 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 	// them by name; the server substitutes exact content.
 	systemPrompt := b.SystemPrompt + b.templateCatalog() + productInstructions(prods)
 
-	msgs, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, msg.Body)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, msg.Body)
+	if tokens > 0 {
+		p.convos.AddUsage(b.ID, tokens)
+	}
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"

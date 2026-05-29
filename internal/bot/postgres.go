@@ -316,6 +316,14 @@ func (s *PostgresStore) Stats(botID string) (BotStats, error) {
 	return st, nil
 }
 
+// AddUsage increments the bot's token + call counters.
+func (s *PostgresStore) AddUsage(botID string, tokens int) {
+	_, _ = s.pool.Exec(context.Background(),
+		`insert into bot_usage (bot_id,tokens,calls,updated_at) values ($1,$2,1,now())
+		 on conflict (bot_id) do update set tokens=bot_usage.tokens+$2, calls=bot_usage.calls+1, updated_at=now()`,
+		botID, tokens)
+}
+
 // History returns the most recent turns for (botID, waID), oldest first.
 func (s *PostgresStore) History(botID, waID string) []llm.Message {
 	rows, err := s.pool.Query(context.Background(),

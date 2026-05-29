@@ -147,7 +147,7 @@ func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.
 
 	var lastErr error
 	for attempt := 1; attempt <= 2; attempt++ {
-		raw, err := provider.GenerateJSON(ctx, configMetaPrompt, nil, userMsg)
+		raw, _, err := provider.GenerateJSON(ctx, configMetaPrompt, nil, userMsg)
 		if err != nil {
 			return BotConfig{}, fmt.Errorf("generate config: %w", err)
 		}

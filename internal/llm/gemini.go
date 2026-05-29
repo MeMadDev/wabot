@@ -63,22 +63,25 @@ type geminiResponse struct {
 	Candidates []struct {
 		Content geminiContent `json:"content"`
 	} `json:"candidates"`
+	UsageMetadata struct {
+		TotalTokenCount int `json:"totalTokenCount"`
+	} `json:"usageMetadata"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
 }
 
-// Generate returns free-form text.
-func (g *Gemini) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+// Generate returns free-form text + tokens used.
+func (g *Gemini) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error) {
 	return g.generate(ctx, systemPrompt, history, userMessage, false)
 }
 
 // GenerateJSON constrains the response to JSON via responseMimeType.
-func (g *Gemini) GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, error) {
+func (g *Gemini) GenerateJSON(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error) {
 	return g.generate(ctx, systemPrompt, history, userMessage, true)
 }
 
-func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Message, userMessage string, jsonMode bool) (string, error) {
+func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Message, userMessage string, jsonMode bool) (string, int, error) {
 	contents := make([]geminiContent, 0, len(history)+1)
 	for _, m := range history {
 		contents = append(contents, geminiContent{
@@ -104,40 +107,40 @@ func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Me
 
 	buf, err := json.Marshal(reqBody)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 
 	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", g.model)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-goog-api-key", g.apiKey)
 
 	resp, err := g.http.Do(req)
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
 	defer resp.Body.Close()
 
 	raw, _ := io.ReadAll(resp.Body)
 	var out geminiResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", fmt.Errorf("decode gemini response (status %d): %w", resp.StatusCode, err)
+		return "", 0, fmt.Errorf("decode gemini response (status %d): %w", resp.StatusCode, err)
 	}
 	if out.Error != nil {
-		return "", fmt.Errorf("gemini error: %s", out.Error.Message)
+		return "", 0, fmt.Errorf("gemini error: %s", out.Error.Message)
 	}
 	if len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 {
-		return "", fmt.Errorf("gemini returned no content (status %d)", resp.StatusCode)
+		return "", 0, fmt.Errorf("gemini returned no content (status %d)", resp.StatusCode)
 	}
 
 	var sb []byte
 	for _, p := range out.Candidates[0].Content.Parts {
 		sb = append(sb, p.Text...)
 	}
-	return string(sb), nil
+	return string(sb), out.UsageMetadata.TotalTokenCount, nil
 }
 
 func geminiRole(r Role) string {
