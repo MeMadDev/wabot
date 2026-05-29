@@ -62,9 +62,16 @@ templates → review → create. Edits hot-reload into the running server.
 for all template types incl. AI-judged `description`s). On Postgres, run `go run ./cmd/syncbots`
 to push file edits to the DB.
 
-**Inbox & replies:** when the bot flags an order/enquiry (its hidden `notify` signal), the
-conversation shows a **"needs reply"** badge in the bot's **Conversations** view with the
-summary; staff can reply from the panel (sends via WhatsApp within the 24h window).
+**Products (catalogue source):** a bot's **Products** page (`/bots/{id}/products`) holds the
+catalogue (name, price, image, buy-link, category). The AI sends these as a tappable
+catalogue or product cards with EXACT data (never invents prices). AI generation auto-fills
+products from the scraped site.
+
+**Inbox & replies:** when the bot flags an order/enquiry (its hidden `notify` with `kind`),
+it appears in the bot's **Orders & Enquiries** page (`/bots/{id}/orders`) and as a
+**"needs reply"** badge in **Conversations**; staff reply from the panel (WhatsApp, within
+the 24h window) which marks it handled. The bot modal shows **Overview stats**
+(conversations/orders/enquiries/needs-reply/tokens).
 
 ---
 

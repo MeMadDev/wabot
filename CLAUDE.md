@@ -20,9 +20,11 @@ reply that follows the prompt. There's a **Next.js console** to configure bots.
 | Outbound | strict typed messages: text/image/buttons/list + `template` indirection | validated vs WhatsApp limits before send |
 | Generation | **Generator → Validator → self-correct** loop | LLM returns JSON; code validates; retries on failure |
 | Template selection | **AI-judged**: templates have a `description`, AI emits `{"type":"template","name":...}`, server substitutes EXACT content | no regex/priority needed; prices never hallucinated |
-| Bot generation | **scrape a URL → AI drafts a full BotConfig** (`internal/scrape` + `bot.GenerateBotConfig` meta-prompt) | `POST /api/bots/generate`; wizard "Generate with AI from a link" |
-| Staff inbox | AI emits `{"type":"notify"}` (hidden) → conversation flagged (`conversation_state`); staff reply from the panel | delivery/read ✓✓ status per outbound message |
-| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard (bot detail modal), setup wizard (+AI generate), editor, conversation viewer (flags + reply), Supabase-Auth login |
+| Bot generation | **scrape a URL → AI drafts a full BotConfig + products** (`internal/scrape` + `bot.GenerateBotConfig` meta-prompt, structured "IBP" prompt skeleton, business-type playbook) | `POST /api/bots/generate`; wizard "Generate with AI from a link" |
+| Products | **products table is the catalogue source**; AI emits `{"type":"catalogue"}` / `{"type":"product","name":...}` → server substitutes exact list/cards (no hallucinated prices) | CRUD `/api/bots/{id}/products`; generation auto-fills it |
+| Staff inbox | AI emits `{"type":"notify","kind":"order"|"enquiry"}` (hidden) → `events` table; conversation flagged + Orders/Enquiries list; staff reply from panel | delivery/read ✓✓ status per outbound message |
+| Analytics | per-bot stats: conversations, orders, enquiries, needs-reply, tokens(0 till Phase 3) | `GET /api/bots/{id}/stats` |
+| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard (bot detail modal w/ stats), wizard (+AI generate), editor, pages: /chats (reply), /orders, /products; Supabase-Auth login |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
 | Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`), **web → Vercel** (`wabot-sooty.vercel.app`), DB → Supabase | DEPLOYED. `render.yaml` + `Dockerfile`; `fly.toml` also present (unused) |
@@ -36,10 +38,13 @@ internal/config/        env loading + provider selection
 internal/whatsapp/      Cloud API typed Send, webhook parse, signature verify
 internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; Gemini thinking off, temp 0.4)
 internal/scrape/        fetch a site (+ a few internal pages) → text + image URLs (for AI generation)
-internal/outbound/      typed messages (text/image/buttons/list/template/notify), payloads, Validate(), JSON schema/parse
-internal/bot/           config load, template match, processor (notify→flag, manual reply,
-                        GenerateConfig), generate-validate loop, generate_config.go (URL→BotConfig
-                        meta-prompt), Registry (hot-reload), Store + FileStore + PostgresStore
+internal/outbound/      typed messages (text/image/buttons/list/template/notify/catalogue/product), payloads, Validate(), JSON schema/parse
+internal/bot/           config load, template match, processor (products+templates→expand,
+                        notify→event, manual reply, GenerateConfig), generate-validate loop,
+                        generate_config.go (URL→BotConfig+products), products.go (catalogue/card
+                        builders), Registry (hot-reload), Store/FileStore/PostgresStore
+                        (bots, messages, events, products, bot_usage)
+web pages:              app/bots/[id]/{chats,orders,products}/page.tsx + the editor + setup wizard
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
@@ -89,18 +94,30 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - inbound dedup fixes Meta-retry duplicate replies; status webhook → ✓/✓✓/read ticks
 - management API CRUD + live `Registry.Reload`
 - **Supabase Auth**: login on the console, JWKS-verified on the API
-- **AI bot generation**: paste a URL → scrape → AI drafts name+prompt+templates (verified live)
-- **Staff inbox**: bot `notify` flags orders/enquiries → conversation panel shows them first;
-  staff reply from the panel (sends via WhatsApp, marks handled)
-- Next.js console: dashboard (detail modal), setup wizard (+AI generate), editor, conversation viewer (flags + reply)
+- **AI bot generation**: paste URL → scrape → AI drafts name+structured prompt+templates+products
+  (verified live for shop AND salon/service businesses; always synthesizes a greeting)
+- **Staff inbox** (Phase 1): `events` table (orders/enquiries), `/orders` page, needs-reply count,
+  staff reply from `/chats` (WhatsApp send, marks handled)
+- **Products** (Phase 2): products table is the catalogue source; AI sends catalogue/product cards
+  with exact data; `/products` CRUD page; generation auto-fills products
+- Next.js console: dashboard (modal w/ stat cards), wizard (+AI generate), editor, /chats /orders /products
 
-## Next (candidates)
+## Roadmap (remaining)
 
-- Custom domain: `api.<domain>` → Render, `app.<domain>` → Vercel (then set Meta webhook once).
-- River queue (move inline `go processor.Handle` behind a durable queue).
-- Multi-tenancy (bots scoped to a user/tenant; `tenant_id` column already present).
-- Render free tier sleeps after ~15 min idle → first message cold-starts; consider keep-alive/paid.
-- LLM-as-judge semantic layer (per-bot).
+- **Phase 3 — token usage**: `bot_usage` table exists; need the LLM provider to return
+  usageMetadata (Gemini: `usageMetadata.totalTokenCount`), then increment `bot_usage` per call
+  and surface in stats (the "Tokens" card is wired, shows 0 today).
+- **Phase 4 — tabbed dashboard**: consolidate /chats /orders /products + overview into a single
+  tabbed `/bots/[id]` workspace (currently separate pages + the modal).
+- Later: custom domain (`api.`/`app.`), River queue, multi-tenancy, per-conversation agent-mode.
+
+## Current live bindings (Supabase `bots` table)
+
+- `looks-salon` → **909170012289535** (the test number; user-generated salon bot — ACTIVE)
+- `barber`, `demo`, `indianblocksprint` → placeholder phone IDs (parked). One number = one bot.
+- To demo a different bot on the test number: set its `phone_number_id` to 909170012289535 in
+  the editor (and park looks-salon). `cmd/syncbots` pushes file bots → DB; the running bot reads
+  config from the DB (edit via UI or syncbots + redeploy).
 
 ## Gotchas
 

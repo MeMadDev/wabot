@@ -234,13 +234,21 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
 - **Phase 1 — persistence & deploy (DONE):** Supabase Postgres store (bot config +
   `messages`), inbound dedup, **deployed** (backend → Render, web → Vercel). River queue
   still pending (inline `go processor.Handle` for now).
-- **Phase 1.5 — done since:** Supabase Auth (JWKS/ES256) on `/api/*` + login;
-  AI-judged template selection (server-substituted, exact prices); anti-hallucination
-  (temp 0.4, thinking off + guardrails); delivery/read status (✓✓) + conversation viewer;
-  **bot generation from a URL** (scrape → AI meta-prompt → BotConfig); **staff inbox**
-  (AI `notify` flags orders/enquiries → reply from the panel).
-- **Phase 2 (next):** custom domain; true multi-tenancy (`tenant_id` already on `bots`);
-  River queue; LLM-as-judge semantic layer.
+- **Phase 1.5 — done:** Supabase Auth (JWKS/ES256) + login; AI-judged template selection
+  (server-substituted, exact); anti-hallucination (temp 0.4, thinking off + guardrails);
+  delivery/read status (✓✓) + conversation viewer; **bot generation from a URL** (scrape →
+  structured-prompt meta-prompt + business-type playbook → BotConfig).
+- **Dashboard Phase 1 — done:** `events` table (orders/enquiries from `notify` with `kind`),
+  Overview stats (`/stats`), Orders/Enquiries page, staff reply from the panel.
+- **Dashboard Phase 2 — done:** `products` table is the catalogue source; AI emits
+  `{"type":"catalogue"}` / `{"type":"product"}` → server substitutes exact list/cards;
+  products CRUD page; generation auto-fills products.
+- **Dashboard Phase 3 (next):** token usage — provider returns usageMetadata → `bot_usage`
+  per call → Tokens stat (table + stat card already wired, currently 0).
+- **Dashboard Phase 4 (next):** consolidate /chats /orders /products + overview into a
+  tabbed `/bots/[id]` workspace.
+- **Platform later:** custom domain; multi-tenancy (`tenant_id` on `bots`); River queue;
+  LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,
   human handoff, observability, billing/usage metering.
 - **Phase 4 (if needed):** migrate to AWS (ECS/Fargate + RDS) — containers already

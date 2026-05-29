@@ -16,10 +16,11 @@ Docs: **[DESIGN.md](DESIGN.md)** (system design & roadmap) ·
 - **Auth:** Supabase Auth; the API verifies the JWT (JWKS/ES256) when `SUPABASE_URL` is set
 
 > **Status:** Live in production (Render + Vercel + Supabase) on a WhatsApp test number.
-> Features: **generate a bot from a website URL** (AI scrapes + drafts prompt/templates),
-> AI booking flow, AI-judged templates (exact prices), interactive buttons/lists, inbound
-> dedup, delivery/read status ✓✓, **staff inbox** (orders/enquiries flagged + reply from the
-> panel), conversation viewer, login. Next: custom domain.
+> Features: **generate a bot from a URL** (AI scrapes → prompt + templates + products) for any
+> business type (shop/restaurant/salon/clinic/agency…); **products table** as the catalogue
+> source (AI sends exact catalogue/cards); AI flow with AI-judged templates; interactive
+> buttons/lists; inbound dedup; delivery/read ✓✓; **orders & enquiries inbox** + staff reply;
+> per-bot **stats**; Supabase-Auth login. Next: token usage (Phase 3), tabbed dashboard (Phase 4).
 
 ## Project layout
 
@@ -120,6 +121,10 @@ it hot-reloads the running registry, so changes take effect without a restart.
 | GET | `/api/bots/{id}/conversations` | list contact threads (flagged first) |
 | GET | `/api/bots/{id}/conversations/{waId}` | one thread (with delivery status) |
 | POST | `/api/bots/{id}/conversations/{waId}/reply` | staff reply (sends via WhatsApp) |
+| GET | `/api/bots/{id}/stats` | overview counters (conversations/orders/enquiries/needs-reply/tokens) |
+| GET | `/api/bots/{id}/events` | orders & enquiries list |
+| POST | `/api/bots/{id}/events/{eventId}/handle` | mark an order/enquiry handled |
+| GET/POST/PUT/DELETE | `/api/bots/{id}/products[/{pid}]` | products CRUD (the catalogue source) |
 
 All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABASE_URL` is set.
 
