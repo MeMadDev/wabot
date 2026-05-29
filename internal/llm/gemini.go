@@ -27,7 +27,7 @@ func NewGemini(apiKey, model string) *Gemini {
 	return &Gemini{
 		apiKey: apiKey,
 		model:  model,
-		http:   &http.Client{Timeout: 30 * time.Second},
+		http:   &http.Client{Timeout: 60 * time.Second},
 	}
 }
 
@@ -40,9 +40,14 @@ type geminiContent struct {
 	Parts []geminiPart `json:"parts"`
 }
 
+type geminiThinking struct {
+	ThinkingBudget int `json:"thinkingBudget"`
+}
+
 type geminiGenConfig struct {
-	ResponseMIMEType string   `json:"responseMimeType,omitempty"`
-	Temperature      *float64 `json:"temperature,omitempty"`
+	ResponseMIMEType string          `json:"responseMimeType,omitempty"`
+	Temperature      *float64        `json:"temperature,omitempty"`
+	ThinkingConfig   *geminiThinking `json:"thinkingConfig,omitempty"`
 }
 
 // low temperature keeps replies factual/consistent (anti-hallucination).
@@ -87,7 +92,12 @@ func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Me
 	if systemPrompt != "" {
 		reqBody.SystemInstruction = &geminiContent{Parts: []geminiPart{{Text: systemPrompt}}}
 	}
-	reqBody.GenerationConfig = &geminiGenConfig{Temperature: lowTemp()}
+	// Disable "thinking" — our tasks are structured and benefit from speed/cost
+	// over deliberation, and it avoids slow first-token latency.
+	reqBody.GenerationConfig = &geminiGenConfig{
+		Temperature:    lowTemp(),
+		ThinkingConfig: &geminiThinking{ThinkingBudget: 0},
+	}
 	if jsonMode {
 		reqBody.GenerationConfig.ResponseMIMEType = "application/json"
 	}

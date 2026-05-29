@@ -54,6 +54,15 @@ create unique index if not exists messages_inbound_wamid
 create index if not exists messages_out_wamid
     on messages (wa_message_id) where direction = 'out' and wa_message_id is not null;
 create index if not exists messages_bot_wa_time on messages (bot_id, wa_id, created_at);
+
+create table if not exists conversation_state (
+    bot_id     text        not null,
+    wa_id      text        not null,
+    needs_attention boolean not null default false,
+    note       text        not null default '',
+    updated_at timestamptz not null default now(),
+    primary key (bot_id, wa_id)
+);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
@@ -219,6 +228,24 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status string) {
 		waMessageID, status, statusRank[status])
 }
 
+// Flag marks a conversation as needing staff attention with a note.
+func (s *PostgresStore) Flag(botID, waID, note string) {
+	_, _ = s.pool.Exec(context.Background(),
+		`insert into conversation_state (bot_id,wa_id,needs_attention,note,updated_at)
+		 values ($1,$2,true,$3,now())
+		 on conflict (bot_id,wa_id) do update set needs_attention=true, note=$3, updated_at=now()`,
+		botID, waID, note)
+}
+
+// SetHandled clears the attention flag for a conversation.
+func (s *PostgresStore) SetHandled(botID, waID string) {
+	_, _ = s.pool.Exec(context.Background(),
+		`insert into conversation_state (bot_id,wa_id,needs_attention,updated_at)
+		 values ($1,$2,false,now())
+		 on conflict (bot_id,wa_id) do update set needs_attention=false, updated_at=now()`,
+		botID, waID)
+}
+
 // History returns the most recent turns for (botID, waID), oldest first.
 func (s *PostgresStore) History(botID, waID string) []llm.Message {
 	rows, err := s.pool.Query(context.Background(),
@@ -251,9 +278,13 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 	rows, err := s.pool.Query(context.Background(),
 		`select m.wa_id, count(*) as cnt, max(m.created_at) as last_at,
 		    (select body from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
-		     order by created_at desc, id desc limit 1) as last_body
-		 from messages m where m.bot_id=$1
-		 group by m.wa_id order by last_at desc`, botID)
+		     order by created_at desc, id desc limit 1) as last_body,
+		    coalesce(cs.needs_attention,false), coalesce(cs.note,'')
+		 from messages m
+		 left join conversation_state cs on cs.bot_id=m.bot_id and cs.wa_id=m.wa_id
+		 where m.bot_id=$1
+		 group by m.wa_id, cs.needs_attention, cs.note
+		 order by coalesce(cs.needs_attention,false) desc, last_at desc`, botID)
 	if err != nil {
 		return nil, err
 	}
@@ -262,7 +293,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 	for rows.Next() {
 		var c ConversationSummary
 		var lastAt time.Time
-		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage); err != nil {
+		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.NeedsAttention, &c.Note); err != nil {
 			return nil, err
 		}
 		c.LastAt = lastAt.Format(time.RFC3339)

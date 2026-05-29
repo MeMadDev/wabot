@@ -7,6 +7,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
@@ -35,6 +36,28 @@ func (p *Processor) UpdateStatus(waMessageID, status string) {
 	p.convos.UpdateStatus(waMessageID, status)
 }
 
+// GenerateConfig scrapes a business URL and drafts a bot config (name, prompt,
+// templates) using the LLM. The result is a draft for the user to review/save.
+func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, error) {
+	site, err := scrape.Site(ctx, url)
+	if err != nil {
+		return BotConfig{}, err
+	}
+	return GenerateBotConfig(ctx, p.llm, site)
+}
+
+// ManualReply sends a staff-written text to a customer, records it, and marks
+// the conversation handled. Used by the dashboard conversation panel.
+func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
+	wamid, err := p.sender.Send(ctx, phoneNumberID, to, outbound.Text(text))
+	if err != nil {
+		return err
+	}
+	p.convos.RecordOutbound(botID, to, text, wamid)
+	p.convos.SetHandled(botID, to)
+	return nil
+}
+
 // Handle processes a single inbound text message end to end.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	b := p.registry.Lookup(msg.PhoneNumberID)
@@ -60,8 +83,20 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		return
 	}
 
-	types := make([]string, 0, len(replies))
+	// Separate staff-notify signals (flag the conversation, never sent to the
+	// customer) from messages we actually send.
+	var sendable []outbound.Message
 	for _, m := range replies {
+		if m.Type == outbound.TypeNotify {
+			p.convos.Flag(b.ID, msg.From, m.Note)
+			p.log.Info("conversation flagged for staff", "bot", b.Name, "from", msg.From, "note", m.Note)
+			continue
+		}
+		sendable = append(sendable, m)
+	}
+
+	types := make([]string, 0, len(sendable))
+	for _, m := range sendable {
 		wamid, err := p.sender.Send(ctx, msg.PhoneNumberID, msg.From, m)
 		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).

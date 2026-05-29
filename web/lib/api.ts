@@ -81,6 +81,8 @@ export interface ConversationSummary {
   last_message: string;
   last_at: string;
   count: number;
+  needs_attention?: boolean;
+  note?: string;
 }
 
 export interface StoredMessage {
@@ -106,4 +108,15 @@ export const api = {
     req<ConversationSummary[]>(`/api/bots/${botId}/conversations`),
   conversationMessages: (botId: string, waId: string) =>
     req<StoredMessage[]>(`/api/bots/${botId}/conversations/${waId}`),
+  replyConversation: (botId: string, waId: string, text: string) =>
+    req<void>(`/api/bots/${botId}/conversations/${waId}/reply`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  // Scrape a URL and draft a bot config with AI (not saved).
+  generateBot: (url: string) =>
+    req<BotConfig>("/api/bots/generate", {
+      method: "POST",
+      body: JSON.stringify({ url }),
+    }),
 };

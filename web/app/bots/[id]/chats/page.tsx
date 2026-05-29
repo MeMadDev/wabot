@@ -27,25 +27,49 @@ export default function Conversations() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [reply, setReply] = useState("");
+  const [sending, setSending] = useState(false);
 
-  useEffect(() => {
+  const loadConvos = () =>
     api
       .listConversations(id)
       .then((c) => {
         setConvos(c);
-        if (c.length && !active) setActive(c[0].wa_id);
+        setActive((cur) => cur ?? (c.length ? c[0].wa_id : null));
       })
       .catch((e) => setError(e.message));
+
+  const loadMessages = (waId: string) =>
+    api
+      .conversationMessages(id, waId)
+      .then(setMessages)
+      .catch((e) => setError(e.message));
+
+  useEffect(() => {
+    loadConvos();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   useEffect(() => {
-    if (!active) return;
-    api
-      .conversationMessages(id, active)
-      .then(setMessages)
-      .catch((e) => setError(e.message));
+    if (active) loadMessages(active);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, active]);
+
+  const sendReply = async () => {
+    if (!active || !reply.trim()) return;
+    setSending(true);
+    setError(null);
+    try {
+      await api.replyConversation(id, active, reply.trim());
+      setReply("");
+      await loadMessages(active);
+      await loadConvos(); // clears the "needs reply" flag
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSending(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -78,7 +102,19 @@ export default function Conversations() {
                   active === c.wa_id ? "bg-[#25D366]/10" : "hover:bg-neutral-100"
                 }`}
               >
-                <div className="font-medium">{c.wa_id}</div>
+                <div className="flex items-center justify-between">
+                  <span className="font-medium">{c.wa_id}</span>
+                  {c.needs_attention && (
+                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
+                      ● needs reply
+                    </span>
+                  )}
+                </div>
+                {c.needs_attention && c.note && (
+                  <div className="mt-0.5 truncate text-[11px] text-amber-700">
+                    {c.note}
+                  </div>
+                )}
                 <div className="truncate text-xs text-neutral-500">
                   {c.last_message}
                 </div>
@@ -88,8 +124,8 @@ export default function Conversations() {
           </div>
 
           {/* thread */}
-          <div className="min-h-[60vh] rounded-xl border border-neutral-200 bg-[#efeae2] p-4">
-            <div className="space-y-2">
+          <div className="flex min-h-[60vh] flex-col rounded-xl border border-neutral-200 bg-[#efeae2]">
+            <div className="flex-1 space-y-2 overflow-auto p-4">
               {messages.map((m, i) => (
                 <div
                   key={i}
@@ -111,8 +147,39 @@ export default function Conversations() {
                 </div>
               ))}
             </div>
+
+            {/* staff reply box */}
+            <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
+              <textarea
+                rows={1}
+                value={reply}
+                onChange={(e) => setReply(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    sendReply();
+                  }
+                }}
+                placeholder="Reply as the business…"
+                className="max-h-32 flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none"
+              />
+              <button
+                onClick={sendReply}
+                disabled={sending || !reply.trim()}
+                className="shrink-0 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+              >
+                {sending ? "Sending…" : "Send"}
+              </button>
+            </div>
           </div>
         </div>
+      )}
+
+      {convos && convos.length > 0 && (
+        <p className="text-xs text-neutral-400">
+          Replies send via WhatsApp and are allowed within 24h of the customer&apos;s last
+          message (WhatsApp policy).
+        </p>
       )}
     </div>
   );

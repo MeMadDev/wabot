@@ -20,6 +20,7 @@ const (
 	TypeButtons  Type = "buttons"  // interactive reply buttons (max 3)
 	TypeList     Type = "list"     // interactive list (max 10 rows total)
 	TypeTemplate Type = "template" // indirection: the bot substitutes a stored template by name (expanded before send)
+	TypeNotify   Type = "notify"   // internal: flags the conversation for staff; never sent to WhatsApp
 )
 
 // WhatsApp Cloud API limits (as of Graph API v21). Kept here as the single
@@ -77,6 +78,9 @@ type Message struct {
 
 	// template
 	TemplateName string // TypeTemplate: name of the stored template to substitute
+
+	// notify
+	Note string // TypeNotify: short summary for staff (order placed / needs human)
 }
 
 // Text builds a plain text message.
@@ -164,6 +168,10 @@ func (m Message) Validate() error {
 	case TypeTemplate:
 		if strings.TrimSpace(m.TemplateName) == "" {
 			return fmt.Errorf("template: name is required")
+		}
+	case TypeNotify:
+		if strings.TrimSpace(m.Note) == "" {
+			return fmt.Errorf("notify: note is required")
 		}
 	default:
 		return fmt.Errorf("unknown message type %q", m.Type)

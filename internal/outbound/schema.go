@@ -18,6 +18,7 @@ type wireBatch struct {
 type wireMessage struct {
 	Type         string        `json:"type"`
 	Name         string        `json:"name,omitempty"` // TypeTemplate
+	Note         string        `json:"note,omitempty"` // TypeNotify
 	Body         string        `json:"body,omitempty"`
 	ImageLink    string        `json:"image_link,omitempty"`
 	ImageCaption string        `json:"image_caption,omitempty"`
@@ -92,6 +93,8 @@ func (wm wireMessage) toMessage() (Message, error) {
 		return Message{Type: TypeList, BodyText: wm.BodyText, ListCTA: wm.ListCTA, Sections: secs}, nil
 	case TypeTemplate:
 		return Message{Type: TypeTemplate, TemplateName: wm.Name}, nil
+	case TypeNotify:
+		return Message{Type: TypeNotify, Note: wm.Note}, nil
 	default:
 		return Message{}, fmt.Errorf("unknown type %q (use text|image|buttons|list|template)", wm.Type)
 	}
@@ -129,6 +132,9 @@ Each message object has a "type" and the fields for that type:
 - template:{"type":"template","name":"<template_name>"}
            // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
            // Prefer this for fixed content like prices/menus so wording stays exact.
+- notify:  {"type":"notify","note":"<short summary for staff>"}
+           // NOT shown to the customer. Emit this when an order is placed or the customer
+           // needs a human, so it appears in the staff dashboard (e.g. "New order: 2 sarees to Pune").
 
 Rules:
 - IMPORTANT — be interactive: whenever you present choices, options, a menu, services,

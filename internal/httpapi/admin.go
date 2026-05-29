@@ -1,10 +1,13 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -21,11 +24,58 @@ func (s *Server) adminRoutes(r chi.Router) {
 
 	r.Get("/bots", s.listBots)
 	r.Post("/bots", s.saveBot)
+	r.Post("/bots/generate", s.generateBot)
 	r.Get("/bots/{id}", s.getBot)
 	r.Put("/bots/{id}", s.saveBot)
 	r.Delete("/bots/{id}", s.deleteBot)
 	r.Get("/bots/{id}/conversations", s.listConversations)
 	r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
+	r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+}
+
+// generateBot scrapes a business URL and returns a DRAFT bot config (not saved)
+// for the user to review and edit before creating.
+func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		URL string `json:"url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.URL) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("url is required"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	cfg, err := s.processor.GenerateConfig(ctx, body.URL)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, cfg)
+}
+
+// replyConversation sends a staff-written message to a customer from the panel.
+func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	waID := chi.URLParam(r, "waId")
+	var body struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
+		return
+	}
+	cfg, err := s.store.Get(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := s.processor.ManualReply(ctx, id, cfg.PhoneNumberID, waID, body.Text); err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {

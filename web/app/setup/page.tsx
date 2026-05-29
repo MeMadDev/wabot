@@ -42,6 +42,31 @@ export default function SetupWizard() {
 
   const set = (patch: Partial<BotConfig>) => setDraft({ ...draft, ...patch });
 
+  // AI generation from a URL
+  const [genUrl, setGenUrl] = useState("");
+  const [generating, setGenerating] = useState(false);
+  const generate = async () => {
+    if (!genUrl.trim()) return;
+    setGenerating(true);
+    setError(null);
+    try {
+      const cfg = await api.generateBot(genUrl.trim());
+      setDraft((d) => ({
+        ...d,
+        name: cfg.name || d.name,
+        system_prompt: cfg.system_prompt || d.system_prompt,
+        templates: cfg.templates ?? [],
+      }));
+      setStep(1); // jump to review the generated prompt
+    } catch (e) {
+      setError(
+        `Couldn't generate from that link: ${(e as Error).message}. You can still set it up manually below.`,
+      );
+    } finally {
+      setGenerating(false);
+    }
+  };
+
   const canNext = () => {
     if (step === 0) return draft.name.trim() && draft.phone_number_id.trim();
     if (step === 1) return draft.system_prompt.trim().length > 0;
@@ -90,6 +115,40 @@ export default function SetupWizard() {
       <div className="rounded-xl border border-neutral-200 bg-white p-6">
         {step === 0 && (
           <div className="space-y-4">
+            <div className="rounded-xl border border-[#25D366]/40 bg-[#25D366]/5 p-4">
+              <p className="mb-1 text-sm font-semibold text-[#1ebe5b]">
+                ✨ Generate with AI from a link
+              </p>
+              <p className="mb-3 text-xs text-neutral-600">
+                Paste your website / shop / portfolio URL — we&apos;ll read it and draft
+                the prompt and templates (with real products &amp; prices) for you to review.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  className={inputCls}
+                  value={genUrl}
+                  onChange={(e) => setGenUrl(e.target.value)}
+                  placeholder="https://yourbusiness.com"
+                />
+                <button
+                  type="button"
+                  onClick={generate}
+                  disabled={generating || !genUrl.trim()}
+                  className="shrink-0 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+                >
+                  {generating ? "Reading…" : "Generate"}
+                </button>
+              </div>
+              <p className="mt-2 text-xs text-neutral-400">
+                Takes ~15–30s. Or fill it in manually below.
+              </p>
+            </div>
+
+            <div className="relative text-center text-xs text-neutral-400">
+              <span className="bg-white px-2">or set up manually</span>
+              <div className="absolute inset-x-0 top-1/2 -z-10 border-t border-neutral-200" />
+            </div>
+
             <div>
               <label className={labelCls}>Bot name</label>
               <input

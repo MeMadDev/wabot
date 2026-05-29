@@ -14,6 +14,11 @@ type ConvoLog interface {
 	RecordOutbound(botID, waID, body, waMessageID string)
 	// UpdateStatus records sent|delivered|read|failed for a sent message.
 	UpdateStatus(waMessageID, status string)
+	// Flag marks a conversation as needing staff attention (e.g. an order or an
+	// enquiry the bot escalated), with a short note shown in the dashboard.
+	Flag(botID, waID, note string)
+	// SetHandled clears the attention flag (e.g. after a staff member replies).
+	SetHandled(botID, waID string)
 	// History returns recent turns for (botID, waID), oldest first.
 	History(botID, waID string) []llm.Message
 }
@@ -31,10 +36,12 @@ type StoredMessage struct {
 
 // ConversationSummary is one contact's thread for a bot (dashboard list).
 type ConversationSummary struct {
-	WaID        string `json:"wa_id"`
-	LastMessage string `json:"last_message"`
-	LastAt      string `json:"last_at"`
-	Count       int    `json:"count"`
+	WaID           string `json:"wa_id"`
+	LastMessage    string `json:"last_message"`
+	LastAt         string `json:"last_at"`
+	Count          int    `json:"count"`
+	NeedsAttention bool   `json:"needs_attention"` // flagged order/enquiry awaiting staff
+	Note           string `json:"note,omitempty"`  // summary of why it's flagged
 }
 
 // ConversationReader exposes stored conversations for the dashboard. Only the
