@@ -3,46 +3,14 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type BotConfig } from "@/lib/api";
-import BotModal from "@/components/BotModal";
 
 export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [selected, setSelected] = useState<BotConfig | null>(null);
-
-  const load = () =>
-    api
-      .listBots()
-      .then((bs) => {
-        setBots(bs);
-        // keep the open modal in sync with refreshed data
-        setSelected((cur) => (cur ? bs.find((b) => b.id === cur.id) ?? null : null));
-      })
-      .catch((e) => setError(e.message));
 
   useEffect(() => {
-    load();
+    api.listBots().then(setBots).catch((e) => setError(e.message));
   }, []);
-
-  const onDelete = async (b: BotConfig) => {
-    if (!confirm(`Delete bot "${b.name}"? This cannot be undone.`)) return;
-    try {
-      await api.deleteBot(b.id!);
-      setSelected(null);
-      load();
-    } catch (e) {
-      alert((e as Error).message);
-    }
-  };
-
-  const onToggle = async (b: BotConfig) => {
-    try {
-      await api.updateBot(b.id!, { ...b, disabled: !b.disabled });
-      load();
-    } catch (e) {
-      alert((e as Error).message);
-    }
-  };
 
   const needsSetup = (b: BotConfig) => b.phone_number_id.startsWith("REPLACE_");
 
@@ -52,7 +20,7 @@ export default function Dashboard() {
         <h1 className="text-2xl font-semibold">Your bots</h1>
         <p className="text-sm text-neutral-500">
           Each bot answers one WhatsApp number using its prompt and templates.
-          Click a bot to view details and manage it.
+          Click a bot to open its workspace.
         </p>
       </div>
 
@@ -82,10 +50,10 @@ export default function Dashboard() {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {bots?.map((b) => (
-          <button
+          <Link
             key={b.id}
-            onClick={() => setSelected(b)}
-            className="rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-sm transition hover:border-[#25D366] hover:shadow-md"
+            href={`/bots/${b.id}`}
+            className="block rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-sm transition hover:border-[#25D366] hover:shadow-md"
           >
             <div className="flex items-start justify-between">
               <div>
@@ -117,18 +85,9 @@ export default function Dashboard() {
             <div className="mt-4 text-sm text-neutral-400">
               {b.templates?.length ?? 0} templates
             </div>
-          </button>
+          </Link>
         ))}
       </div>
-
-      {selected && (
-        <BotModal
-          bot={selected}
-          onClose={() => setSelected(null)}
-          onToggle={() => onToggle(selected)}
-          onDelete={() => onDelete(selected)}
-        />
-      )}
     </div>
   );
 }

@@ -29,12 +29,7 @@ export default function Orders() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <Link href="/" className="text-sm text-neutral-500 hover:underline">
-          ← Back to dashboard
-        </Link>
-        <h1 className="text-lg font-semibold">Orders &amp; Enquiries</h1>
-      </div>
+      <h2 className="text-lg font-semibold">Orders &amp; Enquiries</h2>
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">

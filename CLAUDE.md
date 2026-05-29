@@ -3,7 +3,7 @@
 Read this first. It orients you fast so you don't re-derive the project from scratch.
 **If you're a new session continuing the work, read [HANDOFF.md](HANDOFF.md)** for exactly
 what's done and what's next. For design rationale see [DESIGN.md](DESIGN.md); for setup &
-deploy procedures see [RUNBOOK.md](RUNBOOK.md).
+deploy procedures see [RUNBOOK.md](RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](GUIDE.md).
 
 ## What this is
 
@@ -106,9 +106,11 @@ Working end-to-end in production (Render + Vercel + Supabase):
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
 
 - ✅ **Phase 3 — token usage** (done): providers return tokens → `bot_usage` → Tokens stat.
-- **Phase 4 — tabbed dashboard** (next): consolidate /chats /orders /products + overview into a
-  single tabbed `/bots/[id]` workspace (currently separate pages + the modal). Frontend only.
-- **User guide** (next): `GUIDE.md` + in-app `/help` page (step-by-step dashboard usage).
+- ✅ **Phase 4 — tabbed workspace** (done): `web/app/bots/[id]/layout.tsx` renders a bot-name
+  header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved to
+  `settings/page.tsx`; new Overview `page.tsx` (stats + summary + Enable/Delete); dashboard cards
+  link to the workspace; `BotModal` removed.
+- ✅ **User guide** (done): [GUIDE.md](GUIDE.md) + in-app `/help` page (linked from the nav).
 - Later: custom domain (`api.`/`app.`), River queue, multi-tenancy, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)

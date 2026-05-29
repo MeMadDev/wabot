@@ -1,6 +1,45 @@
 // Reusable help panels shown in the setup wizard and bot editor, so users know
 // how to write a good system prompt and how templates work.
 
+// InfoDot is a small "?" marker that reveals a hint on hover/focus — drop it
+// next to any label the user might not understand.
+export function InfoDot({ text }: { text: string }) {
+  return (
+    <span
+      title={text}
+      aria-label={text}
+      tabIndex={0}
+      className="ml-1 inline-grid h-4 w-4 cursor-help place-items-center rounded-full bg-neutral-200 align-middle text-[10px] font-bold text-neutral-600 hover:bg-neutral-300"
+    >
+      ?
+    </span>
+  );
+}
+
+// Callout is a coloured guidance banner. `tone` picks the accent: "info"
+// (green, default), "warn" (amber, needs action).
+export function Callout({
+  title,
+  tone = "info",
+  children,
+}: {
+  title: string;
+  tone?: "info" | "warn";
+  children: React.ReactNode;
+}) {
+  const styles =
+    tone === "warn"
+      ? "border-amber-300 bg-amber-50 text-amber-900"
+      : "border-[#25D366]/30 bg-[#25D366]/5 text-neutral-700";
+  const titleColor = tone === "warn" ? "text-amber-800" : "text-[#1ebe5b]";
+  return (
+    <div className={`rounded-lg border p-4 text-sm ${styles}`}>
+      <p className={`mb-1 font-semibold ${titleColor}`}>{title}</p>
+      {children}
+    </div>
+  );
+}
+
 function Box({
   title,
   children,

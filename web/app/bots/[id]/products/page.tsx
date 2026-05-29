@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { api, type Product } from "@/lib/api";
 
 const inputCls =
@@ -50,10 +49,7 @@ export default function Products() {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <Link href="/" className="text-sm text-neutral-500 hover:underline">
-          ← Back to dashboard
-        </Link>
-        <h1 className="text-lg font-semibold">Products &amp; Services</h1>
+        <h2 className="text-lg font-semibold">Products &amp; Services</h2>
         <button
           onClick={() => setEditing(blank())}
           className="rounded-lg bg-[#25D366] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#1ebe5b]"

@@ -27,6 +27,9 @@ export default function RootLayout({
               <Link href="/" className="text-neutral-600 hover:text-neutral-900">
                 Dashboard
               </Link>
+              <Link href="/help" className="text-neutral-600 hover:text-neutral-900">
+                Help
+              </Link>
               <Link
                 href="/setup"
                 className="rounded-lg bg-[#25D366] px-3 py-1.5 font-medium text-white hover:bg-[#1ebe5b]"

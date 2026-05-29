@@ -23,33 +23,15 @@ done / what's next" so a new session needs no re-explanation.
 - **Dashboard Phase 1** — events (orders/enquiries), `/orders` page, stats, staff reply.
 - **Dashboard Phase 2** — products table + `/products` CRUD + runtime catalogue/cards + gen auto-fill.
 - **Dashboard Phase 3** — token usage: providers return tokens → `bot_usage` → "Tokens" stat.
+- **Dashboard Phase 4** — tabbed bot workspace at `/bots/[id]`: `layout.tsx` (client) renders a
+  bot-name header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved
+  to `settings/page.tsx`; new Overview `page.tsx` (stat cards + summary + Enable/Delete); per-page
+  back-headers trimmed; dashboard cards link to the workspace; `BotModal` removed (superseded).
+- **User guide** — `GUIDE.md` (repo) + in-app `/help` page, linked from the console nav.
 
 ## 🔜 REMAINING (do next, in order)
 
-### Phase 4 — tabbed bot workspace (frontend only)
-Goal: fold the separate pages into one tabbed workspace at `/bots/[id]`.
-Currently: `/bots/[id]` = editor; plus separate `/bots/[id]/chats`, `/orders`, `/products`;
-the dashboard opens `components/BotModal.tsx` (stats + links).
-Plan:
-1. Add `web/app/bots/[id]/layout.tsx` (client): a header (bot name + back) and a **tab bar**
-   — Overview | Conversations | Orders | Products | Settings — linking to `/bots/[id]`,
-   `/chats`, `/orders`, `/products`, `/settings`; highlight active via `usePathname()`.
-   Get the id via `useParams()`. Renders `{children}`.
-2. Move the current editor: `web/app/bots/[id]/page.tsx` → `web/app/bots/[id]/settings/page.tsx`.
-3. New `web/app/bots/[id]/page.tsx` = **Overview** tab: the stat cards (reuse logic from
-   `BotModal`'s `api.botStats`) + a short summary + Disable/Delete actions.
-4. Trim the now-redundant per-page "← Back to dashboard" headers in chats/orders/products
-   (the layout tab bar replaces them).
-5. Point the dashboard card click → `/bots/[id]` (Overview). Decide: keep `BotModal` as a
-   quick peek OR remove it (the workspace supersedes it). Modal "Edit" → `/bots/[id]/settings`.
-All data/APIs already exist; this is pure UI restructure. Build with `cd web && npm run build`.
-
-### User guide (requested)
-1. `GUIDE.md` (repo) — step-by-step: sign in → create a bot (Generate from a link OR manual)
-   → connect WhatsApp number (Meta steps) → manage Products → edit Prompt/Templates →
-   Conversations + reply → Orders/Enquiries inbox → Overview stats.
-2. In-app `web/app/help/page.tsx` + a "Help" link in `web/app/layout.tsx` nav, rendering the
-   same steps.
+_(Phase 4 and the user guide are done — see below. Next up is the backlog.)_
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)
 - Bot config lives in **Postgres**; editing `bots/<id>/` files needs `go run ./cmd/syncbots`

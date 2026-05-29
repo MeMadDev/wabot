@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import Link from "next/link";
 import { api, type ConversationSummary, type StoredMessage } from "@/lib/api";
 
 // StatusTick renders WhatsApp-style delivery ticks for outbound messages.
@@ -73,13 +72,6 @@ export default function Conversations() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <Link href={`/bots/${id}`} className="text-sm text-neutral-500 hover:underline">
-          ← Back to bot
-        </Link>
-        <h1 className="text-lg font-semibold">Conversations</h1>
-      </div>
-
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
           {error}

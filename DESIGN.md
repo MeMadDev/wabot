@@ -243,10 +243,11 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
 - **Dashboard Phase 2 — done:** `products` table is the catalogue source; AI emits
   `{"type":"catalogue"}` / `{"type":"product"}` → server substitutes exact list/cards;
   products CRUD page; generation auto-fills products.
-- **Dashboard Phase 3 (next):** token usage — provider returns usageMetadata → `bot_usage`
-  per call → Tokens stat (table + stat card already wired, currently 0).
-- **Dashboard Phase 4 (next):** consolidate /chats /orders /products + overview into a
-  tabbed `/bots/[id]` workspace.
+- **Dashboard Phase 3 (done):** token usage — provider returns usageMetadata → `bot_usage`
+  per call → Tokens stat.
+- **Dashboard Phase 4 (done):** /chats /orders /products + overview consolidated into a
+  tabbed `/bots/[id]` workspace (client `layout.tsx` tab bar; editor → `settings/`; new
+  Overview page; `BotModal` removed). End-user walkthrough in [GUIDE.md](GUIDE.md) + `/help`.
 - **Platform later:** custom domain; multi-tenancy (`tenant_id` on `bots`); River queue;
   LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,

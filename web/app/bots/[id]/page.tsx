@@ -1,152 +1,318 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, type BotConfig } from "@/lib/api";
-import TemplateEditor from "@/components/TemplateEditor";
-import { PromptTips, TemplateTips } from "@/components/Guidance";
+import { api, type BotConfig, type BotStats, type Product } from "@/lib/api";
+import { InfoDot, Callout } from "@/components/Guidance";
 
-const inputCls =
-  "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
-const labelCls = "block text-sm font-medium text-neutral-700 mb-1";
-
-export default function EditBot() {
+export default function Overview() {
   const { id } = useParams<{ id: string }>();
-
+  const router = useRouter();
   const [bot, setBot] = useState<BotConfig | null>(null);
+  const [stats, setStats] = useState<BotStats | null>(null);
+  const [products, setProducts] = useState<Product[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+
+  const load = () =>
+    api.getBot(id).then(setBot).catch((e) => setError(e.message));
 
   useEffect(() => {
-    api.getBot(id).then(setBot).catch((e) => setError(e.message));
+    load();
+    api.botStats(id).then(setStats).catch(() => {});
+    api.listProducts(id).then(setProducts).catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
-  const save = async () => {
+  const onToggle = async () => {
     if (!bot) return;
-    setSaving(true);
-    setError(null);
-    setSaved(false);
     try {
-      await api.updateBot(id, bot);
-      setSaved(true);
+      await api.updateBot(id, { ...bot, disabled: !bot.disabled });
+      load();
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
+      alert((e as Error).message);
     }
   };
 
-  if (error && !bot)
-    return <p className="text-sm text-red-600">{error}</p>;
+  const onDelete = async () => {
+    if (!bot || !confirm(`Delete bot "${bot.name}"? This cannot be undone.`)) return;
+    try {
+      await api.deleteBot(id);
+      router.push("/");
+    } catch (e) {
+      alert((e as Error).message);
+    }
+  };
+
+  if (error && !bot) return <p className="text-sm text-red-600">{error}</p>;
   if (!bot) return <p className="text-sm text-neutral-500">Loading…</p>;
 
-  const set = (patch: Partial<BotConfig>) => {
-    setBot({ ...bot, ...patch });
-    setSaved(false);
-  };
+  const needsSetup = bot.phone_number_id.startsWith("REPLACE_");
+  const productCount = products?.length ?? 0;
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <Link href="/" className="text-sm text-neutral-500 hover:underline">
-          ← Back to dashboard
-        </Link>
-        <div className="flex items-center gap-3">
-          <Link
-            href={`/bots/${id}/chats`}
-            className="text-sm text-neutral-600 hover:text-neutral-900"
+      {/* status + actions */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2">
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs ${
+              bot.disabled
+                ? "bg-neutral-200 text-neutral-600"
+                : "bg-[#25D366]/15 text-[#1ebe5b]"
+            }`}
           >
-            Conversations
-          </Link>
-          {saved && <span className="text-sm text-[#25D366]">Saved ✓</span>}
+            {bot.disabled ? "Disabled" : "Active"}
+          </span>
+          {needsSetup && (
+            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
+              needs number
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 text-sm">
           <button
-            onClick={save}
-            disabled={saving}
-            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+            onClick={onToggle}
+            className="rounded-lg border border-neutral-300 px-3 py-1.5 hover:bg-neutral-100"
           >
-            {saving ? "Saving…" : "Save changes"}
+            {bot.disabled ? "Enable" : "Disable"}
+          </button>
+          <Link
+            href={`/bots/${id}/settings`}
+            className="rounded-lg bg-[#25D366] px-3 py-1.5 font-medium text-white hover:bg-[#1ebe5b]"
+          >
+            Edit settings
+          </Link>
+          <button
+            onClick={onDelete}
+            className="rounded-lg border border-red-200 px-3 py-1.5 text-red-600 hover:bg-red-50"
+          >
+            Delete
           </button>
         </div>
       </div>
 
-      <h1 className="text-2xl font-semibold">{bot.name}</h1>
-
-      {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          {error}
-        </div>
+      {/* guidance: adapt to the bot's state so the user always knows the next step */}
+      {needsSetup ? (
+        <Callout title="① Connect your WhatsApp number to go live" tone="warn">
+          <p className="mb-2">
+            This bot isn&apos;t linked to a WhatsApp number yet, so it can&apos;t receive
+            messages. Add your <b>phone number ID</b> from Meta on the Settings tab.
+          </p>
+          <div className="flex gap-3">
+            <Link href={`/bots/${id}/settings`} className="font-medium underline">
+              Open Settings →
+            </Link>
+            <Link href="/help" className="font-medium underline">
+              How to connect (Help) →
+            </Link>
+          </div>
+        </Callout>
+      ) : bot.disabled ? (
+        <Callout title="This bot is disabled" tone="warn">
+          <p>
+            It ignores all incoming messages while disabled. Click <b>Enable</b> above when
+            you&apos;re ready for it to reply.
+          </p>
+        </Callout>
+      ) : productCount === 0 ? (
+        <Callout title="Add your products & services">
+          <p className="mb-2">
+            Your bot is live 🎉 Add the items it should quote so it shows real prices and
+            photos (and never makes them up).
+          </p>
+          <Link href={`/bots/${id}/products`} className="font-medium text-[#1ebe5b] underline">
+            Add products →
+          </Link>
+        </Callout>
+      ) : (
+        <Callout title="Your bot is live and ready 🎉">
+          <p>
+            It&apos;s answering messages on WhatsApp. Use the tabs above (or the cards
+            below) to read chats, handle orders, and fine-tune its replies.
+          </p>
+        </Callout>
       )}
 
-      <section className="rounded-xl border border-neutral-200 bg-white p-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls}>Bot name</label>
-            <input
-              className={inputCls}
-              value={bot.name}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>WhatsApp phone number ID</label>
-            <input
-              className={inputCls}
-              value={bot.phone_number_id}
-              onChange={(e) => set({ phone_number_id: e.target.value })}
-            />
-            <p className="mt-1 text-xs text-neutral-500">
-              Must be unique across bots — the shared webhook routes each
-              incoming message to the bot with the matching number ID.
-            </p>
-          </div>
+      {/* stat cards */}
+      <div>
+        <div className="mb-2 flex items-center text-sm font-medium text-neutral-600">
+          At a glance
+          <InfoDot text="Live activity for this bot. Click a card to jump to that section." />
         </div>
-
-        <label className="mt-4 flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            className="h-4 w-4 accent-[#25D366]"
-            checked={!bot.disabled}
-            onChange={(e) => set({ disabled: !e.target.checked })}
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+          <Stat label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} hint="People who have messaged this bot." />
+          <Stat label="Orders" value={stats?.orders} href={`/bots/${id}/orders`} hint="Orders the bot captured." />
+          <Stat label="Enquiries" value={stats?.enquiries} href={`/bots/${id}/orders`} hint="Questions the bot flagged for you." />
+          <Stat
+            label="Needs reply"
+            value={stats?.needs_reply}
+            accent={!!stats?.needs_reply}
+            href={`/bots/${id}/chats`}
+            hint="Chats waiting for a human reply."
           />
-          <span className={bot.disabled ? "text-neutral-500" : "text-neutral-800"}>
-            {bot.disabled
-              ? "Disabled — this bot ignores incoming messages"
-              : "Active — this bot replies to incoming messages"}
-          </span>
-        </label>
-      </section>
-
-      <section className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">
-        <label className={labelCls}>Behaviour prompt</label>
-        <PromptTips />
-        <textarea
-          className={`${inputCls} font-mono`}
-          rows={14}
-          value={bot.system_prompt}
-          onChange={(e) => set({ system_prompt: e.target.value })}
-        />
-      </section>
-
-      <section className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">
-        <h2 className="text-lg font-semibold">Templates</h2>
-        <TemplateTips />
-        <TemplateEditor
-          templates={bot.templates ?? []}
-          onChange={(templates) => set({ templates })}
-        />
-      </section>
-
-      <div className="flex justify-end">
-        <button
-          onClick={save}
-          disabled={saving}
-          className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </button>
+          <Stat label="Tokens" value={stats?.tokens} hint="AI usage so far (the bot's running cost)." />
+        </div>
       </div>
+
+      {/* quick-action launcher cards — the friendly way to "manage things here" */}
+      <div>
+        <div className="mb-2 text-sm font-medium text-neutral-600">Manage</div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <ActionCard
+            href={`/bots/${id}/chats`}
+            title="Conversations"
+            desc="Read chats and reply to customers as the business."
+            badge={stats?.needs_reply ? `${stats.needs_reply} need reply` : undefined}
+          />
+          <ActionCard
+            href={`/bots/${id}/orders`}
+            title="Orders & enquiries"
+            desc="Everything the bot captured — mark items handled."
+            badge={stats?.orders || stats?.enquiries ? `${(stats?.orders ?? 0) + (stats?.enquiries ?? 0)} total` : undefined}
+          />
+          <ActionCard
+            href={`/bots/${id}/products`}
+            title="Products & services"
+            desc="The catalogue the bot quotes — exact prices & photos."
+            badge={productCount ? `${productCount} items` : "add some"}
+          />
+          <ActionCard
+            href={`/bots/${id}/settings`}
+            title="Settings"
+            desc="Bot name, WhatsApp number, behaviour prompt & templates."
+          />
+        </div>
+      </div>
+
+      {/* summary */}
+      <section className="rounded-xl border border-neutral-200 bg-white p-5 text-sm">
+        <Detail
+          label="WhatsApp number ID"
+          value={bot.phone_number_id}
+          mono
+          hint="The Meta phone number ID this bot answers. One number = one bot."
+        />
+        {bot.model ? <Detail label="Model" value={bot.model} /> : null}
+        <div className="mt-4">
+          <div className="mb-1 flex items-center text-xs font-medium text-neutral-500">
+            Templates ({bot.templates?.length ?? 0})
+            <InfoDot text="Canned replies the bot can send verbatim. Edit them on the Settings tab." />
+          </div>
+          {bot.templates && bot.templates.length > 0 ? (
+            <div className="flex flex-wrap gap-2">
+              {bot.templates.map((t) => (
+                <span
+                  key={t.name}
+                  className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600"
+                >
+                  {t.name} · {t.type || "text"}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-neutral-400">
+              No templates — the AI handles every message.{" "}
+              <Link href={`/bots/${id}/settings`} className="text-[#25D366] underline">
+                Add some
+              </Link>
+              .
+            </p>
+          )}
+        </div>
+        <div className="mt-4">
+          <div className="mb-1 flex items-center text-xs font-medium text-neutral-500">
+            Behaviour prompt
+            <InfoDot text="The AI's standing instructions for any message no template handles. Edit on Settings." />
+          </div>
+          <pre className="max-h-72 overflow-auto whitespace-pre-wrap rounded-lg bg-neutral-50 p-3 text-xs text-neutral-700">
+            {bot.system_prompt || "—"}
+          </pre>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function Stat({
+  label,
+  value,
+  accent,
+  href,
+  hint,
+}: {
+  label: string;
+  value?: number;
+  accent?: boolean;
+  href?: string;
+  hint?: string;
+}) {
+  const card = (
+    <div
+      title={hint}
+      className={`rounded-lg border p-3 text-center transition ${
+        accent ? "border-amber-300 bg-amber-50" : "border-neutral-200 bg-neutral-50"
+      } ${href ? "hover:border-[#25D366]" : ""}`}
+    >
+      <div className={`text-xl font-semibold ${accent ? "text-amber-700" : "text-neutral-800"}`}>
+        {value ?? "—"}
+      </div>
+      <div className="text-[11px] text-neutral-500">{label}</div>
+    </div>
+  );
+  return href ? <Link href={href}>{card}</Link> : card;
+}
+
+function ActionCard({
+  href,
+  title,
+  desc,
+  badge,
+}: {
+  href: string;
+  title: string;
+  desc: string;
+  badge?: string;
+}) {
+  return (
+    <Link
+      href={href}
+      className="group flex items-start justify-between gap-3 rounded-xl border border-neutral-200 bg-white p-4 transition hover:border-[#25D366] hover:shadow-sm"
+    >
+      <div>
+        <div className="font-medium text-neutral-900">{title}</div>
+        <p className="mt-0.5 text-sm text-neutral-500">{desc}</p>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {badge && (
+          <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-600">
+            {badge}
+          </span>
+        )}
+        <span className="text-neutral-300 transition group-hover:text-[#25D366]">→</span>
+      </div>
+    </Link>
+  );
+}
+
+function Detail({
+  label,
+  value,
+  mono,
+  hint,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+  hint?: string;
+}) {
+  return (
+    <div className="mt-2 first:mt-0">
+      <div className="mb-1 flex items-center text-xs font-medium text-neutral-500">
+        {label}
+        {hint && <InfoDot text={hint} />}
+      </div>
+      <div className={mono ? "font-mono text-neutral-800" : "text-neutral-800"}>{value}</div>
     </div>
   );
 }
