@@ -158,6 +158,27 @@ loop** (a.k.a. guardrails / reflection):
 Implemented in `internal/bot/generate.go`; see `generate_test.go` for the
 bad-output → auto-correct → valid path.
 
+### 5d. Bot generation from a URL
+
+Onboarding is slow if every business writes a prompt + templates by hand. Instead:
+`internal/scrape` fetches the URL (+ a few same-host pages like shop/about/contact) and
+extracts readable text + image URLs; `bot.GenerateBotConfig` feeds that to the LLM with a
+**meta-prompt** that encodes our schema and conventions (prices only in templates,
+AI-judged `description`s, interactive types, WhatsApp limits, anti-hallucination prompt).
+The result is a draft `BotConfig` (validated; bad templates dropped) returned by
+`POST /api/bots/generate` for the user to review and save. Generation runs with Gemini
+"thinking" off + a longer client timeout (it's a larger one-shot than a chat reply).
+
+### 5e. Staff inbox & human reply
+
+The bot can emit a `{"type":"notify","note":"…"}` message — never sent to the customer.
+The processor routes it to `ConvoLog.Flag`, which sets a row in `conversation_state`
+(`needs_attention` + note). The dashboard conversation list orders flagged chats first and
+shows the note (e.g. an order summary). Staff reply via
+`POST /api/bots/{id}/conversations/{waId}/reply`, which sends a WhatsApp text (valid inside
+the 24h customer-service window), records it, and clears the flag. This is the human-handoff
+seam; a future per-conversation "agent mode" can pause the bot while a human handles it.
+
 ---
 
 ## 6. Data model (Postgres — Phase 1)
@@ -215,7 +236,9 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   still pending (inline `go processor.Handle` for now).
 - **Phase 1.5 — done since:** Supabase Auth (JWKS/ES256) on `/api/*` + login;
   AI-judged template selection (server-substituted, exact prices); anti-hallucination
-  (temp 0.4 + guardrails); delivery/read status (✓✓) + conversation viewer.
+  (temp 0.4, thinking off + guardrails); delivery/read status (✓✓) + conversation viewer;
+  **bot generation from a URL** (scrape → AI meta-prompt → BotConfig); **staff inbox**
+  (AI `notify` flags orders/enquiries → reply from the panel).
 - **Phase 2 (next):** custom domain; true multi-tenancy (`tenant_id` already on `bots`);
   River queue; LLM-as-judge semantic layer.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,

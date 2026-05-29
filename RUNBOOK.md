@@ -50,13 +50,21 @@ Open http://localhost:3000 → **Dashboard**; **+ New bot** runs the setup wizar
 
 ## 2. Configure a bot (UI or files)
 
-**Via UI:** Dashboard → **+ New bot** → wizard: name + phone number ID → prompt →
+**Generate with AI (fastest):** wizard step 1 → **"✨ Generate with AI from a link"** →
+paste the business URL → it scrapes the site and drafts the name, prompt, and templates
+(real products/prices/images) for you to review and save. (~15–30s.)
+
+**Via UI manually:** Dashboard → **+ New bot** → wizard: name + phone number ID → prompt →
 templates → review → create. Edits hot-reload into the running server.
 
-**Via files:** create `bots/<id>/` with:
-- `bot.yaml` — `name`, `phone_number_id`, optional `model`
-- `prompt.txt` — the behaviour prompt
-- `templates.yaml` — canned replies (see `bots/barber/templates.yaml` for all types)
+**Via files:** create `bots/<id>/` with `bot.yaml` (`name`, `phone_number_id`, optional
+`model`), `prompt.txt`, `templates.yaml` (see `bots/barber/` or `bots/indianblocksprint/`
+for all template types incl. AI-judged `description`s). On Postgres, run `go run ./cmd/syncbots`
+to push file edits to the DB.
+
+**Inbox & replies:** when the bot flags an order/enquiry (its hidden `notify` signal), the
+conversation shows a **"needs reply"** badge in the bot's **Conversations** view with the
+summary; staff can reply from the panel (sends via WhatsApp within the 24h window).
 
 ---
 

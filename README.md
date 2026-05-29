@@ -16,8 +16,10 @@ Docs: **[DESIGN.md](DESIGN.md)** (system design & roadmap) ·
 - **Auth:** Supabase Auth; the API verifies the JWT (JWKS/ES256) when `SUPABASE_URL` is set
 
 > **Status:** Live in production (Render + Vercel + Supabase) on a WhatsApp test number.
-> Features: AI booking flow, AI-judged templates (exact prices), interactive buttons/lists,
-> inbound dedup, delivery/read status ✓✓, conversation viewer, login. Next: custom domain.
+> Features: **generate a bot from a website URL** (AI scrapes + drafts prompt/templates),
+> AI booking flow, AI-judged templates (exact prices), interactive buttons/lists, inbound
+> dedup, delivery/read status ✓✓, **staff inbox** (orders/enquiries flagged + reply from the
+> panel), conversation viewer, login. Next: custom domain.
 
 ## Project layout
 
@@ -111,11 +113,13 @@ it hot-reloads the running registry, so changes take effect without a restart.
 |---|---|---|
 | GET | `/api/bots` | list bots |
 | POST | `/api/bots` | create a bot |
+| POST | `/api/bots/generate` | scrape a URL + AI-draft a bot config (not saved) |
 | GET | `/api/bots/{id}` | get one bot |
 | PUT | `/api/bots/{id}` | update a bot |
 | DELETE | `/api/bots/{id}` | delete a bot |
-| GET | `/api/bots/{id}/conversations` | list contact threads |
+| GET | `/api/bots/{id}/conversations` | list contact threads (flagged first) |
 | GET | `/api/bots/{id}/conversations/{waId}` | one thread (with delivery status) |
+| POST | `/api/bots/{id}/conversations/{waId}/reply` | staff reply (sends via WhatsApp) |
 
 All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABASE_URL` is set.
 
@@ -152,6 +156,23 @@ Templates carry a `description` ("when to use this"). The AI picks one by name
 (`{"type":"template","name":...}`) and the **server substitutes the exact stored content** —
 so fixed text like prices never drifts, and you don't write regex/priority rules. See
 `bot.templateCatalog` / `bot.expandTemplates`.
+
+## Generate a bot from a link
+
+In the setup wizard, paste a website/shop/portfolio URL → the backend scrapes it
+([internal/scrape](internal/scrape/)) and an AI meta-prompt
+([bot.GenerateBotConfig](internal/bot/generate_config.go)) drafts a full config — name,
+an anti-hallucination prompt, and templates with the real products/prices/images — which
+pre-fills the wizard for review. Endpoint: `POST /api/bots/generate {url}`.
+
+## Staff inbox (orders & enquiries)
+
+When the bot completes an order or needs a human, it emits a hidden
+`{"type":"notify","note":"…"}` message (never sent to the customer). The processor flags
+that conversation in `conversation_state`; the dashboard conversation viewer lists flagged
+chats first with a **"needs reply"** badge + the summary, and staff can **reply from the
+panel** (sent via WhatsApp within the 24h window, which marks it handled). Outbound
+messages also show delivery/read **✓✓** status.
 
 ## What's next
 

@@ -20,7 +20,9 @@ reply that follows the prompt. There's a **Next.js console** to configure bots.
 | Outbound | strict typed messages: text/image/buttons/list + `template` indirection | validated vs WhatsApp limits before send |
 | Generation | **Generator → Validator → self-correct** loop | LLM returns JSON; code validates; retries on failure |
 | Template selection | **AI-judged**: templates have a `description`, AI emits `{"type":"template","name":...}`, server substitutes EXACT content | no regex/priority needed; prices never hallucinated |
-| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard, setup wizard, editor, **conversation viewer**, Supabase-Auth login |
+| Bot generation | **scrape a URL → AI drafts a full BotConfig** (`internal/scrape` + `bot.GenerateBotConfig` meta-prompt) | `POST /api/bots/generate`; wizard "Generate with AI from a link" |
+| Staff inbox | AI emits `{"type":"notify"}` (hidden) → conversation flagged (`conversation_state`); staff reply from the panel | delivery/read ✓✓ status per outbound message |
+| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard (bot detail modal), setup wizard (+AI generate), editor, conversation viewer (flags + reply), Supabase-Auth login |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
 | Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`), **web → Vercel** (`wabot-sooty.vercel.app`), DB → Supabase | DEPLOYED. `render.yaml` + `Dockerfile`; `fly.toml` also present (unused) |
@@ -32,11 +34,12 @@ reply that follows the prompt. There's a **Next.js console** to configure bots.
 cmd/server/main.go      entrypoint: config, registry, provider, HTTP server
 internal/config/        env loading + provider selection
 internal/whatsapp/      Cloud API typed Send, webhook parse, signature verify
-internal/llm/           Provider interface + Gemini + OpenAI (both have JSON mode)
-internal/outbound/      typed messages, per-type payloads, Validate(), JSON schema/parse
-internal/bot/           config load, template match, processor, generate-validate loop,
-                        Registry (thread-safe, hot-reload, built from a Store),
-                        Store interface + FileStore + PostgresStore (postgres.go)
+internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; Gemini thinking off, temp 0.4)
+internal/scrape/        fetch a site (+ a few internal pages) → text + image URLs (for AI generation)
+internal/outbound/      typed messages (text/image/buttons/list/template/notify), payloads, Validate(), JSON schema/parse
+internal/bot/           config load, template match, processor (notify→flag, manual reply,
+                        GenerateConfig), generate-validate loop, generate_config.go (URL→BotConfig
+                        meta-prompt), Registry (hot-reload), Store + FileStore + PostgresStore
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
@@ -86,7 +89,10 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - inbound dedup fixes Meta-retry duplicate replies; status webhook → ✓/✓✓/read ticks
 - management API CRUD + live `Registry.Reload`
 - **Supabase Auth**: login on the console, JWKS-verified on the API
-- Next.js console: dashboard, setup wizard, editor (prompt/template guidance), conversation viewer
+- **AI bot generation**: paste a URL → scrape → AI drafts name+prompt+templates (verified live)
+- **Staff inbox**: bot `notify` flags orders/enquiries → conversation panel shows them first;
+  staff reply from the panel (sends via WhatsApp, marks handled)
+- Next.js console: dashboard (detail modal), setup wizard (+AI generate), editor, conversation viewer (flags + reply)
 
 ## Next (candidates)
 
