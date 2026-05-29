@@ -83,26 +83,36 @@ These steps are manual in the Meta dashboard (need your login).
 
 ---
 
-## 4. Deploy
+## 4. Deploy (current production setup)
 
-### 4.1 Backend → Fly.io
-```bash
-fly launch --no-deploy        # edit app name in fly.toml first
-fly secrets set WHATSAPP_VERIFY_TOKEN=... WHATSAPP_GRAPH_TOKEN=... \
-                WHATSAPP_APP_SECRET=... GEMINI_API_KEY=...
-fly deploy
-```
-Point `api.<domain>` at the Fly app; webhook URL becomes `https://api.<domain>/webhook`.
-Note: file-backed bots are baked into the image (Phase 0). Until the DB migration,
-config changes via the UI on a deployed instance are ephemeral — do the DB migration
-(§5.1) before relying on the UI in production.
+Backend is on **Render**, console on **Vercel**, data in **Supabase**. Both Render and
+Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
+
+### 4.1 Backend → Render
+- Render → **New → Blueprint** → pick the repo (reads `render.yaml`, Docker web service).
+- Set these env vars (Environment tab; the `sync:false` ones):
+  `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_TOKEN`, `WHATSAPP_APP_SECRET`, `GEMINI_API_KEY`,
+  `DATABASE_URL` (Supabase session-pooler, **no quotes**, alphanumeric password),
+  `SUPABASE_URL` (`https://<ref>.supabase.co` — enables API auth).
+- Push → Render rebuilds and runs the schema migration on start. Current URL:
+  `https://wabot-2v0w.onrender.com`. Webhook = `<url>/webhook`.
+- **Deploying prompt/template edits:** the running bot reads config from Postgres, so
+  editing `bots/<id>/` files isn't enough — run `DATABASE_URL=… go run ./cmd/syncbots`
+  to push file configs into the DB, then redeploy (it reloads config at startup).
+- Note: free tier sleeps after ~15 min idle (first request cold-starts; Meta retries are
+  deduped). A keep-alive ping or paid instance removes this.
 
 ### 4.2 Web console → Vercel
-```bash
-cd web && vercel            # set NEXT_PUBLIC_API_BASE=https://api.<domain> in project env
-```
-Point `dashboard.<domain>` at Vercel. Set `ADMIN_CORS_ORIGIN=https://dashboard.<domain>`
-on the backend.
+- Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.
+- Env vars (Production): `NEXT_PUBLIC_API_BASE=https://wabot-2v0w.onrender.com`,
+  `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+- ⚠️ `NEXT_PUBLIC_*` bake in at **build** — after changing one, **redeploy**.
+- Create a login user: Supabase → **Authentication → Users → Add user** (Auto Confirm).
+
+### 4.3 Custom domain (next)
+`api.<domain>` → Render (custom domain + DNS), `app.<domain>` → Vercel. Then set the Meta
+webhook to `https://api.<domain>/webhook` once (stable). Optionally tighten CORS via
+`ADMIN_CORS_ORIGIN=https://app.<domain>` on Render.
 
 ---
 

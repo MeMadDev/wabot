@@ -16,14 +16,15 @@ reply that follows the prompt. There's a **Next.js console** to configure bots.
 | Area | Choice | Notes |
 |---|---|---|
 | Backend | Go (`chi`) | webhook receiver + processor + management API |
-| LLM | **Gemini** (`gemini-2.5-flash`, free tier) default; OpenAI swappable | behind `llm.Provider`; `LLM_PROVIDER` env |
-| Outbound | strict typed messages: text/image/buttons/list | validated vs WhatsApp limits before send |
+| LLM | **Gemini** (`gemini-2.5-flash`, free tier) default; OpenAI swappable | behind `llm.Provider`; `LLM_PROVIDER` env; temperature 0.4 (anti-hallucination) |
+| Outbound | strict typed messages: text/image/buttons/list + `template` indirection | validated vs WhatsApp limits before send |
 | Generation | **Generator → Validator → self-correct** loop | LLM returns JSON; code validates; retries on failure |
-| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard + setup wizard |
-| Storage | pluggable `bot.Store` interface: **Postgres** (`PostgresStore`, Supabase) when `DATABASE_URL` set, else **file** (`FileStore`, `bots/<id>/`) | `Registry` builds from the store; same interface, no handler changes |
-| DB (Phase 1) | Supabase Postgres via `pgx` | store wired; `migrations/0001_init.sql`; on empty DB the server seeds from file bots |
-| Hosting | Fly.io (API) + Vercel (web) | `fly.toml` present; not deployed yet (still laptop + ngrok) |
-| WhatsApp | official Meta Cloud API, test number for dev | works end-to-end (text + interactive button/list) |
+| Template selection | **AI-judged**: templates have a `description`, AI emits `{"type":"template","name":...}`, server substitutes EXACT content | no regex/priority needed; prices never hallucinated |
+| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard, setup wizard, editor, **conversation viewer**, Supabase-Auth login |
+| Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
+| Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
+| Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`), **web → Vercel** (`wabot-sooty.vercel.app`), DB → Supabase | DEPLOYED. `render.yaml` + `Dockerfile`; `fly.toml` also present (unused) |
+| WhatsApp | official Meta Cloud API, test number (`+1 555-168-9777`, id `909170012289535`) | end-to-end live: text, interactive taps, AI flow, delivery/read status |
 
 ## Repo map
 
@@ -36,11 +37,12 @@ internal/outbound/      typed messages, per-type payloads, Validate(), JSON sche
 internal/bot/           config load, template match, processor, generate-validate loop,
                         Registry (thread-safe, hot-reload, built from a Store),
                         Store interface + FileStore + PostgresStore (postgres.go)
-internal/httpapi/       webhook routes + /api management routes (admin.go) + CORS
-internal/store/         in-memory conversation history (→ Postgres later)
-migrations/             0001_init.sql (bots table; mirrored in postgres.go schemaSQL)
-bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml
-web/                    Next.js console (dashboard, /setup wizard, /bots/[id] editor)
+internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
+internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
+migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
+cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
+bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
+web/                    Next.js console: dashboard, /setup, /bots/[id], /bots/[id]/chats, /login
 ```
 
 ## How to run / verify
@@ -73,35 +75,40 @@ re-paste in Meta). App must be in **Live** mode in Meta or real messages aren't 
   webhook picks up changes without a restart (verified).
 - Templates with non-text types are validated at boot AND on save.
 
-## Status
+## Status — DEPLOYED & live
 
-Phase 0 ✅ complete and verified **live**:
-- webhook verify/receive + signature + async processing
-- Gemini two-layer loop (verified against real API)
-- typed outbound + validation; template matching
-- WhatsApp end-to-end on the test number: inbound text **and** interactive button/list
-  taps → reply (real send works). App is in Live mode; number `909170012289535`.
-- enable/disable per bot (disabled bots ignore messages — verified)
-- management API CRUD + live reload (verified)
-- Next.js console: dashboard, setup wizard, editor, with prompt/template guidance
+Working end-to-end in production (Render + Vercel + Supabase):
+- webhook (verify + signature + async); WhatsApp text, interactive taps, AI booking flow
+- Gemini two-layer generate→validate→self-correct loop (temp 0.4)
+- AI-judged template selection with server-side substitution (exact prices)
+- typed outbound + validation; per-bot enable/disable
+- Postgres store: bot config + `messages` (chat history, inbound **dedup**, delivery/read **status**)
+- inbound dedup fixes Meta-retry duplicate replies; status webhook → ✓/✓✓/read ticks
+- management API CRUD + live `Registry.Reload`
+- **Supabase Auth**: login on the console, JWKS-verified on the API
+- Next.js console: dashboard, setup wizard, editor (prompt/template guidance), conversation viewer
 
-Phase 1 🚧 in progress:
-- `bot.Store` interface; `PostgresStore` (pgx) + `FileStore`; Registry builds from store
-- `migrations/0001_init.sql`; server migrates + seeds on empty DB
-- ⚠️ **blocked**: Supabase DB password was rejected (`28P01`) — waiting on a corrected
-  `DATABASE_URL` in `.env` to verify live. Server falls back / runs in file mode meanwhile.
+## Next (candidates)
 
-## Next
-
-- Finish Supabase cutover (fix password → connect → verify CRUD + reload on DB).
-- **Deploy to Fly.io** — the real fix for 24/7 availability (laptop+ngrok is flaky; ngrok
-  died once and dropped messages). Stable URL set once in Meta.
-- Later: River queue; auth + multi-tenancy; conversation viewer; LLM-as-judge layer.
+- Custom domain: `api.<domain>` → Render, `app.<domain>` → Vercel (then set Meta webhook once).
+- River queue (move inline `go processor.Handle` behind a durable queue).
+- Multi-tenancy (bots scoped to a user/tenant; `tenant_id` column already present).
+- Render free tier sleeps after ~15 min idle → first message cold-starts; consider keep-alive/paid.
+- LLM-as-judge semantic layer (per-bot).
 
 ## Gotchas
 
 - `web/` is Next.js **16** — `params` is a Promise; client components use `useParams()`.
-  See `web/AGENTS.md`.
+  See `web/AGENTS.md`. `NEXT_PUBLIC_*` vars bake in at **build** → must redeploy after changing.
 - Don't commit secrets. Real keys go in `.env` (gitignored), never `.env.example`.
-- Two sample bots ship with placeholder `phone_number_id`s (`REPLACE_...`); replace
-  before connecting WhatsApp.
+- **Bot config lives in Postgres now** (deployed). Editing `bots/<id>/` files does NOT update
+  the running bot — run `DATABASE_URL=… go run ./cmd/syncbots` to push file edits to the DB,
+  then redeploy Render (it reloads config from the DB at startup).
+- DB password must be **alphanumeric** or URL-encoded in `DATABASE_URL` (a raw `&` breaks both
+  the shell and the URI → `28P01`).
+- Meta app must be in **Live** mode or real inbound messages aren't delivered (only the
+  dashboard "Test" button).
+- Supabase uses **asymmetric (ES256) JWTs** — backend verifies via JWKS (`SUPABASE_URL`), not
+  the legacy HS256 shared secret.
+- Render free tier **sleeps after ~15 min idle** → first request cold-starts (~30-60s); Meta
+  retries (now deduped), so no duplicate replies.

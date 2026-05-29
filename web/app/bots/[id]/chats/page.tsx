@@ -5,6 +5,22 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type ConversationSummary, type StoredMessage } from "@/lib/api";
 
+// StatusTick renders WhatsApp-style delivery ticks for outbound messages.
+function StatusTick({ status }: { status?: string }) {
+  switch (status) {
+    case "read":
+      return <span className="text-sky-500" title="Read">✓✓</span>;
+    case "delivered":
+      return <span title="Delivered">✓✓</span>;
+    case "failed":
+      return <span className="text-red-500" title="Failed">⚠</span>;
+    case "sent":
+      return <span title="Sent">✓</span>;
+    default:
+      return null;
+  }
+}
+
 export default function Conversations() {
   const { id } = useParams<{ id: string }>();
   const [convos, setConvos] = useState<ConversationSummary[] | null>(null);
@@ -87,8 +103,9 @@ export default function Conversations() {
                     }`}
                   >
                     {m.body}
-                    <div className="mt-1 text-right text-[10px] text-neutral-400">
-                      {new Date(m.created_at).toLocaleString()}
+                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-neutral-400">
+                      <span>{new Date(m.created_at).toLocaleString()}</span>
+                      {m.direction === "out" && <StatusTick status={m.status} />}
                     </div>
                   </div>
                 </div>

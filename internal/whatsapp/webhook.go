@@ -22,9 +22,24 @@ type InboundPayload struct {
 					} `json:"profile"`
 				} `json:"contacts"`
 				Messages []InboundMessage `json:"messages"`
+				Statuses []InboundStatus  `json:"statuses"`
 			} `json:"value"`
 		} `json:"changes"`
 	} `json:"entry"`
+}
+
+// InboundStatus is a delivery/read status update for a message we sent.
+type InboundStatus struct {
+	ID          string `json:"id"`     // wamid of the message we sent
+	Status      string `json:"status"` // sent | delivered | read | failed
+	Timestamp   string `json:"timestamp"`
+	RecipientID string `json:"recipient_id"`
+}
+
+// ParsedStatus is a flattened status update.
+type ParsedStatus struct {
+	MessageID string
+	Status    string
 }
 
 // InboundMessage is a single received message.
@@ -80,6 +95,27 @@ type ParsedMessage struct {
 	// typed text). Such taps are mid-conversation actions and are routed to the
 	// LLM rather than re-matching keyword templates (which would loop).
 	Interactive bool
+}
+
+// ParseStatuses decodes the webhook body and returns delivery/read status
+// updates for messages we previously sent.
+func ParseStatuses(body []byte) ([]ParsedStatus, error) {
+	var p InboundPayload
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, err
+	}
+	var out []ParsedStatus
+	for _, entry := range p.Entry {
+		for _, ch := range entry.Changes {
+			for _, s := range ch.Value.Statuses {
+				if s.ID == "" || s.Status == "" {
+					continue
+				}
+				out = append(out, ParsedStatus{MessageID: s.ID, Status: s.Status})
+			}
+		}
+	}
+	return out, nil
 }
 
 // ParseInbound decodes the webhook body and returns the flattened text messages

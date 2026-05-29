@@ -54,12 +54,16 @@ func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID string)
 	return true
 }
 
-// RecordOutbound stores a message we sent.
-func (s *ConversationStore) RecordOutbound(botID, waID, body string) {
+// RecordOutbound stores a message we sent. The wamid/status are ignored in
+// memory (file mode has no conversation viewer); Postgres tracks them.
+func (s *ConversationStore) RecordOutbound(botID, waID, body, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.appendLocked(botID, waID, llm.RoleAssistant, body)
 }
+
+// UpdateStatus is a no-op in memory.
+func (s *ConversationStore) UpdateStatus(_, _ string) {}
 
 // History returns a copy of the stored turns for (botID, waID).
 func (s *ConversationStore) History(botID, waID string) []llm.Message {

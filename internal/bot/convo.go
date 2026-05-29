@@ -9,8 +9,11 @@ type ConvoLog interface {
 	// RecordInbound stores a user message. It returns false if waMessageID was
 	// already seen (a Meta retry) so the caller can skip re-processing.
 	RecordInbound(botID, waID, body, waMessageID string) (isNew bool)
-	// RecordOutbound stores a message we sent back.
-	RecordOutbound(botID, waID, body string)
+	// RecordOutbound stores a message we sent, tagged with its WhatsApp id so
+	// later delivery/read status updates can be matched to it.
+	RecordOutbound(botID, waID, body, waMessageID string)
+	// UpdateStatus records sent|delivered|read|failed for a sent message.
+	UpdateStatus(waMessageID, status string)
 	// History returns recent turns for (botID, waID), oldest first.
 	History(botID, waID string) []llm.Message
 }
@@ -22,6 +25,7 @@ const historyLimit = 20
 type StoredMessage struct {
 	Direction string `json:"direction"` // "in" | "out"
 	Body      string `json:"body"`
+	Status    string `json:"status,omitempty"` // outbound: sent|delivered|read|failed
 	CreatedAt string `json:"created_at"`
 }
 

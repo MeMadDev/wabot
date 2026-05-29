@@ -5,8 +5,9 @@ bot with (a) a **behavior prompt** and (b) a set of **canned reply templates**, 
 bot answers inbound messages — using a matching template when one fits, otherwise an
 LLM reply that follows the prompt.
 
-> Status: **Phase 0 complete** — full loop on a WhatsApp Cloud API *test number*, plus a
-> management API and Next.js console for configuring bots (file-backed; DB is Phase 1).
+> Status: **Live in production** — backend on Render, console on Vercel, data in Supabase
+> Postgres. WhatsApp test number works end-to-end (AI booking flow, AI-judged templates,
+> interactive buttons/lists, dedup, delivery/read status, login, conversation viewer).
 > See [CLAUDE.md](CLAUDE.md) for orientation and [RUNBOOK.md](RUNBOOK.md) for procedures.
 
 ---
@@ -17,7 +18,8 @@ LLM reply that follows the prompt.
 |---|---|
 | Backend | **Go** (`chi` router, stdlib HTTP clients) |
 | LLM | **Gemini** (free tier, default `gemini-2.5-flash`) behind a `llm.Provider` interface; OpenAI is a drop-in alternative |
-| Backend hosting | **Fly.io** (always-on webhook + workers, custom domain) |
+| Backend hosting | **Render** (deployed; `render.yaml` + Docker). Fly config also kept. Free tier sleeps when idle |
+| Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` set |
 | DB | **Supabase** Postgres (also gives auth + storage later) |
 | Frontend | **Next.js** console in `web/` (dashboard + setup wizard); deploys on Vercel |
 | Storage (now) | **file-backed** (`bot.FileStore` over `bots/<id>/`) behind a store surface; swaps to Supabase in Phase 1 |
@@ -206,17 +208,18 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
 
 ## 8. Phased roadmap
 
-- **Phase 0 — prove the loop (DONE):** test number, file-based bot config, webhook →
-  processor → template/LLM → reply, in-memory history, **plus** the management API and
-  Next.js console (dashboard + setup wizard + editor) over file-backed storage with
-  hot-reload. Bot/template CRUD from the UI works today.
-- **Phase 1:** Supabase Postgres + River queue/worker; replace `FileStore` with a
-  Postgres store (same surface) and move inline processing behind the queue. Execution
-  steps in [RUNBOOK.md](RUNBOOK.md) §5.1–5.2.
-- **Phase 2:** Auth + true multi-tenancy; conversation viewer in the console; semantic
-  LLM-as-judge layer (per-bot).
-- **Phase 3 — go live:** business verification, Meta Message Templates + opt-in, human
-  handoff, observability (logs/metrics/traces), billing/usage metering.
+- **Phase 0 — prove the loop (DONE):** webhook → processor → template/LLM → reply, typed
+  outbound + validation, management API + Next.js console.
+- **Phase 1 — persistence & deploy (DONE):** Supabase Postgres store (bot config +
+  `messages`), inbound dedup, **deployed** (backend → Render, web → Vercel). River queue
+  still pending (inline `go processor.Handle` for now).
+- **Phase 1.5 — done since:** Supabase Auth (JWKS/ES256) on `/api/*` + login;
+  AI-judged template selection (server-substituted, exact prices); anti-hallucination
+  (temp 0.4 + guardrails); delivery/read status (✓✓) + conversation viewer.
+- **Phase 2 (next):** custom domain; true multi-tenancy (`tenant_id` already on `bots`);
+  River queue; LLM-as-judge semantic layer.
+- **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,
+  human handoff, observability, billing/usage metering.
 - **Phase 4 (if needed):** migrate to AWS (ECS/Fargate + RDS) — containers already
   portable.
 

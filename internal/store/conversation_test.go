@@ -24,7 +24,7 @@ func TestRecordInboundDedup(t *testing.T) {
 func TestHistoryIsolatedPerBotAndContact(t *testing.T) {
 	s := NewConversationStore(20)
 	s.RecordInbound("botA", "wa1", "hello A", "m1")
-	s.RecordOutbound("botA", "wa1", "reply A")
+	s.RecordOutbound("botA", "wa1", "reply A", "")
 	s.RecordInbound("botB", "wa1", "hello B", "m2")
 
 	if got := len(s.History("botA", "wa1")); got != 2 {

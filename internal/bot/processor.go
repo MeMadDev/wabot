@@ -30,6 +30,11 @@ func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client,
 	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, log: log}
 }
 
+// UpdateStatus records a delivery/read status update from a Meta status webhook.
+func (p *Processor) UpdateStatus(waMessageID, status string) {
+	p.convos.UpdateStatus(waMessageID, status)
+}
+
 // Handle processes a single inbound text message end to end.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	b := p.registry.Lookup(msg.PhoneNumberID)
@@ -55,19 +60,18 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		return
 	}
 
+	types := make([]string, 0, len(replies))
 	for _, m := range replies {
-		if err := p.sender.Send(ctx, msg.PhoneNumberID, msg.From, m); err != nil {
+		wamid, err := p.sender.Send(ctx, msg.PhoneNumberID, msg.From, m)
+		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).
 			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)
 			continue
 		}
-	}
-	if t := transcript(replies); t != "" {
-		p.convos.RecordOutbound(b.ID, msg.From, t)
-	}
-	types := make([]string, len(replies))
-	for i, m := range replies {
-		types[i] = string(m.Type)
+		// Store each sent message individually with its wamid so delivery/read
+		// status webhooks can be matched back to it.
+		p.convos.RecordOutbound(b.ID, msg.From, transcript([]outbound.Message{m}), wamid)
+		types = append(types, string(m.Type))
 	}
 	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types)
 }

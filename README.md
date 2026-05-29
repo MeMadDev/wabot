@@ -9,14 +9,15 @@ Docs: **[DESIGN.md](DESIGN.md)** (system design & roadmap) ·
 **[RUNBOOK.md](RUNBOOK.md)** (setup & migration steps) ·
 **[CLAUDE.md](CLAUDE.md)** (fast orientation for agents).
 
-- **Backend:** Go (`chi`) — webhook + processor + management API
-- **LLM:** **Gemini** (free tier, default) — OpenAI available, both behind a swappable `llm.Provider` interface
-- **Frontend:** Next.js console in [web/](web/) (dashboard + setup wizard + editor)
-- **Storage:** pluggable `bot.Store` — **Supabase Postgres** when `DATABASE_URL` is set (via `pgx`), else file-backed (`bots/<id>/`)
-- **Hosting:** Fly.io (API) + Vercel (web)
+- **Backend:** Go (`chi`) — webhook + processor + management API → **deployed on Render**
+- **LLM:** **Gemini** (free tier, default) — OpenAI available, behind a swappable `llm.Provider`
+- **Frontend:** Next.js console in [web/](web/) — dashboard, setup wizard, editor, conversation viewer, **Supabase-Auth login** → **deployed on Vercel**
+- **Storage:** **Supabase Postgres** (`DATABASE_URL`) — bot config + `messages` (history, dedup, delivery status); file-backed fallback
+- **Auth:** Supabase Auth; the API verifies the JWT (JWKS/ES256) when `SUPABASE_URL` is set
 
-> **Status:** Phase 0 done and working live on a WhatsApp test number (text + interactive
-> button/list replies). Phase 1 in progress — Postgres store wired; deploy to Fly next.
+> **Status:** Live in production (Render + Vercel + Supabase) on a WhatsApp test number.
+> Features: AI booking flow, AI-judged templates (exact prices), interactive buttons/lists,
+> inbound dedup, delivery/read status ✓✓, conversation viewer, login. Next: custom domain.
 
 ## Project layout
 
@@ -113,6 +114,10 @@ it hot-reloads the running registry, so changes take effect without a restart.
 | GET | `/api/bots/{id}` | get one bot |
 | PUT | `/api/bots/{id}` | update a bot |
 | DELETE | `/api/bots/{id}` | delete a bot |
+| GET | `/api/bots/{id}/conversations` | list contact threads |
+| GET | `/api/bots/{id}/conversations/{waId}` | one thread (with delivery status) |
+
+All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABASE_URL` is set.
 
 ## Connect the WhatsApp test number
 
@@ -141,8 +146,15 @@ as the Meta webhook URL.
 > webhook request; if cold-start latency ever risks Meta's webhook timeout, set
 > `min_machines_running = 1`.
 
-## What's next (Phase 1)
+## AI-judged template selection
 
-Supabase Postgres + the River job queue (replacing file-backed storage and inline
-processing), then auth + multi-tenancy. Migration steps are scripted for execution in
-[RUNBOOK.md](RUNBOOK.md) §5; rationale in [DESIGN.md](DESIGN.md).
+Templates carry a `description` ("when to use this"). The AI picks one by name
+(`{"type":"template","name":...}`) and the **server substitutes the exact stored content** —
+so fixed text like prices never drifts, and you don't write regex/priority rules. See
+`bot.templateCatalog` / `bot.expandTemplates`.
+
+## What's next
+
+Custom domain (`api.` → Render, `app.` → Vercel), then a durable job queue (River) and
+multi-tenancy. Deploy + migration steps are in [RUNBOOK.md](RUNBOOK.md); rationale in
+[DESIGN.md](DESIGN.md).

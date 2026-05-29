@@ -39,7 +39,8 @@ func TestPostgresDedupLive(t *testing.T) {
 		t.Error("duplicate wamid must be skipped (the bug fix)")
 	}
 
-	s.RecordOutbound(botID, "itest-wa", "hi there")
+	outWamid := fmt.Sprintf("itest-out-%d", time.Now().UnixNano())
+	s.RecordOutbound(botID, "itest-wa", "hi there", outWamid)
 	if got := len(s.History(botID, "itest-wa")); got != 2 {
 		t.Errorf("history = %d, want 2 (1 in + 1 out, dup not stored)", got)
 	}
@@ -50,5 +51,22 @@ func TestPostgresDedupLive(t *testing.T) {
 	}
 	if len(convos) != 1 || convos[0].Count != 2 {
 		t.Errorf("conversations = %+v, want 1 thread with count 2", convos)
+	}
+
+	// status: sent -> read; a stale "delivered" afterwards must not downgrade it.
+	s.UpdateStatus(outWamid, "read")
+	s.UpdateStatus(outWamid, "delivered")
+	msgs, err := s.ConversationMessages(botID, "itest-wa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var outStatus string
+	for _, m := range msgs {
+		if m.Direction == "out" {
+			outStatus = m.Status
+		}
+	}
+	if outStatus != "read" {
+		t.Errorf("outbound status = %q, want read (no downgrade)", outStatus)
 	}
 }

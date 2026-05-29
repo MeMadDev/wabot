@@ -86,6 +86,7 @@ export interface ConversationSummary {
 export interface StoredMessage {
   direction: "in" | "out";
   body: string;
+  status?: string; // outbound: sent | delivered | read | failed
   created_at: string;
 }
 

@@ -32,42 +32,54 @@ func NewClient(token string) *Client {
 }
 
 // Send validates a typed outbound message, builds the correct Cloud API payload
-// for its type, and posts it. The message is validated before any network call,
-// so a malformed payload fails fast and is never sent.
-func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outbound.Message) error {
+// for its type, and posts it. It returns the WhatsApp message id (wamid) of the
+// sent message, used to correlate later delivery/read status webhooks. The
+// message is validated before any network call, so a malformed payload fails
+// fast and is never sent.
+func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outbound.Message) (string, error) {
 	payload, err := msg.BuildPayload(to)
 	if err != nil {
-		return fmt.Errorf("build %s payload: %w", msg.Type, err)
+		return "", fmt.Errorf("build %s payload: %w", msg.Type, err)
 	}
 
 	buf, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	url := fmt.Sprintf("https://graph.facebook.com/%s/%s/messages", graphAPIVersion, phoneNumberID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+c.token)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 
+	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		b, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("send %s failed (status %d): %s", msg.Type, resp.StatusCode, string(b))
+		return "", fmt.Errorf("send %s failed (status %d): %s", msg.Type, resp.StatusCode, string(body))
 	}
-	return nil
+
+	var out struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(body, &out)
+	if len(out.Messages) > 0 {
+		return out.Messages[0].ID, nil
+	}
+	return "", nil
 }
 
 // SendText is a convenience wrapper for a plain text reply.
-func (c *Client) SendText(ctx context.Context, phoneNumberID, to, body string) error {
+func (c *Client) SendText(ctx context.Context, phoneNumberID, to, body string) (string, error) {
 	return c.Send(ctx, phoneNumberID, to, outbound.Text(body))
 }
 

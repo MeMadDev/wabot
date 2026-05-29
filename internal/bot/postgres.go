@@ -46,9 +46,13 @@ create table if not exists messages (
     wa_message_id text,                            -- WhatsApp id (inbound dedup)
     created_at    timestamptz not null default now()
 );
+alter table messages add column if not exists status text;  -- outbound: sent|delivered|read|failed
 -- inbound dedup: a retried delivery has the same wa_message_id
 create unique index if not exists messages_inbound_wamid
     on messages (wa_message_id) where direction = 'in' and wa_message_id is not null;
+-- outbound status lookups by wamid
+create index if not exists messages_out_wamid
+    on messages (wa_message_id) where direction = 'out' and wa_message_id is not null;
 create index if not exists messages_bot_wa_time on messages (bot_id, wa_id, created_at);
 `
 
@@ -188,11 +192,31 @@ func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID string) boo
 	return true
 }
 
-// RecordOutbound stores a message we sent.
-func (s *PostgresStore) RecordOutbound(botID, waID, body string) {
+// RecordOutbound stores a message we sent, tagged with its wamid + initial
+// status so delivery/read updates can be matched to it.
+func (s *PostgresStore) RecordOutbound(botID, waID, body, waMessageID string) {
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into messages (bot_id,wa_id,direction,body) values ($1,$2,'out',$3)`,
-		botID, waID, body)
+		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status)
+		 values ($1,$2,'out',$3,nullif($4,''),'sent')`,
+		botID, waID, body, waMessageID)
+}
+
+// statusRank orders statuses so we never downgrade (e.g. a late "delivered"
+// after "read" is ignored).
+var statusRank = map[string]int{"sent": 1, "delivered": 2, "read": 3, "failed": 3}
+
+// UpdateStatus advances the status of a sent message (matched by wamid),
+// never moving backwards.
+func (s *PostgresStore) UpdateStatus(waMessageID, status string) {
+	if waMessageID == "" || status == "" {
+		return
+	}
+	_, _ = s.pool.Exec(context.Background(),
+		`update messages set status=$2
+		 where wa_message_id=$1 and direction='out'
+		   and coalesce($3,0) >= coalesce((select case status
+		        when 'sent' then 1 when 'delivered' then 2 when 'read' then 3 when 'failed' then 3 else 0 end), 0)`,
+		waMessageID, status, statusRank[status])
 }
 
 // History returns the most recent turns for (botID, waID), oldest first.
@@ -250,7 +274,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 // ConversationMessages returns the full thread for one contact (oldest first).
 func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessage, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select direction, body, created_at from messages
+		`select direction, body, coalesce(status,''), created_at from messages
 		 where bot_id=$1 and wa_id=$2 order by created_at asc, id asc limit 500`,
 		botID, waID)
 	if err != nil {
@@ -261,7 +285,7 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 	for rows.Next() {
 		var m StoredMessage
 		var at time.Time
-		if err := rows.Scan(&m.Direction, &m.Body, &at); err != nil {
+		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &at); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = at.Format(time.RFC3339)
