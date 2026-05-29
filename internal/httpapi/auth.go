@@ -10,12 +10,13 @@ import (
 
 var errUnauthorized = errors.New("unauthorized")
 
-// requireAuth verifies a Supabase Auth JWT (HS256, signed with the project's JWT
-// secret) on the management API. Supabase issues these to logged-in users; the
-// frontend sends them as `Authorization: Bearer <token>`.
+// requireAuth verifies a Supabase Auth JWT on the management API. Supabase now
+// signs tokens with an asymmetric key (ES256), so we verify against the
+// project's JWKS via s.keyFunc. The frontend sends the token as
+// `Authorization: Bearer <token>`.
 //
-// If no JWT secret is configured the API is left open and a warning is logged at
-// startup — intended only for local dev. Set SUPABASE_JWT_SECRET in production.
+// If no keyFunc is configured the API is left open and a warning is logged at
+// startup — intended only for local dev. Set SUPABASE_URL in production.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// CORS preflight carries no Authorization header.
@@ -23,7 +24,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if s.jwtSecret == "" {
+		if s.keyFunc == nil {
 			next.ServeHTTP(w, r) // unauthenticated mode (dev)
 			return
 		}
@@ -34,13 +35,8 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		tok, err := jwt.Parse(raw, func(t *jwt.Token) (any, error) {
-			if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
-				return nil, jwt.ErrTokenSignatureInvalid
-			}
-			return []byte(s.jwtSecret), nil
-		},
-			jwt.WithValidMethods([]string{"HS256"}),
+		tok, err := jwt.Parse(raw, s.keyFunc,
+			jwt.WithValidMethods([]string{"ES256", "RS256"}),
 			jwt.WithAudience("authenticated"),
 			jwt.WithExpirationRequired(),
 		)

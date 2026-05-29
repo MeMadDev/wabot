@@ -10,6 +10,9 @@ import (
 	"os"
 	"time"
 
+	"github.com/MicahParks/keyfunc/v3"
+	"github.com/golang-jwt/jwt/v5"
+
 	"github.com/logyai/wabot/internal/bot"
 	"github.com/logyai/wabot/internal/config"
 	"github.com/logyai/wabot/internal/httpapi"
@@ -56,10 +59,20 @@ func main() {
 	convos := store.NewConversationStore(20)
 	processor := bot.NewProcessor(reg, provider, sender, convos, log)
 
-	if cfg.SupabaseJWTSecret == "" {
-		log.Warn("management API is UNAUTHENTICATED — set SUPABASE_JWT_SECRET to require login")
+	var keyFunc jwt.Keyfunc
+	if cfg.SupabaseURL == "" {
+		log.Warn("management API is UNAUTHENTICATED — set SUPABASE_URL to require login")
+	} else {
+		jwksURL := cfg.SupabaseURL + "/auth/v1/.well-known/jwks.json"
+		kf, err := keyfunc.NewDefault([]string{jwksURL})
+		if err != nil {
+			log.Error("load supabase jwks", "url", jwksURL, "error", err)
+			os.Exit(1)
+		}
+		keyFunc = kf.Keyfunc
+		log.Info("management API authenticated via supabase jwks", "url", jwksURL)
 	}
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, cfg.SupabaseJWTSecret, log)
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, keyFunc, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

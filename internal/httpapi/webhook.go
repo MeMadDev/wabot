@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/logyai/wabot/internal/bot"
 	"github.com/logyai/wabot/internal/whatsapp"
@@ -23,13 +24,14 @@ type Server struct {
 	processor   *bot.Processor
 	store       bot.Store
 	registry    *bot.Registry
-	allowOrigin string // CORS origin for the management UI ("" => "*")
-	jwtSecret   string // Supabase JWT secret; empty => API unauthenticated (dev)
+	allowOrigin string       // CORS origin for the management UI ("" => "*")
+	keyFunc     jwt.Keyfunc  // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
 }
 
-// NewServer builds the HTTP server dependencies.
-func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin, jwtSecret string, log *slog.Logger) *Server {
+// NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
+// JWTs (from the project's JWKS); pass nil to leave the API open (dev only).
+func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin string, keyFunc jwt.Keyfunc, log *slog.Logger) *Server {
 	return &Server{
 		verifyToken: verifyToken,
 		appSecret:   appSecret,
@@ -37,7 +39,7 @@ func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bo
 		store:       store,
 		registry:    registry,
 		allowOrigin: allowOrigin,
-		jwtSecret:   jwtSecret,
+		keyFunc:     keyFunc,
 		log:         log,
 	}
 }
