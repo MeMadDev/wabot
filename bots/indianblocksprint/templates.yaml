@@ -1,0 +1,132 @@
+# Indian Blocks Print — saree boutique templates.
+# Each "description" tells the AI when to use it; the server sends the exact content
+# (prices/photos never drift). Image URLs are Shopify CDN .webp that serve image/jpeg
+# (WhatsApp-compatible).
+templates:
+  - name: greeting
+    trigger: keyword
+    pattern: "hello"
+    description: "Welcome the customer when they greet (hi/hello/namaste) or start the chat."
+    type: buttons
+    body: "Namaste! 🌸 Welcome to Indian Blocks Print — authentic Jaipur hand block print mulmul cotton sarees. How can I help you today?"
+    buttons:
+      - id: "act_shop"
+        title: "Shop sarees"
+      - id: "act_offers"
+        title: "Today's offers"
+      - id: "act_track"
+        title: "Track my order"
+    priority: 10
+
+  - name: bestsellers
+    trigger: keyword
+    pattern: "sarees"
+    description: "Show the saree catalogue with prices when the customer wants to browse, asks what you sell, or asks about prices."
+    type: list
+    body: "🪡 Our bestselling hand block print mulmul cotton sarees — tap one to see it:"
+    cta: "Browse sarees"
+    sections:
+      - title: "Bestsellers"
+        rows:
+          - id: "gulaabo"
+            title: "Gulaabo — Pink"
+            description: "₹1,999 · pink pure mulmul cotton"
+          - id: "black-siyah-lakeer"
+            title: "Black Siyah Lakeer"
+            description: "₹1,799 · black striped mulmul"
+          - id: "turmeric-tango"
+            title: "Turmeric Tango"
+            description: "₹1,699 · sunny mustard yellow"
+          - id: "marwar-majesty"
+            title: "Marwar Majesty"
+            description: "₹1,699 · mustard & blue"
+          - id: "crimson-charm"
+            title: "Crimson Charm"
+            description: "₹1,649 · rich maroon"
+      - title: "More styles"
+        rows:
+          - id: "desert-diva"
+            title: "Desert Diva — Black"
+            description: "₹1,599 · classic black"
+          - id: "rajasthani-charm"
+            title: "Rajasthani Charm"
+            description: "₹1,599 · indigo blue"
+          - id: "peach-petal-beige"
+            title: "Peach & Petal Beige"
+            description: "₹1,599 · soft beige"
+          - id: "mint-melody"
+            title: "Mint Melody — Green"
+            description: "₹1,499 · fresh mint green"
+          - id: "ruby-radiance"
+            title: "Ruby Radiance — Red"
+            description: "₹1,399 · bright red"
+    priority: 8
+
+  - name: offers
+    trigger: keyword
+    pattern: "offers"
+    description: "Share current discounts when the customer asks about offers, deals, or discounts."
+    type: text
+    response: "🎉 Today's offers:\n• Buy 1 — ₹150 OFF\n• Buy 2 — ₹350 OFF\n• Buy 3 — ₹700 OFF\n\nPlus FREE shipping & COD across India. Want me to show you our bestsellers?"
+    priority: 7
+
+  - name: shipping
+    trigger: keyword
+    pattern: "shipping"
+    description: "Explain shipping, delivery time, payment, and returns when asked about any of these."
+    type: text
+    response: "🚚 Free shipping across India (COD & prepaid). Orders ship in 1–2 days and arrive in 3–7 days with tracking.\n↩️ 7-day hassle-free returns/exchanges — saree must be unused with tags. 💛"
+    priority: 5
+
+  - name: track
+    trigger: keyword
+    pattern: "track"
+    description: "Help the customer track an order; share the tracking link and ask for their order ID."
+    type: text
+    response: "📦 Track your order here: https://indianblocksprint.shipway.com/track\n\nShare your Order ID or registered phone number and I'll help you check it."
+    priority: 5
+
+  - name: contact
+    trigger: keyword
+    pattern: "contact"
+    description: "Share store contact details when the customer asks how to reach you or where you're located."
+    type: text
+    response: "📞 +91 81073 24240\n✉️ indianblocksprint@gmail.com\n📍 Pratap Nagar, Jaipur 302033\n📷 Instagram: @indianblocksprint"
+    priority: 5
+
+  # --- Saree photos (AI sends when a customer wants to see a specific one) ---
+  - name: photo_gulaabo
+    description: "Photo of the Gulaabo pink saree (₹1,999) — show when they ask to see the pink saree or Gulaabo."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/PureMulmulCottonSaree-Pink_3.webp?width=800"
+    caption: "🌸 Gulaabo — pink hand block print mulmul cotton saree, ₹1,999. Shall I help you order it?"
+
+  - name: photo_black_siyah
+    description: "Photo of Black Siyah Lakeer (₹1,799) — show when they ask to see the black striped saree."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/BlackMulmulCottonSaree-Striped_1.webp?width=800"
+    caption: "🖤 Black Siyah Lakeer — striped mulmul cotton saree, ₹1,799. Want to order this one?"
+
+  - name: photo_turmeric
+    description: "Photo of Turmeric Tango (₹1,699) — show when they ask to see the yellow/mustard saree."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/Yellow_Mulmul_Cotton_Saree.webp?width=800"
+    caption: "💛 Turmeric Tango — mustard yellow mulmul cotton saree, ₹1,699. Shall I add it to your order?"
+
+  - name: photo_crimson
+    description: "Photo of Crimson Charm (₹1,649) — show when they ask to see the maroon saree."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/Maroon_Mulmul_Cotton_Saree.webp?width=800"
+    caption: "❤️ Crimson Charm — rich maroon mulmul cotton saree, ₹1,649. Want me to help you order?"
+
+  - name: photo_mint
+    description: "Photo of Mint Melody (₹1,499) — show when they ask to see the green saree."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/Green_Mulmul_Cotton_Saree_11.webp?width=800"
+    caption: "🌿 Mint Melody — fresh mint green mulmul cotton saree, ₹1,499. Shall I help you order it?"
+
+  - name: photo_marwar
+    description: "Photo of Marwar Majesty (₹1,699) — show when they ask to see the mustard & blue saree."
+    type: image
+    image: "https://indianblocksprint.com/cdn/shop/files/YellowBlueCottonSaree-1_b1ec4fbe-fcd1-4950-aaf9-fb2b359a09c4.webp?width=800"
+    caption: "💙 Marwar Majesty — mustard & blue mulmul cotton saree, ₹1,699. Want to order this beauty?"
