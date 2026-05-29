@@ -7,7 +7,7 @@ package store
 import (
 	"sync"
 
-	"github.com/logyai/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/llm"
 )
 
 // ConversationStore is an in-memory bot.ConvoLog implementation.

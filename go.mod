@@ -1,4 +1,4 @@
-module github.com/logyai/wabot
+module github.com/memaddev/wabot
 
 go 1.25.0
 

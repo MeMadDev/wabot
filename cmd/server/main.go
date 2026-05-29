@@ -13,12 +13,12 @@ import (
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/logyai/wabot/internal/bot"
-	"github.com/logyai/wabot/internal/config"
-	"github.com/logyai/wabot/internal/httpapi"
-	"github.com/logyai/wabot/internal/llm"
-	"github.com/logyai/wabot/internal/store"
-	"github.com/logyai/wabot/internal/whatsapp"
+	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/config"
+	"github.com/memaddev/wabot/internal/httpapi"
+	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/store"
+	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
 func main() {

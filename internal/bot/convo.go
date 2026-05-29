@@ -1,6 +1,6 @@
 package bot
 
-import "github.com/logyai/wabot/internal/llm"
+import "github.com/memaddev/wabot/internal/llm"
 
 // ConvoLog records the conversation and supplies recent history to the LLM.
 // Two implementations exist: an in-memory one (file mode) and a Postgres-backed

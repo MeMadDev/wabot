@@ -5,9 +5,9 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/logyai/wabot/internal/llm"
-	"github.com/logyai/wabot/internal/outbound"
-	"github.com/logyai/wabot/internal/whatsapp"
+	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
 // fallbackReply is sent when the generator can't produce a valid reply after

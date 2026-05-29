@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/logyai/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/llm"
 )
 
 // TestLiveGeminiGenerateValidated exercises the real Gemini API through the full

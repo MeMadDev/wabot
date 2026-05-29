@@ -13,8 +13,8 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/golang-jwt/jwt/v5"
 
-	"github.com/logyai/wabot/internal/bot"
-	"github.com/logyai/wabot/internal/whatsapp"
+	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
 // Server holds dependencies for the HTTP handlers.

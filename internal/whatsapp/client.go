@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/logyai/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 const graphAPIVersion = "v21.0"

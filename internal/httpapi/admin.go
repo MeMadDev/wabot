@@ -8,7 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/logyai/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/bot"
 )
 
 // adminRoutes mounts the management API used by the configuration UI. Storage

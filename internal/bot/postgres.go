@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/logyai/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/llm"
 )
 
 // schemaSQL mirrors migrations/0001_init.sql. Kept here so the server can run it

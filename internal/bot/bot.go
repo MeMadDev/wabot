@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/logyai/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 // TriggerType selects how a template's pattern is matched against inbound text.

@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"strings"
 
-	"github.com/logyai/wabot/internal/llm"
-	"github.com/logyai/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 // maxCorrectionAttempts bounds the self-correction loop: 1 initial generation +

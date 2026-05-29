@@ -10,7 +10,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/logyai/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 // BotConfig is the JSON-friendly, editable representation of a bot used by the
