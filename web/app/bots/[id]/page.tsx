@@ -54,6 +54,12 @@ export default function EditBot() {
           ← Back to dashboard
         </Link>
         <div className="flex items-center gap-3">
+          <Link
+            href={`/bots/${id}/chats`}
+            className="text-sm text-neutral-600 hover:text-neutral-900"
+          >
+            Conversations
+          </Link>
           {saved && <span className="text-sm text-[#25D366]">Saved ✓</span>}
           <button
             onClick={save}

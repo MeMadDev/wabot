@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import "./globals.css";
+import AuthGuard from "@/components/AuthGuard";
+import UserMenu from "@/components/UserMenu";
 
 export const metadata: Metadata = {
   title: "wabot — WhatsApp AI Bot Console",
@@ -31,10 +33,13 @@ export default function RootLayout({
               >
                 + New bot
               </Link>
+              <UserMenu />
             </nav>
           </div>
         </header>
-        <main className="mx-auto max-w-5xl px-6 py-8">{children}</main>
+        <main className="mx-auto max-w-5xl px-6 py-8">
+          <AuthGuard>{children}</AuthGuard>
+        </main>
       </body>
     </html>
   );

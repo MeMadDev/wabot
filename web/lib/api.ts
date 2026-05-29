@@ -1,4 +1,5 @@
 // Typed client for the wabot Go management API.
+import { supabase } from "./supabase";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
@@ -49,9 +50,16 @@ export interface BotConfig {
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
+  // Attach the Supabase access token so the Go API can authorize the request.
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(init?.headers ?? {}),
+    },
     cache: "no-store",
   });
   if (!res.ok) {
@@ -68,6 +76,19 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export interface ConversationSummary {
+  wa_id: string;
+  last_message: string;
+  last_at: string;
+  count: number;
+}
+
+export interface StoredMessage {
+  direction: "in" | "out";
+  body: string;
+  created_at: string;
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -80,4 +101,8 @@ export const api = {
     }),
   deleteBot: (id: string) =>
     req<void>(`/api/bots/${id}`, { method: "DELETE" }),
+  listConversations: (botId: string) =>
+    req<ConversationSummary[]>(`/api/bots/${botId}/conversations`),
+  conversationMessages: (botId: string, waId: string) =>
+    req<StoredMessage[]>(`/api/bots/${botId}/conversations/${waId}`),
 };
