@@ -88,6 +88,7 @@ func (t Template) ToMessage() (outbound.Message, error) {
 
 // Bot is a single configured assistant bound to one WhatsApp number.
 type Bot struct {
+	ID            string // slug (used to key stored messages)
 	Name          string
 	PhoneNumberID string
 	Model         string // optional per-bot model override (advisory; Phase 0 uses global)
@@ -112,6 +113,7 @@ type templatesFile struct {
 // toBot converts a stored config into a runtime Bot.
 func (c BotConfig) toBot() *Bot {
 	return &Bot{
+		ID:            c.ID,
 		Name:          c.Name,
 		PhoneNumberID: c.PhoneNumberID,
 		Model:         c.Model,

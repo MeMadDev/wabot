@@ -56,7 +56,17 @@ func main() {
 	}
 
 	sender := whatsapp.NewClient(cfg.GraphToken)
-	convos := store.NewConversationStore(20)
+
+	// Conversation log: Postgres persists messages + dedupes inbound retries;
+	// file mode keeps recent turns in memory.
+	var convos bot.ConvoLog
+	if pg, ok := botStore.(*bot.PostgresStore); ok {
+		convos = pg
+		log.Info("conversation log", "backend", "postgres")
+	} else {
+		convos = store.NewConversationStore(20)
+		log.Info("conversation log", "backend", "memory")
+	}
 	processor := bot.NewProcessor(reg, provider, sender, convos, log)
 
 	var keyFunc jwt.Keyfunc

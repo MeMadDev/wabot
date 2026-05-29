@@ -10,6 +10,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/logyai/wabot/internal/llm"
 )
 
 // schemaSQL mirrors migrations/0001_init.sql. Kept here so the server can run it
@@ -34,6 +36,20 @@ $$ language plpgsql;
 drop trigger if exists bots_set_updated_at on bots;
 create trigger bots_set_updated_at before update on bots
     for each row execute function set_updated_at();
+
+create table if not exists messages (
+    id            bigserial primary key,
+    bot_id        text        not null,
+    wa_id         text        not null,           -- the contact (user)
+    direction     text        not null,           -- 'in' | 'out'
+    body          text        not null default '',
+    wa_message_id text,                            -- WhatsApp id (inbound dedup)
+    created_at    timestamptz not null default now()
+);
+-- inbound dedup: a retried delivery has the same wa_message_id
+create unique index if not exists messages_inbound_wamid
+    on messages (wa_message_id) where direction = 'in' and wa_message_id is not null;
+create index if not exists messages_bot_wa_time on messages (bot_id, wa_id, created_at);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
@@ -148,4 +164,108 @@ func scanBot(row pgx.Row) (BotConfig, error) {
 		}
 	}
 	return cfg, nil
+}
+
+// --- ConvoLog (message persistence + inbound dedup) ---
+
+// RecordInbound stores a user message; returns false if wa_message_id was
+// already recorded (a Meta retry), so the caller skips re-processing.
+func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID string) bool {
+	ctx := context.Background()
+	if waMessageID != "" {
+		tag, err := s.pool.Exec(ctx,
+			`insert into messages (bot_id,wa_id,direction,body,wa_message_id)
+			 values ($1,$2,'in',$3,$4) on conflict do nothing`,
+			botID, waID, body, waMessageID)
+		if err != nil {
+			return true // on error, don't drop the message
+		}
+		return tag.RowsAffected() == 1 // 0 => duplicate (conflict)
+	}
+	_, _ = s.pool.Exec(ctx,
+		`insert into messages (bot_id,wa_id,direction,body) values ($1,$2,'in',$3)`,
+		botID, waID, body)
+	return true
+}
+
+// RecordOutbound stores a message we sent.
+func (s *PostgresStore) RecordOutbound(botID, waID, body string) {
+	_, _ = s.pool.Exec(context.Background(),
+		`insert into messages (bot_id,wa_id,direction,body) values ($1,$2,'out',$3)`,
+		botID, waID, body)
+}
+
+// History returns the most recent turns for (botID, waID), oldest first.
+func (s *PostgresStore) History(botID, waID string) []llm.Message {
+	rows, err := s.pool.Query(context.Background(),
+		`select direction, body from (
+		    select direction, body, created_at, id from messages
+		    where bot_id=$1 and wa_id=$2 order by created_at desc, id desc limit $3
+		 ) t order by created_at asc, id asc`,
+		botID, waID, historyLimit)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []llm.Message
+	for rows.Next() {
+		var dir, body string
+		if rows.Scan(&dir, &body) != nil {
+			continue
+		}
+		role := llm.RoleUser
+		if dir == "out" {
+			role = llm.RoleAssistant
+		}
+		out = append(out, llm.Message{Role: role, Text: body})
+	}
+	return out
+}
+
+// Conversations lists each contact's thread for a bot (most recent first).
+func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select m.wa_id, count(*) as cnt, max(m.created_at) as last_at,
+		    (select body from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
+		     order by created_at desc, id desc limit 1) as last_body
+		 from messages m where m.bot_id=$1
+		 group by m.wa_id order by last_at desc`, botID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ConversationSummary
+	for rows.Next() {
+		var c ConversationSummary
+		var lastAt time.Time
+		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage); err != nil {
+			return nil, err
+		}
+		c.LastAt = lastAt.Format(time.RFC3339)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ConversationMessages returns the full thread for one contact (oldest first).
+func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessage, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select direction, body, created_at from messages
+		 where bot_id=$1 and wa_id=$2 order by created_at asc, id asc limit 500`,
+		botID, waID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []StoredMessage
+	for rows.Next() {
+		var m StoredMessage
+		var at time.Time
+		if err := rows.Scan(&m.Direction, &m.Body, &at); err != nil {
+			return nil, err
+		}
+		m.CreatedAt = at.Format(time.RFC3339)
+		out = append(out, m)
+	}
+	return out, rows.Err()
 }

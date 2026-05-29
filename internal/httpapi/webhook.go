@@ -24,8 +24,8 @@ type Server struct {
 	processor   *bot.Processor
 	store       bot.Store
 	registry    *bot.Registry
-	allowOrigin string       // CORS origin for the management UI ("" => "*")
-	keyFunc     jwt.Keyfunc  // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	allowOrigin string      // CORS origin for the management UI ("" => "*")
+	keyFunc     jwt.Keyfunc // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
 }
 

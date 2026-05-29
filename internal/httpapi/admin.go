@@ -24,6 +24,42 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Get("/bots/{id}", s.getBot)
 	r.Put("/bots/{id}", s.saveBot)
 	r.Delete("/bots/{id}", s.deleteBot)
+	r.Get("/bots/{id}/conversations", s.listConversations)
+	r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
+}
+
+func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
+	reader, ok := s.store.(bot.ConversationReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, []bot.ConversationSummary{})
+		return
+	}
+	convos, err := reader.Conversations(chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if convos == nil {
+		convos = []bot.ConversationSummary{}
+	}
+	writeJSON(w, http.StatusOK, convos)
+}
+
+func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
+	reader, ok := s.store.(bot.ConversationReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, []bot.StoredMessage{})
+		return
+	}
+	msgs, err := reader.ConversationMessages(chi.URLParam(r, "id"), chi.URLParam(r, "waId"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if msgs == nil {
+		msgs = []bot.StoredMessage{}
+	}
+	writeJSON(w, http.StatusOK, msgs)
 }
 
 func (s *Server) listBots(w http.ResponseWriter, _ *http.Request) {

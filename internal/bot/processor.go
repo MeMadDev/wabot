@@ -7,7 +7,6 @@ import (
 
 	"github.com/logyai/wabot/internal/llm"
 	"github.com/logyai/wabot/internal/outbound"
-	"github.com/logyai/wabot/internal/store"
 	"github.com/logyai/wabot/internal/whatsapp"
 )
 
@@ -22,12 +21,12 @@ type Processor struct {
 	registry *Registry
 	llm      llm.Provider
 	sender   *whatsapp.Client
-	convos   *store.ConversationStore
+	convos   ConvoLog
 	log      *slog.Logger
 }
 
 // NewProcessor wires the dependencies needed to handle a message.
-func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos *store.ConversationStore, log *slog.Logger) *Processor {
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, log *slog.Logger) *Processor {
 	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, log: log}
 }
 
@@ -43,7 +42,12 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		return
 	}
 
-	p.convos.Append(msg.From, llm.RoleUser, msg.Body)
+	// Dedupe Meta webhook retries: a redelivered message has the same id, so we
+	// skip re-processing (otherwise the user gets duplicate replies).
+	if !p.convos.RecordInbound(b.ID, msg.From, msg.Body, msg.MessageID) {
+		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "from", msg.From, "wamid", msg.MessageID)
+		return
+	}
 
 	replies, source := p.reply(ctx, b, msg)
 	if len(replies) == 0 {
@@ -59,7 +63,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		}
 	}
 	if t := transcript(replies); t != "" {
-		p.convos.Append(msg.From, llm.RoleAssistant, t)
+		p.convos.RecordOutbound(b.ID, msg.From, t)
 	}
 	types := make([]string, len(replies))
 	for i, m := range replies {
@@ -86,8 +90,8 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 		}
 	}
 
-	history := p.convos.History(msg.From)
-	// History already includes the just-appended user message as its last item;
+	history := p.convos.History(b.ID, msg.From)
+	// History already includes the just-recorded user message as its last item;
 	// pass the prior turns as context and the latest message separately.
 	var prior []llm.Message
 	if len(history) > 0 {
