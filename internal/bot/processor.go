@@ -72,12 +72,17 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 // then the LLM via the validated generation loop. On total failure it returns a
 // safe fallback so the user always gets a response.
 func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessage) ([]outbound.Message, string) {
-	if t, ok := b.MatchTemplate(msg.Body); ok {
-		m, err := t.ToMessage()
-		if err != nil {
-			p.log.Error("template to message failed", "error", err, "template", t.Name)
-		} else {
-			return []outbound.Message{m}, "template:" + t.Name
+	// Button/list taps are mid-conversation choices — let the LLM advance the
+	// flow with full history instead of re-matching keyword templates (which
+	// loops, e.g. tapping "Book a slot" would re-trigger a "book" template).
+	if !msg.Interactive {
+		if t, ok := b.MatchTemplate(msg.Body); ok {
+			m, err := t.ToMessage()
+			if err != nil {
+				p.log.Error("template to message failed", "error", err, "template", t.Name)
+			} else {
+				return []outbound.Message{m}, "template:" + t.Name
+			}
 		}
 	}
 
@@ -111,8 +116,20 @@ func transcript(msgs []outbound.Message) string {
 			} else {
 				parts = append(parts, "[image]")
 			}
-		default:
-			parts = append(parts, m.BodyText)
+		case outbound.TypeButtons:
+			opts := make([]string, len(m.Buttons))
+			for i, b := range m.Buttons {
+				opts[i] = b.Title
+			}
+			parts = append(parts, m.BodyText+" [options: "+strings.Join(opts, ", ")+"]")
+		case outbound.TypeList:
+			var opts []string
+			for _, s := range m.Sections {
+				for _, r := range s.Rows {
+					opts = append(opts, r.Title)
+				}
+			}
+			parts = append(parts, m.BodyText+" [options: "+strings.Join(opts, ", ")+"]")
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n"))

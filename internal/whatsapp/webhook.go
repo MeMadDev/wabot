@@ -74,8 +74,12 @@ type ParsedMessage struct {
 	PhoneNumberID string // our number that received it (binds to a Bot)
 	From          string // sender wa_id (reply target)
 	Name          string // sender profile name, if present
-	Body          string // text content
+	Body          string // text content (button/list title for interactive replies)
 	MessageID     string
+	// Interactive is true when the user tapped a reply button or list row (vs
+	// typed text). Such taps are mid-conversation actions and are routed to the
+	// LLM rather than re-matching keyword templates (which would loop).
+	Interactive bool
 }
 
 // ParseInbound decodes the webhook body and returns the flattened text messages
@@ -105,6 +109,7 @@ func ParseInbound(body []byte) ([]ParsedMessage, error) {
 					Name:          name,
 					Body:          body,
 					MessageID:     m.ID,
+					Interactive:   m.Type == "interactive",
 				})
 			}
 		}
