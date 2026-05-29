@@ -4,6 +4,8 @@ package bot
 
 import (
 	"fmt"
+	"log/slog"
+	"strings"
 	"sync"
 
 	"github.com/memaddev/wabot/internal/outbound"
@@ -43,6 +45,9 @@ type Template struct {
 	Trigger  TriggerType `yaml:"trigger" json:"trigger"`
 	Pattern  string      `yaml:"pattern" json:"pattern"`
 	Priority int         `yaml:"priority" json:"priority"` // higher wins when multiple match
+	// Description tells the AI when to use this template (AI-judged selection),
+	// so you don't need keyword/regex triggers for it.
+	Description string `yaml:"description" json:"description,omitempty"`
 
 	Type string `yaml:"type" json:"type"` // text|image|buttons|list (default text)
 
@@ -84,6 +89,58 @@ func (t Template) ToMessage() (outbound.Message, error) {
 	default:
 		return outbound.Message{}, fmt.Errorf("template %q: unknown type %q", t.Name, t.Type)
 	}
+}
+
+// findTemplate returns the template with the given name, or nil.
+func (b *Bot) findTemplate(name string) *Template {
+	for i := range b.Templates {
+		if b.Templates[i].Name == name {
+			return &b.Templates[i]
+		}
+	}
+	return nil
+}
+
+// templateCatalog describes the bot's templates so the AI can pick one by name
+// (AI-judged selection — no regex/priority needed). Returns "" if none have a
+// description.
+func (b *Bot) templateCatalog() string {
+	var lines []string
+	for _, t := range b.Templates {
+		if strings.TrimSpace(t.Description) == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("- %q: %s", t.Name, t.Description))
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return "\n\nAVAILABLE TEMPLATES (send one with {\"type\":\"template\",\"name\":\"...\"} when its situation matches; the wording is fixed so prices stay exact):\n" + strings.Join(lines, "\n")
+}
+
+// expandTemplates replaces TypeTemplate placeholders with the named template's
+// actual content (server-substituted, so wording/prices never drift). Unknown
+// or invalid templates are dropped.
+func (b *Bot) expandTemplates(msgs []outbound.Message, log *slog.Logger) []outbound.Message {
+	out := make([]outbound.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Type != outbound.TypeTemplate {
+			out = append(out, m)
+			continue
+		}
+		t := b.findTemplate(m.TemplateName)
+		if t == nil {
+			log.Warn("ai referenced unknown template", "name", m.TemplateName, "bot", b.Name)
+			continue
+		}
+		tm, err := t.ToMessage()
+		if err != nil || tm.Validate() != nil {
+			log.Warn("template expand invalid", "name", m.TemplateName, "bot", b.Name)
+			continue
+		}
+		out = append(out, tm)
+	}
+	return out
 }
 
 // Bot is a single configured assistant bound to one WhatsApp number.

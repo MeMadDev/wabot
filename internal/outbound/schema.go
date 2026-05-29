@@ -17,6 +17,7 @@ type wireBatch struct {
 
 type wireMessage struct {
 	Type         string        `json:"type"`
+	Name         string        `json:"name,omitempty"` // TypeTemplate
 	Body         string        `json:"body,omitempty"`
 	ImageLink    string        `json:"image_link,omitempty"`
 	ImageCaption string        `json:"image_caption,omitempty"`
@@ -89,8 +90,10 @@ func (wm wireMessage) toMessage() (Message, error) {
 			secs[i] = Section{Title: s.Title, Rows: rows}
 		}
 		return Message{Type: TypeList, BodyText: wm.BodyText, ListCTA: wm.ListCTA, Sections: secs}, nil
+	case TypeTemplate:
+		return Message{Type: TypeTemplate, TemplateName: wm.Name}, nil
 	default:
-		return Message{}, fmt.Errorf("unknown type %q (use text|image|buttons|list)", wm.Type)
+		return Message{}, fmt.Errorf("unknown type %q (use text|image|buttons|list|template)", wm.Type)
 	}
 }
 
@@ -123,6 +126,9 @@ Each message object has a "type" and the fields for that type:
            // 1-%d buttons; title <= %d chars; ids unique
 - list:    {"type":"list","body_text":"...","list_cta":"...","sections":[{"title":"...","rows":[{"id":"unique_id","title":"...","description":"..."}]}]}
            // cta <= %d; <= %d rows TOTAL; row title <= %d; description <= %d; ids unique
+- template:{"type":"template","name":"<template_name>"}
+           // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
+           // Prefer this for fixed content like prices/menus so wording stays exact.
 
 Rules:
 - IMPORTANT — be interactive: whenever you present choices, options, a menu, services,

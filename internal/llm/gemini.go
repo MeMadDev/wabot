@@ -41,8 +41,12 @@ type geminiContent struct {
 }
 
 type geminiGenConfig struct {
-	ResponseMIMEType string `json:"responseMimeType,omitempty"`
+	ResponseMIMEType string   `json:"responseMimeType,omitempty"`
+	Temperature      *float64 `json:"temperature,omitempty"`
 }
+
+// low temperature keeps replies factual/consistent (anti-hallucination).
+func lowTemp() *float64 { t := 0.4; return &t }
 
 type geminiRequest struct {
 	SystemInstruction *geminiContent   `json:"system_instruction,omitempty"`
@@ -83,8 +87,9 @@ func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Me
 	if systemPrompt != "" {
 		reqBody.SystemInstruction = &geminiContent{Parts: []geminiPart{{Text: systemPrompt}}}
 	}
+	reqBody.GenerationConfig = &geminiGenConfig{Temperature: lowTemp()}
 	if jsonMode {
-		reqBody.GenerationConfig = &geminiGenConfig{ResponseMIMEType: "application/json"}
+		reqBody.GenerationConfig.ResponseMIMEType = "application/json"
 	}
 
 	buf, err := json.Marshal(reqBody)

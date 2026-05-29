@@ -98,9 +98,17 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 		prior = history[:len(history)-1]
 	}
 
-	msgs, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt, prior, msg.Body)
+	// Give the AI the template catalog so it can pick one by name (AI-judged
+	// selection); the server substitutes exact content, avoiding hallucination.
+	systemPrompt := b.SystemPrompt + b.templateCatalog()
+
+	msgs, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, msg.Body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
+		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
+	}
+	msgs = b.expandTemplates(msgs, p.log)
+	if len(msgs) == 0 {
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
 	}
 	return msgs, "llm"

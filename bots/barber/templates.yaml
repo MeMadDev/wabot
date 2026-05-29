@@ -1,74 +1,56 @@
+# Templates with a "description" tell the AI WHEN to use them (AI-judged
+# selection) — the AI sends {"type":"template","name":"..."} and the server
+# substitutes this exact content, so prices/wording never drift.
 templates:
-    - name: greeting
-      trigger: keyword
-      pattern: hello
-      priority: 10
-      type: text
-      response: "Hey fam! \U0001F44B Welcome to BarberShow ✂️\U0001F525 Want to book a slot, see styles, or check prices? Just say the word!"
-      image: ""
-      caption: ""
-      body: ""
-      cta: ""
-      buttons: []
-      sections: []
-    - name: services
-      trigger: keyword
-      pattern: services
-      priority: 8
-      type: list
-      response: ""
-      image: ""
-      caption: ""
-      body: "\U0001F488 Pick a service to get started:"
-      cta: View services
-      buttons: []
-      sections:
-        - title: Popular
-          rows:
-            - id: svc_haircut
-              title: Haircut
-              description: ₹299 · classic cut & style
-            - id: svc_beard
-              title: Beard Styling
-              description: ₹199 · shape & line-up
-            - id: svc_combo
-              title: Haircut + Beard Combo
-              description: ₹449 · best value
-        - title: Premium
-          rows:
-            - id: svc_spa
-              title: Hair Spa
-              description: ₹799 · deep nourishment
-            - id: svc_premium
-              title: Premium Grooming
-              description: ₹1299 · the full package
-    - name: book-or-styles
-      trigger: keyword
-      pattern: book
-      priority: 7
-      type: buttons
-      response: ""
-      image: ""
-      caption: ""
-      body: "On it! \U0001F525 What would you like to do?"
-      cta: ""
-      buttons:
-        - id: act_book
-          title: Book a slot
-        - id: act_styles
-          title: See styles
-        - id: act_prices
-          title: Prices
-      sections: []
-    - name: sample-style
-      trigger: keyword
-      pattern: fade
-      priority: 6
-      type: image
-      response: ""
-      image: https://images.unsplash.com/photo-1599351431202-1e0f0137899a.jpg
-      caption: "\U0001F525 Low Taper Fade — clean and modern. Want to book this look?"
-      body: ""
-      cta: ""
-      buttons: []
-      sections: []
+  - name: greeting
+    trigger: keyword
+    pattern: "hello"
+    description: "Use to welcome the user when they greet (hi/hello/hey) or open the chat."
+    type: buttons
+    body: "Hey! 👋 Welcome to BarberShow ✂️🔥 How can I help you today?"
+    buttons:
+      - id: "act_book"
+        title: "Book a slot"
+      - id: "act_services"
+        title: "Services & prices"
+      - id: "act_styles"
+        title: "See styles"
+    priority: 10
+
+  - name: services
+    trigger: keyword
+    pattern: "services"
+    description: "Use when the user asks about services, prices, what you offer, or how much something costs. The ONLY source of prices."
+    type: list
+    body: "💈 Here's everything we offer — tap one to pick:"
+    cta: "View services"
+    sections:
+      - title: "Cuts & Grooming"
+        rows:
+          - id: "svc_haircut"
+            title: "Haircut"
+            description: "₹299 · classic cut & style"
+          - id: "svc_beard"
+            title: "Beard Styling"
+            description: "₹199 · shape & line-up"
+          - id: "svc_combo"
+            title: "Haircut + Beard Combo"
+            description: "₹449 · best value 🔥"
+      - title: "Premium"
+        rows:
+          - id: "svc_spa"
+            title: "Hair Spa"
+            description: "₹799 · deep nourishment"
+          - id: "svc_premium"
+            title: "Premium Grooming"
+            description: "₹1299 · the full experience"
+    priority: 8
+
+  - name: styles
+    trigger: keyword
+    pattern: "styles"
+    description: "Use when the user wants style inspiration or to see example haircut photos."
+    type: image
+    image: "https://images.unsplash.com/photo-1599351431202-1e0f0137899a.jpg"
+    caption: "🔥 A few of our most-requested looks — want me to book one of these for you?"
+    priority: 6

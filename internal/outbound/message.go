@@ -15,10 +15,11 @@ import (
 type Type string
 
 const (
-	TypeText    Type = "text"
-	TypeImage   Type = "image"
-	TypeButtons Type = "buttons" // interactive reply buttons (max 3)
-	TypeList    Type = "list"    // interactive list (max 10 rows total)
+	TypeText     Type = "text"
+	TypeImage    Type = "image"
+	TypeButtons  Type = "buttons"  // interactive reply buttons (max 3)
+	TypeList     Type = "list"     // interactive list (max 10 rows total)
+	TypeTemplate Type = "template" // indirection: the bot substitutes a stored template by name (expanded before send)
 )
 
 // WhatsApp Cloud API limits (as of Graph API v21). Kept here as the single
@@ -73,6 +74,9 @@ type Message struct {
 	Buttons  []Button  // TypeButtons
 	ListCTA  string    // TypeList: the menu button label
 	Sections []Section // TypeList
+
+	// template
+	TemplateName string // TypeTemplate: name of the stored template to substitute
 }
 
 // Text builds a plain text message.
@@ -156,6 +160,10 @@ func (m Message) Validate() error {
 		}
 		if total == 0 || total > MaxListRows {
 			return fmt.Errorf("list: need 1-%d rows total, got %d", MaxListRows, total)
+		}
+	case TypeTemplate:
+		if strings.TrimSpace(m.TemplateName) == "" {
+			return fmt.Errorf("template: name is required")
 		}
 	default:
 		return fmt.Errorf("unknown message type %q", m.Type)
