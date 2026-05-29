@@ -3,24 +3,32 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type BotConfig } from "@/lib/api";
+import BotModal from "@/components/BotModal";
 
 export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<BotConfig | null>(null);
 
-  const load = () => {
+  const load = () =>
     api
       .listBots()
-      .then(setBots)
+      .then((bs) => {
+        setBots(bs);
+        // keep the open modal in sync with refreshed data
+        setSelected((cur) => (cur ? bs.find((b) => b.id === cur.id) ?? null : null));
+      })
       .catch((e) => setError(e.message));
-  };
 
-  useEffect(load, []);
+  useEffect(() => {
+    load();
+  }, []);
 
-  const onDelete = async (id: string) => {
-    if (!confirm(`Delete bot "${id}"? This cannot be undone.`)) return;
+  const onDelete = async (b: BotConfig) => {
+    if (!confirm(`Delete bot "${b.name}"? This cannot be undone.`)) return;
     try {
-      await api.deleteBot(id);
+      await api.deleteBot(b.id!);
+      setSelected(null);
       load();
     } catch (e) {
       alert((e as Error).message);
@@ -36,24 +44,22 @@ export default function Dashboard() {
     }
   };
 
-  const needsSetup = (b: BotConfig) =>
-    b.phone_number_id.startsWith("REPLACE_");
+  const needsSetup = (b: BotConfig) => b.phone_number_id.startsWith("REPLACE_");
 
   return (
     <div>
-      <div className="mb-6 flex items-end justify-between">
-        <div>
-          <h1 className="text-2xl font-semibold">Your bots</h1>
-          <p className="text-sm text-neutral-500">
-            Each bot answers one WhatsApp number using its prompt and templates.
-          </p>
-        </div>
+      <div className="mb-6">
+        <h1 className="text-2xl font-semibold">Your bots</h1>
+        <p className="text-sm text-neutral-500">
+          Each bot answers one WhatsApp number using its prompt and templates.
+          Click a bot to view details and manage it.
+        </p>
       </div>
 
       {error && (
         <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Couldn’t reach the API at the configured base URL. Is the Go server
-          running on :8080? <br />
+          Couldn’t reach the API. Is the backend running / are you signed in?
+          <br />
           <span className="text-red-500">{error}</span>
         </div>
       )}
@@ -76,9 +82,10 @@ export default function Dashboard() {
 
       <div className="grid gap-3 sm:grid-cols-2">
         {bots?.map((b) => (
-          <div
+          <button
             key={b.id}
-            className="rounded-xl border border-neutral-200 bg-white p-5 shadow-sm"
+            onClick={() => setSelected(b)}
+            className="rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-sm transition hover:border-[#25D366] hover:shadow-md"
           >
             <div className="flex items-start justify-between">
               <div>
@@ -107,32 +114,21 @@ export default function Dashboard() {
             <p className="mt-3 line-clamp-2 text-sm text-neutral-600">
               {b.system_prompt.slice(0, 140) || "No prompt set."}
             </p>
-            <div className="mt-4 flex items-center gap-4 text-sm">
-              <span className="text-neutral-400">
-                {b.templates?.length ?? 0} templates
-              </span>
-              <button
-                onClick={() => onToggle(b)}
-                className="ml-auto text-neutral-600 hover:underline"
-              >
-                {b.disabled ? "Enable" : "Disable"}
-              </button>
-              <Link
-                href={`/bots/${b.id}`}
-                className="font-medium text-[#25D366] hover:underline"
-              >
-                Edit
-              </Link>
-              <button
-                onClick={() => onDelete(b.id!)}
-                className="text-red-500 hover:underline"
-              >
-                Delete
-              </button>
+            <div className="mt-4 text-sm text-neutral-400">
+              {b.templates?.length ?? 0} templates
             </div>
-          </div>
+          </button>
         ))}
       </div>
+
+      {selected && (
+        <BotModal
+          bot={selected}
+          onClose={() => setSelected(null)}
+          onToggle={() => onToggle(selected)}
+          onDelete={() => onDelete(selected)}
+        />
+      )}
     </div>
   );
 }
