@@ -24,11 +24,12 @@ type Server struct {
 	store       bot.Store
 	registry    *bot.Registry
 	allowOrigin string // CORS origin for the management UI ("" => "*")
+	jwtSecret   string // Supabase JWT secret; empty => API unauthenticated (dev)
 	log         *slog.Logger
 }
 
 // NewServer builds the HTTP server dependencies.
-func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin string, log *slog.Logger) *Server {
+func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin, jwtSecret string, log *slog.Logger) *Server {
 	return &Server{
 		verifyToken: verifyToken,
 		appSecret:   appSecret,
@@ -36,6 +37,7 @@ func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bo
 		store:       store,
 		registry:    registry,
 		allowOrigin: allowOrigin,
+		jwtSecret:   jwtSecret,
 		log:         log,
 	}
 }

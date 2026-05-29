@@ -56,7 +56,10 @@ func main() {
 	convos := store.NewConversationStore(20)
 	processor := bot.NewProcessor(reg, provider, sender, convos, log)
 
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, log)
+	if cfg.SupabaseJWTSecret == "" {
+		log.Warn("management API is UNAUTHENTICATED — set SUPABASE_JWT_SECRET to require login")
+	}
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, cfg.SupabaseJWTSecret, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

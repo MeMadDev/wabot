@@ -16,6 +16,7 @@ import (
 // is reloaded so the webhook picks up changes without a restart.
 func (s *Server) adminRoutes(r chi.Router) {
 	r.Use(s.cors)
+	r.Use(s.requireAuth)
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	r.Get("/bots", s.listBots)

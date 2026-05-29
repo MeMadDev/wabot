@@ -39,6 +39,10 @@ type Config struct {
 	// file-backed storage under BotsDir.
 	DatabaseURL string
 
+	// SupabaseJWTSecret, when set, requires a valid Supabase Auth JWT on the
+	// management API (/api/*). Empty => API is open (dev only; logs a warning).
+	SupabaseJWTSecret string
+
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
@@ -58,8 +62,9 @@ func Load() (Config, error) {
 		OpenAIKey:   os.Getenv("OPENAI_API_KEY"),
 		OpenAIModel: getenv("OPENAI_MODEL", "gpt-4o-mini"),
 		BotsDir:     getenv("BOTS_DIR", "bots"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		AdminOrigin: os.Getenv("ADMIN_CORS_ORIGIN"),
+		DatabaseURL:       os.Getenv("DATABASE_URL"),
+		SupabaseJWTSecret: os.Getenv("SUPABASE_JWT_SECRET"),
+		AdminOrigin:       os.Getenv("ADMIN_CORS_ORIGIN"),
 	}
 
 	var missing []string
