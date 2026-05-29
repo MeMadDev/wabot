@@ -1,5 +1,5 @@
 name: "Indian Blocks Print"
 # Set to the WhatsApp Phone number ID this bot should answer. Placeholder for now;
 # bind a number (or temporarily the test number) to demo it.
-phone_number_id: "909170012289535"
+phone_number_id: "REPLACE_WITH_IBP_PHONE_NUMBER_ID"
 model: ""
