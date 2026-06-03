@@ -129,9 +129,9 @@ func validateConfig(cfg *BotConfig) error {
 	if strings.TrimSpace(cfg.Name) == "" {
 		return fmt.Errorf("name is required")
 	}
-	if strings.TrimSpace(cfg.PhoneNumberID) == "" {
-		return fmt.Errorf("phone_number_id is required")
-	}
+	// phone_number_id is optional: a bot can be created and tried in the in-app
+	// chat before a WhatsApp number is connected. Uniqueness for connected
+	// numbers is enforced per-store (FileStore loop / Postgres partial index).
 	if cfg.ID == "" {
 		cfg.ID = Slugify(cfg.Name)
 	}
@@ -165,14 +165,17 @@ func (s *FileStore) Save(cfg BotConfig) (BotConfig, error) {
 		return BotConfig{}, err
 	}
 
-	// Reject a phone_number_id already used by a different bot.
-	existing, err := s.List()
-	if err != nil {
-		return BotConfig{}, err
-	}
-	for _, e := range existing {
-		if e.PhoneNumberID == cfg.PhoneNumberID && e.ID != cfg.ID {
-			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by bot %q", cfg.PhoneNumberID, e.ID)
+	// Reject a connected phone_number_id already used by a different bot. An
+	// empty number (no WhatsApp yet) is allowed on any number of bots.
+	if strings.TrimSpace(cfg.PhoneNumberID) != "" {
+		existing, err := s.List()
+		if err != nil {
+			return BotConfig{}, err
+		}
+		for _, e := range existing {
+			if e.PhoneNumberID == cfg.PhoneNumberID && e.ID != cfg.ID {
+				return BotConfig{}, fmt.Errorf("phone_number_id %q already used by bot %q", cfg.PhoneNumberID, e.ID)
+			}
 		}
 	}
 

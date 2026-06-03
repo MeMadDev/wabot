@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 
@@ -113,30 +114,44 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types)
 }
 
-// reply resolves the response: templates first (cheap, deterministic, typed),
-// then the LLM via the validated generation loop. On total failure it returns a
-// safe fallback so the user always gets a response.
+// reply resolves the WhatsApp response, pulling conversation context from the
+// persisted history and recording token usage. It delegates the actual
+// generation to the channel-agnostic Reply core.
 func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessage) ([]outbound.Message, string) {
-	// Button/list taps are mid-conversation choices — let the LLM advance the
-	// flow with full history instead of re-matching keyword templates (which
-	// loops, e.g. tapping "Book a slot" would re-trigger a "book" template).
-	if !msg.Interactive {
-		if t, ok := b.MatchTemplate(msg.Body); ok {
-			m, err := t.ToMessage()
-			if err != nil {
-				p.log.Error("template to message failed", "error", err, "template", t.Name)
-			} else {
-				return []outbound.Message{m}, "template:" + t.Name
-			}
-		}
-	}
-
 	history := p.convos.History(b.ID, msg.From)
 	// History already includes the just-recorded user message as its last item;
 	// pass the prior turns as context and the latest message separately.
 	var prior []llm.Message
 	if len(history) > 0 {
 		prior = history[:len(history)-1]
+	}
+	msgs, source, tokens := p.Reply(ctx, b, msg.Body, msg.Interactive, prior)
+	if tokens > 0 {
+		p.convos.AddUsage(b.ID, tokens)
+	}
+	return msgs, source
+}
+
+// Reply produces the typed replies for one user message WITHOUT sending or
+// persisting anything. It is channel-agnostic — both the WhatsApp path and the
+// in-app test chat call it. `prior` is the conversation context (oldest first),
+// `body` the latest user message. Templates are matched first (cheap, exact);
+// otherwise the validated LLM loop runs. On failure a safe fallback is returned
+// so the user is never left hanging. Returns (messages, source, tokensUsed) —
+// the caller decides whether to record usage.
+func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int) {
+	// Button/list taps are mid-conversation choices — let the LLM advance the
+	// flow with full history instead of re-matching keyword templates (which
+	// loops, e.g. tapping "Book a slot" would re-trigger a "book" template).
+	if !interactive {
+		if t, ok := b.MatchTemplate(body); ok {
+			m, err := t.ToMessage()
+			if err != nil {
+				p.log.Error("template to message failed", "error", err, "template", t.Name)
+			} else {
+				return []outbound.Message{m}, "template:" + t.Name, 0
+			}
+		}
 	}
 
 	// Load the bot's products (Postgres only) — the AI references them and the
@@ -150,20 +165,34 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 	// them by name; the server substitutes exact content.
 	systemPrompt := b.SystemPrompt + b.templateCatalog() + productInstructions(prods)
 
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, msg.Body)
-	if tokens > 0 {
-		p.convos.AddUsage(b.ID, tokens)
-	}
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
-		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
+		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
 	}
 	msgs = b.expandTemplates(msgs, p.log)
 	msgs = expandProducts(msgs, prods, p.log)
 	if len(msgs) == 0 {
-		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback"
+		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
 	}
-	return msgs, "llm"
+	return msgs, "llm", tokens
+}
+
+// TestReply runs the bot's reply engine for the in-app test chat: it addresses
+// the bot by ID, uses client-supplied history (ephemeral — nothing is persisted
+// to the inbox), records token usage (it is real LLM spend), and returns the
+// typed replies. It never sends to WhatsApp, and works even for a bot that has
+// no WhatsApp number connected or is disabled.
+func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Message, body string) ([]outbound.Message, error) {
+	b := p.registry.ByID(botID)
+	if b == nil {
+		return nil, fmt.Errorf("bot %q not found", botID)
+	}
+	msgs, _, tokens := p.Reply(ctx, b, body, false, prior)
+	if tokens > 0 {
+		p.convos.AddUsage(b.ID, tokens)
+	}
+	return msgs, nil
 }
 
 // transcript flattens a batch of outbound messages to plain text for storing in

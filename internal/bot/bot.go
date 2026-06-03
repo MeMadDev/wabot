@@ -180,28 +180,41 @@ func (c BotConfig) toBot() *Bot {
 	}
 }
 
-// Registry maps phone_number_id -> Bot, built from a Store. It is safe for
+// Registry indexes bots two ways: by phone_number_id (the WhatsApp webhook's
+// routing key, only for bots that have connected a number) and by bot ID (used
+// by the in-app test chat and other non-WhatsApp channels). It is safe for
 // concurrent use: the webhook processor reads it while the management API
 // reloads it after edits.
 type Registry struct {
 	store     Store
 	mu        sync.RWMutex
 	byPhoneID map[string]*Bot
+	byBotID   map[string]*Bot
 }
 
-// Lookup returns the bot bound to a phone_number_id, or nil.
+// Lookup returns the bot bound to a phone_number_id, or nil. Used by the
+// WhatsApp webhook to route an inbound message to the right bot.
 func (r *Registry) Lookup(phoneNumberID string) *Bot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.byPhoneID[phoneNumberID]
 }
 
-// Bots returns all loaded bots.
+// ByID returns the bot with the given id, or nil. Used by channels that address
+// a bot directly (the authed in-app test chat; later the public link/widget),
+// independent of whether a WhatsApp number is connected.
+func (r *Registry) ByID(botID string) *Bot {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	return r.byBotID[botID]
+}
+
+// Bots returns all loaded bots (every bot, whether or not it has a number).
 func (r *Registry) Bots() []*Bot {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
-	out := make([]*Bot, 0, len(r.byPhoneID))
-	for _, b := range r.byPhoneID {
+	out := make([]*Bot, 0, len(r.byBotID))
+	for _, b := range r.byBotID {
 		out = append(out, b)
 	}
 	return out
@@ -211,12 +224,13 @@ func (r *Registry) Bots() []*Bot {
 // management API calls this after a create/update/delete so the running webhook
 // picks up changes without a restart.
 func (r *Registry) Reload() error {
-	m, err := buildRegistry(r.store)
+	byPhone, byID, err := buildRegistry(r.store)
 	if err != nil {
 		return err
 	}
 	r.mu.Lock()
-	r.byPhoneID = m
+	r.byPhoneID = byPhone
+	r.byBotID = byID
 	r.mu.Unlock()
 	return nil
 }
@@ -224,26 +238,25 @@ func (r *Registry) Reload() error {
 // LoadRegistry builds a registry from a store. An empty store is allowed (the
 // UI can create the first bot); only malformed config is an error.
 func LoadRegistry(store Store) (*Registry, error) {
-	m, err := buildRegistry(store)
+	byPhone, byID, err := buildRegistry(store)
 	if err != nil {
 		return nil, err
 	}
-	return &Registry{store: store, byPhoneID: m}, nil
+	return &Registry{store: store, byPhoneID: byPhone, byBotID: byID}, nil
 }
 
-func buildRegistry(store Store) (map[string]*Bot, error) {
+// buildRegistry returns the phone_number_id and bot-id indexes. A bot WITHOUT a
+// phone_number_id is valid (it just isn't reachable over WhatsApp yet) — it is
+// indexed by ID only and skipped from the phone map, so creating a number-less
+// bot never breaks WhatsApp routing for the bots that do have one.
+func buildRegistry(store Store) (byPhoneID, byBotID map[string]*Bot, err error) {
 	configs, err := store.List()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	byPhoneID := make(map[string]*Bot)
+	byPhoneID = make(map[string]*Bot)
+	byBotID = make(map[string]*Bot)
 	for _, c := range configs {
-		if c.PhoneNumberID == "" {
-			return nil, fmt.Errorf("bot %q: phone_number_id is required", c.ID)
-		}
-		if existing := byPhoneID[c.PhoneNumberID]; existing != nil {
-			return nil, fmt.Errorf("bot %q: phone_number_id %q already used by bot %q", c.ID, c.PhoneNumberID, existing.Name)
-		}
 		// Validate static (non-text) templates up front so config errors surface
 		// at boot, not mid-conversation.
 		for _, t := range c.Templates {
@@ -252,13 +265,23 @@ func buildRegistry(store Store) (map[string]*Bot, error) {
 			}
 			m, err := t.ToMessage()
 			if err != nil {
-				return nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
+				return nil, nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
 			}
 			if err := m.Validate(); err != nil {
-				return nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
+				return nil, nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
 			}
 		}
-		byPhoneID[c.PhoneNumberID] = c.toBot()
+		b := c.toBot()
+		byBotID[c.ID] = b
+		// Only bots with a connected number participate in WhatsApp routing, and
+		// that number must be unique (one number = one bot).
+		if c.PhoneNumberID == "" {
+			continue
+		}
+		if existing := byPhoneID[c.PhoneNumberID]; existing != nil {
+			return nil, nil, fmt.Errorf("bot %q: phone_number_id %q already used by bot %q", c.ID, c.PhoneNumberID, existing.Name)
+		}
+		byPhoneID[c.PhoneNumberID] = b
 	}
-	return byPhoneID, nil
+	return byPhoneID, byBotID, nil
 }

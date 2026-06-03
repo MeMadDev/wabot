@@ -13,6 +13,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 // adminRoutes mounts the management API used by the configuration UI. Storage
@@ -29,6 +31,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Get("/bots/{id}", s.getBot)
 	r.Put("/bots/{id}", s.saveBot)
 	r.Delete("/bots/{id}", s.deleteBot)
+	r.Post("/bots/{id}/message", s.testMessage)
 	r.Get("/bots/{id}/conversations", s.listConversations)
 	r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 	r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
@@ -169,6 +172,82 @@ func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// renderMsg is a render-friendly view of an outbound.Message for the in-app
+// test chat (the frontend renders bubbles from these fields).
+type renderMsg struct {
+	Type    string   `json:"type"`
+	Text    string   `json:"text,omitempty"`    // text body / caption / interactive prompt
+	Image   string   `json:"image,omitempty"`   // image link
+	Options []string `json:"options,omitempty"` // button / list row titles
+	Note    string   `json:"note,omitempty"`    // notify: staff summary
+	Kind    string   `json:"kind,omitempty"`    // notify: order | enquiry
+}
+
+func renderMessages(msgs []outbound.Message) []renderMsg {
+	out := make([]renderMsg, 0, len(msgs))
+	for _, m := range msgs {
+		rm := renderMsg{Type: string(m.Type)}
+		switch m.Type {
+		case outbound.TypeText:
+			rm.Text = m.Body
+		case outbound.TypeImage:
+			rm.Image = m.ImageLink
+			rm.Text = m.ImageCaption
+		case outbound.TypeButtons:
+			rm.Text = m.BodyText
+			for _, b := range m.Buttons {
+				rm.Options = append(rm.Options, b.Title)
+			}
+		case outbound.TypeList:
+			rm.Text = m.BodyText
+			for _, sec := range m.Sections {
+				for _, row := range sec.Rows {
+					rm.Options = append(rm.Options, row.Title)
+				}
+			}
+		case outbound.TypeNotify:
+			rm.Note = m.Note
+			rm.Kind = m.Kind
+		}
+		out = append(out, rm)
+	}
+	return out
+}
+
+// testMessage runs the bot's reply engine in-app: no WhatsApp send, nothing
+// persisted to the inbox. The client passes prior turns as history so the chat
+// is multi-turn yet stateless server-side. Lets a user try a bot before
+// connecting WhatsApp (works for disabled / number-less bots too).
+func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Text    string `json:"text"`
+		History []struct {
+			Role string `json:"role"` // "user" | "assistant"
+			Text string `json:"text"`
+		} `json:"history"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
+		return
+	}
+	prior := make([]llm.Message, 0, len(body.History))
+	for _, h := range body.History {
+		role := llm.RoleUser
+		if h.Role == "assistant" {
+			role = llm.RoleAssistant
+		}
+		prior = append(prior, llm.Message{Role: role, Text: h.Text})
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	msgs, err := s.processor.TestReply(ctx, chi.URLParam(r, "id"), prior, body.Text)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"messages": renderMessages(msgs)})
 }
 
 // replyConversation sends a staff-written message to a customer from the panel.

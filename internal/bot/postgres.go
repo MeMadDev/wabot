@@ -21,7 +21,7 @@ const schemaSQL = `
 create table if not exists bots (
     id              text primary key,
     name            text        not null,
-    phone_number_id text        not null unique,
+    phone_number_id text,                            -- null until WhatsApp is connected
     model           text        not null default '',
     disabled        boolean     not null default false,
     system_prompt   text        not null default '',
@@ -30,6 +30,14 @@ create table if not exists bots (
     created_at      timestamptz not null default now(),
     updated_at      timestamptz not null default now()
 );
+-- A bot can exist before WhatsApp is connected (try it in the in-app chat first),
+-- so phone_number_id is optional. Existing live tables created it NOT NULL UNIQUE;
+-- relax that here (idempotent) and enforce one-number-one-bot via a PARTIAL unique
+-- index so many number-less (NULL) bots can coexist.
+alter table bots alter column phone_number_id drop not null;
+alter table bots drop constraint if exists bots_phone_number_id_key;
+create unique index if not exists bots_phone_number_id_uniq
+    on bots (phone_number_id) where phone_number_id is not null;
 create or replace function set_updated_at() returns trigger as $$
 begin new.updated_at = now(); return new; end;
 $$ language plpgsql;
@@ -125,7 +133,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,phone_number_id,model,disabled,system_prompt,templates from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +155,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,phone_number_id,model,disabled,system_prompt,templates from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -163,9 +171,11 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 	if err != nil {
 		return BotConfig{}, err
 	}
+	// Store NULL (not '') for a number-less bot so the partial unique index lets
+	// many of them coexist; nullif maps the empty string to NULL.
 	_, err = s.pool.Exec(context.Background(),
 		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates)
-		 values ($1,$2,$3,$4,$5,$6,$7)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7)
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,

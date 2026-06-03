@@ -1,0 +1,69 @@
+package bot
+
+import "testing"
+
+// memStore is a minimal in-memory Store for registry tests.
+type memStore struct{ cfgs []BotConfig }
+
+func (m *memStore) List() ([]BotConfig, error)          { return m.cfgs, nil }
+func (m *memStore) Get(id string) (BotConfig, error)    { return BotConfig{}, nil }
+func (m *memStore) Save(c BotConfig) (BotConfig, error) { return c, nil }
+func (m *memStore) Delete(id string) error              { return nil }
+
+// The core safety guarantee of the pivot: creating a bot WITHOUT a WhatsApp
+// number must not break WhatsApp routing for the bots that have one (the live
+// looks-salon bot). buildRegistry must skip empty-phone bots, not error.
+func TestRegistry_NumberlessBotDoesNotBreakWhatsAppRouting(t *testing.T) {
+	store := &memStore{cfgs: []BotConfig{
+		{ID: "looks-salon", Name: "Looks Salon", PhoneNumberID: "909170012289535"},
+		{ID: "draft-bot", Name: "Draft", PhoneNumberID: ""}, // not connected yet
+	}}
+	reg, err := LoadRegistry(store)
+	if err != nil {
+		t.Fatalf("LoadRegistry errored on a number-less bot: %v", err)
+	}
+
+	// WhatsApp routing still works for the connected bot.
+	if b := reg.Lookup("909170012289535"); b == nil || b.ID != "looks-salon" {
+		t.Errorf("Lookup(connected number) = %v, want looks-salon", b)
+	}
+	// The number-less bot is NOT reachable over WhatsApp...
+	if b := reg.Lookup(""); b != nil {
+		t.Errorf("Lookup(\"\") = %v, want nil (no empty-number routing)", b)
+	}
+	// ...but IS addressable by ID (for the in-app test chat).
+	if b := reg.ByID("draft-bot"); b == nil || b.Name != "Draft" {
+		t.Errorf("ByID(draft-bot) = %v, want the Draft bot", b)
+	}
+	if b := reg.ByID("looks-salon"); b == nil {
+		t.Errorf("ByID(looks-salon) should also resolve")
+	}
+	if got := len(reg.Bots()); got != 2 {
+		t.Errorf("Bots() = %d, want 2", got)
+	}
+}
+
+// Two CONNECTED bots may not share a number (one number = one bot), but any
+// number of number-less bots can coexist.
+func TestRegistry_DuplicateConnectedNumberRejected(t *testing.T) {
+	dup := &memStore{cfgs: []BotConfig{
+		{ID: "a", Name: "A", PhoneNumberID: "123"},
+		{ID: "b", Name: "B", PhoneNumberID: "123"},
+	}}
+	if _, err := LoadRegistry(dup); err == nil {
+		t.Error("expected error for two bots sharing a phone_number_id")
+	}
+
+	many := &memStore{cfgs: []BotConfig{
+		{ID: "a", Name: "A", PhoneNumberID: ""},
+		{ID: "b", Name: "B", PhoneNumberID: ""},
+		{ID: "c", Name: "C", PhoneNumberID: ""},
+	}}
+	reg, err := LoadRegistry(many)
+	if err != nil {
+		t.Fatalf("number-less bots should coexist, got: %v", err)
+	}
+	if got := len(reg.Bots()); got != 3 {
+		t.Errorf("Bots() = %d, want 3", got)
+	}
+}
