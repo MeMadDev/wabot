@@ -70,15 +70,26 @@ func main() {
 	// file mode keeps recent turns in memory.
 	var convos bot.ConvoLog
 	var products bot.ProductLister
+	var tokens bot.TokenProvider
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		convos = pg
 		products = pg
+		tokens = pg
 		log.Info("conversation log", "backend", "postgres")
 	} else {
 		convos = store.NewConversationStore(20)
 		log.Info("conversation log", "backend", "memory")
 	}
-	processor := bot.NewProcessor(reg, provider, sender, convos, products, log)
+
+	// Per-bot WhatsApp tokens are encrypted at rest with this key; without it,
+	// bots fall back to the global token (and connecting a per-bot token errors).
+	if err := bot.SetEncryptionKey(os.Getenv("ENCRYPTION_KEY")); err != nil {
+		log.Error("encryption key", "error", err)
+		os.Exit(1)
+	}
+	log.Info("per-bot token encryption", "enabled", bot.EncryptionEnabled())
+
+	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, log)
 
 	var keyFunc jwt.Keyfunc
 	if cfg.SupabaseURL == "" {

@@ -38,6 +38,9 @@ alter table bots alter column phone_number_id drop not null;
 alter table bots drop constraint if exists bots_phone_number_id_key;
 create unique index if not exists bots_phone_number_id_uniq
     on bots (phone_number_id) where phone_number_id is not null;
+-- per-bot WhatsApp access token, stored ENCRYPTED (AES-256-GCM); null = use the
+-- global token. Never returned by the API.
+alter table bots add column if not exists access_token text;
 create or replace function set_updated_at() returns trigger as $$
 begin new.updated_at = now(); return new; end;
 $$ language plpgsql;
@@ -133,7 +136,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null) from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +158,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null) from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -171,16 +174,26 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 	if err != nil {
 		return BotConfig{}, err
 	}
+	// Encrypt a newly-provided WhatsApp token; an empty token leaves the stored
+	// one untouched (coalesce below), so editing other fields never wipes it.
+	var encToken string
+	if cfg.AccessToken != "" {
+		encToken, err = encryptSecret(cfg.AccessToken)
+		if err != nil {
+			return BotConfig{}, err
+		}
+	}
 	// Store NULL (not '') for a number-less bot so the partial unique index lets
 	// many of them coexist; nullif maps the empty string to NULL.
 	_, err = s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7)
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''))
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
-		   system_prompt=excluded.system_prompt, templates=excluded.templates`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl)
+		   system_prompt=excluded.system_prompt, templates=excluded.templates,
+		   access_token=coalesce(nullif($8,''), bots.access_token)`,
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
@@ -188,7 +201,27 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 		}
 		return BotConfig{}, err
 	}
+	// Never echo the secret back; reflect connection state instead.
+	if cfg.AccessToken != "" {
+		cfg.WhatsAppConnected = true
+	}
+	cfg.AccessToken = ""
 	return cfg, nil
+}
+
+// BotAccessToken returns the decrypted per-bot WhatsApp token, or "" if the bot
+// has none (caller falls back to the global token).
+func (s *PostgresStore) BotAccessToken(botID string) (string, error) {
+	var enc *string
+	err := s.pool.QueryRow(context.Background(),
+		`select access_token from bots where id=$1`, botID).Scan(&enc)
+	if errors.Is(err, pgx.ErrNoRows) || enc == nil || *enc == "" {
+		return "", nil // no token → caller uses the global token
+	}
+	if err != nil {
+		return "", err // real DB error: surface it so the caller logs + falls back
+	}
+	return decryptSecret(*enc)
 }
 
 func (s *PostgresStore) Delete(id string) error {
@@ -203,7 +236,7 @@ func (s *PostgresStore) Delete(id string) error {
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
-	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled, &cfg.SystemPrompt, &tpl); err != nil {
+	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled, &cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {

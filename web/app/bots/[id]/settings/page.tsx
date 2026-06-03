@@ -28,7 +28,10 @@ export default function EditBot() {
     setError(null);
     setSaved(false);
     try {
-      await api.updateBot(id, bot);
+      // The response has the token blanked + whatsapp_connected set, so adopting
+      // it flips the "connected" badge and clears the entered secret from state.
+      const fresh = await api.updateBot(id, bot);
+      setBot(fresh);
       setSaved(true);
     } catch (e) {
       setError((e as Error).message);
@@ -66,27 +69,13 @@ export default function EditBot() {
       )}
 
       <section className="rounded-xl border border-neutral-200 bg-white p-5">
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <label className={labelCls}>Bot name</label>
-            <input
-              className={inputCls}
-              value={bot.name}
-              onChange={(e) => set({ name: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className={labelCls}>WhatsApp phone number ID</label>
-            <input
-              className={inputCls}
-              value={bot.phone_number_id}
-              onChange={(e) => set({ phone_number_id: e.target.value })}
-            />
-            <p className="mt-1 text-xs text-neutral-500">
-              Must be unique across bots — the shared webhook routes each
-              incoming message to the bot with the matching number ID.
-            </p>
-          </div>
+        <div>
+          <label className={labelCls}>Bot name</label>
+          <input
+            className={inputCls}
+            value={bot.name}
+            onChange={(e) => set({ name: e.target.value })}
+          />
         </div>
 
         <label className="mt-4 flex items-center gap-2 text-sm">
@@ -102,6 +91,59 @@ export default function EditBot() {
               : "Active — this bot replies to incoming messages"}
           </span>
         </label>
+      </section>
+
+      {/* Connect WhatsApp — per-bot number + token (token is write-only) */}
+      <section className="space-y-4 rounded-xl border border-neutral-200 bg-white p-5">
+        <div className="flex items-center justify-between">
+          <h2 className="text-lg font-semibold">Connect WhatsApp</h2>
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs ${
+              bot.whatsapp_connected
+                ? "bg-[#25D366]/15 text-[#1ebe5b]"
+                : "bg-neutral-200 text-neutral-600"
+            }`}
+          >
+            {bot.whatsapp_connected ? "Token connected ✓" : "No token"}
+          </span>
+        </div>
+        <p className="text-sm text-neutral-500">
+          Connect this bot to a WhatsApp number so it replies on WhatsApp. Try the
+          bot in the <b>Test chat</b> first — you don&apos;t need this to test.
+        </p>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <label className={labelCls}>WhatsApp phone number ID</label>
+            <input
+              className={inputCls}
+              value={bot.phone_number_id}
+              onChange={(e) => set({ phone_number_id: e.target.value })}
+              placeholder="From Meta → WhatsApp → API Setup"
+            />
+            <p className="mt-1 text-xs text-neutral-500">
+              Unique per bot — the shared webhook routes each number to its bot.
+            </p>
+          </div>
+          <div>
+            <label className={labelCls}>WhatsApp access token</label>
+            <input
+              type="password"
+              autoComplete="off"
+              className={inputCls}
+              value={bot.access_token ?? ""}
+              onChange={(e) => set({ access_token: e.target.value })}
+              placeholder={
+                bot.whatsapp_connected
+                  ? "•••••••• (leave blank to keep current)"
+                  : "Paste the token to connect"
+              }
+            />
+            <p className="mt-1 text-xs text-neutral-500">
+              Stored encrypted; never shown again. Leave blank to keep the existing
+              token. Without one, the bot uses the platform&apos;s default token.
+            </p>
+          </div>
+        </div>
       </section>
 
       <section className="space-y-3 rounded-xl border border-neutral-200 bg-white p-5">

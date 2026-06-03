@@ -120,9 +120,11 @@ Working end-to-end in production (Render + Vercel + Supabase):
   `POST /api/bots/{id}/message`; `/bots/[id]/test` tab; setup number optional → lands in test chat.
 - ✅ **Token optimization + per-bot cost** (done): history 20→12, catalogue cap; Tokens + estimated
   Cost in the dashboard (`LLM_COST_PER_MTOK`). See [TOKENS.md](TOKENS.md).
-- **Next (see [PRD.md](PRD.md) §6):** Phase B connect-WhatsApp (per-bot encrypted creds) → C inbox
-  quality (failure reason, quick replies, docs) → D global nav/dashboard totals → E public
-  link/widget (guardrailed) → F signup + ownership scoping (atomic).
+- ✅ **Phase B — connect WhatsApp** (done): per-bot **encrypted** `access_token` (AES-256-GCM,
+  `ENCRYPTION_KEY`), write-only over the API; per-bot `whatsapp.Client` via `SendAs` with global
+  fallback; "Connect WhatsApp" Settings card. Migration `0003`. **Set `ENCRYPTION_KEY` in Render.**
+- **Next (see [PRD.md](PRD.md) §6):** C inbox quality (failure reason, quick replies, docs) →
+  D global nav/dashboard totals → E public link/widget (guardrailed) → F signup + scoping.
 - Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)

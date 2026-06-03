@@ -60,6 +60,8 @@ export interface BotConfig {
   system_prompt: string;
   templates: Template[];
   products?: Product[]; // used on create/generate to seed the catalogue
+  access_token?: string; // write-only: per-bot WhatsApp token (never returned)
+  whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {

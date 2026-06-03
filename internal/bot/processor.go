@@ -19,19 +19,40 @@ const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me 
 // Processor turns an inbound message into one or more typed replies (template
 // or LLM) and sends them. It is deliberately decoupled from HTTP so it can
 // later run behind a job queue (River) without changes.
+// TokenProvider returns a bot's own (decrypted) WhatsApp token, or "" to use the
+// global token. PostgresStore implements it; file mode passes nil.
+type TokenProvider interface {
+	BotAccessToken(botID string) (string, error)
+}
+
 type Processor struct {
 	registry *Registry
 	llm      llm.Provider
 	sender   *whatsapp.Client
 	convos   ConvoLog
 	products ProductLister // nil in file mode
+	tokens   TokenProvider // nil in file mode (always global token)
 	log      *slog.Logger
 }
 
-// NewProcessor wires the dependencies needed to handle a message. products may
-// be nil (file mode has no product catalogue).
-func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, log *slog.Logger) *Processor {
-	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, log: log}
+// NewProcessor wires the dependencies needed to handle a message. products and
+// tokens may be nil (file mode has no product catalogue or per-bot tokens).
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, log *slog.Logger) *Processor {
+	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, tokens: tokens, log: log}
+}
+
+// botToken resolves the bot's own WhatsApp token, or "" to fall back to the
+// global token. A lookup error is logged and treated as "use global".
+func (p *Processor) botToken(botID string) string {
+	if p.tokens == nil {
+		return ""
+	}
+	tok, err := p.tokens.BotAccessToken(botID)
+	if err != nil {
+		p.log.Error("load per-bot token failed, using global", "bot", botID, "error", err)
+		return ""
+	}
+	return tok
 }
 
 // UpdateStatus records a delivery/read status update from a Meta status webhook.
@@ -52,7 +73,7 @@ func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, 
 // ManualReply sends a staff-written text to a customer, records it, and marks
 // the conversation handled. Used by the dashboard conversation panel.
 func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
-	wamid, err := p.sender.Send(ctx, phoneNumberID, to, outbound.Text(text))
+	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, outbound.Text(text))
 	if err != nil {
 		return err
 	}
@@ -98,9 +119,10 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		sendable = append(sendable, m)
 	}
 
+	token := p.botToken(b.ID)
 	types := make([]string, 0, len(sendable))
 	for _, m := range sendable {
-		wamid, err := p.sender.Send(ctx, msg.PhoneNumberID, msg.From, m)
+		wamid, err := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
 		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).
 			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)

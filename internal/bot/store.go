@@ -26,6 +26,13 @@ type BotConfig struct {
 	// Products is only used when generating/creating a bot (to seed the catalogue);
 	// it is not persisted by Save (products live in their own table).
 	Products []Product `json:"products,omitempty"`
+
+	// AccessToken is WRITE-ONLY: accepted on Save (the per-bot WhatsApp token,
+	// encrypted at rest) and never populated on read, so the secret is never
+	// returned by the API. WhatsAppConnected is the read-only flag the UI uses
+	// to show "connected" without exposing the token.
+	AccessToken       string `json:"access_token,omitempty"`
+	WhatsAppConnected bool   `json:"whatsapp_connected"`
 }
 
 // Store is the persistence contract the management API depends on. FileStore
@@ -203,6 +210,9 @@ func (s *FileStore) Save(cfg BotConfig) (BotConfig, error) {
 		return BotConfig{}, err
 	}
 
+	// File mode has no per-bot token storage (it uses the global token), but never
+	// echo a submitted secret back over the API — keep the write-only contract.
+	cfg.AccessToken = ""
 	return cfg, nil
 }
 

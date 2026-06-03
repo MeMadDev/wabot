@@ -31,12 +31,21 @@ func NewClient(token string) *Client {
 	return &Client{token: token, http: &http.Client{Timeout: 15 * time.Second}}
 }
 
-// Send validates a typed outbound message, builds the correct Cloud API payload
-// for its type, and posts it. It returns the WhatsApp message id (wamid) of the
-// sent message, used to correlate later delivery/read status webhooks. The
+// Send posts a message using the client's default (global) token.
+func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outbound.Message) (string, error) {
+	return c.SendAs(ctx, "", phoneNumberID, to, msg)
+}
+
+// SendAs validates a typed outbound message, builds the correct Cloud API
+// payload for its type, and posts it using the given access token (falling back
+// to the client's default token when token is empty). It returns the WhatsApp
+// message id (wamid) used to correlate later delivery/read status webhooks. The
 // message is validated before any network call, so a malformed payload fails
 // fast and is never sent.
-func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outbound.Message) (string, error) {
+func (c *Client) SendAs(ctx context.Context, token, phoneNumberID, to string, msg outbound.Message) (string, error) {
+	if token == "" {
+		token = c.token
+	}
 	payload, err := msg.BuildPayload(to)
 	if err != nil {
 		return "", fmt.Errorf("build %s payload: %w", msg.Type, err)
@@ -53,7 +62,7 @@ func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outboun
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Authorization", "Bearer "+token)
 
 	resp, err := c.http.Do(req)
 	if err != nil {

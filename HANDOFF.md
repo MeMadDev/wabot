@@ -42,11 +42,13 @@ done / what's next" so a new session needs no re-explanation.
 - **Process docs** — [TEAM.md](TEAM.md) (roles + SOP + definition-of-done) and a senior-engineer
   review gate are now part of the workflow.
 
-## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
+- **Phase B — Connect WhatsApp** (done): per-bot **encrypted** `access_token` (AES-256-GCM, key
+  from `ENCRYPTION_KEY`) — write-only over the API, never returned (UI shows `whatsapp_connected`);
+  per-bot `whatsapp.Client` via `SendAs` with **global-token fallback**; "Connect WhatsApp"
+  Settings card (number + token). Migration `0003`. ⚠️ **Set `ENCRYPTION_KEY` (32-byte hex/base64)
+  in Render** or connecting a per-bot token errors (global token still works). Passed senior review.
 
-- **Phase B — Connect WhatsApp** (next): per-bot encrypted `access_token` + `phone_number_id`
-  (write-only/masked), per-bot `whatsapp.Client` with global fallback, "Connect WhatsApp" Settings
-  card, Bot ID in a credentials panel.
+## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
 - **Phase C — inbox quality:** failure reason (S–M), quick replies, in-chat product cards,
   template description field, documents media type.
 - **Phase D — global nav + dashboard totals** (aggregate `/api/stats`).
