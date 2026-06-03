@@ -54,12 +54,19 @@ func productInstructions(prods []Product) string {
 		if p.Category != "" {
 			line += " [" + p.Category + "]"
 		}
+		// Include the description so the AI can reason about which item fits a
+		// customer's need (e.g. "which one is good for dry skin?"). Kept on one
+		// line and trimmed so a long blurb can't blow up the prompt.
+		if d := strings.TrimSpace(p.Description); d != "" {
+			line += ": " + truncate(oneLine(d), 200)
+		}
 		b.WriteString(line + "\n")
 	}
 	if n == 0 {
 		return ""
 	}
-	return "\n\nCATALOGUE (these are the ONLY products/services and prices — never invent others):\n" +
+	return "\n\nCATALOGUE (these are the ONLY products/services and prices — never invent others; " +
+		"use each item's description to recommend the best fit for the customer's need):\n" +
 		b.String() +
 		`To show the full catalogue, send {"type":"catalogue"}. To show ONE item's photo + price, ` +
 		`send {"type":"product","name":"<exact product name>"}. These are sent exactly from the catalogue.`
@@ -164,4 +171,10 @@ func truncate(s string, max int) string {
 		return s
 	}
 	return s[:max]
+}
+
+// oneLine collapses newlines/tabs to single spaces so a multi-line product
+// description stays on one catalogue line in the prompt.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
 }
