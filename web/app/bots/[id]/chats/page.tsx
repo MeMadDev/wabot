@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
-import { api, type ConversationSummary, type StoredMessage } from "@/lib/api";
+import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
 
 // StatusTick renders WhatsApp-style delivery ticks for outbound messages. On a
 // failed message it shows the reason on hover (and a short inline note).
@@ -36,8 +36,11 @@ export default function Conversations() {
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  const endRef = useRef<HTMLDivElement>(null);
   // Quick replies: the bot's text templates, insertable into the reply box.
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
+  // Products: shown for reference during a chat; tapping inserts name + price.
+  const [products, setProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     api
@@ -50,7 +53,18 @@ export default function Conversations() {
         ),
       )
       .catch(() => {});
+    api
+      .listProducts(id)
+      .then((ps) => setProducts(ps.filter((p) => p.active !== false)))
+      .catch(() => {});
   }, [id]);
+
+  const productText = (p: Product) => {
+    let s = p.name;
+    if (p.price) s += ` — ${p.price}`;
+    if (p.buy_url) s += `\n${p.buy_url}`;
+    return s;
+  };
 
   const loadConvos = () =>
     api
@@ -76,6 +90,12 @@ export default function Conversations() {
     if (active) loadMessages(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, active]);
+
+  // Always show the latest messages: jump to the bottom when the thread loads or
+  // a new message arrives.
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ block: "end" });
+  }, [messages, active]);
 
   const sendReply = async () => {
     if (!active || !reply.trim()) return;
@@ -139,7 +159,7 @@ export default function Conversations() {
           </div>
 
           {/* thread */}
-          <div className="flex min-h-[60vh] flex-col rounded-xl border border-neutral-200 bg-[#efeae2]">
+          <div className="flex h-[70vh] flex-col rounded-xl border border-neutral-200 bg-[#efeae2]">
             <div className="flex-1 space-y-2 overflow-auto p-4">
               {messages.map((m, i) => (
                 <div
@@ -168,20 +188,33 @@ export default function Conversations() {
                   </div>
                 </div>
               ))}
+              <div ref={endRef} />
             </div>
 
-            {/* quick replies: tap a canned template to insert its text */}
-            {quickReplies.length > 0 && (
+            {/* quick replies + products: tap to insert text into the reply box */}
+            {(quickReplies.length > 0 || products.length > 0) && (
               <div className="flex flex-wrap gap-1.5 border-t border-neutral-200 bg-white px-3 pt-2">
                 {quickReplies.map((q) => (
                   <button
-                    key={q.name}
+                    key={`t-${q.name}`}
                     type="button"
                     title={q.text}
                     onClick={() => setReply((r) => (r ? r + " " + q.text : q.text))}
                     className="max-w-[200px] truncate rounded-full border border-neutral-300 px-2.5 py-0.5 text-xs text-neutral-600 hover:border-[#25D366] hover:text-[#1ebe5b]"
                   >
                     ⚡ {q.name}
+                  </button>
+                ))}
+                {products.map((p) => (
+                  <button
+                    key={`p-${p.id}`}
+                    type="button"
+                    title={[p.price, p.description].filter(Boolean).join(" · ")}
+                    onClick={() => setReply((r) => (r ? r + "\n" + productText(p) : productText(p)))}
+                    className="max-w-[200px] truncate rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-xs text-neutral-600 hover:border-[#25D366] hover:text-[#1ebe5b]"
+                  >
+                    🛍 {p.name}
+                    {p.price ? ` — ${p.price}` : ""}
                   </button>
                 ))}
               </div>

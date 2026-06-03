@@ -40,7 +40,10 @@ func (c *Client) UploadMediaFromURL(ctx context.Context, token, phoneNumberID, s
 		return "", err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; wabot/1.0; +https://wabot)")
-	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*")
+	// Ask ONLY for the formats WhatsApp accepts. Many CDNs (e.g. Shopify) content-
+	// negotiate on Accept and would return webp/avif if we advertised them — which
+	// WhatsApp rejects. Forcing jpeg/png makes the CDN serve a sendable image.
+	req.Header.Set("Accept", "image/jpeg,image/png")
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return "", err
