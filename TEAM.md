@@ -16,7 +16,7 @@ writing code, alongside [CLAUDE.md](CLAUDE.md) (architecture), [PRD.md](PRD.md)
 | **DB Engineer** | schema changes as **additive, idempotent** migrations; safe on the live Supabase table; mirrored in `schemaSQL`. |
 | **Frontend Engineer** | the Next.js console (`web/`), reusing components, Next 16 gotchas, accessible UI. |
 | **UI/UX** | clarity and guidance — empty states, inline help (`InfoDot`/`Callout`), copy that tells the user the next step. |
-| **Token Manager** | LLM cost/quality trade-offs — see [TOKENS.md](TOKENS.md). Every prompt/history change is reviewed for token impact. |
+| **AI / Token Engineer** | LLM cost, quality **and latency** trade-offs — see [TOKENS.md](TOKENS.md). Uses AI layers sparingly: prefer a template over a call, one round-trip over two, a deterministic fix over a re-prompt. Every prompt/history/model change is reviewed for token **and latency** impact. |
 | **QA** | tests for new behaviour + regressions; protects the live `looks-salon` bot; defines the verify steps. |
 | **Security/Privacy** | auth on every route, secrets never logged or sent to the frontend, abuse controls on public endpoints, PII scoping. |
 | **Senior Reviewer** | the final gate (see below). Independent, skeptical, blocks on correctness/security. |
@@ -36,6 +36,9 @@ change to be "done."
 4. **Build with the right hat.** Schema → additive/idempotent migration +
    `schemaSQL` mirror. Backend → keep the processor decoupled. Frontend → reuse
    components, guard the Next 16 `params` Promise. Token-touching → check TOKENS.md.
+4a. **Latency check (AI paths).** Any change on the reply hot path is reviewed for
+   round-trips: prefer templates (0 calls), keep to one LLM call, never add an
+   LLM-as-judge layer on the hot path, keep prompts lean. Watch the `ms` reply log.
 5. **Test.** Add/extend tests for new behaviour **and** the regressions it could
    cause. Backend: `go build ./... && go vet ./... && go test ./...`. Frontend:
    `cd web && npm run build`. Both must be green. Protect the live bot explicitly

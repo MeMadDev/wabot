@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
@@ -85,6 +86,7 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 
 // Handle processes a single inbound text message end to end.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
+	start := time.Now()
 	b := p.registry.Lookup(msg.PhoneNumberID)
 	if b == nil {
 		p.log.Warn("no bot for phone_number_id", "phone_number_id", msg.PhoneNumberID)
@@ -145,7 +147,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		p.convos.RecordOutbound(b.ID, msg.From, transcript([]outbound.Message{m}), wamid)
 		types = append(types, string(m.Type))
 	}
-	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types)
+	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
 }
 
 // reply resolves the WhatsApp response, pulling conversation context from the
