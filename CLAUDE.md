@@ -4,6 +4,8 @@ Read this first. It orients you fast so you don't re-derive the project from scr
 **If you're a new session continuing the work, read [HANDOFF.md](HANDOFF.md)** for exactly
 what's done and what's next. For design rationale see [DESIGN.md](DESIGN.md); for setup &
 deploy procedures see [RUNBOOK.md](RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](GUIDE.md).
+For the product spec & phased plan see [PRD.md](PRD.md); for how we build (roles + SOP) see
+[TEAM.md](TEAM.md); for LLM token/cost strategy see [TOKENS.md](TOKENS.md).
 
 ## What this is
 
@@ -111,7 +113,17 @@ Working end-to-end in production (Render + Vercel + Supabase):
   `settings/page.tsx`; new Overview `page.tsx` (stats + summary + Enable/Delete); dashboard cards
   link to the workspace; `BotModal` removed.
 - ✅ **User guide** (done): [GUIDE.md](GUIDE.md) + in-app `/help` page (linked from the nav).
-- Later: custom domain (`api.`/`app.`), River queue, multi-tenancy, per-conversation agent-mode.
+- ✅ **Phase 0** (done): product descriptions fed to the LLM for better recommendations.
+- ✅ **Phase A — decouple WhatsApp + in-app test chat** (done): `phone_number_id` optional
+  (nullable + partial unique index, migration `0002`); `buildRegistry` skips number-less bots +
+  `Registry.ByID` (live bot protected); `Processor.Reply()` core + `TestReply()` + authed
+  `POST /api/bots/{id}/message`; `/bots/[id]/test` tab; setup number optional → lands in test chat.
+- ✅ **Token optimization + per-bot cost** (done): history 20→12, catalogue cap; Tokens + estimated
+  Cost in the dashboard (`LLM_COST_PER_MTOK`). See [TOKENS.md](TOKENS.md).
+- **Next (see [PRD.md](PRD.md) §6):** Phase B connect-WhatsApp (per-bot encrypted creds) → C inbox
+  quality (failure reason, quick replies, docs) → D global nav/dashboard totals → E public
+  link/widget (guardrailed) → F signup + ownership scoping (atomic).
+- Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)
 

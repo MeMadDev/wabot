@@ -153,10 +153,18 @@ The pivot therefore needs:
 
 ## 6. Roadmap (converged, decision-baked)
 
-- **Phase 0 — ship now (trivial):** `4b` product descriptions → LLM context. Standalone PR;
-  do **not** mix with the migration. Higher-quality first test conversation.
+- ✅ **Phase 0 — done:** `4b` product descriptions → LLM context (`productInstructions`),
+  with a rune-safe trim. Higher-quality first test conversation. Also shipped the
+  token-manager work: history window 20→12, catalogue capped in the prompt, and per-bot
+  **Tokens + estimated Cost** in the dashboard (`LLM_COST_PER_MTOK`) — see [TOKENS.md](TOKENS.md).
 
-- **Phase A — Foundation + in-app test chat (the pivot MVP).** `8a` (nullable
+- ✅ **Phase A — done:** Foundation + in-app test chat. `phone_number_id` nullable + partial
+  unique index (migration `0002` + `schemaSQL`); `buildRegistry` skips number-less bots and adds
+  `Registry.ByID` (live-bot routing protected, regression-tested); channel-agnostic
+  `Processor.Reply()` + `TestReply()`; authed `POST /api/bots/{id}/message`; `/bots/[id]/test`
+  tab; setup wizard number optional → create lands in the test chat. Passed senior review.
+
+- **Phase A (original spec, for reference).** `8a` (nullable
   `phone_number_id` + partial unique + `buildRegistry` skip-empty + `Registry.ByID`) →
   extract shared `Reply()` core → authed `POST /api/bots/{id}/message` (`8b`) → extract a
   reusable `<ChatThread>` component + a "Try it" panel on Overview → drop the required-number

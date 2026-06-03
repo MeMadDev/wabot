@@ -28,10 +28,30 @@ done / what's next" so a new session needs no re-explanation.
   to `settings/page.tsx`; new Overview `page.tsx` (stat cards + summary + Enable/Delete); per-page
   back-headers trimmed; dashboard cards link to the workspace; `BotModal` removed (superseded).
 - **User guide** — `GUIDE.md` (repo) + in-app `/help` page, linked from the console nav.
+- **Phase 0** — product **descriptions** now fed to the LLM (`productInstructions`) so it
+  recommends the best-fit item, not just name/price.
+- **Phase A — decouple WhatsApp + in-app test chat** (built; not yet pushed at time of
+  writing): `phone_number_id` nullable + partial unique index (migration `0002`, mirrored in
+  `schemaSQL`); `buildRegistry` skips number-less bots (indexed by ID via `Registry.ByID`), so a
+  draft bot can't break the live bot's routing; channel-agnostic `Processor.Reply()` core +
+  `TestReply()`; authed `POST /api/bots/{id}/message`; `/bots/[id]/test` chat tab; setup wizard's
+  number is optional and create lands in the test chat. Regression-tested.
+- **Token optimization + cost** — history window 20→12, catalogue capped at 60 in the prompt;
+  per-bot **Tokens + estimated Cost** on Overview (`bot_usage.calls`, `CostPerMillionTokens`,
+  `LLM_COST_PER_MTOK`). Test-chat tokens are excluded from a bot's cost. See [TOKENS.md](TOKENS.md).
+- **Process docs** — [TEAM.md](TEAM.md) (roles + SOP + definition-of-done) and a senior-engineer
+  review gate are now part of the workflow.
 
-## 🔜 REMAINING (do next, in order)
+## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
 
-_(Phase 4 and the user guide are done — see below. Next up is the backlog.)_
+- **Phase B — Connect WhatsApp** (next): per-bot encrypted `access_token` + `phone_number_id`
+  (write-only/masked), per-bot `whatsapp.Client` with global fallback, "Connect WhatsApp" Settings
+  card, Bot ID in a credentials panel.
+- **Phase C — inbox quality:** failure reason (S–M), quick replies, in-chat product cards,
+  template description field, documents media type.
+- **Phase D — global nav + dashboard totals** (aggregate `/api/stats`).
+- **Phase E — public link + widget** (deferred; needs rate-limit/cap/kill-switch + key rotation).
+- **Phase F — signup + ownership scoping** (atomic; admin-provisioned until then).
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)
 - Bot config lives in **Postgres**; editing `bots/<id>/` files needs `go run ./cmd/syncbots`
