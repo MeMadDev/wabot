@@ -3,3 +3,6 @@
 /bin/
 /tmp/
 .DS_Store
+
+# Claude Code session/workflow data
+.claude/
