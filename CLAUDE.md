@@ -129,8 +129,8 @@ Working end-to-end in production (Render + Vercel + Supabase):
   text fallback); template **description** field; staff **quick replies** + **product** chips in
   the chat panel; conversation thread scrolls + auto-scrolls to latest. (Documents media deferred.)
 - ✅ **Phase D — dashboard totals** (done): `GET /api/stats` (`AggregateStats`) → bots/active,
-  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost + recent conversations;
-  dashboard shows a totals row + recent-conversations list.
+  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost; dashboard shows a
+  totals row above the bot list.
 - **Next (see [PRD.md](PRD.md) §6):** E public link/widget (guardrailed) → F signup + ownership
   scoping (atomic). Documents media type when needed.
 - Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.

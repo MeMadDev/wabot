@@ -56,8 +56,8 @@ done / what's next" so a new session needs no re-explanation.
   so content-negotiating CDNs return JPEG), with a text-card fallback. Test chat renders any https
   image. Verified end-to-end in prod.
 - **Phase D — dashboard totals** (done): `GET /api/stats` (`AggregateStats`) → bots/active,
-  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost, and recent conversations;
-  dashboard shows a totals row + recent-conversations list.
+  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost (the endpoint also
+  returns recent conversations, currently unused by the UI); dashboard shows a totals row.
 
 ## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
 - **Phase E — public link + widget** (deferred; needs rate-limit/cap/kill-switch + key rotation).

@@ -183,7 +183,7 @@ The pivot therefore needs:
   text fallback). `C3` documents **deferred**.
 
 - ✅ **Phase D — Dashboard totals** (done). Aggregate `GET /api/stats` (bots/active, conversations,
-  products, orders/enquiries, needs-reply, tokens + ₹ cost) + recent conversations on the dashboard.
+  products, orders/enquiries, needs-reply, tokens + ₹ cost) shown as a totals row on the dashboard.
   (Kept per-bot tabs; no global Products view, per §6 original.)
 
 - **Phase E — Public reach (deferred until §0.3 lifts).** `messages.channel` migration →

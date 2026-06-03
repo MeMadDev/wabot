@@ -34,22 +34,30 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
             <b>Manual.</b> Write the name, behaviour prompt, and templates yourself.
           </li>
         </ul>
-        <p>Saving opens the bot&apos;s workspace on the Overview tab.</p>
+        <p>
+          You don&apos;t need a WhatsApp number to create a bot — leave it blank. Saving
+          drops you straight into the <b>Test chat</b>.
+        </p>
       </>
     ),
   },
   {
-    title: "3. Connect your WhatsApp number",
+    title: "3. Try it, then connect WhatsApp",
     body: (
       <>
         <p>
-          Each bot answers exactly <b>one</b> WhatsApp number, matched by its{" "}
-          <b>phone number ID</b>. Set it on the <b>Settings</b> tab. Once, in Meta:
+          Open the <b>Test chat</b> tab and message your bot like a customer — it runs the
+          real engine (templates, AI, product recommendations). Nothing is sent to WhatsApp
+          and nothing is saved. Refine the prompt/products until you&apos;re happy.
+        </p>
+        <p>
+          When ready, on <b>Settings → Connect WhatsApp</b> paste your <b>Phone number ID</b>{" "}
+          and <b>access token</b> (stored encrypted). Once, in Meta:
         </p>
         <ol className="ml-5 list-decimal space-y-1">
           <li>
-            In the Meta for Developers console, open your app&apos;s WhatsApp product and
-            copy the <b>Phone number ID</b> into the bot&apos;s Settings.
+            In the Meta for Developers console, open your app&apos;s WhatsApp product; copy the{" "}
+            <b>Phone number ID</b> and a (long-lived) <b>access token</b>.
           </li>
           <li>
             Set the webhook callback URL to{" "}
@@ -64,9 +72,8 @@ const STEPS: { title: string; body: React.ReactNode }[] = [
           </li>
         </ol>
         <p className="text-neutral-500">
-          One number = one bot. A bot whose number still reads{" "}
-          <code className="rounded bg-neutral-100 px-1">REPLACE_…</code> shows a{" "}
-          <b>needs number</b> badge.
+          One number = one bot. Until connected, the bot shows a{" "}
+          <b>WhatsApp not connected</b> badge — that&apos;s fine, use the Test chat.
         </p>
       </>
     ),

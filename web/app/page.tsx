@@ -44,31 +44,6 @@ export default function Dashboard() {
         </div>
       )}
 
-      {/* recent conversations across all bots */}
-      {stats && stats.recent.length > 0 && (
-        <div className="mb-8">
-          <h2 className="mb-2 text-sm font-medium text-neutral-600">Recent conversations</h2>
-          <div className="divide-y divide-neutral-100 rounded-xl border border-neutral-200 bg-white">
-            {stats.recent.map((r) => (
-              <Link
-                key={`${r.bot_id}-${r.wa_id}`}
-                href={`/bots/${r.bot_id}/chats`}
-                className="flex items-center gap-3 px-4 py-2.5 text-sm hover:bg-neutral-50"
-              >
-                <span className="font-medium text-neutral-700">{r.wa_id}</span>
-                {r.needs_attention && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-                    needs reply
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 truncate text-neutral-500">{r.last_message}</span>
-                <span className="shrink-0 text-xs text-neutral-400">{r.bot_id}</span>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
       <h2 className="mb-3 text-lg font-semibold">Your bots</h2>
 
       {error && (

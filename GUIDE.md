@@ -103,8 +103,8 @@ event here, newest first, with the customer's number and a summary.
 ## 9. Dashboard & per-bot Overview
 
 The **Dashboard** (home) shows platform totals — active bots, chats, products, orders,
-needs-reply, estimated **cost (₹)** — plus a **Recent conversations** list across all bots.
-Each bot's **Overview** tab shows that bot's counters (Chats, Orders, Enquiries, Needs reply,
+needs-reply, estimated **cost (₹)** — above your list of bots. Each bot's **Overview** tab
+shows that bot's counters (Chats, Orders, Enquiries, Needs reply,
 **Tokens**, **Cost**) plus its number, templates, and prompt. From Overview you can
 **Enable/Disable** (a disabled bot ignores all messages) or **Delete** the bot.
 
