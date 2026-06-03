@@ -55,9 +55,10 @@ func (p *Processor) botToken(botID string) string {
 	return tok
 }
 
-// UpdateStatus records a delivery/read status update from a Meta status webhook.
-func (p *Processor) UpdateStatus(waMessageID, status string) {
-	p.convos.UpdateStatus(waMessageID, status)
+// UpdateStatus records a delivery/read status update from a Meta status webhook,
+// including the failure reason when status == "failed".
+func (p *Processor) UpdateStatus(waMessageID, status, reason string) {
+	p.convos.UpdateStatus(waMessageID, status, reason)
 }
 
 // GenerateConfig scrapes a business URL and drafts a bot config (name, prompt,
@@ -123,6 +124,17 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	types := make([]string, 0, len(sendable))
 	for _, m := range sendable {
 		wamid, err := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
+		// If an image (e.g. a product card) is rejected at send time — usually a
+		// bad/unreachable image URL — fall back to its caption as text so the
+		// customer still gets the info instead of nothing. Keeps replies consistent.
+		if err != nil && m.Type == outbound.TypeImage && strings.TrimSpace(m.ImageCaption) != "" {
+			p.log.Warn("image send failed, falling back to text", "error", err, "to", msg.From)
+			if fb := outbound.Text(m.ImageCaption); fb.Validate() == nil {
+				if id, ferr := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, fb); ferr == nil {
+					wamid, err, m = id, nil, fb
+				}
+			}
+		}
 		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).
 			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)

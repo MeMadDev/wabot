@@ -54,8 +54,8 @@ func TestPostgresDedupLive(t *testing.T) {
 	}
 
 	// status: sent -> read; a stale "delivered" afterwards must not downgrade it.
-	s.UpdateStatus(outWamid, "read")
-	s.UpdateStatus(outWamid, "delivered")
+	s.UpdateStatus(outWamid, "read", "")
+	s.UpdateStatus(outWamid, "delivered", "")
 	msgs, err := s.ConversationMessages(botID, "itest-wa")
 	if err != nil {
 		t.Fatal(err)

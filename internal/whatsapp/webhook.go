@@ -1,6 +1,9 @@
 package whatsapp
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // InboundPayload models the subset of the Cloud API webhook body we need.
 // Meta nests messages under entry[].changes[].value.messages[].
@@ -28,18 +31,47 @@ type InboundPayload struct {
 	} `json:"entry"`
 }
 
-// InboundStatus is a delivery/read status update for a message we sent.
+// InboundStatus is a delivery/read status update for a message we sent. On a
+// failed status Meta includes errors[] explaining why (e.g. media download
+// failed, re-engagement window, invalid recipient).
 type InboundStatus struct {
 	ID          string `json:"id"`     // wamid of the message we sent
 	Status      string `json:"status"` // sent | delivered | read | failed
 	Timestamp   string `json:"timestamp"`
 	RecipientID string `json:"recipient_id"`
+	Errors      []struct {
+		Code      int    `json:"code"`
+		Title     string `json:"title"`
+		Message   string `json:"message"`
+		ErrorData struct {
+			Details string `json:"details"`
+		} `json:"error_data"`
+	} `json:"errors"`
 }
 
-// ParsedStatus is a flattened status update.
+// ParsedStatus is a flattened status update. Reason is set for failed statuses.
 type ParsedStatus struct {
 	MessageID string
 	Status    string
+	Reason    string // human-readable failure reason (failed status only)
+}
+
+// reason builds a concise human-readable failure reason from Meta's errors[].
+func (s InboundStatus) reason() string {
+	if len(s.Errors) == 0 {
+		return ""
+	}
+	e := s.Errors[0]
+	msg := e.Title
+	if e.ErrorData.Details != "" {
+		msg = e.ErrorData.Details
+	} else if e.Message != "" {
+		msg = e.Message
+	}
+	if e.Code != 0 {
+		return "(#" + strconv.Itoa(e.Code) + ") " + msg
+	}
+	return msg
 }
 
 // InboundMessage is a single received message.
@@ -111,7 +143,7 @@ func ParseStatuses(body []byte) ([]ParsedStatus, error) {
 				if s.ID == "" || s.Status == "" {
 					continue
 				}
-				out = append(out, ParsedStatus{MessageID: s.ID, Status: s.Status})
+				out = append(out, ParsedStatus{MessageID: s.ID, Status: s.Status, Reason: s.reason()})
 			}
 		}
 	}

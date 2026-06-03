@@ -12,8 +12,9 @@ type ConvoLog interface {
 	// RecordOutbound stores a message we sent, tagged with its WhatsApp id so
 	// later delivery/read status updates can be matched to it.
 	RecordOutbound(botID, waID, body, waMessageID string)
-	// UpdateStatus records sent|delivered|read|failed for a sent message.
-	UpdateStatus(waMessageID, status string)
+	// UpdateStatus records sent|delivered|read|failed for a sent message; reason
+	// carries Meta's failure explanation (empty unless status == "failed").
+	UpdateStatus(waMessageID, status, reason string)
 	// Flag records an order/enquiry event for staff (kind is "order" or
 	// "enquiry"), shown in the dashboard.
 	Flag(botID, waID, kind, note string)
@@ -42,10 +43,11 @@ var CostPerMillionTokens = 15.0
 
 // StoredMessage is one persisted message (for the dashboard conversation view).
 type StoredMessage struct {
-	Direction string `json:"direction"` // "in" | "out"
-	Body      string `json:"body"`
-	Status    string `json:"status,omitempty"` // outbound: sent|delivered|read|failed
-	CreatedAt string `json:"created_at"`
+	Direction   string `json:"direction"` // "in" | "out"
+	Body        string `json:"body"`
+	Status      string `json:"status,omitempty"`       // outbound: sent|delivered|read|failed
+	ErrorReason string `json:"error_reason,omitempty"` // why a failed message failed (Meta)
+	CreatedAt   string `json:"created_at"`
 }
 
 // ConversationSummary is one contact's thread for a bot (dashboard list).

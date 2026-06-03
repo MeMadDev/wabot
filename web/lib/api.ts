@@ -104,6 +104,7 @@ export interface StoredMessage {
   direction: "in" | "out";
   body: string;
   status?: string; // outbound: sent | delivered | read | failed
+  error_reason?: string; // why a failed message failed (Meta)
   created_at: string;
 }
 

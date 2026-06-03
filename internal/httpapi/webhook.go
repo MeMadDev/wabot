@@ -111,7 +111,7 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 	// Delivery/read status updates (sent → delivered → read/failed).
 	if statuses, serr := whatsapp.ParseStatuses(body); serr == nil {
 		for _, st := range statuses {
-			s.processor.UpdateStatus(st.MessageID, st.Status)
+			s.processor.UpdateStatus(st.MessageID, st.Status, st.Reason)
 		}
 	}
 }

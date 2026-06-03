@@ -4,15 +4,23 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type StoredMessage } from "@/lib/api";
 
-// StatusTick renders WhatsApp-style delivery ticks for outbound messages.
-function StatusTick({ status }: { status?: string }) {
+// StatusTick renders WhatsApp-style delivery ticks for outbound messages. On a
+// failed message it shows the reason on hover (and a short inline note).
+function StatusTick({ status, reason }: { status?: string; reason?: string }) {
   switch (status) {
     case "read":
       return <span className="text-sky-500" title="Read">✓✓</span>;
     case "delivered":
       return <span title="Delivered">✓✓</span>;
     case "failed":
-      return <span className="text-red-500" title="Failed">⚠</span>;
+      return (
+        <span
+          className="cursor-help text-red-500"
+          title={reason ? `Failed: ${reason}` : "Failed"}
+        >
+          ⚠
+        </span>
+      );
     case "sent":
       return <span title="Sent">✓</span>;
     default:
@@ -131,9 +139,16 @@ export default function Conversations() {
                     }`}
                   >
                     {m.body}
+                    {m.direction === "out" && m.status === "failed" && m.error_reason && (
+                      <div className="mt-1 text-[10px] text-red-500">
+                        ⚠ Not delivered: {m.error_reason}
+                      </div>
+                    )}
                     <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-neutral-400">
                       <span>{new Date(m.created_at).toLocaleString()}</span>
-                      {m.direction === "out" && <StatusTick status={m.status} />}
+                      {m.direction === "out" && (
+                        <StatusTick status={m.status} reason={m.error_reason} />
+                      )}
                     </div>
                   </div>
                 </div>

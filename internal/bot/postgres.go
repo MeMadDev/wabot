@@ -58,6 +58,7 @@ create table if not exists messages (
     created_at    timestamptz not null default now()
 );
 alter table messages add column if not exists status text;  -- outbound: sent|delivered|read|failed
+alter table messages add column if not exists error_reason text;  -- why a failed message failed (Meta)
 -- inbound dedup: a retried delivery has the same wa_message_id
 create unique index if not exists messages_inbound_wamid
     on messages (wa_message_id) where direction = 'in' and wa_message_id is not null;
@@ -284,16 +285,16 @@ var statusRank = map[string]int{"sent": 1, "delivered": 2, "read": 3, "failed": 
 
 // UpdateStatus advances the status of a sent message (matched by wamid),
 // never moving backwards.
-func (s *PostgresStore) UpdateStatus(waMessageID, status string) {
+func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 	if waMessageID == "" || status == "" {
 		return
 	}
 	_, _ = s.pool.Exec(context.Background(),
-		`update messages set status=$2
+		`update messages set status=$2, error_reason=nullif($4,'')
 		 where wa_message_id=$1 and direction='out'
 		   and coalesce($3,0) >= coalesce((select case status
 		        when 'sent' then 1 when 'delivered' then 2 when 'read' then 3 when 'failed' then 3 else 0 end), 0)`,
-		waMessageID, status, statusRank[status])
+		waMessageID, status, statusRank[status], reason)
 }
 
 // Flag records an order/enquiry event for staff attention.
@@ -427,7 +428,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 // ConversationMessages returns the full thread for one contact (oldest first).
 func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessage, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select direction, body, coalesce(status,''), created_at from messages
+		`select direction, body, coalesce(status,''), coalesce(error_reason,''), created_at from messages
 		 where bot_id=$1 and wa_id=$2 order by created_at asc, id asc limit 500`,
 		botID, waID)
 	if err != nil {
@@ -438,7 +439,7 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 	for rows.Next() {
 		var m StoredMessage
 		var at time.Time
-		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &at); err != nil {
+		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &m.ErrorReason, &at); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = at.Format(time.RFC3339)
