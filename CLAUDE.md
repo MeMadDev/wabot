@@ -131,8 +131,14 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - ✅ **Phase D — dashboard totals** (done): `GET /api/stats` (`AggregateStats`) → bots/active,
   conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost; dashboard shows a
   totals row above the bot list.
-- **Next (see [PRD.md](PRD.md) §6):** E public link/widget (guardrailed) → F signup + ownership
-  scoping (atomic). Documents media type when needed.
+- ✅ **Phase E — public link + widget** (done, security-reviewed): per-bot `public_enabled`
+  (default OFF) exposes a bot over an unauthenticated `/public` router (own CORS) — `GET
+  /public/bots/{id}` (name only) + `POST /public/chat/{id}`. Guardrails: per-IP + per-bot rate
+  limits, atomic reserve-then-act daily cap (`public_usage`), input cap, notify filtered out.
+  Web channel (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome) +
+  Settings "Share & embed" (link + iframe). Migration `0005`.
+- **Next (see [PRD.md](PRD.md) §6):** F signup + ownership scoping (atomic). Documents media + a
+  native (Shadow-DOM) widget when needed. **Rotate the Gemini key before heavy public traffic.**
 - Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)

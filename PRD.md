@@ -186,11 +186,13 @@ The pivot therefore needs:
   products, orders/enquiries, needs-reply, tokens + ₹ cost) shown as a totals row on the dashboard.
   (Kept per-bot tabs; no global Products view, per §6 original.)
 
-- **Phase E — Public reach (deferred until §0.3 lifts).** `messages.channel` migration →
-  shareable `/chat/[botId]` under a `(public)` route group (no AuthGuard) **with**
-  rate-limit + daily token cap (circuit-breaker via `bot_usage`) + per-bot kill switch +
-  separate permissive CORS + Gemini key rotation → "Share & embed" iframe snippet (`C1`) →
-  channel badges in the unified inbox (`8f`) → native `widget.js` (Shadow DOM) fast-follow.
+- ✅ **Phase E — Public reach** (done, security-reviewed). Per-bot `public_enabled` (default OFF)
+  → `/public` router (separate permissive CORS): `GET /public/bots/{id}` (name only) +
+  `POST /public/chat/{id}`. Guardrails: per-IP + per-bot rate limits, **atomic reserve-then-act**
+  daily cap (`public_usage`), input cap, `notify` stripped from public replies. `messages.channel`
+  ('whatsapp'|'web'), web visitors `web:<uuid>`; public `/chat/[botId]` page (no chrome) + Settings
+  "Share & embed" (link + iframe). Native Shadow-DOM `widget.js` is a later fast-follow (iframe
+  ships now). **Rotate the Gemini key before heavy public traffic.**
 
 - **Phase F — Accounts & scoping (atomic).** `1b` signup (Supabase, email-OTP) shipped
   **together with** ownership scoping: extract JWT `sub` in `requireAuth` → `owner_id` on

@@ -59,11 +59,16 @@ done / what's next" so a new session needs no re-explanation.
   conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost (the endpoint also
   returns recent conversations, currently unused by the UI); dashboard shows a totals row.
 
+- **Phase E — public link + widget** (done, security-reviewed): per-bot `public_enabled` (default
+  OFF) → `/public` router (own CORS): `GET /public/bots/{id}` (name only) + `POST /public/chat/{id}`.
+  Guardrails: per-IP + per-bot rate limits, atomic reserve-then-act daily cap (`public_usage`,
+  `PublicDailyMessageCap=500`), input cap, notify filtered from public replies. Web channel
+  (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome); Settings
+  "Share & embed". Migration `0005`. ⚠️ Rotate the Gemini key before heavy public traffic.
+
 ## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
-- **Phase E — public link + widget** (deferred; needs rate-limit/cap/kill-switch + key rotation).
 - **Phase F — signup + ownership scoping** (atomic; admin-provisioned until then).
-- **Documents media type** — when a real need arises (new `document` outbound type across
-  `outbound` + `whatsapp` + template editor).
+- **Documents media type** + a native Shadow-DOM widget (iframe embed ships now) — on demand.
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)
 - Bot config lives in **Postgres**; editing `bots/<id>/` files needs `go run ./cmd/syncbots`
