@@ -36,6 +36,21 @@ export default function Conversations() {
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  // Quick replies: the bot's text templates, insertable into the reply box.
+  const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
+
+  useEffect(() => {
+    api
+      .getBot(id)
+      .then((b) =>
+        setQuickReplies(
+          (b.templates ?? [])
+            .filter((t) => (t.type ?? "text") === "text" && (t.response ?? "").trim())
+            .map((t) => ({ name: t.name, text: t.response as string })),
+        ),
+      )
+      .catch(() => {});
+  }, [id]);
 
   const loadConvos = () =>
     api
@@ -154,6 +169,23 @@ export default function Conversations() {
                 </div>
               ))}
             </div>
+
+            {/* quick replies: tap a canned template to insert its text */}
+            {quickReplies.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 border-t border-neutral-200 bg-white px-3 pt-2">
+                {quickReplies.map((q) => (
+                  <button
+                    key={q.name}
+                    type="button"
+                    title={q.text}
+                    onClick={() => setReply((r) => (r ? r + " " + q.text : q.text))}
+                    className="max-w-[200px] truncate rounded-full border border-neutral-300 px-2.5 py-0.5 text-xs text-neutral-600 hover:border-[#25D366] hover:text-[#1ebe5b]"
+                  >
+                    ⚡ {q.name}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* staff reply box */}
             <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
