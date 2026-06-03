@@ -171,27 +171,25 @@ func buildProductCard(p Product) outbound.Message {
 	if p.BuyURL != "" {
 		caption += "\nOrder: " + p.BuyURL
 	}
-	if sendableImageURL(p.ImageURL) {
+	if httpsImageURL(p.ImageURL) {
 		return outbound.Image(p.ImageURL, truncate(caption, outbound.MaxCaption))
 	}
 	return outbound.Text(truncate(caption, outbound.MaxTextBody))
 }
 
-// sendableImageURL reports whether WhatsApp can fetch and send this image by
-// link. The Cloud API only accepts https JPEG/PNG links; webp/avif/gif/svg
-// (common on modern shops) are rejected and silently fail delivery, so for those
-// we fall back to a text card. URLs without a clear jpeg/png extension are
-// treated as unsendable to keep delivery reliable.
-func sendableImageURL(s string) bool {
+// httpsImageURL reports whether s is a usable https image link. We keep product
+// cards as IMAGES for any https URL so they render in the in-app test chat
+// (the browser handles webp/avif and doesn't go through Meta). WhatsApp
+// delivery compatibility is handled at send time instead: the server uploads
+// the bytes (UploadMediaFromURL) and falls back to a text card if the image
+// can't be fetched or isn't jpeg/png. http (non-TLS) links are excluded because
+// browsers block mixed content on the https console anyway.
+func httpsImageURL(s string) bool {
 	if s == "" {
 		return false
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return false
-	}
-	p := strings.ToLower(u.Path)
-	return strings.HasSuffix(p, ".jpg") || strings.HasSuffix(p, ".jpeg") || strings.HasSuffix(p, ".png")
+	return err == nil && u.Scheme == "https" && u.Host != ""
 }
 
 // truncate caps a string to max bytes WITHOUT splitting a multi-byte UTF-8 rune

@@ -188,6 +188,11 @@ function BotTurn({
                 src={m.image}
                 alt=""
                 className="mb-1 max-h-48 rounded-lg object-cover"
+                onError={(e) => {
+                  // Some shop CDNs block cross-origin/hotlinked loads — hide the
+                  // broken image; the caption below still shows the details.
+                  e.currentTarget.style.display = "none";
+                }}
               />
             )}
             {m.text}

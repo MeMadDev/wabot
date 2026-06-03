@@ -43,38 +43,36 @@ func TestProductInstructions_EmptyWhenNoActive(t *testing.T) {
 	}
 }
 
-func TestSendableImageURL(t *testing.T) {
+func TestHTTPSImageURL(t *testing.T) {
 	cases := map[string]bool{
-		"https://cdn.shop.com/saree.jpg":       true,
-		"https://cdn.shop.com/saree.jpeg":      true,
-		"https://cdn.shop.com/a/b/photo.PNG":   true,
-		"https://cdn.shop.com/saree.jpg?w=800": true,  // query string ignored
-		"https://cdn.shop.com/saree.webp":      false, // WhatsApp rejects webp
-		"https://cdn.shop.com/saree.avif":      false,
-		"https://cdn.shop.com/image/123":       false, // no extension → unsendable
-		"http://cdn.shop.com/saree.jpg":        false, // not https
-		"":                                     false,
+		"https://cdn.shop.com/saree.jpg":  true,
+		"https://cdn.shop.com/saree.webp": true, // kept as image so the test chat shows it
+		"https://cdn.shop.com/image/123":  true, // no extension still ok for the browser
+		"http://cdn.shop.com/saree.jpg":   false, // not https (mixed content)
+		"":                                false,
+		"not a url":                       false,
 	}
 	for in, want := range cases {
-		if got := sendableImageURL(in); got != want {
-			t.Errorf("sendableImageURL(%q) = %v, want %v", in, got, want)
+		if got := httpsImageURL(in); got != want {
+			t.Errorf("httpsImageURL(%q) = %v, want %v", in, got, want)
 		}
 	}
 }
 
-func TestBuildProductCard_FallsBackToTextForUnsupportedImage(t *testing.T) {
-	// webp image → text card (still carries name/price/desc/buy link)
-	card := buildProductCard(Product{Name: "Gulaabo", Price: "Rs. 1,999", Description: "Best seller", BuyURL: "https://shop/x", ImageURL: "https://cdn/saree.webp"})
+func TestBuildProductCard_ImageForHTTPSElseText(t *testing.T) {
+	// Any https image → image card (renders in the test chat; WhatsApp send
+	// uploads it / falls back to text there).
+	img := buildProductCard(Product{Name: "Gulaabo", ImageURL: "https://cdn/saree.webp"})
+	if img.Type != outbound.TypeImage {
+		t.Fatalf("https image should be an image card, got %s", img.Type)
+	}
+	// No usable image → text card carrying the details.
+	card := buildProductCard(Product{Name: "Gulaabo", Price: "Rs. 1,999", Description: "Best seller", BuyURL: "https://shop/x"})
 	if card.Type != outbound.TypeText {
-		t.Fatalf("webp image should fall back to text, got %s", card.Type)
+		t.Fatalf("missing image should be a text card, got %s", card.Type)
 	}
 	if !strings.Contains(card.Body, "Gulaabo") || !strings.Contains(card.Body, "Rs. 1,999") {
 		t.Errorf("text card missing details: %q", card.Body)
-	}
-	// jpg image → image card
-	img := buildProductCard(Product{Name: "Gulaabo", ImageURL: "https://cdn/saree.jpg"})
-	if img.Type != outbound.TypeImage {
-		t.Fatalf("jpg image should be an image card, got %s", img.Type)
 	}
 }
 
