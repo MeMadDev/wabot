@@ -129,11 +129,14 @@ Respond with ONLY a JSON object, no prose, no code fences:
 
 Each message object has a "type" and the fields for that type:
 - text:    {"type":"text","body":"..."}                      // body <= %d chars
-- image:   {"type":"image","image_link":"https://...","image_caption":"..."}  // link MUST be https; caption <= %d
 - buttons: {"type":"buttons","body_text":"...","buttons":[{"id":"unique_id","title":"..."}]}
            // 1-%d buttons; title <= %d chars; ids unique
 - list:    {"type":"list","body_text":"...","list_cta":"...","sections":[{"title":"...","rows":[{"id":"unique_id","title":"...","description":"..."}]}]}
            // cta <= %d; <= %d rows TOTAL; row title <= %d; description <= %d; ids unique
+- product: {"type":"product","name":"<exact product name>"}
+           // shows that ONE product's REAL photo + price from the catalogue (server-substituted).
+- catalogue:{"type":"catalogue"}
+           // shows the whole product catalogue as a tappable list (server-substituted).
 - template:{"type":"template","name":"<template_name>"}
            // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
            // Prefer this for fixed content like prices/menus so wording stays exact.
@@ -148,8 +151,10 @@ Rules:
   (for 4+ options) or "buttons" (for 1-3 options). NEVER write a numbered text list like
   "1. ... 2. ... reply with the number" — interactive messages are tappable and are far
   better UX. Give every option a stable "id" (e.g. "svc_haircut") and a short title.
-- Use "image" to show a picture; use "text" only for prose that has no options to pick.
+- To show a product or its PHOTO, use "product" (one item) or "catalogue" (all items).
+  NEVER output an image URL and NEVER invent links — only the catalogue has real images;
+  a made-up URL will fail to send. Use "text" only for prose with no options to pick.
 - Split long answers into multiple short message objects instead of one huge text block.
 - Keep messages WhatsApp-friendly and concise.`,
-		MaxTextBody, MaxCaption, MaxButtons, MaxButtonTitle, MaxListButton, MaxListRows, MaxRowTitle, MaxRowDesc)
+		MaxTextBody, MaxButtons, MaxButtonTitle, MaxListButton, MaxListRows, MaxRowTitle, MaxRowDesc)
 }

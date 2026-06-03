@@ -210,6 +210,7 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
 	}
+	msgs = dropRawImages(msgs, p.log)
 	msgs = b.expandTemplates(msgs, p.log)
 	msgs = expandProducts(msgs, prods, p.log)
 	if len(msgs) == 0 {
@@ -233,6 +234,23 @@ func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Mes
 	}
 	msgs, _, _ := p.Reply(ctx, b, body, interactive, prior)
 	return msgs, nil
+}
+
+// dropRawImages removes raw image messages emitted directly by the LLM. The
+// model has no real image URLs — it hallucinates them (which 404 on send) — so
+// product photos must go through product/catalogue/template indirection, which
+// substitute the catalogue's real image. Runs BEFORE template/product expansion
+// so legitimately expanded images are unaffected.
+func dropRawImages(msgs []outbound.Message, log *slog.Logger) []outbound.Message {
+	out := make([]outbound.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Type == outbound.TypeImage {
+			log.Warn("dropping LLM-emitted raw image (must use product/catalogue)", "link", m.ImageLink)
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // transcript flattens a batch of outbound messages to plain text for storing in
