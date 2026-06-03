@@ -128,14 +128,17 @@ Working end-to-end in production (Render + Vercel + Supabase):
   image URLs; server uploads catalogue images to WhatsApp by media-id with `Accept: jpeg/png` +
   text fallback); template **description** field; staff **quick replies** + **product** chips in
   the chat panel; conversation thread scrolls + auto-scrolls to latest. (Documents media deferred.)
-- **Next (see [PRD.md](PRD.md) §6):** D global nav/dashboard totals → E public link/widget
-  (guardrailed) → F signup + ownership scoping (atomic). Documents media type when needed.
+- ✅ **Phase D — dashboard totals** (done): `GET /api/stats` (`AggregateStats`) → bots/active,
+  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost + recent conversations;
+  dashboard shows a totals row + recent-conversations list.
+- **Next (see [PRD.md](PRD.md) §6):** E public link/widget (guardrailed) → F signup + ownership
+  scoping (atomic). Documents media type when needed.
 - Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)
 
-- `looks-salon` → **909170012289535** (the test number; user-generated salon bot — ACTIVE)
-- `barber`, `demo`, `indianblocksprint` → placeholder phone IDs (parked). One number = one bot.
+- `indian-blocks-print` → **909170012289535** (the test number; user-generated saree shop — ACTIVE)
+- `looks-salon` (parked, phone `12345`), `barber`, `demo` → placeholder/parked phone IDs. One number = one bot.
 - To demo a different bot on the test number: set its `phone_number_id` to 909170012289535 in
   the editor (and park looks-salon). `cmd/syncbots` pushes file bots → DB; the running bot reads
   config from the DB (edit via UI or syncbots + redeploy).

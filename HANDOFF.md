@@ -30,8 +30,7 @@ done / what's next" so a new session needs no re-explanation.
 - **User guide** — `GUIDE.md` (repo) + in-app `/help` page, linked from the console nav.
 - **Phase 0** — product **descriptions** now fed to the LLM (`productInstructions`) so it
   recommends the best-fit item, not just name/price.
-- **Phase A — decouple WhatsApp + in-app test chat** (built; not yet pushed at time of
-  writing): `phone_number_id` nullable + partial unique index (migration `0002`, mirrored in
+- **Phase A — decouple WhatsApp + in-app test chat** (done): `phone_number_id` nullable + partial unique index (migration `0002`, mirrored in
   `schemaSQL`); `buildRegistry` skips number-less bots (indexed by ID via `Registry.ByID`), so a
   draft bot can't break the live bot's routing; channel-agnostic `Processor.Reply()` core +
   `TestReply()`; authed `POST /api/bots/{id}/message`; `/bots/[id]/test` chat tab; setup wizard's
@@ -47,20 +46,31 @@ done / what's next" so a new session needs no re-explanation.
   per-bot `whatsapp.Client` via `SendAs` with **global-token fallback**; "Connect WhatsApp"
   Settings card (number + token). Migration `0003`. ⚠️ **Set `ENCRYPTION_KEY` (32-byte hex/base64)
   in Render** or connecting a per-bot token errors (global token still works). Passed senior review.
+- **Phase C — inbox quality** (done): failure reason on ⚠ (Meta `errors[]` → `messages.error_reason`,
+  migration `0004`, hover tooltip + inline note); template **description** field in the editor; staff
+  **quick replies** + **product** chips in the chat panel behind an insert-menu button; conversation
+  thread fixed height + auto-scroll to latest. Documents media type **deferred**.
+- **Product image reliability** (done): the LLM no longer emits raw/hallucinated image URLs
+  (`FormatInstructions` offers `product`/`catalogue`, `dropRawImages` guard); the server uploads the
+  catalogue image to WhatsApp **by media-id** (`UploadMediaFromURL`, browser UA, `Accept: jpeg/png`
+  so content-negotiating CDNs return JPEG), with a text-card fallback. Test chat renders any https
+  image. Verified end-to-end in prod.
+- **Phase D — dashboard totals** (done): `GET /api/stats` (`AggregateStats`) → bots/active,
+  conversations, products, orders/enquiries, needs-reply, tokens + ₹ cost, and recent conversations;
+  dashboard shows a totals row + recent-conversations list.
 
 ## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
-- **Phase C — inbox quality:** failure reason (S–M), quick replies, in-chat product cards,
-  template description field, documents media type.
-- **Phase D — global nav + dashboard totals** (aggregate `/api/stats`).
 - **Phase E — public link + widget** (deferred; needs rate-limit/cap/kill-switch + key rotation).
 - **Phase F — signup + ownership scoping** (atomic; admin-provisioned until then).
+- **Documents media type** — when a real need arises (new `document` outbound type across
+  `outbound` + `whatsapp` + template editor).
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)
 - Bot config lives in **Postgres**; editing `bots/<id>/` files needs `go run ./cmd/syncbots`
   + a Render redeploy to take effect. Running bot reads config from DB.
 - `NEXT_PUBLIC_*` env bake at build → redeploy Vercel after changing.
-- One WhatsApp number = one bot. Live bindings: `looks-salon` → test number (ACTIVE);
-  `barber`/`demo`/`indianblocksprint` → placeholders (parked).
+- One WhatsApp number = one bot. Live bindings: `indian-blocks-print` → test number (ACTIVE);
+  `looks-salon`/`barber`/`demo` → placeholder/parked.
 - New message types are server-substituted before send: `template`, `catalogue`, `product`;
   `notify` is filtered out (flags an event). Add validation in `outbound.Validate` + parse
   in `outbound/schema.go` for any new type.

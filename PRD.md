@@ -173,16 +173,18 @@ The pivot therefore needs:
   with products → land in test chat → ask a product question → correct, description-aware
   answer. *Zero WhatsApp onboarding.* Acceptance gate: live `looks-salon` still routes.
 
-- **Phase B — Connect WhatsApp (the conversion step; prioritized per §0.1).** `8c`
-  encrypted per-bot `access_token` + `phone_number_id`; per-bot `whatsapp.Client` w/ global
-  fallback; "Connect WhatsApp" Settings/Channels card (masked, write-only token); `C1` Bot ID
-  in the credentials panel. Security review: token never serialized to the frontend.
+- ✅ **Phase B — Connect WhatsApp** (done). Encrypted per-bot `access_token` + `phone_number_id`;
+  per-bot `whatsapp.Client` w/ global fallback; "Connect WhatsApp" Settings card (masked,
+  write-only token). Token never serialized to the frontend. Passed senior review.
 
-- **Phase C — Inbox quality.** `7b` failure reason (S–M) → `5c` quick replies → `6b` in-chat
-  product cards → `3a` template description field → `C3` documents.
+- ✅ **Phase C — Inbox quality** (done). `7b` failure reason on ⚠ (hover tooltip + inline note);
+  `5c` quick replies + `6b` in-chat product chips (behind an insert-menu button); `3a` template
+  description field. Plus **product-image reliability** (no hallucinated URLs; upload-by-id with
+  text fallback). `C3` documents **deferred**.
 
-- **Phase D — Nav + dashboard totals.** `N1` nav links (keep per-bot tabs; no global Products
-  view) + `N2` aggregate `GET /api/stats` cards on the dashboard.
+- ✅ **Phase D — Dashboard totals** (done). Aggregate `GET /api/stats` (bots/active, conversations,
+  products, orders/enquiries, needs-reply, tokens + ₹ cost) + recent conversations on the dashboard.
+  (Kept per-bot tabs; no global Products view, per §6 original.)
 
 - **Phase E — Public reach (deferred until §0.3 lifts).** `messages.channel` migration →
   shareable `/chat/[botId]` under a `(public)` route group (no AuthGuard) **with**

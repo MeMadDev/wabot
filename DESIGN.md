@@ -248,6 +248,14 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
 - **Dashboard Phase 4 (done):** /chats /orders /products + overview consolidated into a
   tabbed `/bots/[id]` workspace (client `layout.tsx` tab bar; editor → `settings/`; new
   Overview page; `BotModal` removed). End-user walkthrough in [GUIDE.md](GUIDE.md) + `/help`.
+- **The pivot (done) — bot decoupled from WhatsApp:** create a bot with no number, try it in an
+  in-app **Test chat** (`Processor.Reply`/`TestReply`, `Registry.ByID`, nullable `phone_number_id`),
+  then **Connect WhatsApp** later with a per-bot **encrypted** token (`SendAs` + global fallback).
+  Inbox quality: failure reason on ⚠, quick replies + product chips, robust product images
+  (no hallucinated URLs; media **upload-by-id**). Dashboard totals via `GET /api/stats`. Token/cost
+  + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
+- **Next:** public shareable link + website widget (guardrailed); self-serve signup + ownership
+  scoping (atomic); documents media type on demand.
 - **Platform later:** custom domain; multi-tenancy (`tenant_id` on `bots`); River queue;
   LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,
