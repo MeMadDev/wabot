@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/memaddev/wabot/internal/outbound"
 )
@@ -174,11 +175,19 @@ func buildProductCard(p Product) outbound.Message {
 	return outbound.Text(caption)
 }
 
+// truncate caps a string to max bytes WITHOUT splitting a multi-byte UTF-8 rune
+// (product descriptions/prices contain ₹, accents, emoji). The result is ≤ max
+// bytes, so it still satisfies WhatsApp's byte-oriented field limits.
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max]
+	b := []byte(s)
+	// back off to the start of the rune that straddles the cut
+	for max > 0 && !utf8.RuneStart(b[max]) {
+		max--
+	}
+	return string(b[:max])
 }
 
 // oneLine collapses newlines/tabs to single spaces so a multi-line product

@@ -3,6 +3,7 @@ package bot
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestProductInstructions_IncludesDescriptionForRecommendations(t *testing.T) {
@@ -37,5 +38,19 @@ func TestProductInstructions_IncludesDescriptionForRecommendations(t *testing.T)
 func TestProductInstructions_EmptyWhenNoActive(t *testing.T) {
 	if got := productInstructions([]Product{{Name: "x", Active: false}}); got != "" {
 		t.Errorf("expected empty for no active products, got %q", got)
+	}
+}
+
+func TestTruncate_DoesNotSplitRunes(t *testing.T) {
+	// "₹" is 3 bytes; cutting at 2 bytes must not emit an invalid fragment.
+	s := "₹999 premium"
+	for max := 0; max <= len(s); max++ {
+		got := truncate(s, max)
+		if !utf8.ValidString(got) {
+			t.Fatalf("truncate(%q, %d) = %q is not valid UTF-8", s, max, got)
+		}
+		if len(got) > max {
+			t.Fatalf("truncate(%q, %d) = %q exceeds max bytes", s, max, got)
+		}
 	}
 }

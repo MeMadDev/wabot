@@ -180,18 +180,18 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 
 // TestReply runs the bot's reply engine for the in-app test chat: it addresses
 // the bot by ID, uses client-supplied history (ephemeral — nothing is persisted
-// to the inbox), records token usage (it is real LLM spend), and returns the
-// typed replies. It never sends to WhatsApp, and works even for a bot that has
-// no WhatsApp number connected or is disabled.
+// to the inbox), and returns the typed replies. It never sends to WhatsApp, and
+// works even for a bot that has no WhatsApp number connected or is disabled.
+//
+// Test-chat tokens are deliberately NOT added to the bot's usage counter: the
+// dashboard Tokens/Cost reflect real customer traffic, so owner testing doesn't
+// inflate a bot's reported running cost.
 func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Message, body string) ([]outbound.Message, error) {
 	b := p.registry.ByID(botID)
 	if b == nil {
 		return nil, fmt.Errorf("bot %q not found", botID)
 	}
-	msgs, _, tokens := p.Reply(ctx, b, body, false, prior)
-	if tokens > 0 {
-		p.convos.AddUsage(b.ID, tokens)
-	}
+	msgs, _, _ := p.Reply(ctx, b, body, false, prior)
 	return msgs, nil
 }
 

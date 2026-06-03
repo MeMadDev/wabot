@@ -32,7 +32,10 @@ export default function TestChat() {
       t.role === "user"
         ? [{ role: "user", text: t.text }]
         : t.messages
-            .map((m) => m.text || m.note || "")
+            // notify messages are internal staff signals, never shown to the
+            // customer — keep them out of the model's view of its own replies.
+            .filter((m) => m.type !== "notify")
+            .map((m) => m.text || "")
             .filter(Boolean)
             .map((text): TestTurn => ({ role: "assistant", text })),
     );
