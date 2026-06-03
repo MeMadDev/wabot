@@ -43,6 +43,22 @@ export default function Conversations() {
   const [products, setProducts] = useState<Product[]>([]);
   // Which insert menu is open (null = closed) so the composer stays uncluttered.
   const [picker, setPicker] = useState<null | "replies" | "products">(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+
+  // Dismiss the insert menu on click-outside or Escape.
+  useEffect(() => {
+    if (!picker) return;
+    const onDown = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPicker(null);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPicker(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [picker]);
 
   useEffect(() => {
     api
@@ -195,7 +211,7 @@ export default function Conversations() {
 
             {/* insert menu: a button opens a list of canned replies / products */}
             {(quickReplies.length > 0 || products.length > 0) && (
-              <div className="relative border-t border-neutral-200 bg-white px-3 pt-2">
+              <div ref={pickerRef} className="relative border-t border-neutral-200 bg-white px-3 pt-2">
                 <div className="flex gap-2">
                   {quickReplies.length > 0 && (
                     <button
@@ -207,7 +223,7 @@ export default function Conversations() {
                           : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
                       }`}
                     >
-                      ⚡ Quick replies
+                      ⚡ Quick replies <span className="text-neutral-400">▾</span>
                     </button>
                   )}
                   {products.length > 0 && (
@@ -220,13 +236,13 @@ export default function Conversations() {
                           : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
                       }`}
                     >
-                      🛍 Products
+                      🛍 Products <span className="text-neutral-400">▾</span>
                     </button>
                   )}
                 </div>
 
                 {picker && (
-                  <div className="absolute bottom-full left-3 right-3 mb-1 max-h-64 overflow-auto rounded-lg border border-neutral-200 bg-white shadow-lg">
+                  <div className="absolute bottom-full left-3 right-3 mb-1 max-h-[40vh] overflow-auto rounded-lg border border-neutral-200 bg-white shadow-lg">
                     {picker === "replies" &&
                       quickReplies.map((q) => (
                         <button
