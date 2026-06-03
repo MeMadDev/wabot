@@ -138,6 +138,23 @@ export default function TemplateEditor({
           </div>
 
           <div className="mt-3">
+            <label className={labelCls}>
+              When should the AI use this?{" "}
+              <span className="text-neutral-400">(description — recommended)</span>
+            </label>
+            <input
+              className={inputCls}
+              value={t.description ?? ""}
+              onChange={(e) => update(i, { description: e.target.value })}
+              placeholder="e.g. Customer asks for prices or the rate card"
+            />
+            <p className="mt-1 text-[11px] text-neutral-400">
+              The AI picks a template by this description and sends it exactly — great
+              for fixed wording/prices. Leave the pattern blank if you rely on this.
+            </p>
+          </div>
+
+          <div className="mt-3">
             <TypeFields t={t} onPatch={(patch) => update(i, patch)} />
           </div>
         </div>

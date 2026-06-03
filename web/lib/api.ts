@@ -26,6 +26,8 @@ export interface Template {
   trigger: Trigger;
   pattern: string;
   priority?: number;
+  // description tells the AI when to use this template (AI-judged selection).
+  description?: string;
   type: TemplateType;
   // text
   response?: string;
