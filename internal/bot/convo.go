@@ -34,11 +34,11 @@ type ConvoLog interface {
 // trimming old chatter costs little quality.
 const historyLimit = 12
 
-// CostPerMillionTokens is the blended $/1M-tokens rate used to ESTIMATE a bot's
+// CostPerMillionTokens is the blended ₹/1M-tokens rate used to ESTIMATE a bot's
 // LLM cost from its total token count (set from LLM_COST_PER_MTOK at startup;
-// default approximates gemini-2.5-flash blended input+output). Total tokens are
-// tracked (not split), so the cost is an estimate, surfaced as such in the UI.
-var CostPerMillionTokens = 0.15
+// default approximates gemini-2.5-flash blended input+output in INR). Total
+// tokens are tracked (not split), so the cost is an estimate, shown as such.
+var CostPerMillionTokens = 15.0
 
 // StoredMessage is one persisted message (for the dashboard conversation view).
 type StoredMessage struct {

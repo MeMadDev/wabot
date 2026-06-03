@@ -169,10 +169,16 @@ export const api = {
     req<void>(`/api/bots/${botId}/products/${pid}`, { method: "DELETE" }),
   botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
   // In-app test chat: runs the bot engine, no WhatsApp send, nothing persisted.
-  testMessage: (botId: string, text: string, history: TestTurn[]) =>
+  // interactive=true mirrors a customer tapping a button/list option.
+  testMessage: (
+    botId: string,
+    text: string,
+    history: TestTurn[],
+    interactive = false,
+  ) =>
     req<{ messages: TestMessage[] }>(`/api/bots/${botId}/message`, {
       method: "POST",
-      body: JSON.stringify({ text, history }),
+      body: JSON.stringify({ text, history, interactive }),
     }),
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
   handleEvent: (botId: string, eventId: number) =>

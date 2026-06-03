@@ -222,8 +222,9 @@ func renderMessages(msgs []outbound.Message) []renderMsg {
 // connecting WhatsApp (works for disabled / number-less bots too).
 func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Text    string `json:"text"`
-		History []struct {
+		Text        string `json:"text"`
+		Interactive bool   `json:"interactive"` // true when the user tapped a button/list option
+		History     []struct {
 			Role string `json:"role"` // "user" | "assistant"
 			Text string `json:"text"`
 		} `json:"history"`
@@ -242,7 +243,7 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	msgs, err := s.processor.TestReply(ctx, chi.URLParam(r, "id"), prior, body.Text)
+	msgs, err := s.processor.TestReply(ctx, chi.URLParam(r, "id"), prior, body.Text, body.Interactive)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return

@@ -186,12 +186,12 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 // Test-chat tokens are deliberately NOT added to the bot's usage counter: the
 // dashboard Tokens/Cost reflect real customer traffic, so owner testing doesn't
 // inflate a bot's reported running cost.
-func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Message, body string) ([]outbound.Message, error) {
+func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Message, body string, interactive bool) ([]outbound.Message, error) {
 	b := p.registry.ByID(botID)
 	if b == nil {
 		return nil, fmt.Errorf("bot %q not found", botID)
 	}
-	msgs, _, _ := p.Reply(ctx, b, body, false, prior)
+	msgs, _, _ := p.Reply(ctx, b, body, interactive, prior)
 	return msgs, nil
 }
 

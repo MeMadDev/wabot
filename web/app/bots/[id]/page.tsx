@@ -160,7 +160,7 @@ export default function Overview() {
           <Stat
             label="Cost (est.)"
             value={stats ? formatCost(stats.cost) : undefined}
-            hint="Estimated LLM spend so far (total tokens × a blended rate). An estimate, not a bill."
+            hint="Estimated LLM spend so far in ₹ (total tokens × a blended rate). An estimate, not a bill."
           />
         </div>
       </div>
@@ -250,11 +250,11 @@ function formatTokens(n: number): string {
   return String(n);
 }
 
-// formatCost renders an estimated USD spend, with sane low-value handling.
+// formatCost renders an estimated spend in rupees, with sane low-value handling.
 function formatCost(c: number): string {
-  if (c <= 0) return "$0";
-  if (c < 0.01) return "<$0.01";
-  return `$${c.toFixed(2)}`;
+  if (c <= 0) return "₹0";
+  if (c < 0.01) return "<₹0.01";
+  return `₹${c.toFixed(2)}`;
 }
 
 function Stat({

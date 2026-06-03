@@ -22,8 +22,10 @@ export default function TestChat() {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [turns, sending]);
 
-  const send = async () => {
-    const text = input.trim();
+  // send a message; `interactive` is true when the user tapped a button/list
+  // option (mirrors a real WhatsApp tap so the bot advances the flow).
+  const send = async (textArg?: string, interactive = false) => {
+    const text = (textArg ?? input).trim();
     if (!text || sending) return;
     setError(null);
     setSending(true);
@@ -40,9 +42,9 @@ export default function TestChat() {
             .map((text): TestTurn => ({ role: "assistant", text })),
     );
     setTurns((cur) => [...cur, { role: "user", text }]);
-    setInput("");
+    if (textArg === undefined) setInput("");
     try {
-      const { messages } = await api.testMessage(id, text, history);
+      const { messages } = await api.testMessage(id, text, history, interactive);
       setTurns((cur) => [...cur, { role: "bot", messages }]);
     } catch (e) {
       setError((e as Error).message);
@@ -90,7 +92,12 @@ export default function TestChat() {
                 {t.text}
               </Bubble>
             ) : (
-              <BotTurn key={i} messages={t.messages} />
+              <BotTurn
+                key={i}
+                messages={t.messages}
+                onOption={(o) => send(o, true)}
+                disabled={sending}
+              />
             ),
           )}
           {sending && (
@@ -116,7 +123,7 @@ export default function TestChat() {
             className="max-h-32 flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none"
           />
           <button
-            onClick={send}
+            onClick={() => send()}
             disabled={sending || !input.trim()}
             className="shrink-0 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
           >
@@ -148,8 +155,18 @@ function Bubble({
   );
 }
 
-// BotTurn renders each typed message the engine produced.
-function BotTurn({ messages }: { messages: TestMessage[] }) {
+// BotTurn renders each typed message the engine produced. Buttons/list options
+// are tappable — clicking one sends it as the next (interactive) message, just
+// like a customer tapping it on WhatsApp.
+function BotTurn({
+  messages,
+  onOption,
+  disabled,
+}: {
+  messages: TestMessage[];
+  onOption: (option: string) => void;
+  disabled?: boolean;
+}) {
   return (
     <>
       {messages.map((m, i) => {
@@ -177,12 +194,15 @@ function BotTurn({ messages }: { messages: TestMessage[] }) {
             {m.options && m.options.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {m.options.map((o, j) => (
-                  <span
+                  <button
                     key={j}
-                    className="rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-2 py-0.5 text-xs text-[#1ebe5b]"
+                    type="button"
+                    onClick={() => onOption(o)}
+                    disabled={disabled}
+                    className="rounded-full border border-[#25D366]/40 bg-[#25D366]/10 px-2.5 py-1 text-xs font-medium text-[#1ebe5b] transition hover:bg-[#25D366]/20 disabled:opacity-50"
                   >
                     {o}
-                  </span>
+                  </button>
                 ))}
               </div>
             )}
