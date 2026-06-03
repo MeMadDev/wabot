@@ -27,7 +27,18 @@ type ConvoLog interface {
 }
 
 // historyLimit bounds how many recent turns the LLM sees per conversation.
-const historyLimit = 20
+// This is the dominant lever on per-reply INPUT tokens: the whole window is
+// re-sent on every call. 12 turns (~6 exchanges) keeps enough context for a
+// support/sales chat while cutting tokens vs. a larger window. The bot's
+// behaviour prompt + template/product catalogue carry the durable context, so
+// trimming old chatter costs little quality.
+const historyLimit = 12
+
+// CostPerMillionTokens is the blended $/1M-tokens rate used to ESTIMATE a bot's
+// LLM cost from its total token count (set from LLM_COST_PER_MTOK at startup;
+// default approximates gemini-2.5-flash blended input+output). Total tokens are
+// tracked (not split), so the cost is an estimate, surfaced as such in the UI.
+var CostPerMillionTokens = 0.15
 
 // StoredMessage is one persisted message (for the dashboard conversation view).
 type StoredMessage struct {
@@ -59,11 +70,13 @@ type Event struct {
 
 // BotStats are the dashboard overview counters for a bot.
 type BotStats struct {
-	Conversations int `json:"conversations"`
-	Orders        int `json:"orders"`
-	Enquiries     int `json:"enquiries"`
-	NeedsReply    int `json:"needs_reply"`
-	Tokens        int `json:"tokens"`
+	Conversations int     `json:"conversations"`
+	Orders        int     `json:"orders"`
+	Enquiries     int     `json:"enquiries"`
+	NeedsReply    int     `json:"needs_reply"`
+	Tokens        int     `json:"tokens"`
+	Calls         int     `json:"calls"` // number of LLM calls
+	Cost          float64 `json:"cost"`  // estimated USD (tokens × CostPerMillionTokens)
 }
 
 // ConversationReader exposes stored conversations + events + stats for the

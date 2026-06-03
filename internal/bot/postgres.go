@@ -322,7 +322,8 @@ func (s *PostgresStore) Stats(botID string) (BotStats, error) {
 		   count(*) filter (where status='new')
 		 from events where bot_id=$1`, botID).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
 	_ = s.pool.QueryRow(ctx,
-		`select coalesce(tokens,0) from bot_usage where bot_id=$1`, botID).Scan(&st.Tokens)
+		`select coalesce(tokens,0), coalesce(calls,0) from bot_usage where bot_id=$1`, botID).Scan(&st.Tokens, &st.Calls)
+	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
 	return st, nil
 }
 

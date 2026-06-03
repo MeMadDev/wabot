@@ -39,12 +39,20 @@ type ProductStore interface {
 
 // productInstructions builds the prompt addition + catalogue the AI sees when a
 // bot has products. Returns "" if there are none.
+// maxCataloguePromptItems bounds how many products are described in the prompt
+// so a large catalogue can't bloat per-reply input tokens. The full catalogue is
+// still shown to customers via the {"type":"catalogue"} list (server-built).
+const maxCataloguePromptItems = 60
+
 func productInstructions(prods []Product) string {
 	var b strings.Builder
 	n := 0
 	for _, p := range prods {
 		if !p.Active {
 			continue
+		}
+		if n >= maxCataloguePromptItems {
+			break
 		}
 		n++
 		line := fmt.Sprintf("- %s", p.Name)

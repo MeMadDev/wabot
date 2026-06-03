@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strconv"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
@@ -28,6 +29,14 @@ func main() {
 	if err != nil {
 		log.Error("config", "error", err)
 		os.Exit(1)
+	}
+
+	// Optional: override the blended $/1M-token rate used to estimate per-bot
+	// LLM cost in the dashboard (default suits gemini-2.5-flash).
+	if v := os.Getenv("LLM_COST_PER_MTOK"); v != "" {
+		if rate, perr := strconv.ParseFloat(v, 64); perr == nil {
+			bot.CostPerMillionTokens = rate
+		}
 	}
 
 	botStore, err := openStore(cfg, log)
