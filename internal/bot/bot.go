@@ -151,8 +151,9 @@ type Bot struct {
 	Model         string // optional per-bot model override (advisory; Phase 0 uses global)
 	Disabled      bool   // when true, the bot ignores inbound messages
 
-	SystemPrompt string     // loaded from prompt.txt
-	Templates    []Template // loaded from templates.yaml
+	SystemPrompt  string     // loaded from prompt.txt
+	Templates     []Template // loaded from templates.yaml
+	PublicEnabled bool       // bot answers the public link/widget when true
 }
 
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
@@ -177,6 +178,7 @@ func (c BotConfig) toBot() *Bot {
 		Disabled:      c.Disabled,
 		SystemPrompt:  c.SystemPrompt,
 		Templates:     c.Templates,
+		PublicEnabled: c.PublicEnabled,
 	}
 }
 

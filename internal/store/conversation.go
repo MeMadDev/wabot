@@ -35,7 +35,7 @@ func key(botID, waID string) string { return botID + "|" + waID }
 
 // RecordInbound stores a user message; returns false if waMessageID was already
 // seen (a Meta retry).
-func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID string) bool {
+func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID, _ string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if waMessageID != "" {
@@ -56,7 +56,7 @@ func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID string)
 
 // RecordOutbound stores a message we sent. The wamid/status are ignored in
 // memory (file mode has no conversation viewer); Postgres tracks them.
-func (s *ConversationStore) RecordOutbound(botID, waID, body, _ string) {
+func (s *ConversationStore) RecordOutbound(botID, waID, body, _, _ string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.appendLocked(botID, waID, llm.RoleAssistant, body)

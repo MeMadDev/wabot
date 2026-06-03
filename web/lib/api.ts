@@ -64,6 +64,7 @@ export interface BotConfig {
   products?: Product[]; // used on create/generate to seed the catalogue
   access_token?: string; // write-only: per-bot WhatsApp token (never returned)
   whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
+  public_enabled?: boolean; // expose the bot via the public link/widget
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -210,6 +211,20 @@ export const api = {
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
   handleEvent: (botId: string, eventId: number) =>
     req<void>(`/api/bots/${botId}/events/${eventId}/handle`, { method: "POST" }),
+  // --- public (UNAUTHENTICATED) chat: shareable link + widget ---
+  publicBotInfo: (botId: string) =>
+    fetch(`${API_BASE}/public/bots/${botId}`).then((r) =>
+      r.ok ? (r.json() as Promise<{ name: string }>) : null,
+    ),
+  publicChat: (botId: string, text: string, session: string) =>
+    fetch(`${API_BASE}/public/chat/${botId}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, session }),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<{ session: string; messages: TestMessage[] }>;
+    }),
   // Scrape a URL and draft a bot config with AI (not saved).
   generateBot: (url: string) =>
     req<BotConfig>("/api/bots/generate", {

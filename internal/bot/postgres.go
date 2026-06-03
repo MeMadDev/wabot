@@ -41,6 +41,8 @@ create unique index if not exists bots_phone_number_id_uniq
 -- per-bot WhatsApp access token, stored ENCRYPTED (AES-256-GCM); null = use the
 -- global token. Never returned by the API.
 alter table bots add column if not exists access_token text;
+-- public chat (shareable link + website widget) is OFF until the owner enables it.
+alter table bots add column if not exists public_enabled boolean not null default false;
 create or replace function set_updated_at() returns trigger as $$
 begin new.updated_at = now(); return new; end;
 $$ language plpgsql;
@@ -59,6 +61,7 @@ create table if not exists messages (
 );
 alter table messages add column if not exists status text;  -- outbound: sent|delivered|read|failed
 alter table messages add column if not exists error_reason text;  -- why a failed message failed (Meta)
+alter table messages add column if not exists channel text not null default 'whatsapp';  -- whatsapp | web
 -- inbound dedup: a retried delivery has the same wa_message_id
 create unique index if not exists messages_inbound_wamid
     on messages (wa_message_id) where direction = 'in' and wa_message_id is not null;
@@ -100,6 +103,16 @@ create table if not exists products (
     created_at  timestamptz not null default now()
 );
 create index if not exists products_bot on products (bot_id, position, id);
+
+-- per-bot per-day counter for the PUBLIC channel — a durable circuit breaker so
+-- an unauthenticated link/widget can't run up unbounded LLM cost.
+create table if not exists public_usage (
+    bot_id text        not null,
+    day    date        not null,
+    msgs   bigint      not null default 0,
+    tokens bigint      not null default 0,
+    primary key (bot_id, day)
+);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
@@ -137,7 +150,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null) from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +172,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null) from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -187,14 +200,15 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 	// Store NULL (not '') for a number-less bot so the partial unique index lets
 	// many of them coexist; nullif maps the empty string to NULL.
 	_, err = s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''))
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9)
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
 		   system_prompt=excluded.system_prompt, templates=excluded.templates,
-		   access_token=coalesce(nullif($8,''), bots.access_token)`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken)
+		   access_token=coalesce(nullif($8,''), bots.access_token),
+		   public_enabled=excluded.public_enabled`,
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
@@ -237,7 +251,7 @@ func (s *PostgresStore) Delete(id string) error {
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
-	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled, &cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected); err != nil {
+	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled, &cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {
@@ -252,31 +266,52 @@ func scanBot(row pgx.Row) (BotConfig, error) {
 
 // RecordInbound stores a user message; returns false if wa_message_id was
 // already recorded (a Meta retry), so the caller skips re-processing.
-func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID string) bool {
+func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID, channel string) bool {
 	ctx := context.Background()
 	if waMessageID != "" {
 		tag, err := s.pool.Exec(ctx,
-			`insert into messages (bot_id,wa_id,direction,body,wa_message_id)
-			 values ($1,$2,'in',$3,$4) on conflict do nothing`,
-			botID, waID, body, waMessageID)
+			`insert into messages (bot_id,wa_id,direction,body,wa_message_id,channel)
+			 values ($1,$2,'in',$3,$4,$5) on conflict do nothing`,
+			botID, waID, body, waMessageID, channel)
 		if err != nil {
 			return true // on error, don't drop the message
 		}
 		return tag.RowsAffected() == 1 // 0 => duplicate (conflict)
 	}
 	_, _ = s.pool.Exec(ctx,
-		`insert into messages (bot_id,wa_id,direction,body) values ($1,$2,'in',$3)`,
-		botID, waID, body)
+		`insert into messages (bot_id,wa_id,direction,body,channel) values ($1,$2,'in',$3,$4)`,
+		botID, waID, body, channel)
 	return true
 }
 
 // RecordOutbound stores a message we sent, tagged with its wamid + initial
 // status so delivery/read updates can be matched to it.
-func (s *PostgresStore) RecordOutbound(botID, waID, body, waMessageID string) {
+func (s *PostgresStore) RecordOutbound(botID, waID, body, waMessageID, channel string) {
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status)
-		 values ($1,$2,'out',$3,nullif($4,''),'sent')`,
-		botID, waID, body, waMessageID)
+		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status,channel)
+		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5)`,
+		botID, waID, body, waMessageID, channel)
+}
+
+// ReservePublicSlot atomically increments today's public message count and
+// returns the new value (so an over-cap request is rejected before the LLM).
+func (s *PostgresStore) ReservePublicSlot(botID string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(context.Background(),
+		`insert into public_usage (bot_id,day,msgs) values ($1,current_date,1)
+		 on conflict (bot_id,day) do update set msgs=public_usage.msgs+1
+		 returning msgs`, botID).Scan(&n)
+	return n, err
+}
+
+// AddPublicTokens adds today's public token usage (after the reply).
+func (s *PostgresStore) AddPublicTokens(botID string, tokens int) {
+	if tokens <= 0 {
+		return
+	}
+	_, _ = s.pool.Exec(context.Background(),
+		`update public_usage set tokens=tokens+$2 where bot_id=$1 and day=current_date`,
+		botID, tokens)
 }
 
 // statusRank orders statuses so we never downgrade (e.g. a late "delivered"

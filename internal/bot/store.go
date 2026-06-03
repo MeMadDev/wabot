@@ -33,6 +33,10 @@ type BotConfig struct {
 	// to show "connected" without exposing the token.
 	AccessToken       string `json:"access_token,omitempty"`
 	WhatsAppConnected bool   `json:"whatsapp_connected"`
+
+	// PublicEnabled exposes the bot's chat over the public link/widget (default
+	// false — nothing is public until the owner turns it on).
+	PublicEnabled bool `json:"public_enabled"`
 }
 
 // Store is the persistence contract the management API depends on. FileStore

@@ -1,0 +1,155 @@
+package httpapi
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/memaddev/wabot/internal/bot"
+)
+
+const (
+	maxPublicInputLen = 1000 // cap a single public message
+	publicCapReply    = "Sorry, this assistant is taking a break (daily limit reached). Please try again later. 🙏"
+)
+
+// publicRL bounds public requests per client IP (best-effort; the client IP can
+// be obscured behind proxies). publicBotRL bounds requests PER BOT, which can't
+// be spoofed (the bot id is the URL path) and is the real cost backstop together
+// with the durable daily cap.
+var (
+	publicRL    = newRateLimiter(30, time.Minute)
+	publicBotRL = newRateLimiter(20, time.Minute)
+)
+
+// publicRoutes mounts the UNAUTHENTICATED public chat surface (shareable link +
+// website widget). It has its OWN permissive CORS and is NOT behind requireAuth.
+// Every guardrail (per-bot enable flag, rate limit, daily cap, input cap) lives
+// here so an open LLM endpoint can't be abused.
+func (s *Server) publicRoutes(r chi.Router) {
+	r.Use(s.publicCORS)
+	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	r.Get("/bots/{id}", s.publicBotInfo)
+	r.Post("/chat/{id}", s.publicChat)
+}
+
+// publicCORS allows any origin (so the widget works on customer sites) but never
+// credentials. It is mounted ONLY on /public — the authed /api CORS stays locked.
+func (s *Server) publicCORS(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// publicBotInfo returns the minimal info the public chat UI needs (name only) —
+// never the prompt, products, or config. 404 if the bot isn't public.
+func (s *Server) publicBotInfo(w http.ResponseWriter, r *http.Request) {
+	b := s.registry.ByID(chi.URLParam(r, "id"))
+	if b == nil || !b.PublicEnabled {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"name": b.Name})
+}
+
+// publicChat handles one message from the public link/widget.
+func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	b := s.registry.ByID(id)
+	if b == nil || !b.PublicEnabled {
+		writeErr(w, http.StatusNotFound, errors.New("not found")) // don't reveal disabled bots
+		return
+	}
+	// Per-IP (best-effort) AND per-bot (spoof-proof) rate limits.
+	if !publicRL.allow(clientIP(r)) || !publicBotRL.allow(id) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
+		return
+	}
+
+	var body struct {
+		Text    string `json:"text"`
+		Session string `json:"session"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
+		return
+	}
+	if len(body.Text) > maxPublicInputLen {
+		body.Text = truncateRunes(body.Text, maxPublicInputLen)
+	}
+
+	session := body.Session
+	if strings.TrimSpace(session) == "" {
+		session = newSessionID()
+	}
+
+	// Durable per-bot daily cap (circuit breaker): reserve a slot ATOMICALLY
+	// before any LLM work; if it's over the cap, reply politely and don't call
+	// the model. This closes the check-then-act race under concurrency.
+	if us, ok := s.store.(bot.PublicUsageStore); ok {
+		if n, err := us.ReservePublicSlot(id); err == nil && n > bot.PublicDailyMessageCap {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"session":  session,
+				"messages": []renderMsg{{Type: "text", Text: publicCapReply}},
+			})
+			return
+		}
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	msgs, tokens := s.processor.PublicReply(ctx, b, session, body.Text)
+	if us, ok := s.store.(bot.PublicUsageStore); ok {
+		us.AddPublicTokens(id, tokens)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"session":  session,
+		"messages": renderMessages(msgs),
+	})
+}
+
+// truncateRunes caps s to max bytes without splitting a multibyte rune.
+func truncateRunes(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	b := []byte(s)
+	for max > 0 && b[max]&0xC0 == 0x80 {
+		max--
+	}
+	return string(b[:max])
+}
+
+// clientIP returns a best-effort client IP for per-IP rate limiting. It uses the
+// RIGHT-most X-Forwarded-For entry (the hop added by the trusted proxy in front
+// of us) rather than the left-most, which a client can spoof. This is only
+// best-effort — the per-bot rate limit + daily cap are the spoof-proof backstops.
+func clientIP(r *http.Request) string {
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		parts := strings.Split(xff, ",")
+		return strings.TrimSpace(parts[len(parts)-1])
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// newSessionID returns an opaque random session id for a web visitor.
+func newSessionID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}

@@ -58,8 +58,10 @@ func (s *Server) Router() http.Handler {
 	r.Get("/webhook", s.verify)
 	r.Post("/webhook", s.receive)
 
-	// Management API for the configuration UI.
+	// Management API for the configuration UI (authed).
 	r.Route("/api", s.adminRoutes)
+	// Public, UNAUTHENTICATED chat (shareable link + widget) — guardrailed, own CORS.
+	r.Route("/public", s.publicRoutes)
 	return r
 }
 

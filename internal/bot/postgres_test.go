@@ -32,15 +32,15 @@ func TestPostgresDedupLive(t *testing.T) {
 	// clean up whatever this test writes
 	defer s.pool.Exec(ctx, `delete from messages where bot_id=$1`, botID)
 
-	if !s.RecordInbound(botID, "itest-wa", "hello", wamid) {
+	if !s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp") {
 		t.Error("first delivery should be recorded as new")
 	}
-	if s.RecordInbound(botID, "itest-wa", "hello", wamid) {
+	if s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp") {
 		t.Error("duplicate wamid must be skipped (the bug fix)")
 	}
 
 	outWamid := fmt.Sprintf("itest-out-%d", time.Now().UnixNano())
-	s.RecordOutbound(botID, "itest-wa", "hi there", outWamid)
+	s.RecordOutbound(botID, "itest-wa", "hi there", outWamid, "whatsapp")
 	if got := len(s.History(botID, "itest-wa")); got != 2 {
 		t.Errorf("history = %d, want 2 (1 in + 1 out, dup not stored)", got)
 	}

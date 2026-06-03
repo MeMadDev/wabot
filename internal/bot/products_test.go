@@ -46,8 +46,8 @@ func TestProductInstructions_EmptyWhenNoActive(t *testing.T) {
 func TestHTTPSImageURL(t *testing.T) {
 	cases := map[string]bool{
 		"https://cdn.shop.com/saree.jpg":  true,
-		"https://cdn.shop.com/saree.webp": true, // kept as image so the test chat shows it
-		"https://cdn.shop.com/image/123":  true, // no extension still ok for the browser
+		"https://cdn.shop.com/saree.webp": true,  // kept as image so the test chat shows it
+		"https://cdn.shop.com/image/123":  true,  // no extension still ok for the browser
 		"http://cdn.shop.com/saree.jpg":   false, // not https (mixed content)
 		"":                                false,
 		"not a url":                       false,

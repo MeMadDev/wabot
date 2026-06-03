@@ -6,12 +6,13 @@ import "github.com/memaddev/wabot/internal/llm"
 // Two implementations exist: an in-memory one (file mode) and a Postgres-backed
 // one (persists messages and dedupes inbound deliveries).
 type ConvoLog interface {
-	// RecordInbound stores a user message. It returns false if waMessageID was
-	// already seen (a Meta retry) so the caller can skip re-processing.
-	RecordInbound(botID, waID, body, waMessageID string) (isNew bool)
-	// RecordOutbound stores a message we sent, tagged with its WhatsApp id so
-	// later delivery/read status updates can be matched to it.
-	RecordOutbound(botID, waID, body, waMessageID string)
+	// RecordInbound stores a user message on the given channel ("whatsapp"|"web").
+	// It returns false if waMessageID was already seen (a Meta retry) so the
+	// caller can skip re-processing.
+	RecordInbound(botID, waID, body, waMessageID, channel string) (isNew bool)
+	// RecordOutbound stores a message we sent on the given channel, tagged with
+	// its WhatsApp id so later delivery/read status updates can be matched to it.
+	RecordOutbound(botID, waID, body, waMessageID, channel string)
 	// UpdateStatus records sent|delivered|read|failed for a sent message; reason
 	// carries Meta's failure explanation (empty unless status == "failed").
 	UpdateStatus(waMessageID, status, reason string)
@@ -118,4 +119,20 @@ type DashboardStats struct {
 // store implements it; file mode has none.
 type DashboardReader interface {
 	AggregateStats() (DashboardStats, error)
+}
+
+// PublicDailyMessageCap bounds public (unauthenticated) messages per bot per day
+// — a durable circuit breaker against runaway LLM cost on the link/widget.
+const PublicDailyMessageCap = 500
+
+// PublicUsageStore tracks/limits the public channel's daily usage per bot. Only
+// the Postgres store implements it.
+type PublicUsageStore interface {
+	// ReservePublicSlot ATOMICALLY counts one public message for today and returns
+	// the new running count. The caller refuses (no LLM call) when the returned
+	// count exceeds PublicDailyMessageCap — doing the increment first closes the
+	// check-then-act race that would otherwise let concurrent requests overshoot.
+	ReservePublicSlot(botID string) (count int, err error)
+	// AddPublicTokens adds token usage for today (recorded after the reply).
+	AddPublicTokens(botID string, tokens int)
 }

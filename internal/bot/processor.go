@@ -79,7 +79,7 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	if err != nil {
 		return err
 	}
-	p.convos.RecordOutbound(botID, to, text, wamid)
+	p.convos.RecordOutbound(botID, to, text, wamid, "whatsapp")
 	p.convos.SetHandled(botID, to)
 	return nil
 }
@@ -99,7 +99,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 
 	// Dedupe Meta webhook retries: a redelivered message has the same id, so we
 	// skip re-processing (otherwise the user gets duplicate replies).
-	if !p.convos.RecordInbound(b.ID, msg.From, msg.Body, msg.MessageID) {
+	if !p.convos.RecordInbound(b.ID, msg.From, msg.Body, msg.MessageID, "whatsapp") {
 		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "from", msg.From, "wamid", msg.MessageID)
 		return
 	}
@@ -148,7 +148,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		}
 		// Store each sent message individually with its wamid so delivery/read
 		// status webhooks can be matched back to it.
-		p.convos.RecordOutbound(b.ID, msg.From, transcript([]outbound.Message{m}), wamid)
+		p.convos.RecordOutbound(b.ID, msg.From, transcript([]outbound.Message{m}), wamid, "whatsapp")
 		types = append(types, string(m.Type))
 	}
 	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
@@ -217,6 +217,37 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
 	}
 	return msgs, "llm", tokens
+}
+
+// PublicReply handles one message from the public link/widget for the given web
+// session. It persists the turn on the "web" channel (so it shows in the inbox),
+// runs the reply engine, records usage, and returns the typed replies + tokens
+// used. It never sends to WhatsApp. The caller enforces the public guardrails
+// (enabled flag, rate limit, daily cap) before calling this.
+func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body string) ([]outbound.Message, int) {
+	peer := "web:" + sessionID
+	p.convos.RecordInbound(b.ID, peer, body, "", "web")
+	history := p.convos.History(b.ID, peer)
+	var prior []llm.Message
+	if len(history) > 0 {
+		prior = history[:len(history)-1]
+	}
+	msgs, _, tokens := p.Reply(ctx, b, body, false, prior)
+	if tokens > 0 {
+		p.convos.AddUsage(b.ID, tokens)
+	}
+	// Split internal notify signals (flag for staff, NEVER returned to the public
+	// visitor) from the customer-visible messages.
+	visible := make([]outbound.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Type == outbound.TypeNotify {
+			p.convos.Flag(b.ID, peer, m.Kind, m.Note)
+			continue
+		}
+		p.convos.RecordOutbound(b.ID, peer, transcript([]outbound.Message{m}), "", "web")
+		visible = append(visible, m)
+	}
+	return visible, tokens
 }
 
 // TestReply runs the bot's reply engine for the in-app test chat: it addresses
