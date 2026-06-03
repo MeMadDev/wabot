@@ -47,7 +47,8 @@ export default function Overview() {
   if (error && !bot) return <p className="text-sm text-red-600">{error}</p>;
   if (!bot) return <p className="text-sm text-neutral-500">Loading…</p>;
 
-  const needsSetup = bot.phone_number_id.startsWith("REPLACE_");
+  const notConnected =
+    !bot.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");
   const productCount = products?.length ?? 0;
 
   return (
@@ -64,9 +65,9 @@ export default function Overview() {
           >
             {bot.disabled ? "Disabled" : "Active"}
           </span>
-          {needsSetup && (
-            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
-              needs number
+          {notConnected && (
+            <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+              WhatsApp not connected
             </span>
           )}
         </div>
@@ -93,18 +94,18 @@ export default function Overview() {
       </div>
 
       {/* guidance: adapt to the bot's state so the user always knows the next step */}
-      {needsSetup ? (
-        <Callout title="① Connect your WhatsApp number to go live" tone="warn">
+      {notConnected ? (
+        <Callout title="Try your bot, then connect WhatsApp">
           <p className="mb-2">
-            This bot isn&apos;t linked to a WhatsApp number yet, so it can&apos;t receive
-            messages. Add your <b>phone number ID</b> from Meta on the Settings tab.
+            Your bot is ready to talk. <b>Try it in the Test chat</b> first — then,
+            when you&apos;re happy, connect a WhatsApp number from Settings to go live.
           </p>
           <div className="flex gap-3">
-            <Link href={`/bots/${id}/settings`} className="font-medium underline">
-              Open Settings →
+            <Link href={`/bots/${id}/test`} className="font-medium text-[#1ebe5b] underline">
+              Open Test chat →
             </Link>
-            <Link href="/help" className="font-medium underline">
-              How to connect (Help) →
+            <Link href={`/bots/${id}/settings`} className="font-medium text-[#1ebe5b] underline">
+              Connect WhatsApp →
             </Link>
           </div>
         </Callout>
@@ -140,7 +141,7 @@ export default function Overview() {
           At a glance
           <InfoDot text="Live activity for this bot. Click a card to jump to that section." />
         </div>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
           <Stat label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} hint="People who have messaged this bot." />
           <Stat label="Orders" value={stats?.orders} href={`/bots/${id}/orders`} hint="Orders the bot captured." />
           <Stat label="Enquiries" value={stats?.enquiries} href={`/bots/${id}/orders`} hint="Questions the bot flagged for you." />
@@ -151,7 +152,16 @@ export default function Overview() {
             href={`/bots/${id}/chats`}
             hint="Chats waiting for a human reply."
           />
-          <Stat label="Tokens" value={stats?.tokens} hint="AI usage so far (the bot's running cost)." />
+          <Stat
+            label="Tokens"
+            value={stats ? formatTokens(stats.tokens) : undefined}
+            hint={stats ? `${stats.tokens.toLocaleString()} AI tokens across ${stats.calls.toLocaleString()} calls.` : "AI tokens used."}
+          />
+          <Stat
+            label="Cost (est.)"
+            value={stats ? formatCost(stats.cost) : undefined}
+            hint="Estimated LLM spend so far (total tokens × a blended rate). An estimate, not a bill."
+          />
         </div>
       </div>
 
@@ -234,6 +244,19 @@ export default function Overview() {
   );
 }
 
+// formatTokens shortens large token counts (1234 -> "1.2k").
+function formatTokens(n: number): string {
+  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
+  return String(n);
+}
+
+// formatCost renders an estimated USD spend, with sane low-value handling.
+function formatCost(c: number): string {
+  if (c <= 0) return "$0";
+  if (c < 0.01) return "<$0.01";
+  return `$${c.toFixed(2)}`;
+}
+
 function Stat({
   label,
   value,
@@ -242,7 +265,7 @@ function Stat({
   hint,
 }: {
   label: string;
-  value?: number;
+  value?: number | string;
   accent?: boolean;
   href?: string;
   hint?: string;

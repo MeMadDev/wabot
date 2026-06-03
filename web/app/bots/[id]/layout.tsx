@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 // the current pathname (Overview is the bare /bots/[id] route).
 const TABS = [
   { label: "Overview", seg: "" },
+  { label: "Test chat", seg: "test" },
   { label: "Conversations", seg: "chats" },
   { label: "Orders", seg: "orders" },
   { label: "Products", seg: "products" },

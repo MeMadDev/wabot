@@ -12,7 +12,8 @@ export default function Dashboard() {
     api.listBots().then(setBots).catch((e) => setError(e.message));
   }, []);
 
-  const needsSetup = (b: BotConfig) => b.phone_number_id.startsWith("REPLACE_");
+  const notConnected = (b: BotConfig) =>
+    !b.phone_number_id || b.phone_number_id.startsWith("REPLACE_");
 
   return (
     <div>
@@ -72,9 +73,9 @@ export default function Dashboard() {
                 >
                   {b.disabled ? "Disabled" : "Active"}
                 </span>
-                {needsSetup(b) && (
-                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-700">
-                    needs number
+                {notConnected(b) && (
+                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
+                    not connected
                   </span>
                 )}
               </div>

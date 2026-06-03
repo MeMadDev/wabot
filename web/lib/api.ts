@@ -111,6 +111,23 @@ export interface BotStats {
   enquiries: number;
   needs_reply: number;
   tokens: number;
+  calls: number;
+  cost: number; // estimated USD
+}
+
+// TestMessage is one rendered reply from the in-app test chat.
+export interface TestMessage {
+  type: string;
+  text?: string;
+  image?: string;
+  options?: string[];
+  note?: string;
+  kind?: string;
+}
+
+export interface TestTurn {
+  role: "user" | "assistant";
+  text: string;
 }
 
 export interface BotEvent {
@@ -151,6 +168,12 @@ export const api = {
   deleteProduct: (botId: string, pid: number) =>
     req<void>(`/api/bots/${botId}/products/${pid}`, { method: "DELETE" }),
   botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
+  // In-app test chat: runs the bot engine, no WhatsApp send, nothing persisted.
+  testMessage: (botId: string, text: string, history: TestTurn[]) =>
+    req<{ messages: TestMessage[] }>(`/api/bots/${botId}/message`, {
+      method: "POST",
+      body: JSON.stringify({ text, history }),
+    }),
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
   handleEvent: (botId: string, eventId: number) =>
     req<void>(`/api/bots/${botId}/events/${eventId}/handle`, { method: "POST" }),

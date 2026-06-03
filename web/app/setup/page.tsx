@@ -24,7 +24,7 @@ Rules:
 - If you don't know something, say so and offer to connect a human
 - Never invent prices or policies you weren't told about`;
 
-const STEPS = ["Connect number", "Behaviour prompt", "Templates", "Review"];
+const STEPS = ["Name & AI", "Behaviour prompt", "Templates", "Review"];
 
 export default function SetupWizard() {
   const router = useRouter();
@@ -69,7 +69,7 @@ export default function SetupWizard() {
   };
 
   const canNext = () => {
-    if (step === 0) return draft.name.trim() && draft.phone_number_id.trim();
+    if (step === 0) return draft.name.trim().length > 0;
     if (step === 1) return draft.system_prompt.trim().length > 0;
     return true;
   };
@@ -79,7 +79,8 @@ export default function SetupWizard() {
     setError(null);
     try {
       const saved = await api.createBot(draft);
-      router.push(`/bots/${saved.id}`);
+      // Land in the test chat — try the bot first, connect WhatsApp later.
+      router.push(`/bots/${saved.id}/test`);
     } catch (e) {
       setError((e as Error).message);
       setCreating(false);
@@ -160,17 +161,21 @@ export default function SetupWizard() {
               />
             </div>
             <div>
-              <label className={labelCls}>WhatsApp phone number ID</label>
+              <label className={labelCls}>
+                WhatsApp phone number ID{" "}
+                <span className="font-normal text-neutral-400">(optional)</span>
+              </label>
               <input
                 className={inputCls}
                 value={draft.phone_number_id}
                 onChange={(e) => set({ phone_number_id: e.target.value })}
-                placeholder="From Meta → WhatsApp → API Setup"
+                placeholder="Leave blank — connect WhatsApp later"
               />
               <p className="mt-2 text-xs text-neutral-500">
-                In the Meta App dashboard, open <b>WhatsApp → API Setup</b> and
-                copy the <b>Phone number ID</b>. This binds incoming messages on
-                that number to this bot.
+                You don&apos;t need this yet. Create the bot, <b>try it in the test
+                chat</b>, then connect WhatsApp from <b>Settings</b> when you&apos;re
+                happy (you&apos;ll paste the <b>Phone number ID</b> from Meta →
+                WhatsApp → API Setup).
               </p>
             </div>
           </div>
@@ -212,7 +217,13 @@ export default function SetupWizard() {
         {step === 3 && (
           <div className="space-y-3 text-sm">
             <Row label="Name" value={draft.name} />
-            <Row label="Phone number ID" value={draft.phone_number_id} mono />
+            <Row
+              label="WhatsApp"
+              value={
+                draft.phone_number_id || "Not connected yet — try it in the test chat first"
+              }
+              mono={!!draft.phone_number_id}
+            />
             <Row
               label="Prompt"
               value={`${draft.system_prompt.slice(0, 200)}${
