@@ -68,8 +68,10 @@ type Message struct {
 	// text
 	Body string
 
-	// image
+	// image: send by public link (ImageLink) OR by an uploaded media id (ImageID,
+	// used when we upload the bytes ourselves so Meta needn't fetch the URL).
 	ImageLink    string
+	ImageID      string
 	ImageCaption string
 
 	// buttons / list share BodyText as the prompt shown above the controls
@@ -109,8 +111,11 @@ func (m Message) Validate() error {
 			return fmt.Errorf("text: body %d exceeds max %d", len(m.Body), MaxTextBody)
 		}
 	case TypeImage:
-		if err := validateHTTPSURL(m.ImageLink); err != nil {
-			return fmt.Errorf("image: %w", err)
+		// Either an uploaded media id or a public https link is required.
+		if m.ImageID == "" {
+			if err := validateHTTPSURL(m.ImageLink); err != nil {
+				return fmt.Errorf("image: %w", err)
+			}
 		}
 		if len(m.ImageCaption) > MaxCaption {
 			return fmt.Errorf("image: caption %d exceeds max %d", len(m.ImageCaption), MaxCaption)

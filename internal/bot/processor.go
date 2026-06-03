@@ -125,18 +125,22 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	token := p.botToken(b.ID)
 	types := make([]string, 0, len(sendable))
 	for _, m := range sendable {
-		wamid, err := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
-		// If an image (e.g. a product card) is rejected at send time — usually a
-		// bad/unreachable image URL — fall back to its caption as text so the
-		// customer still gets the info instead of nothing. Keeps replies consistent.
-		if err != nil && m.Type == outbound.TypeImage && strings.TrimSpace(m.ImageCaption) != "" {
-			p.log.Warn("image send failed, falling back to text", "error", err, "to", msg.From)
-			if fb := outbound.Text(m.ImageCaption); fb.Validate() == nil {
-				if id, ferr := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, fb); ferr == nil {
-					wamid, err, m = id, nil, fb
+		// Robust media: upload the image bytes ourselves (with a browser
+		// User-Agent) so Meta needn't fetch the URL — hotlink/UA-protected CDNs
+		// 404 Meta's fetcher even when the link works in a browser. On any upload
+		// failure (unreachable, webp, too big), fall back to the caption as text so
+		// the message still delivers consistently.
+		if m.Type == outbound.TypeImage && m.ImageLink != "" && m.ImageID == "" {
+			if id, uerr := p.sender.UploadMediaFromURL(ctx, token, msg.PhoneNumberID, m.ImageLink); uerr == nil {
+				m.ImageLink, m.ImageID = "", id
+			} else {
+				p.log.Warn("media upload failed, sending caption as text", "error", uerr, "url", m.ImageLink, "to", msg.From)
+				if strings.TrimSpace(m.ImageCaption) != "" {
+					m = outbound.Text(m.ImageCaption)
 				}
 			}
 		}
+		wamid, err := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
 		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).
 			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)

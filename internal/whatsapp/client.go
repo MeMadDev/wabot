@@ -11,12 +11,104 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"strings"
 	"time"
 
 	"github.com/memaddev/wabot/internal/outbound"
 )
+
+// maxMediaBytes caps how much we'll download+upload for an image (WhatsApp's
+// image limit is 5MB).
+const maxMediaBytes = 5 << 20
+
+// UploadMediaFromURL downloads an image from srcURL (with a browser-like
+// User-Agent, so hotlink/UA-protected CDNs that 404 Meta's fetcher still serve
+// us) and uploads the bytes to WhatsApp, returning a reusable media id. This
+// makes media delivery robust: Meta never has to fetch the original URL. Only
+// JPEG/PNG are accepted (WhatsApp's supported image types); anything else
+// returns an error so the caller can fall back to text.
+func (c *Client) UploadMediaFromURL(ctx context.Context, token, phoneNumberID, srcURL string) (string, error) {
+	if token == "" {
+		token = c.token
+	}
+	// 1) Fetch the source image as a browser would.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srcURL, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; wabot/1.0; +https://wabot)")
+	req.Header.Set("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("fetch image (status %d)", resp.StatusCode)
+	}
+	ct := resp.Header.Get("Content-Type")
+	if i := strings.IndexByte(ct, ';'); i >= 0 {
+		ct = ct[:i]
+	}
+	ct = strings.TrimSpace(strings.ToLower(ct))
+	if ct != "image/jpeg" && ct != "image/png" {
+		return "", fmt.Errorf("unsupported image content-type %q", ct)
+	}
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxMediaBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) > maxMediaBytes {
+		return "", fmt.Errorf("image exceeds %d bytes", maxMediaBytes)
+	}
+
+	// 2) Upload the bytes to WhatsApp → media id.
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	_ = mw.WriteField("messaging_product", "whatsapp")
+	ext := "jpg"
+	if ct == "image/png" {
+		ext = "png"
+	}
+	h := make(textproto.MIMEHeader)
+	h.Set("Content-Disposition", fmt.Sprintf(`form-data; name="file"; filename="upload.%s"`, ext))
+	h.Set("Content-Type", ct)
+	fw, err := mw.CreatePart(h)
+	if err != nil {
+		return "", err
+	}
+	if _, err := fw.Write(data); err != nil {
+		return "", err
+	}
+	mw.Close()
+
+	url := fmt.Sprintf("https://graph.facebook.com/%s/%s/media", graphAPIVersion, phoneNumberID)
+	ureq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, &buf)
+	if err != nil {
+		return "", err
+	}
+	ureq.Header.Set("Authorization", "Bearer "+token)
+	ureq.Header.Set("Content-Type", mw.FormDataContentType())
+	uresp, err := c.http.Do(ureq)
+	if err != nil {
+		return "", err
+	}
+	defer uresp.Body.Close()
+	body, _ := io.ReadAll(uresp.Body)
+	if uresp.StatusCode >= 300 {
+		return "", fmt.Errorf("upload media (status %d): %s", uresp.StatusCode, string(body))
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil || out.ID == "" {
+		return "", fmt.Errorf("upload media: no id in response")
+	}
+	return out.ID, nil
+}
 
 const graphAPIVersion = "v21.0"
 

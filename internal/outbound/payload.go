@@ -23,7 +23,12 @@ func (m Message) BuildPayload(to string) (map[string]any, error) {
 
 	case TypeImage:
 		base["type"] = "image"
-		img := map[string]any{"link": m.ImageLink}
+		img := map[string]any{}
+		if m.ImageID != "" {
+			img["id"] = m.ImageID // uploaded media (Meta needn't fetch the URL)
+		} else {
+			img["link"] = m.ImageLink
+		}
 		if m.ImageCaption != "" {
 			img["caption"] = m.ImageCaption
 		}
