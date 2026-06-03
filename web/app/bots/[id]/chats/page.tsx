@@ -41,6 +41,8 @@ export default function Conversations() {
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
   // Products: shown for reference during a chat; tapping inserts name + price.
   const [products, setProducts] = useState<Product[]>([]);
+  // Which insert menu is open (null = closed) so the composer stays uncluttered.
+  const [picker, setPicker] = useState<null | "replies" | "products">(null);
 
   useEffect(() => {
     api
@@ -191,32 +193,72 @@ export default function Conversations() {
               <div ref={endRef} />
             </div>
 
-            {/* quick replies + products: tap to insert text into the reply box */}
+            {/* insert menu: a button opens a list of canned replies / products */}
             {(quickReplies.length > 0 || products.length > 0) && (
-              <div className="flex flex-wrap gap-1.5 border-t border-neutral-200 bg-white px-3 pt-2">
-                {quickReplies.map((q) => (
-                  <button
-                    key={`t-${q.name}`}
-                    type="button"
-                    title={q.text}
-                    onClick={() => setReply((r) => (r ? r + " " + q.text : q.text))}
-                    className="max-w-[200px] truncate rounded-full border border-neutral-300 px-2.5 py-0.5 text-xs text-neutral-600 hover:border-[#25D366] hover:text-[#1ebe5b]"
-                  >
-                    ⚡ {q.name}
-                  </button>
-                ))}
-                {products.map((p) => (
-                  <button
-                    key={`p-${p.id}`}
-                    type="button"
-                    title={[p.price, p.description].filter(Boolean).join(" · ")}
-                    onClick={() => setReply((r) => (r ? r + "\n" + productText(p) : productText(p)))}
-                    className="max-w-[200px] truncate rounded-full border border-neutral-200 bg-neutral-50 px-2.5 py-0.5 text-xs text-neutral-600 hover:border-[#25D366] hover:text-[#1ebe5b]"
-                  >
-                    🛍 {p.name}
-                    {p.price ? ` — ${p.price}` : ""}
-                  </button>
-                ))}
+              <div className="relative border-t border-neutral-200 bg-white px-3 pt-2">
+                <div className="flex gap-2">
+                  {quickReplies.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPicker((p) => (p === "replies" ? null : "replies"))}
+                      className={`rounded-lg border px-3 py-1 text-xs font-medium ${
+                        picker === "replies"
+                          ? "border-[#25D366] text-[#1ebe5b]"
+                          : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
+                      }`}
+                    >
+                      ⚡ Quick replies
+                    </button>
+                  )}
+                  {products.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setPicker((p) => (p === "products" ? null : "products"))}
+                      className={`rounded-lg border px-3 py-1 text-xs font-medium ${
+                        picker === "products"
+                          ? "border-[#25D366] text-[#1ebe5b]"
+                          : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
+                      }`}
+                    >
+                      🛍 Products
+                    </button>
+                  )}
+                </div>
+
+                {picker && (
+                  <div className="absolute bottom-full left-3 right-3 mb-1 max-h-64 overflow-auto rounded-lg border border-neutral-200 bg-white shadow-lg">
+                    {picker === "replies" &&
+                      quickReplies.map((q) => (
+                        <button
+                          key={`t-${q.name}`}
+                          type="button"
+                          onClick={() => {
+                            setReply((r) => (r ? r + " " + q.text : q.text));
+                            setPicker(null);
+                          }}
+                          className="block w-full border-b border-neutral-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-neutral-50"
+                        >
+                          <div className="font-medium text-neutral-700">⚡ {q.name}</div>
+                          <div className="truncate text-xs text-neutral-400">{q.text}</div>
+                        </button>
+                      ))}
+                    {picker === "products" &&
+                      products.map((p) => (
+                        <button
+                          key={`p-${p.id}`}
+                          type="button"
+                          onClick={() => {
+                            setReply((r) => (r ? r + "\n" + productText(p) : productText(p)));
+                            setPicker(null);
+                          }}
+                          className="flex w-full items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-neutral-50"
+                        >
+                          <span className="truncate text-neutral-700">🛍 {p.name}</span>
+                          {p.price && <span className="shrink-0 text-xs text-[#1ebe5b]">{p.price}</span>}
+                        </button>
+                      ))}
+                  </div>
+                )}
               </div>
             )}
 
