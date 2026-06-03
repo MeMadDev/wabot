@@ -123,8 +123,13 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - ✅ **Phase B — connect WhatsApp** (done): per-bot **encrypted** `access_token` (AES-256-GCM,
   `ENCRYPTION_KEY`), write-only over the API; per-bot `whatsapp.Client` via `SendAs` with global
   fallback; "Connect WhatsApp" Settings card. Migration `0003`. **Set `ENCRYPTION_KEY` in Render.**
-- **Next (see [PRD.md](PRD.md) §6):** C inbox quality (failure reason, quick replies, docs) →
-  D global nav/dashboard totals → E public link/widget (guardrailed) → F signup + scoping.
+- ✅ **Phase C — inbox quality** (done): failure reason on ⚠ (Meta `errors[]` → `error_reason`,
+  migration `0004`, hover tooltip); robust product images (LLM no longer emits raw/hallucinated
+  image URLs; server uploads catalogue images to WhatsApp by media-id with `Accept: jpeg/png` +
+  text fallback); template **description** field; staff **quick replies** + **product** chips in
+  the chat panel; conversation thread scrolls + auto-scrolls to latest. (Documents media deferred.)
+- **Next (see [PRD.md](PRD.md) §6):** D global nav/dashboard totals → E public link/widget
+  (guardrailed) → F signup + ownership scoping (atomic). Documents media type when needed.
 - Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)
