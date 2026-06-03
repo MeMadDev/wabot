@@ -78,7 +78,7 @@ type BotStats struct {
 	NeedsReply    int     `json:"needs_reply"`
 	Tokens        int     `json:"tokens"`
 	Calls         int     `json:"calls"` // number of LLM calls
-	Cost          float64 `json:"cost"`  // estimated USD (tokens × CostPerMillionTokens)
+	Cost          float64 `json:"cost"`  // estimated ₹ (tokens × CostPerMillionTokens)
 }
 
 // ConversationReader exposes stored conversations + events + stats for the

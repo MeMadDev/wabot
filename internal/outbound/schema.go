@@ -101,7 +101,7 @@ func (wm wireMessage) toMessage() (Message, error) {
 	case TypeProduct:
 		return Message{Type: TypeProduct, ProductName: wm.Name}, nil
 	default:
-		return Message{}, fmt.Errorf("unknown type %q (use text|image|buttons|list|template)", wm.Type)
+		return Message{}, fmt.Errorf("unknown type %q (use text|buttons|list|template|product|catalogue)", wm.Type)
 	}
 }
 

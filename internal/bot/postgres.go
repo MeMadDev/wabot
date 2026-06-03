@@ -290,7 +290,8 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 		return
 	}
 	_, _ = s.pool.Exec(context.Background(),
-		`update messages set status=$2, error_reason=nullif($4,'')
+		`update messages set status=$2,
+		   error_reason = case when $2='failed' then nullif($4,'') else error_reason end
 		 where wa_message_id=$1 and direction='out'
 		   and coalesce($3,0) >= coalesce((select case status
 		        when 'sent' then 1 when 'delivered' then 2 when 'read' then 3 when 'failed' then 3 else 0 end), 0)`,
