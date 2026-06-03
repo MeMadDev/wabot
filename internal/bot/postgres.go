@@ -362,6 +362,50 @@ func (s *PostgresStore) Stats(botID string) (BotStats, error) {
 	return st, nil
 }
 
+// AggregateStats returns platform-wide totals + recent activity for the main
+// dashboard, in a handful of cheap queries.
+func (s *PostgresStore) AggregateStats() (DashboardStats, error) {
+	ctx := context.Background()
+	var st DashboardStats
+	_ = s.pool.QueryRow(ctx,
+		`select count(*), count(*) filter (where not disabled) from bots`).Scan(&st.Bots, &st.ActiveBots)
+	_ = s.pool.QueryRow(ctx,
+		`select count(distinct (bot_id, wa_id)) from messages`).Scan(&st.Conversations)
+	_ = s.pool.QueryRow(ctx,
+		`select
+		   count(*) filter (where kind='order'),
+		   count(*) filter (where kind='enquiry'),
+		   count(*) filter (where status='new')
+		 from events`).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+	_ = s.pool.QueryRow(ctx, `select coalesce(sum(tokens),0) from bot_usage`).Scan(&st.Tokens)
+	_ = s.pool.QueryRow(ctx, `select count(*) from products where active`).Scan(&st.Products)
+	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
+
+	rows, err := s.pool.Query(ctx,
+		`select m.bot_id, m.wa_id, max(m.created_at) as last_at,
+		    (select body from messages m2 where m2.bot_id=m.bot_id and m2.wa_id=m.wa_id
+		     order by created_at desc, id desc limit 1) as last_body,
+		    exists(select 1 from events e where e.bot_id=m.bot_id and e.wa_id=m.wa_id and e.status='new') as needs_attention
+		 from messages m
+		 group by m.bot_id, m.wa_id
+		 order by needs_attention desc, last_at desc
+		 limit 10`)
+	if err != nil {
+		return st, nil // totals are still useful even if recent fails
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var r RecentConversation
+		var at time.Time
+		if err := rows.Scan(&r.BotID, &r.WaID, &at, &r.LastMessage, &r.NeedsAttention); err != nil {
+			continue
+		}
+		r.LastAt = at.Format(time.RFC3339)
+		st.Recent = append(st.Recent, r)
+	}
+	return st, nil
+}
+
 // AddUsage increments the bot's token + call counters.
 func (s *PostgresStore) AddUsage(botID string, tokens int) {
 	_, _ = s.pool.Exec(context.Background(),

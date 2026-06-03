@@ -25,6 +25,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Use(s.requireAuth)
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
+	r.Get("/stats", s.dashboardStats)
 	r.Get("/bots", s.listBots)
 	r.Post("/bots", s.saveBot)
 	r.Post("/bots/generate", s.generateBot)
@@ -103,6 +104,25 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// dashboardStats returns platform-wide totals + recent activity for the main
+// dashboard (file mode has none → zeroes).
+func (s *Server) dashboardStats(w http.ResponseWriter, _ *http.Request) {
+	reader, ok := s.store.(bot.DashboardReader)
+	if !ok {
+		writeJSON(w, http.StatusOK, bot.DashboardStats{})
+		return
+	}
+	st, err := reader.AggregateStats()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if st.Recent == nil {
+		st.Recent = []bot.RecentConversation{}
+	}
+	writeJSON(w, http.StatusOK, st)
 }
 
 func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {

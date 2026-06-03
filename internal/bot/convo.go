@@ -90,3 +90,32 @@ type ConversationReader interface {
 	HandleEvent(botID string, eventID int64) error
 	Stats(botID string) (BotStats, error)
 }
+
+// RecentConversation is one row of the dashboard's cross-bot recent activity.
+type RecentConversation struct {
+	BotID          string `json:"bot_id"`
+	WaID           string `json:"wa_id"`
+	LastMessage    string `json:"last_message"`
+	LastAt         string `json:"last_at"`
+	NeedsAttention bool   `json:"needs_attention"`
+}
+
+// DashboardStats are platform-wide totals shown on the main dashboard.
+type DashboardStats struct {
+	Bots          int                  `json:"bots"`
+	ActiveBots    int                  `json:"active_bots"`
+	Conversations int                  `json:"conversations"`
+	Products      int                  `json:"products"`
+	Orders        int                  `json:"orders"`
+	Enquiries     int                  `json:"enquiries"`
+	NeedsReply    int                  `json:"needs_reply"`
+	Tokens        int                  `json:"tokens"`
+	Cost          float64              `json:"cost"` // estimated ₹
+	Recent        []RecentConversation `json:"recent"`
+}
+
+// DashboardReader supplies the cross-bot aggregate stats. Only the Postgres
+// store implements it; file mode has none.
+type DashboardReader interface {
+	AggregateStats() (DashboardStats, error)
+}

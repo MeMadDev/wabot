@@ -120,6 +120,27 @@ export interface BotStats {
   cost: number; // estimated USD
 }
 
+export interface RecentConversation {
+  bot_id: string;
+  wa_id: string;
+  last_message: string;
+  last_at: string;
+  needs_attention?: boolean;
+}
+
+export interface DashboardStats {
+  bots: number;
+  active_bots: number;
+  conversations: number;
+  products: number;
+  orders: number;
+  enquiries: number;
+  needs_reply: number;
+  tokens: number;
+  cost: number; // estimated ₹
+  recent: RecentConversation[];
+}
+
 // TestMessage is one rendered reply from the in-app test chat.
 export interface TestMessage {
   type: string;
@@ -173,6 +194,7 @@ export const api = {
   deleteProduct: (botId: string, pid: number) =>
     req<void>(`/api/bots/${botId}/products/${pid}`, { method: "DELETE" }),
   botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
+  dashboardStats: () => req<DashboardStats>("/api/stats"),
   // In-app test chat: runs the bot engine, no WhatsApp send, nothing persisted.
   // interactive=true mirrors a customer tapping a button/list option.
   testMessage: (
