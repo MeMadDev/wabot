@@ -3,136 +3,440 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, type BotConfig, type DashboardStats } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 
-function money(c: number): string {
-  if (c <= 0) return "₹0";
-  if (c < 0.01) return "<₹0.01";
-  return `₹${c.toFixed(2)}`;
+/* ── helpers ─────────────────────────────────────────────────────────────── */
+function useCopyToClipboard() {
+  const [copied, setCopied] = useState(false);
+  const copy = (text: string) => {
+    navigator.clipboard.writeText(text).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    });
+  };
+  return { copy, copied };
 }
 
-export default function Dashboard() {
-  const [bots, setBots] = useState<BotConfig[] | null>(null);
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    api.listBots().then(setBots).catch((e) => setError(e.message));
-    api.dashboardStats().then(setStats).catch(() => {});
-  }, []);
-
-  const notConnected = (b: BotConfig) =>
-    !b.phone_number_id || b.phone_number_id.startsWith("REPLACE_");
-
-  return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-semibold">Dashboard</h1>
-        <p className="text-sm text-neutral-500">
-          Your bots at a glance. Click a bot to open its workspace.
+/* ── stat card ──────────────────────────────────────────────────────────── */
+function StatCard({
+  label,
+  value,
+  icon,
+  accent,
+  href,
+  sub,
+}: {
+  label: string;
+  value: number | string | undefined;
+  icon: React.ReactNode;
+  accent?: boolean;
+  href?: string;
+  sub?: string;
+}) {
+  const inner = (
+    <div
+      className="rounded-2xl p-5 flex items-start justify-between gap-3 transition-all"
+      style={{
+        backgroundColor: accent ? "rgba(249,115,22,0.08)" : "var(--bg-card)",
+        border: `1px solid ${accent ? "rgba(249,115,22,0.25)" : "var(--border)"}`,
+      }}
+    >
+      <div>
+        <p className="text-sm mb-1" style={{ color: "var(--text-muted)" }}>{label}</p>
+        <p className="text-3xl font-bold" style={{ color: accent ? "var(--brand)" : "var(--text-primary)" }}>
+          {value ?? "—"}
         </p>
+        {sub && <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>{sub}</p>}
       </div>
-
-      {/* platform totals */}
-      {stats && (
-        <div className="mb-6 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-          <DashStat label="Active bots" value={`${stats.active_bots}/${stats.bots}`} />
-          <DashStat label="Chats" value={stats.conversations} />
-          <DashStat label="Products" value={stats.products} />
-          <DashStat label="Orders" value={stats.orders} />
-          <DashStat label="Needs reply" value={stats.needs_reply} accent={!!stats.needs_reply} />
-          <DashStat label="Cost (est.)" value={money(stats.cost)} />
-        </div>
-      )}
-
-      <h2 className="mb-3 text-lg font-semibold">Your bots</h2>
-
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          Couldn’t reach the API. Is the backend running / are you signed in?
-          <br />
-          <span className="text-red-500">{error}</span>
-        </div>
-      )}
-
-      {bots === null && !error && (
-        <p className="text-sm text-neutral-500">Loading…</p>
-      )}
-
-      {bots && bots.length === 0 && (
-        <div className="rounded-xl border border-dashed border-neutral-300 bg-white p-10 text-center">
-          <p className="mb-3 text-neutral-600">No bots yet.</p>
-          <Link
-            href="/setup"
-            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b]"
-          >
-            Set up your first bot
-          </Link>
-        </div>
-      )}
-
-      <div className="grid gap-3 sm:grid-cols-2">
-        {bots?.map((b) => (
-          <Link
-            key={b.id}
-            href={`/bots/${b.id}`}
-            className="block rounded-xl border border-neutral-200 bg-white p-5 text-left shadow-sm transition hover:border-[#25D366] hover:shadow-md"
-          >
-            <div className="flex items-start justify-between">
-              <div>
-                <h2 className="font-semibold">{b.name}</h2>
-                <p className="font-mono text-xs text-neutral-500">
-                  {b.phone_number_id}
-                </p>
-              </div>
-              <div className="flex flex-col items-end gap-1">
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs ${
-                    b.disabled
-                      ? "bg-neutral-200 text-neutral-600"
-                      : "bg-[#25D366]/15 text-[#1ebe5b]"
-                  }`}
-                >
-                  {b.disabled ? "Disabled" : "Active"}
-                </span>
-                {notConnected(b) && (
-                  <span className="rounded-full bg-neutral-100 px-2 py-0.5 text-xs text-neutral-600">
-                    not connected
-                  </span>
-                )}
-              </div>
-            </div>
-            <p className="mt-3 line-clamp-2 text-sm text-neutral-600">
-              {b.system_prompt.slice(0, 140) || "No prompt set."}
-            </p>
-            <div className="mt-4 text-sm text-neutral-400">
-              {b.templates?.length ?? 0} templates
-            </div>
-          </Link>
-        ))}
+      <div
+        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+        style={{ backgroundColor: accent ? "rgba(249,115,22,0.15)" : "var(--bg-hover)" }}
+      >
+        {icon}
       </div>
+    </div>
+  );
+  return href ? <Link href={href}>{inner}</Link> : inner;
+}
+
+/* ── channel status card ─────────────────────────────────────────────────── */
+function ChannelCard({
+  icon,
+  label,
+  status,
+  statusColor,
+  href,
+  locked,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  status: string;
+  statusColor: string;
+  href: string;
+  locked?: boolean;
+}) {
+  return (
+    <div
+      className="rounded-2xl p-4 flex flex-col gap-3 transition-all"
+      style={{
+        backgroundColor: "var(--bg-card)",
+        border: "1px solid var(--border)",
+        opacity: locked ? 0.7 : 1,
+      }}
+    >
+      <div className="flex items-start justify-between">
+        {icon}
+        <span
+          className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
+          style={{ backgroundColor: `${statusColor}18`, color: statusColor }}
+        >
+          {status}
+        </span>
+      </div>
+      <div>
+        <p className="text-sm font-semibold text-white">{label}</p>
+      </div>
+      <Link
+        href={locked ? "#" : href}
+        onClick={locked ? (e) => e.preventDefault() : undefined}
+        className="text-xs font-medium transition-colors"
+        style={{ color: locked ? "var(--text-muted)" : "var(--brand)" }}
+      >
+        {locked ? "Coming soon" : "Open →"}
+      </Link>
     </div>
   );
 }
 
-function DashStat({
+/* ── quick action button ─────────────────────────────────────────────────── */
+function QuickAction({
+  href,
   label,
-  value,
-  accent,
+  icon,
 }: {
+  href: string;
   label: string;
-  value: number | string;
-  accent?: boolean;
+  icon: React.ReactNode;
 }) {
   return (
-    <div
-      className={`rounded-xl border p-3 text-center ${
-        accent ? "border-amber-300 bg-amber-50" : "border-neutral-200 bg-white"
-      }`}
+    <Link
+      href={href}
+      className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90"
+      style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)" }}
     >
-      <div className={`text-xl font-semibold ${accent ? "text-amber-700" : "text-neutral-800"}`}>
-        {value}
+      <span style={{ color: "var(--brand)" }}>{icon}</span>
+      {label}
+    </Link>
+  );
+}
+
+/* ── page ────────────────────────────────────────────────────────────────── */
+export default function Dashboard() {
+  const [bots, setBots] = useState<BotConfig[] | null>(null);
+  const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [userName, setUserName] = useState<string>("there");
+  const { copy, copied } = useCopyToClipboard();
+
+  useEffect(() => {
+    api.listBots().then(setBots).catch(() => {});
+    api.dashboardStats().then(setStats).catch(() => {});
+    supabase.auth.getSession().then(({ data }) => {
+      const email = data.session?.user?.email;
+      if (email) setUserName(email.split("@")[0]);
+    });
+  }, []);
+
+  const bot = bots?.[0] ?? null;
+  const botId = bot?.id;
+  const isActive = bot && !bot.disabled;
+  const notConnected = !bot?.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");
+
+  // Public chat link
+  const apiBase = process.env.NEXT_PUBLIC_API_BASE ?? "";
+  const chatLink = botId
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/chat/${botId}`
+    : "";
+
+  return (
+    <div className="p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
+
+      {/* Welcome */}
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold text-white">
+            Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span>!
+          </h1>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+            Here&apos;s what&apos;s happening with your business today.
+          </p>
+        </div>
+        {!botId && (
+          <Link
+            href="/setup"
+            className="flex items-center gap-2 px-5 py-2.5 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90 shrink-0"
+            style={{ backgroundColor: "var(--brand)" }}
+          >
+            + Set up your AI bot
+          </Link>
+        )}
       </div>
-      <div className="text-[11px] text-neutral-500">{label}</div>
+
+      {/* WhatsApp not connected callout */}
+      {bot && notConnected && (
+        <div
+          className="rounded-2xl px-5 py-4 flex items-center justify-between gap-4 flex-wrap"
+          style={{ backgroundColor: "rgba(249,115,22,0.08)", border: "1px solid rgba(249,115,22,0.2)" }}
+        >
+          <div className="flex items-center gap-3">
+            <span className="text-orange-400">
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
+              </svg>
+            </span>
+            <p className="text-sm font-medium text-orange-300">
+              Your WhatsApp isn&apos;t connected yet. Try the bot in Test Chat, then connect a number to go live.
+            </p>
+          </div>
+          {botId && (
+            <Link
+              href={`/bots/${botId}/settings`}
+              className="shrink-0 text-sm font-semibold px-4 py-2 rounded-xl text-white transition-all"
+              style={{ backgroundColor: "var(--brand)" }}
+            >
+              Connect WhatsApp →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {/* Stats */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard
+          label="Conversations"
+          value={stats?.conversations}
+          href={botId ? `/bots/${botId}/chats` : undefined}
+          sub="Total WhatsApp chats"
+          icon={
+            <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+          }
+        />
+        <StatCard
+          label="Orders & Enquiries"
+          value={stats ? (stats.orders + (stats.enquiries ?? 0)) : undefined}
+          href={botId ? `/bots/${botId}/orders` : undefined}
+          sub="Captured this month"
+          icon={
+            <svg className="w-5 h-5 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+          }
+        />
+        <StatCard
+          label="Needs Reply"
+          value={stats?.needs_reply}
+          href={botId ? `/bots/${botId}/chats` : undefined}
+          sub="Waiting for you"
+          accent={!!stats?.needs_reply}
+          icon={
+            <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17h5l-1.405-1.405A2.032 2.032 0 0118 14.158V11a6.002 6.002 0 00-4-5.659V5a2 2 0 10-4 0v.341C7.67 6.165 6 8.388 6 11v3.159c0 .538-.214 1.055-.595 1.436L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+            </svg>
+          }
+        />
+      </div>
+
+      {/* Bot link + Quick actions row */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+
+        {/* Bot link */}
+        <div
+          className="rounded-2xl p-5 space-y-4"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <div className="flex items-center gap-2">
+            <svg className="w-4 h-4 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
+            </svg>
+            <h2 className="text-sm font-semibold text-white">Your Bot Chat Link</h2>
+          </div>
+
+          {botId ? (
+            <>
+              <div
+                className="rounded-xl px-4 py-3 font-mono text-xs break-all"
+                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border-soft)" }}
+              >
+                {chatLink}
+              </div>
+              <div className="flex gap-3">
+                <button
+                  onClick={() => copy(chatLink)}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90"
+                  style={{ backgroundColor: copied ? "#10b981" : "var(--brand)" }}
+                >
+                  {copied ? (
+                    <>
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                      </svg>
+                      Copied!
+                    </>
+                  ) : (
+                    <>
+                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
+                      </svg>
+                      Copy Link
+                    </>
+                  )}
+                </button>
+                <Link
+                  href={chatLink}
+                  target="_blank"
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
+                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+                >
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                  </svg>
+                  Preview
+                </Link>
+              </div>
+            </>
+          ) : (
+            <div className="text-sm" style={{ color: "var(--text-muted)" }}>
+              Set up your AI bot first to get your public chat link.
+            </div>
+          )}
+        </div>
+
+        {/* Quick actions */}
+        <div
+          className="rounded-2xl p-5 space-y-3"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <h2 className="text-sm font-semibold text-white">Quick Actions</h2>
+          <div className="space-y-2">
+            {botId ? (
+              <>
+                <QuickAction
+                  href={`/bots/${botId}/chats`}
+                  label="View Conversations"
+                  icon={
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                    </svg>
+                  }
+                />
+                <QuickAction
+                  href={`/bots/${botId}/products`}
+                  label="Manage Products"
+                  icon={
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+                    </svg>
+                  }
+                />
+                <QuickAction
+                  href={`/bots/${botId}/settings`}
+                  label="Edit AI Prompt"
+                  icon={
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+                    </svg>
+                  }
+                />
+                <QuickAction
+                  href={`/bots/${botId}/test`}
+                  label="Test Your Bot"
+                  icon={
+                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M14.752 11.168l-3.197-2.132A1 1 0 0010 9.87v4.263a1 1 0 001.555.832l3.197-2.132a1 1 0 000-1.664z" />
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                  }
+                />
+              </>
+            ) : (
+              <QuickAction
+                href="/setup"
+                label="Set up your first AI bot"
+                icon={
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                  </svg>
+                }
+              />
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Channel status cards — 4 pillars */}
+      <div>
+        <h2 className="text-sm font-semibold text-white mb-4">Your Channels</h2>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <ChannelCard
+            label="WhatsApp AI"
+            status={isActive ? "Active" : bot ? "Disabled" : "Not set up"}
+            statusColor={isActive ? "#10b981" : bot ? "#f97316" : "#64748b"}
+            href={botId ? `/bots/${botId}` : "/setup"}
+            icon={
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(37,211,102,0.12)" }}>
+                <svg className="w-5 h-5" fill="currentColor" viewBox="0 0 24 24" style={{ color: "#25D366" }}>
+                  <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+                </svg>
+              </div>
+            }
+          />
+          <ChannelCard
+            label="Website"
+            status="Coming soon"
+            statusColor="#3b82f6"
+            href="/website"
+            locked
+            icon={
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(59,130,246,0.12)" }}>
+                <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
+                </svg>
+              </div>
+            }
+          />
+          <ChannelCard
+            label="Instagram"
+            status="Locked"
+            statusColor="#ec4899"
+            href="/instagram"
+            locked
+            icon={
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "linear-gradient(135deg,rgba(139,92,246,0.2),rgba(236,72,153,0.2))" }}>
+                <svg className="w-5 h-5 text-pink-400" fill="currentColor" viewBox="0 0 24 24">
+                  <path d="M12 2.163c3.204 0 3.584.012 4.85.07 3.252.148 4.771 1.691 4.919 4.919.058 1.265.069 1.645.069 4.849 0 3.205-.012 3.584-.069 4.849-.149 3.225-1.664 4.771-4.919 4.919-1.266.058-1.644.07-4.85.07-3.204 0-3.584-.012-4.849-.07-3.26-.149-4.771-1.699-4.919-4.92-.058-1.265-.07-1.644-.07-4.849 0-3.204.013-3.583.07-4.849.149-3.227 1.664-4.771 4.919-4.919 1.266-.057 1.645-.069 4.849-.069zM12 0C8.741 0 8.333.014 7.053.072 2.695.272.273 2.69.073 7.052.014 8.333 0 8.741 0 12c0 3.259.014 3.668.072 4.948.2 4.358 2.618 6.78 6.98 6.98C8.333 23.986 8.741 24 12 24c3.259 0 3.668-.014 4.948-.072 4.354-.2 6.782-2.618 6.979-6.98.059-1.28.073-1.689.073-4.948 0-3.259-.014-3.667-.072-4.947-.196-4.354-2.617-6.78-6.979-6.98C15.668.014 15.259 0 12 0zm0 5.838a6.162 6.162 0 100 12.324 6.162 6.162 0 000-12.324zM12 16a4 4 0 110-8 4 4 0 010 8zm6.406-11.845a1.44 1.44 0 100 2.881 1.44 1.44 0 000-2.881z" />
+                </svg>
+              </div>
+            }
+          />
+          <ChannelCard
+            label="Marketing"
+            status="Premium"
+            statusColor="#f97316"
+            href="/marketing"
+            locked
+            icon={
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(249,115,22,0.12)" }}>
+                <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
+                </svg>
+              </div>
+            }
+          />
+        </div>
+      </div>
+
     </div>
   );
 }

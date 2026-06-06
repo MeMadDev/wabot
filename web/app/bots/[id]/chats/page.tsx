@@ -4,25 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
 
-// StatusTick renders WhatsApp-style delivery ticks for outbound messages. On a
-// failed message it shows the reason on hover (and a short inline note).
 function StatusTick({ status, reason }: { status?: string; reason?: string }) {
   switch (status) {
     case "read":
-      return <span className="text-sky-500" title="Read">✓✓</span>;
+      return <span className="text-sky-400" title="Read">✓✓</span>;
     case "delivered":
-      return <span title="Delivered">✓✓</span>;
+      return <span className="text-slate-400" title="Delivered">✓✓</span>;
     case "failed":
       return (
-        <span
-          className="cursor-help text-red-500"
-          title={reason ? `Failed: ${reason}` : "Failed"}
-        >
-          ⚠
-        </span>
+        <span className="cursor-help text-red-400" title={reason ? `Failed: ${reason}` : "Failed"}>⚠</span>
       );
     case "sent":
-      return <span title="Sent">✓</span>;
+      return <span className="text-slate-500" title="Sent">✓</span>;
     default:
       return null;
   }
@@ -37,15 +30,11 @@ export default function Conversations() {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
-  // Quick replies: the bot's text templates, insertable into the reply box.
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
-  // Products: shown for reference during a chat; tapping inserts name + price.
   const [products, setProducts] = useState<Product[]>([]);
-  // Which insert menu is open (null = closed) so the composer stays uncluttered.
   const [picker, setPicker] = useState<null | "replies" | "products">(null);
   const pickerRef = useRef<HTMLDivElement>(null);
 
-  // Dismiss the insert menu on click-outside or Escape.
   useEffect(() => {
     if (!picker) return;
     const onDown = (e: MouseEvent) => {
@@ -61,8 +50,7 @@ export default function Conversations() {
   }, [picker]);
 
   useEffect(() => {
-    api
-      .getBot(id)
+    api.getBot(id)
       .then((b) =>
         setQuickReplies(
           (b.templates ?? [])
@@ -71,8 +59,7 @@ export default function Conversations() {
         ),
       )
       .catch(() => {});
-    api
-      .listProducts(id)
+    api.listProducts(id)
       .then((ps) => setProducts(ps.filter((p) => p.active !== false)))
       .catch(() => {});
   }, [id]);
@@ -85,8 +72,7 @@ export default function Conversations() {
   };
 
   const loadConvos = () =>
-    api
-      .listConversations(id)
+    api.listConversations(id)
       .then((c) => {
         setConvos(c);
         setActive((cur) => cur ?? (c.length ? c[0].wa_id : null));
@@ -94,8 +80,7 @@ export default function Conversations() {
       .catch((e) => setError(e.message));
 
   const loadMessages = (waId: string) =>
-    api
-      .conversationMessages(id, waId)
+    api.conversationMessages(id, waId)
       .then(setMessages)
       .catch((e) => setError(e.message));
 
@@ -109,8 +94,6 @@ export default function Conversations() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, active]);
 
-  // Always show the latest messages: jump to the bottom when the thread loads or
-  // a new message arrives.
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
   }, [messages, active]);
@@ -123,7 +106,7 @@ export default function Conversations() {
       await api.replyConversation(id, active, reply.trim());
       setReply("");
       await loadMessages(active);
-      await loadConvos(); // clears the "needs reply" flag
+      await loadConvos();
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -134,70 +117,99 @@ export default function Conversations() {
   return (
     <div className="space-y-4">
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>
           {error}
         </div>
       )}
 
       {convos && convos.length === 0 && (
-        <p className="text-sm text-neutral-500">No conversations yet.</p>
+        <div
+          className="rounded-2xl p-10 text-center"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            No conversations yet. Share your bot link with customers to start chatting.
+          </p>
+        </div>
       )}
 
       {convos && convos.length > 0 && (
         <div className="grid grid-cols-[260px_1fr] gap-4">
-          {/* contacts list */}
-          <div className="space-y-1 rounded-xl border border-neutral-200 bg-white p-2">
+          {/* Contacts list */}
+          <div
+            className="space-y-1 rounded-2xl p-2 overflow-y-auto"
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70vh" }}
+          >
             {convos.map((c) => (
               <button
                 key={c.wa_id}
                 onClick={() => setActive(c.wa_id)}
-                className={`w-full rounded-lg px-3 py-2 text-left text-sm ${
-                  active === c.wa_id ? "bg-[#25D366]/10" : "hover:bg-neutral-100"
-                }`}
+                className="w-full rounded-xl px-3 py-2.5 text-left text-sm transition-all"
+                style={{
+                  backgroundColor: active === c.wa_id ? "var(--brand-soft)" : "transparent",
+                  borderLeft: active === c.wa_id ? "2px solid var(--brand)" : "2px solid transparent",
+                }}
               >
-                <div className="flex items-center justify-between">
-                  <span className="font-medium">{c.wa_id}</span>
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="font-medium text-sm truncate"
+                    style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
+                  >
+                    {c.wa_id}
+                  </span>
                   {c.needs_attention && (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-medium text-amber-700">
-                      ● needs reply
+                    <span
+                      className="shrink-0 rounded-full text-[10px] font-semibold px-1.5 py-0.5"
+                      style={{ backgroundColor: "rgba(249,115,22,0.15)", color: "#f97316" }}
+                    >
+                      needs reply
                     </span>
                   )}
                 </div>
                 {c.needs_attention && c.note && (
-                  <div className="mt-0.5 truncate text-[11px] text-amber-700">
+                  <div className="mt-0.5 truncate text-[11px]" style={{ color: "#f97316" }}>
                     {c.note}
                   </div>
                 )}
-                <div className="truncate text-xs text-neutral-500">
+                <div className="truncate text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
                   {c.last_message}
                 </div>
-                <div className="text-[10px] text-neutral-400">{c.count} messages</div>
+                <div className="text-[10px] mt-0.5" style={{ color: "var(--text-muted)" }}>
+                  {c.count} messages
+                </div>
               </button>
             ))}
           </div>
 
-          {/* thread */}
-          <div className="flex h-[70vh] flex-col rounded-xl border border-neutral-200 bg-[#efeae2]">
-            <div className="flex-1 space-y-2 overflow-auto p-4">
+          {/* Thread — WhatsApp dark chat style (matching the site phone mockup) */}
+          <div
+            className="flex flex-col rounded-2xl overflow-hidden"
+            style={{ height: "70vh", border: "1px solid var(--border)" }}
+          >
+            {/* Messages */}
+            <div
+              className="flex-1 overflow-auto p-4 space-y-2"
+              style={{ backgroundColor: "#0B141A" }}
+            >
               {messages.map((m, i) => (
                 <div
                   key={i}
                   className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}
                 >
                   <div
-                    className={`max-w-[75%] whitespace-pre-wrap rounded-lg px-3 py-2 text-sm shadow-sm ${
-                      m.direction === "out"
-                        ? "bg-[#d9fdd3]"
-                        : "bg-white"
-                    }`}
+                    className="max-w-[75%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm"
+                    style={{
+                      backgroundColor: m.direction === "out" ? "#005C4B" : "#202C33",
+                      color: "#ffffff",
+                    }}
                   >
                     {m.body}
                     {m.direction === "out" && m.status === "failed" && m.error_reason && (
-                      <div className="mt-1 text-[10px] text-red-500">
+                      <div className="mt-1 text-[10px] text-red-400">
                         ⚠ Not delivered: {m.error_reason}
                       </div>
                     )}
-                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px] text-neutral-400">
+                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px]" style={{ color: "#8d9fa8" }}>
                       <span>{new Date(m.created_at).toLocaleString()}</span>
                       {m.direction === "out" && (
                         <StatusTick status={m.status} reason={m.error_reason} />
@@ -209,40 +221,49 @@ export default function Conversations() {
               <div ref={endRef} />
             </div>
 
-            {/* insert menu: a button opens a list of canned replies / products */}
+            {/* Insert menu */}
             {(quickReplies.length > 0 || products.length > 0) && (
-              <div ref={pickerRef} className="relative border-t border-neutral-200 bg-white px-3 pt-2">
+              <div
+                ref={pickerRef}
+                className="relative px-3 pt-2"
+                style={{ backgroundColor: "#0B141A", borderTop: "1px solid #1e3052" }}
+              >
                 <div className="flex gap-2">
                   {quickReplies.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setPicker((p) => (p === "replies" ? null : "replies"))}
-                      className={`rounded-lg border px-3 py-1 text-xs font-medium ${
-                        picker === "replies"
-                          ? "border-[#25D366] text-[#1ebe5b]"
-                          : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
-                      }`}
+                      className="rounded-lg px-3 py-1 text-xs font-medium transition-all"
+                      style={{
+                        backgroundColor: picker === "replies" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
+                        color: picker === "replies" ? "var(--brand)" : "#94a3b8",
+                        border: `1px solid ${picker === "replies" ? "var(--brand)" : "#1e3052"}`,
+                      }}
                     >
-                      ⚡ Quick replies <span className="text-neutral-400">▾</span>
+                      ⚡ Quick replies ▾
                     </button>
                   )}
                   {products.length > 0 && (
                     <button
                       type="button"
                       onClick={() => setPicker((p) => (p === "products" ? null : "products"))}
-                      className={`rounded-lg border px-3 py-1 text-xs font-medium ${
-                        picker === "products"
-                          ? "border-[#25D366] text-[#1ebe5b]"
-                          : "border-neutral-300 text-neutral-600 hover:border-[#25D366]"
-                      }`}
+                      className="rounded-lg px-3 py-1 text-xs font-medium transition-all"
+                      style={{
+                        backgroundColor: picker === "products" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
+                        color: picker === "products" ? "var(--brand)" : "#94a3b8",
+                        border: `1px solid ${picker === "products" ? "var(--brand)" : "#1e3052"}`,
+                      }}
                     >
-                      🛍 Products <span className="text-neutral-400">▾</span>
+                      🛍 Products ▾
                     </button>
                   )}
                 </div>
 
                 {picker && (
-                  <div className="absolute bottom-full left-3 right-3 mb-1 max-h-[40vh] overflow-auto rounded-lg border border-neutral-200 bg-white shadow-lg">
+                  <div
+                    className="absolute bottom-full left-3 right-3 mb-1 max-h-[40vh] overflow-auto rounded-xl shadow-2xl"
+                    style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+                  >
                     {picker === "replies" &&
                       quickReplies.map((q) => (
                         <button
@@ -252,10 +273,11 @@ export default function Conversations() {
                             setReply((r) => (r ? r + " " + q.text : q.text));
                             setPicker(null);
                           }}
-                          className="block w-full border-b border-neutral-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-neutral-50"
+                          className="block w-full px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
+                          style={{ borderBottom: "1px solid var(--border-soft)" }}
                         >
-                          <div className="font-medium text-neutral-700">⚡ {q.name}</div>
-                          <div className="truncate text-xs text-neutral-400">{q.text}</div>
+                          <div className="font-medium text-white text-xs">⚡ {q.name}</div>
+                          <div className="truncate text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{q.text}</div>
                         </button>
                       ))}
                     {picker === "products" &&
@@ -267,10 +289,11 @@ export default function Conversations() {
                             setReply((r) => (r ? r + "\n" + productText(p) : productText(p)));
                             setPicker(null);
                           }}
-                          className="flex w-full items-center justify-between gap-2 border-b border-neutral-100 px-3 py-2 text-left text-sm last:border-0 hover:bg-neutral-50"
+                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
+                          style={{ borderBottom: "1px solid var(--border-soft)" }}
                         >
-                          <span className="truncate text-neutral-700">🛍 {p.name}</span>
-                          {p.price && <span className="shrink-0 text-xs text-[#1ebe5b]">{p.price}</span>}
+                          <span className="truncate text-white text-xs">🛍 {p.name}</span>
+                          {p.price && <span className="shrink-0 text-xs text-emerald-400">{p.price}</span>}
                         </button>
                       ))}
                   </div>
@@ -278,8 +301,11 @@ export default function Conversations() {
               </div>
             )}
 
-            {/* staff reply box */}
-            <div className="flex items-end gap-2 border-t border-neutral-200 bg-white p-3">
+            {/* Reply box */}
+            <div
+              className="flex items-end gap-2 p-3"
+              style={{ backgroundColor: "#0B141A", borderTop: "1px solid #1e3052" }}
+            >
               <textarea
                 rows={1}
                 value={reply}
@@ -291,12 +317,18 @@ export default function Conversations() {
                   }
                 }}
                 placeholder="Reply as the business…"
-                className="max-h-32 flex-1 resize-none rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none"
+                className="max-h-32 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
+                style={{
+                  backgroundColor: "#2A3942",
+                  color: "#ffffff",
+                  border: "1px solid #1e3052",
+                }}
               />
               <button
                 onClick={sendReply}
                 disabled={sending || !reply.trim()}
-                className="shrink-0 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+                className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
+                style={{ backgroundColor: "var(--brand)" }}
               >
                 {sending ? "Sending…" : "Send"}
               </button>
@@ -306,9 +338,8 @@ export default function Conversations() {
       )}
 
       {convos && convos.length > 0 && (
-        <p className="text-xs text-neutral-400">
-          Replies send via WhatsApp and are allowed within 24h of the customer&apos;s last
-          message (WhatsApp policy).
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Replies send via WhatsApp. You can reply within 24h of the customer&apos;s last message (WhatsApp policy).
         </p>
       )}
     </div>

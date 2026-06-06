@@ -29,64 +29,76 @@ export default function Orders() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-lg font-semibold">Orders &amp; Enquiries</h2>
-
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div
+          className="rounded-xl px-4 py-3 text-sm text-red-300"
+          style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
+        >
           {error}
         </div>
       )}
 
       {events && events.length === 0 && (
-        <p className="text-sm text-neutral-500">
-          No orders or enquiries yet. When the bot completes an order or flags an
-          enquiry, it shows up here.
-        </p>
+        <div
+          className="rounded-2xl p-10 text-center"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            No orders or enquiries yet. When the bot completes an order or flags an enquiry, it shows up here.
+          </p>
+        </div>
       )}
 
-      <div className="space-y-2">
+      <div className="space-y-3">
         {events?.map((e) => (
           <div
             key={e.id}
-            className={`rounded-xl border bg-white p-4 ${
-              e.status === "new" ? "border-amber-300" : "border-neutral-200"
-            }`}
+            className="rounded-2xl p-4 transition-all"
+            style={{
+              backgroundColor: "var(--bg-card)",
+              border: `1px solid ${e.status === "new" ? "rgba(249,115,22,0.3)" : "var(--border)"}`,
+            }}
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="mb-1 flex items-center gap-2">
+                <div className="mb-2 flex items-center gap-2 flex-wrap">
                   <span
-                    className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                      e.kind === "order"
-                        ? "bg-[#25D366]/15 text-[#1ebe5b]"
-                        : "bg-sky-100 text-sky-700"
-                    }`}
+                    className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+                    style={{
+                      backgroundColor: e.kind === "order" ? "rgba(16,185,129,0.12)" : "rgba(59,130,246,0.12)",
+                      color: e.kind === "order" ? "#10b981" : "#60a5fa",
+                    }}
                   >
                     {e.kind}
                   </span>
                   {e.status === "new" && (
-                    <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-700">
+                    <span
+                      className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+                      style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
+                    >
                       new
                     </span>
                   )}
-                  <span className="text-xs text-neutral-400">
+                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>
                     {new Date(e.created_at).toLocaleString()}
                   </span>
                 </div>
-                <p className="text-sm text-neutral-800">{e.summary}</p>
-                <p className="mt-1 font-mono text-xs text-neutral-500">{e.wa_id}</p>
+                <p className="text-sm text-white">{e.summary}</p>
+                <p className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{e.wa_id}</p>
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2 text-sm">
                 <Link
                   href={`/bots/${id}/chats`}
-                  className="text-[#25D366] hover:underline"
+                  className="font-medium transition-colors hover:underline"
+                  style={{ color: "var(--brand)" }}
                 >
                   Open chat
                 </Link>
                 {e.status === "new" && (
                   <button
                     onClick={() => markHandled(e.id)}
-                    className="text-neutral-600 hover:underline"
+                    className="font-medium transition-colors hover:underline"
+                    style={{ color: "var(--text-secondary)" }}
                   >
                     Mark handled
                   </button>

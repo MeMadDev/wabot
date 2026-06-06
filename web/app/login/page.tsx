@@ -17,60 +17,97 @@ export default function Login() {
     setError(null);
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
-    if (error) {
-      setError(error.message);
-      return;
-    }
+    if (error) { setError(error.message); return; }
     router.replace("/");
   };
 
-  const inputCls =
-    "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
-
   return (
-    <div className="mx-auto mt-16 max-w-sm">
-      <h1 className="mb-1 text-2xl font-semibold">Sign in</h1>
-      <p className="mb-6 text-sm text-neutral-500">wabot console</p>
+    <div
+      className="min-h-screen flex items-center justify-center p-6"
+      style={{ backgroundColor: "var(--bg-sidebar)" }}
+    >
+      {/* Background blobs matching site hero */}
+      <div className="absolute top-1/3 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.08)" }} />
+      <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.06)" }} />
 
-      <form onSubmit={submit} className="space-y-4 rounded-xl border border-neutral-200 bg-white p-6">
-        {error && (
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-            {error}
+      <div className="relative w-full max-w-sm">
+        {/* Logo */}
+        <div className="flex items-center justify-center gap-2.5 mb-8">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: "var(--brand)" }}>
+            <svg className="w-5 h-5 text-white" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+            </svg>
           </div>
-        )}
-        <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-500">Email</label>
-          <input
-            type="email"
-            className={inputCls}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            autoComplete="email"
-            required
-          />
+          <span className="text-2xl font-bold text-white">
+            Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+          </span>
         </div>
-        <div>
-          <label className="mb-1 block text-xs font-medium text-neutral-500">Password</label>
-          <input
-            type="password"
-            className={inputCls}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            autoComplete="current-password"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          disabled={busy}
-          className="w-full rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+
+        {/* Card */}
+        <div
+          className="rounded-2xl p-7 space-y-5"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          {busy ? "Signing in…" : "Sign in"}
-        </button>
-      </form>
-      <p className="mt-3 text-center text-xs text-neutral-400">
-        Accounts are created by an admin in Supabase.
-      </p>
+          <div className="text-center">
+            <h1 className="text-xl font-bold text-white">Welcome back</h1>
+            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Sign in to your CRM dashboard</p>
+          </div>
+
+          {error && (
+            <div
+              className="rounded-xl px-4 py-3 text-sm text-red-300"
+              style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
+            >
+              {error}
+            </div>
+          )}
+
+          <form onSubmit={submit} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+                Email
+              </label>
+              <input
+                type="email"
+                className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                autoComplete="email"
+                required
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+                Password
+              </label>
+              <input
+                type="password"
+                className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+                required
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-xl py-3 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+              style={{ backgroundColor: "var(--brand)" }}
+            >
+              {busy ? "Signing in…" : "Sign in →"}
+            </button>
+          </form>
+        </div>
+
+        <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+          New here? Contact us at{" "}
+          <a href="mailto:hello@onlinedukan.in" style={{ color: "var(--brand)" }}>hello@onlinedukan.in</a>
+          {" "}to get started.
+        </p>
+      </div>
     </div>
   );
 }

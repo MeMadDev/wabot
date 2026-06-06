@@ -4,8 +4,12 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type Product } from "@/lib/api";
 
-const inputCls =
-  "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
+const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
+const inputStyle = {
+  backgroundColor: "var(--bg-app)",
+  color: "var(--text-primary)",
+  border: "1px solid var(--border)",
+};
 
 function blank(): Product {
   return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true };
@@ -48,72 +52,134 @@ export default function Products() {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Products &amp; Services</h2>
+      <div className="flex items-center justify-between gap-4">
+        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+          The catalogue the bot shows — exact prices & photos. The AI sends them as tappable cards and never invents prices.
+        </p>
         <button
           onClick={() => setEditing(blank())}
-          className="rounded-lg bg-[#25D366] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#1ebe5b]"
+          className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90"
+          style={{ backgroundColor: "var(--brand)" }}
         >
           + Add
         </button>
       </div>
 
-      <p className="text-sm text-neutral-500">
-        These are the catalogue the bot shows (exact prices &amp; photos). The AI sends them
-        as a tappable list or product cards — it never invents prices.
-      </p>
-
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div
+          className="rounded-xl px-4 py-3 text-sm text-red-300"
+          style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
+        >
           {error}
         </div>
       )}
 
       {products && products.length === 0 && !editing && (
-        <p className="text-sm text-neutral-500">No products yet. Add one, or generate a bot from a URL to auto-fill these.</p>
+        <div
+          className="rounded-2xl p-10 text-center"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            No products yet. Add one, or generate a bot from a URL to auto-fill these.
+          </p>
+        </div>
       )}
 
       <div className="grid gap-3 sm:grid-cols-2">
         {products?.map((p) => (
-          <div key={p.id} className="flex gap-3 rounded-xl border border-neutral-200 bg-white p-3">
+          <div
+            key={p.id}
+            className="flex gap-3 rounded-2xl p-3 transition-all"
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+          >
             {p.image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded object-cover" />
+              <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded-xl object-cover shrink-0" />
             ) : (
-              <div className="grid h-16 w-16 place-items-center rounded bg-neutral-100 text-xs text-neutral-400">
-                no image
+              <div
+                className="grid h-16 w-16 place-items-center rounded-xl text-xs shrink-0"
+                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+              >
+                no img
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between">
-                <span className="truncate font-medium">{p.name}</span>
-                <span className="text-sm text-[#1ebe5b]">{p.price}</span>
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-semibold text-white">{p.name}</span>
+                <span className="text-sm font-medium shrink-0" style={{ color: "var(--emerald)" }}>{p.price}</span>
               </div>
-              {p.category && <div className="text-xs text-neutral-400">{p.category}</div>}
+              {p.category && (
+                <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{p.category}</div>
+              )}
+              {p.description && (
+                <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
+              )}
               <div className="mt-2 flex gap-3 text-xs">
-                <button onClick={() => setEditing(p)} className="text-[#25D366] hover:underline">Edit</button>
-                <button onClick={() => remove(p.id)} className="text-red-500 hover:underline">Delete</button>
+                <button
+                  onClick={() => setEditing(p)}
+                  className="font-medium transition-colors hover:underline"
+                  style={{ color: "var(--brand)" }}
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={() => remove(p.id)}
+                  className="font-medium transition-colors hover:underline text-red-400"
+                >
+                  Delete
+                </button>
               </div>
             </div>
           </div>
         ))}
       </div>
 
+      {/* Modal */}
       {editing && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setEditing(null)}>
-          <div className="w-full max-w-lg space-y-3 rounded-2xl bg-white p-5" onClick={(e) => e.stopPropagation()}>
-            <h2 className="font-semibold">{editing.id ? "Edit product" : "Add product"}</h2>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
+          onClick={() => setEditing(null)}
+        >
+          <div
+            className="w-full max-w-lg space-y-4 rounded-2xl p-6"
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold text-white">
+              {editing.id ? "Edit product" : "Add product"}
+            </h2>
             <div className="grid grid-cols-2 gap-3">
-              <input className={inputCls} placeholder="Name" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-              <input className={inputCls} placeholder="Price (e.g. ₹1,799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
-              <input className={inputCls} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
-              <input className={inputCls} placeholder="Image URL (https)" value={editing.image_url ?? ""} onChange={(e) => setEditing({ ...editing, image_url: e.target.value })} />
-              <input className={`${inputCls} col-span-2`} placeholder="Buy / product URL" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
-              <textarea className={`${inputCls} col-span-2`} rows={2} placeholder="Short description" value={editing.description ?? ""} onChange={(e) => setEditing({ ...editing, description: e.target.value })} />
+              <input className={inputCls} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+              <input className={inputCls} style={inputStyle} placeholder="Price (e.g. ₹1,799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
+              <input className={inputCls} style={inputStyle} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
+              <input className={inputCls} style={inputStyle} placeholder="Image URL (https)" value={editing.image_url ?? ""} onChange={(e) => setEditing({ ...editing, image_url: e.target.value })} />
+              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Buy / product URL" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+              <textarea
+                className={`${inputCls} col-span-2`}
+                style={inputStyle}
+                rows={2}
+                placeholder="Short description (AI uses this to recommend the best-fit item)"
+                value={editing.description ?? ""}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+              />
             </div>
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setEditing(null)} className="rounded-lg border border-neutral-300 px-4 py-2 text-sm">Cancel</button>
-              <button onClick={save} disabled={!editing.name.trim()} className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white disabled:opacity-50">Save</button>
+            <div className="flex justify-end gap-3">
+              <button
+                onClick={() => setEditing(null)}
+                className="rounded-xl px-4 py-2 text-sm font-medium transition-all"
+                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+              >
+                Cancel
+              </button>
+              <button
+                onClick={save}
+                disabled={!editing.name.trim()}
+                className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
+                style={{ backgroundColor: "var(--brand)" }}
+              >
+                Save
+              </button>
             </div>
           </div>
         </div>
