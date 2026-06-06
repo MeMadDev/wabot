@@ -48,11 +48,6 @@ type Config struct {
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
 
-	// SupabaseServiceKey is the service_role key from Supabase → Project Settings
-	// → API. Required to list/update users from the platform admin panel.
-	// Admin identity is determined by app_metadata.role == "admin" in the JWT
-	// (set per-user in the Supabase dashboard — no env var needed).
-	SupabaseServiceKey string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -70,9 +65,8 @@ func Load() (Config, error) {
 		OpenAIModel: getenv("OPENAI_MODEL", "gpt-4o-mini"),
 		BotsDir:     getenv("BOTS_DIR", "bots"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
-		SupabaseURL:        strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
-		AdminOrigin:        os.Getenv("ADMIN_CORS_ORIGIN"),
-		SupabaseServiceKey: os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
+		SupabaseURL: strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
+		AdminOrigin: os.Getenv("ADMIN_CORS_ORIGIN"),
 	}
 
 	var missing []string

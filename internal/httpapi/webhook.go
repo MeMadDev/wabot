@@ -28,9 +28,6 @@ type Server struct {
 	keyFunc     jwt.Keyfunc // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
 
-	// Platform admin — service key used to proxy Supabase Auth admin API
-	supabaseURL        string // e.g. https://<ref>.supabase.co
-	supabaseServiceKey string // service_role key (never sent to frontend)
 }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
@@ -42,20 +39,17 @@ func NewServer(
 	registry *bot.Registry,
 	allowOrigin string,
 	keyFunc jwt.Keyfunc,
-	supabaseURL, supabaseServiceKey string,
 	log *slog.Logger,
 ) *Server {
 	return &Server{
-		verifyToken:        verifyToken,
-		appSecret:          appSecret,
-		processor:          processor,
-		store:              store,
-		registry:           registry,
-		allowOrigin:        allowOrigin,
-		keyFunc:            keyFunc,
-		supabaseURL:        supabaseURL,
-		supabaseServiceKey: supabaseServiceKey,
-		log:                log,
+		verifyToken: verifyToken,
+		appSecret:   appSecret,
+		processor:   processor,
+		store:       store,
+		registry:    registry,
+		allowOrigin: allowOrigin,
+		keyFunc:     keyFunc,
+		log:         log,
 	}
 }
 

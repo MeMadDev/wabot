@@ -571,6 +571,59 @@ func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
 }
 
 // ReplaceProducts swaps a bot's whole product set (used when seeding from AI generation).
+// ── Platform admin — read from auth.users directly (same Supabase project) ──
+
+// AuthUser is a view of a Supabase auth.users row for the admin panel.
+type AuthUser struct {
+	ID           string     `json:"id"`
+	Email        string     `json:"email"`
+	CreatedAt    time.Time  `json:"created_at"`
+	LastSignInAt *time.Time `json:"last_sign_in_at,omitempty"`
+	Plan         string     `json:"plan"`
+	Notes        string     `json:"notes"`
+}
+
+// ListAuthUsers returns all rows from auth.users (accessible via the Supabase
+// session-pooler connection which runs as the postgres superuser role).
+func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id::text, email,
+		       created_at, last_sign_in_at,
+		       coalesce(raw_user_meta_data->>'plan',  '')  AS plan,
+		       coalesce(raw_user_meta_data->>'notes', '')  AS notes
+		FROM auth.users
+		ORDER BY created_at DESC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list auth users: %w", err)
+	}
+	defer rows.Close()
+
+	var users []AuthUser
+	for rows.Next() {
+		var u AuthUser
+		if err := rows.Scan(&u.ID, &u.Email, &u.CreatedAt, &u.LastSignInAt, &u.Plan, &u.Notes); err != nil {
+			return nil, err
+		}
+		if u.Plan == "" {
+			u.Plan = "Free Trial"
+		}
+		users = append(users, u)
+	}
+	return users, rows.Err()
+}
+
+// UpdateAuthUserPlan sets plan and notes in raw_user_meta_data for a user.
+func (s *PostgresStore) UpdateAuthUserPlan(ctx context.Context, uid, plan, notes string) error {
+	meta, _ := json.Marshal(map[string]string{"plan": plan, "notes": notes})
+	_, err := s.pool.Exec(ctx, `
+		UPDATE auth.users
+		SET raw_user_meta_data = raw_user_meta_data || $1::jsonb
+		WHERE id = $2::uuid
+	`, string(meta), uid)
+	return err
+}
+
 func (s *PostgresStore) ReplaceProducts(botID string, ps []Product) error {
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
