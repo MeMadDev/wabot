@@ -231,4 +231,33 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ url }),
     }),
+
+  // ── Platform admin ────────────────────────────────────────────────────────
+  // Returns the caller's email + whether they are a platform admin.
+  adminMe: () => req<{ email: string; is_admin: boolean }>("/api/admin/me"),
+
+  // Lists all Supabase users (platform admin only).
+  adminListUsers: () =>
+    req<{ users: AdminUser[]; total: number }>("/api/admin/users"),
+
+  // Updates a user's plan and notes (platform admin only).
+  adminUpdatePlan: (uid: string, plan: string, notes: string) =>
+    req<void>(`/api/admin/users/${uid}/plan`, {
+      method: "PUT",
+      body: JSON.stringify({ plan, notes }),
+    }),
+
+  // Lists all bots on the platform (platform admin only).
+  adminListBots: () => req<BotConfig[]>("/api/admin/bots"),
 };
+
+// ── Admin types ─────────────────────────────────────────────────────────────
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  created_at: string;
+  last_sign_in_at?: string;
+  plan: string;
+  notes: string;
+}

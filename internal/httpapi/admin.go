@@ -25,6 +25,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 	r.Use(s.requireAuth)
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
+	// Platform admin sub-routes (me = any auth, rest = admin only)
+	r.Route("/admin", s.platformAdminRoutes)
+
 	r.Get("/stats", s.dashboardStats)
 	r.Get("/bots", s.listBots)
 	r.Post("/bots", s.saveBot)

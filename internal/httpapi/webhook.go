@@ -27,20 +27,38 @@ type Server struct {
 	allowOrigin string      // CORS origin for the management UI ("" => "*")
 	keyFunc     jwt.Keyfunc // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
+
+	// Platform admin
+	adminEmails        []string // lower-cased; from ADMIN_EMAILS env
+	supabaseURL        string   // e.g. https://<ref>.supabase.co
+	supabaseServiceKey string   // service_role key (never sent to frontend)
 }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
 // JWTs (from the project's JWKS); pass nil to leave the API open (dev only).
-func NewServer(verifyToken, appSecret string, processor *bot.Processor, store bot.Store, registry *bot.Registry, allowOrigin string, keyFunc jwt.Keyfunc, log *slog.Logger) *Server {
+func NewServer(
+	verifyToken, appSecret string,
+	processor *bot.Processor,
+	store bot.Store,
+	registry *bot.Registry,
+	allowOrigin string,
+	keyFunc jwt.Keyfunc,
+	adminEmails []string,
+	supabaseURL, supabaseServiceKey string,
+	log *slog.Logger,
+) *Server {
 	return &Server{
-		verifyToken: verifyToken,
-		appSecret:   appSecret,
-		processor:   processor,
-		store:       store,
-		registry:    registry,
-		allowOrigin: allowOrigin,
-		keyFunc:     keyFunc,
-		log:         log,
+		verifyToken:        verifyToken,
+		appSecret:          appSecret,
+		processor:          processor,
+		store:              store,
+		registry:           registry,
+		allowOrigin:        allowOrigin,
+		keyFunc:            keyFunc,
+		adminEmails:        adminEmails,
+		supabaseURL:        supabaseURL,
+		supabaseServiceKey: supabaseServiceKey,
+		log:                log,
 	}
 }
 

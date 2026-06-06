@@ -146,7 +146,11 @@ export default function Dashboard() {
     });
   }, []);
 
-  const bot = bots?.[0] ?? null;
+  // prefer the first active (non-disabled) bot so the dashboard always matches
+  // what the sidebar shows
+  const bot = bots
+    ? (bots.find((b) => !b.disabled) ?? bots[0] ?? null)
+    : null;
   const botId = bot?.id;
   const isActive = bot && !bot.disabled;
   const notConnected = !bot?.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");

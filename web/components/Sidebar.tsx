@@ -99,6 +99,13 @@ function IconMoon() {
     </svg>
   );
 }
+function IconAdmin() {
+  return (
+    <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+    </svg>
+  );
+}
 
 /* ── Sidebar nav item ─────────────────────────────────────────────────────── */
 function NavItem({
@@ -236,6 +243,7 @@ export default function Sidebar() {
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [needsReply, setNeedsReply] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [isAdmin, setIsAdmin] = useState(false);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
@@ -252,6 +260,7 @@ export default function Sidebar() {
       }
     }).catch(() => {});
     api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
+    api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
 
     // read saved theme
     try {
@@ -336,6 +345,15 @@ export default function Sidebar() {
 
         {/* Divider */}
         <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
+
+        {/* Platform Admin — only shown to admin users */}
+        {isAdmin && (
+          <NavSection icon={<IconAdmin />} label="Platform Admin" activePrefix="/admin">
+            <SubNavItem href="/admin" label="Overview" />
+            <SubNavItem href="/admin/users" label="All Users" />
+            <SubNavItem href="/admin/bots" label="All Bots" />
+          </NavSection>
+        )}
 
         <NavItem href="/settings" icon={<IconSettings />} label="Settings" />
         <NavItem href="/help" icon={<IconHelp />} label="Help" />

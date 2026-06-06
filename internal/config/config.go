@@ -47,6 +47,14 @@ type Config struct {
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
+
+	// AdminEmails is a comma-separated list of Supabase user emails that have
+	// platform-admin access (see /api/admin/* routes). Empty = no admin access.
+	AdminEmails []string
+
+	// SupabaseServiceKey is the service_role key from Supabase → Project Settings
+	// → API. Required to list/update users from the platform admin panel.
+	SupabaseServiceKey string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -64,8 +72,16 @@ func Load() (Config, error) {
 		OpenAIModel: getenv("OPENAI_MODEL", "gpt-4o-mini"),
 		BotsDir:     getenv("BOTS_DIR", "bots"),
 		DatabaseURL: os.Getenv("DATABASE_URL"),
-		SupabaseURL: strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
-		AdminOrigin: os.Getenv("ADMIN_CORS_ORIGIN"),
+		SupabaseURL:        strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
+		AdminOrigin:        os.Getenv("ADMIN_CORS_ORIGIN"),
+		SupabaseServiceKey: os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
+	}
+	if raw := os.Getenv("ADMIN_EMAILS"); raw != "" {
+		for _, e := range strings.Split(raw, ",") {
+			if e = strings.TrimSpace(strings.ToLower(e)); e != "" {
+				c.AdminEmails = append(c.AdminEmails, e)
+			}
+		}
 	}
 
 	var missing []string
