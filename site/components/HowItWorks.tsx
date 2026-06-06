@@ -1,33 +1,101 @@
 const APP_URL = "https://wabot-sooty.vercel.app";
 
-const steps = [
+type Step = { step: string; title: string; detail: string };
+type Stage = {
+  number: string;
+  label: string;
+  title: string;
+  description: string;
+  color: string;
+  iconBg: string;
+  stepColor: string;
+  steps: Step[];
+};
+
+const stages: Stage[] = [
   {
     number: "01",
-    title: "Sign up in 30 seconds",
-    description:
-      "Create your account. No credit card needed. Start with a free 30-day trial — full access to all features from day one.",
-    detail: "Just your name, email, and business name. That's it.",
+    label: "Stage 1",
+    title: "Launch your website",
+    description: "Your storefront is live in minutes — no code, no designers, no waiting.",
+    color: "border-blue-200",
+    iconBg: "bg-blue-500",
+    stepColor: "bg-blue-50 border-blue-100 text-blue-700",
+    steps: [
+      {
+        step: "1",
+        title: "Add your products & services",
+        detail: "Tell us what you sell, your prices, and a bit about your business. Takes under 5 minutes.",
+      },
+      {
+        step: "2",
+        title: "Pick a template",
+        detail: "Choose from pre-built templates designed for salons, boutiques, clinics, and more. We customise it for you.",
+      },
+      {
+        step: "3",
+        title: "Go live on your subdomain",
+        detail: "Your website is instantly live at yourbusiness.onlinedukan.in — SEO-optimised and ready for Google.",
+      },
+    ],
   },
   {
     number: "02",
-    title: "AI builds your bot from your website",
-    description:
-      "Paste your business website URL. Our AI scrapes it, reads your services and prices, and drafts your entire bot — templates, responses, and product catalog — in under a minute.",
-    detail: "No prompt engineering. No manual setup. The AI does the work.",
+    label: "Stage 2",
+    title: "Activate your WhatsApp bot",
+    description: "Your AI bot is auto-built from your website — test it, then go live.",
+    color: "border-emerald-200",
+    iconBg: "bg-emerald-500",
+    stepColor: "bg-emerald-50 border-emerald-100 text-emerald-700",
+    steps: [
+      {
+        step: "1",
+        title: "AI drafts your bot automatically",
+        detail: "We read your website and generate your full bot — templates, responses, and product catalog — in under a minute.",
+      },
+      {
+        step: "2",
+        title: "Test it in-app before going live",
+        detail: "Chat with your bot inside the dashboard. Adjust the tone, add responses, edit prices. No WhatsApp needed yet.",
+      },
+      {
+        step: "3",
+        title: "Connect your WhatsApp number",
+        detail: "Add your business WhatsApp. Your AI is live. It handles every enquiry, booking, and order — automatically.",
+      },
+    ],
   },
   {
     number: "03",
-    title: "Go live on WhatsApp",
-    description:
-      "Connect your WhatsApp number. Your AI bot goes live. It starts handling customer enquiries, bookings, and orders automatically — so you don't have to.",
-    detail: "You see every conversation and can step in anytime from the staff inbox.",
+    label: "Stage 3",
+    title: "Turn on Instagram",
+    description: "Every Instagram follower becomes a potential WhatsApp customer.",
+    color: "border-pink-200",
+    iconBg: "bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400",
+    stepColor: "bg-pink-50 border-pink-100 text-pink-700",
+    steps: [
+      {
+        step: "1",
+        title: "Connect your Instagram account",
+        detail: "One-click connection via Meta. Your product catalog syncs from your OnlineDukan dashboard automatically.",
+      },
+      {
+        step: "2",
+        title: "Set up auto-replies for DMs",
+        detail: "Every new Instagram DM gets an instant reply with your WhatsApp link — turning followers into conversations.",
+      },
+      {
+        step: "3",
+        title: "Activate comment-to-DM funnels",
+        detail: "Customer comments 'PRICE' on your post → they instantly receive a DM with your catalog. Zero manual effort.",
+      },
+    ],
   },
 ];
 
 export default function HowItWorks() {
   return (
     <section id="how-it-works" className="py-24 bg-[#080E1C] relative overflow-hidden">
-      {/* Ambient glow */}
       <div className="absolute top-0 left-1/4 w-96 h-96 bg-orange-500/5 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-0 right-1/4 w-96 h-96 bg-blue-500/5 rounded-full blur-3xl pointer-events-none" />
 
@@ -38,59 +106,58 @@ export default function HowItWorks() {
           </p>
           <h2 className="text-3xl lg:text-4xl font-bold text-white mb-4">
             Up and running in{" "}
-            <span className="text-orange-500">5 minutes</span>
+            <span className="text-orange-500">three stages</span>
           </h2>
           <p className="text-lg text-slate-400 max-w-2xl mx-auto">
-            No tech skills needed. If you can use WhatsApp, you can set up OnlineDukan.
+            Each stage takes minutes, not days. No tech skills needed — if you can use WhatsApp, you can set up OnlineDukan.
           </p>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-8 lg:gap-12 mb-16">
-          {steps.map((step, i) => (
-            <div key={step.number} className="relative">
-              {/* Connector line (desktop only, between steps) */}
-              {i < steps.length - 1 && (
-                <div className="hidden md:block absolute top-7 left-full w-full h-px bg-gradient-to-r from-orange-500/30 to-transparent -translate-y-0.5 z-0" />
-              )}
-
-              <div className="relative z-10 flex flex-col items-center text-center md:items-start md:text-left">
-                <div className="w-14 h-14 rounded-2xl bg-orange-500/10 border border-orange-500/20 flex items-center justify-center mb-6 shrink-0">
-                  <span className="text-orange-400 text-xl font-bold">{step.number}</span>
+        <div className="space-y-8">
+          {stages.map((stage, si) => (
+            <div
+              key={stage.number}
+              className={`bg-[#0D1526] border ${stage.color} rounded-2xl overflow-hidden`}
+            >
+              {/* Stage header */}
+              <div className="px-8 py-6 flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="flex items-center gap-4 flex-1">
+                  <div className={`w-12 h-12 rounded-xl ${stage.iconBg} flex items-center justify-center shrink-0`}>
+                    <span className="text-white font-bold text-lg">{stage.number}</span>
+                  </div>
+                  <div>
+                    <p className="text-slate-500 text-xs font-semibold tracking-widest uppercase mb-0.5">
+                      {stage.label}
+                    </p>
+                    <h3 className="text-xl font-bold text-white">{stage.title}</h3>
+                  </div>
                 </div>
-                <h3 className="text-xl font-semibold text-white mb-3">{step.title}</h3>
-                <p className="text-slate-400 leading-relaxed mb-3 text-sm">{step.description}</p>
-                <p className="text-slate-600 text-sm italic">{step.detail}</p>
+                <p className="text-slate-400 text-sm max-w-xs sm:text-right">{stage.description}</p>
+              </div>
+
+              {/* Steps */}
+              <div className="border-t border-slate-800 grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-slate-800">
+                {stage.steps.map((s) => (
+                  <div key={s.step} className="px-8 py-6">
+                    <div className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-full border ${stage.stepColor} mb-4`}>
+                      Step {s.step}
+                    </div>
+                    <h4 className="text-white font-semibold mb-2 leading-snug">{s.title}</h4>
+                    <p className="text-slate-400 text-sm leading-relaxed">{s.detail}</p>
+                  </div>
+                ))}
               </div>
             </div>
           ))}
         </div>
 
-        {/* Demo preview box */}
-        <div className="bg-[#0D1526] border border-slate-800 rounded-2xl p-8 lg:p-12 flex flex-col lg:flex-row items-center gap-8">
-          <div className="flex-1">
-            <div className="flex items-center gap-2 mb-3">
-              <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse" />
-              <p className="text-orange-400 text-sm font-medium">Try it right now</p>
-            </div>
-            <h3 className="text-2xl font-bold text-white mb-3">
-              See your AI bot in action — before you connect WhatsApp
-            </h3>
-            <p className="text-slate-400 leading-relaxed mb-2">
-              Create a bot from your website URL. Chat with it in our in-app test panel. Only connect
-              WhatsApp when you&#39;re happy with how it responds.
-            </p>
-            <p className="text-slate-500 text-sm">
-              No phone number required to start.
-            </p>
-          </div>
-          <div className="flex-shrink-0">
-            <a
-              href={APP_URL}
-              className="inline-block bg-orange-500 hover:bg-orange-600 text-white font-semibold px-10 py-4 rounded-xl transition-all hover:shadow-xl hover:shadow-orange-500/25 whitespace-nowrap"
-            >
-              Start your free trial →
-            </a>
-          </div>
+        <div className="text-center mt-12">
+          <a
+            href={APP_URL}
+            className="inline-block bg-orange-500 hover:bg-orange-600 text-white font-semibold px-10 py-4 rounded-xl transition-all hover:shadow-xl hover:shadow-orange-500/25"
+          >
+            Start your free trial →
+          </a>
         </div>
       </div>
     </section>

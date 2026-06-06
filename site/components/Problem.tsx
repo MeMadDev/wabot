@@ -7,6 +7,7 @@ const problems = [
     border: "border-red-200",
     bg: "bg-red-50",
     iconBg: "bg-red-100",
+    advantage: null,
   },
   {
     emoji: "🌐",
@@ -16,6 +17,10 @@ const problems = [
     border: "border-amber-200",
     bg: "bg-amber-50",
     iconBg: "bg-amber-100",
+    advantage: {
+      icon: "✨",
+      text: "Our fix: Pre-built templates, zero code. Add your products and services — we design, host, and rank it on Google for you.",
+    },
   },
   {
     emoji: "📸",
@@ -25,6 +30,7 @@ const problems = [
     border: "border-purple-200",
     bg: "bg-purple-50",
     iconBg: "bg-purple-100",
+    advantage: null,
   },
 ];
 
@@ -32,7 +38,6 @@ export default function Problem() {
   return (
     <section className="py-24 bg-slate-50">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
-
         <div className="text-center mb-16">
           <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">
             The Problem
@@ -41,7 +46,8 @@ export default function Problem() {
             Sound familiar?
           </h2>
           <p className="text-lg text-slate-500 max-w-2xl mx-auto">
-            India has 63 million small businesses. Most of them are trapped in the same three problems — and they don&#39;t have to be.
+            India has 63 million small businesses. Most of them are trapped in the same three
+            problems — and they don&#39;t have to be.
           </p>
         </div>
 
@@ -49,17 +55,26 @@ export default function Problem() {
           {problems.map((p) => (
             <div
               key={p.title}
-              className={`border ${p.border} ${p.bg} rounded-2xl p-8 hover:shadow-md transition-shadow`}
+              className={`border ${p.border} ${p.bg} rounded-2xl p-8 flex flex-col hover:shadow-md transition-shadow`}
             >
-              <div className={`w-12 h-12 ${p.iconBg} rounded-xl flex items-center justify-center text-2xl mb-5`}>
+              <div className={`w-12 h-12 ${p.iconBg} rounded-xl flex items-center justify-center text-2xl mb-5 shrink-0`}>
                 {p.emoji}
               </div>
               <h3 className="text-lg font-semibold text-slate-900 mb-3 leading-snug">
                 {p.title}
               </h3>
-              <p className="text-slate-600 leading-relaxed text-sm">
+              <p className="text-slate-600 leading-relaxed text-sm flex-1">
                 {p.description}
               </p>
+
+              {p.advantage && (
+                <div className="mt-5 bg-white/70 border border-emerald-200 rounded-xl px-4 py-3 flex items-start gap-2">
+                  <span className="text-base shrink-0">{p.advantage.icon}</span>
+                  <p className="text-emerald-800 text-xs leading-relaxed font-medium">
+                    {p.advantage.text}
+                  </p>
+                </div>
+              )}
             </div>
           ))}
         </div>
