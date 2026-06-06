@@ -66,9 +66,59 @@ done / what's next" so a new session needs no re-explanation.
   (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome); Settings
   "Share & embed". Migration `0005`. ⚠️ Rotate the Gemini key before heavy public traffic.
 
-## 🔜 REMAINING (do next, in order) — see [PRD.md](PRD.md) §6
-- **Phase F — signup + ownership scoping** (atomic; admin-provisioned until then).
-- **Documents media type** + a native Shadow-DOM widget (iframe embed ships now) — on demand.
+- **Marketing website** (`site/`) — done & pushed. Full OnlineDukan landing page (Next.js 16,
+  Tailwind v4, port 3001). Sections: Nav (scroll-aware, mobile drawer), Hero (dark bg + WhatsApp
+  phone mockup), Problem (3 pain cards + advantage callout on "no website"), Features (4 pillars:
+  Website Builder with SEO inside, WhatsApp AI, Instagram, Digital Marketing), How It Works
+  (3 stages × 3 steps: website → WhatsApp → Instagram), Pricing (₹999/₹2,499/₹4,999),
+  CTA Banner ("every channel" messaging), Footer. Deploy: new Vercel project, root dir = `site/`.
+
+## 🔜 REMAINING (do next, in order)
+
+### Phase F — Self-serve signup + full CRM panel (NEXT — highest priority)
+
+This is the unlock that turns the platform into a real SaaS product. Must ship as one atomic
+release: signup + per-owner scoping + the CRM panel. Never ship signup without scoping.
+
+**What gets built:**
+
+#### 1. Auth — self-serve signup
+- Email + password signup via Supabase Auth (OTP email confirmation)
+- On signup: create a `tenant` row + scope all existing and future bot/message/product/event rows
+  to that `owner_id` (Supabase user UUID)
+- Backend enforces owner scoping on every `/api/*` route (JWT sub = owner_id)
+- "Start Free Trial" + "Login" on the marketing site (`site/`) link to this
+
+#### 2. CRM Admin Panel — left sidebar layout (replaces current `web/` dashboard)
+
+New layout: persistent **left sidebar** + content area. The sidebar has these top-level sections:
+
+| Sidebar item | Panel content |
+|---|---|
+| **Dashboard** | Aggregate stats across all channels (conversations, orders, revenue, tokens/cost) |
+| **Website** | Template picker, products CRUD, SEO settings, analytics |
+| **WhatsApp** | Sub-tabs: Conversations · AI Prompt · Templates · Active Users · Orders & Enquiries |
+| **Instagram** | Sub-tabs: Connect account · DM auto-replies · Comment funnels (greyed until built) |
+| **Marketing** | Locked placeholder — premium add-on (shows upgrade CTA) |
+| **Settings** | Account info, billing, WhatsApp connection, bot enable/disable |
+
+The **WhatsApp workspace** maps directly to existing pages — rename/reorganise, don't rebuild the
+underlying logic. The Conversations, Orders, Products, Settings tabs already exist in `web/app/bots/[id]/`;
+lift them into the new sidebar structure.
+
+**Sequencing:**
+1. Schema migration: add `owner_id UUID` (nullable) to `bots`, `messages`, `events`, `products`,
+   `bot_usage`, `public_usage`. Partial unique index; existing rows get NULL (admin-owned).
+2. Signup API + backend scoping middleware.
+3. New `web/` layout with sidebar.
+4. Wire "Start Free Trial" + "Login" on `site/` to the new signup/login URLs.
+
+### After Phase F
+- **Documents media type** + native Shadow-DOM widget — on demand.
+- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999).
+- **Website builder** — no-code storefront, pre-built templates, subdomain.
+- **Instagram automation** — Meta Graph API, DM auto-replies, comment funnels.
+- **Rotate the Gemini key** before heavy public traffic.
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)
 - Bot config lives in **Postgres**; editing `bots/<id>/` files needs `go run ./cmd/syncbots`

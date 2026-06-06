@@ -37,7 +37,7 @@ instead — on first start the server applies `migrations/0001_init.sql` and see
 from the file bots if it's empty. Unset `DATABASE_URL` to fall back to file mode (useful
 to keep the bot alive if the DB is unreachable).
 
-### 1.4 Run the web console
+### 1.4 Run the web console (CRM admin panel)
 ```bash
 cd web
 npm install          # first time
@@ -45,6 +45,17 @@ npm run dev          # http://localhost:3000
 ```
 The console reads `NEXT_PUBLIC_API_BASE` (`web/.env.local`, defaults to `:8080`).
 Open http://localhost:3000 → **Dashboard**; **+ New bot** runs the setup wizard.
+
+### 1.5 Run the marketing site
+```bash
+cd site
+npm install          # first time
+npm run dev          # http://localhost:3001 (no backend needed — static)
+npm run build        # typecheck + prod build
+```
+The marketing site has no backend dependency. All CTA buttons link to the deployed
+`web/` app (`https://wabot-sooty.vercel.app`). To point to local dev instead,
+edit `APP_URL` in each component.
 
 ---
 
@@ -117,12 +128,22 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
 - Note: free tier sleeps after ~15 min idle (first request cold-starts; Meta retries are
   deduped). A keep-alive ping or paid instance removes this.
 
-### 4.2 Web console → Vercel
+### 4.2 Web console (CRM panel) → Vercel
 - Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.
 - Env vars (Production): `NEXT_PUBLIC_API_BASE=https://wabot-2v0w.onrender.com`,
   `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 - ⚠️ `NEXT_PUBLIC_*` bake in at **build** — after changing one, **redeploy**.
 - Create a login user: Supabase → **Authentication → Users → Add user** (Auto Confirm).
+
+### 4.3 Marketing site → Vercel (second project)
+- Vercel → **Add New → Project → Import** the same repo (`MeMadDev/wabot`).
+- **Root Directory = `site`** (not `web`, not `/`).
+- No env vars needed — the site is fully static.
+- Framework auto-detects as Next.js.
+- Assign the custom domain `onlinedukan.in` (or `onlinedukan.co`) in Vercel project settings.
+- "Start Free Trial" + "Login" buttons in `site/components/Nav.tsx` and other components
+  point to `APP_URL = "https://wabot-sooty.vercel.app"` — update to the final domain once
+  the CRM panel is deployed to its own domain.
 
 ### 4.3 Custom domain (next)
 `api.<domain>` → Render (custom domain + DNS), `app.<domain>` → Vercel. Then set the Meta

@@ -1,13 +1,21 @@
-# WhatsApp AI Bot Platform — System Design
+# OnlineDukan — System Design
 
-A multi-tenant SaaS where a business connects its own WhatsApp number, configures a
-bot with (a) a **behavior prompt** and (b) a set of **canned reply templates**, and the
-bot answers inbound messages — using a matching template when one fits, otherwise an
-LLM reply that follows the prompt.
+**OnlineDukan** is a multi-tenant SaaS platform for Indian small businesses. One subscription
+gives a salon, boutique, clinic, or small brand everything it needs to grow: a website,
+WhatsApp AI automation, Instagram automation, and digital marketing — managed from one CRM
+dashboard.
 
-> Status: **Live in production** — backend on Render, console on Vercel, data in Supabase
-> Postgres. WhatsApp test number works end-to-end (AI booking flow, AI-judged templates,
-> interactive buttons/lists, dedup, delivery/read status, login, conversation viewer).
+The **WhatsApp AI engine** is the core and is fully built: a business connects its WhatsApp
+number, configures a bot with (a) a behaviour **prompt** and (b) canned reply **templates**,
+and the bot answers inbound messages — using a matching template when one fits, otherwise an
+LLM reply that follows the prompt. Prices come from the **products table** (never hallucinated).
+
+The **marketing website** (`site/`) is live in the repo — a full OnlineDukan landing page.
+The **CRM admin panel** (`web/`) is the current bot console, being expanded into a full
+left-sidebar CRM with per-channel workspaces (Website, WhatsApp, Instagram, Marketing).
+
+> Status: **WhatsApp AI live in production** — backend on Render, CRM panel on Vercel, data in
+> Supabase Postgres. Marketing site pushed to GitHub (deploy as a second Vercel project, root=`site/`).
 > See [CLAUDE.md](CLAUDE.md) for orientation and [RUNBOOK.md](RUNBOOK.md) for procedures.
 
 ---
@@ -254,10 +262,11 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   Inbox quality: failure reason on ⚠, quick replies + product chips, robust product images
   (no hallucinated URLs; media **upload-by-id**). Dashboard totals via `GET /api/stats`. Token/cost
   + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
-- **Next:** public shareable link + website widget (guardrailed); self-serve signup + ownership
-  scoping (atomic); documents media type on demand.
-- **Platform later:** custom domain; multi-tenancy (`tenant_id` on `bots`); River queue;
-  LLM-as-judge.
+- **✅ Marketing site** (`site/`): OnlineDukan landing page — live in repo.
+- **Phase F (next):** self-serve signup + owner scoping + full CRM panel with left-sidebar nav
+  (Website · WhatsApp · Instagram · Marketing · Settings workspaces). See [HANDOFF.md](HANDOFF.md).
+- **Platform later:** billing (Razorpay), custom domain, website builder, Instagram automation,
+  multi-tenancy (`tenant_id`/`owner_id` on all tables), River queue, LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,
   human handoff, observability, billing/usage metering.
 - **Phase 4 (if needed):** migrate to AWS (ECS/Fargate + RDS) — containers already

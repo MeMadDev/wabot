@@ -9,10 +9,20 @@ For the product spec & phased plan see [PRD.md](PRD.md); for how we build (roles
 
 ## What this is
 
-A multi-tenant **WhatsApp AI bot platform**. A business connects a WhatsApp number and
-configures a bot with (a) a behaviour **prompt** and (b) canned reply **templates**.
-Inbound messages are answered with a matching template if one fits, otherwise an LLM
-reply that follows the prompt. There's a **Next.js console** to configure bots.
+**OnlineDukan** — an all-in-one growth platform for Indian small businesses (salons, boutiques,
+clinics, home chefs, etc.). One subscription gives a business everything it needs to grow:
+a website, WhatsApp AI automation, Instagram automation, and digital marketing — all managed
+from one CRM dashboard.
+
+The **four pillars** (build order):
+1. **Website Builder** — no-code storefront, pre-built templates, live on subdomain, SEO-optimised
+2. **WhatsApp AI** — AI bot (orders, bookings, price lists, 24/7) — **core engine, already built**
+3. **Instagram Automation** — comment-to-DM funnels, auto-replies, Instagram→WhatsApp purchase flow
+4. **Digital Marketing** — Google/Meta Ads managed service, WhatsApp broadcasts (premium add-on)
+
+The underlying **WhatsApp AI bot engine** is fully built and deployed. The next build is the
+**OnlineDukan SaaS shell**: self-serve signup, per-owner data scoping, and a full CRM panel
+(left-sidebar nav with per-channel workspaces).
 
 ## Stack & decisions (locked)
 
@@ -53,7 +63,11 @@ internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persis
 migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
 cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
 bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
-web/                    Next.js console: dashboard, /setup, /bots/[id], /bots/[id]/chats, /login
+web/                    Next.js 16 CRM/admin panel: dashboard, /setup, /bots/[id] tabbed workspace,
+                        /chats, /orders, /products, /help, /login — deployed on Vercel
+site/                   Next.js 16 marketing website (OnlineDukan.in): Nav, Hero, Problem,
+                        Features (4 pillars), How It Works (3 stages), Pricing, CTA, Footer.
+                        Runs on :3001 locally. Deploy as a separate Vercel project (root=site/).
 ```
 
 ## How to run / verify
@@ -65,9 +79,14 @@ set -a; source .env; set +a && go run ./cmd/server   # serves :8080
 # live LLM test (hits the real API, needs key):
 GEMINI_API_KEY=... go test -run TestLiveGemini ./internal/bot/ -v
 ```
-Web:
+Web (CRM admin panel):
 ```bash
 cd web && npm run dev        # :3000, talks to API at NEXT_PUBLIC_API_BASE (:8080)
+npm run build                # typecheck + prod build
+```
+Marketing site:
+```bash
+cd site && npm run dev       # :3001, static — no backend needed
 npm run build                # typecheck + prod build
 ```
 Storage: set `DATABASE_URL` (Supabase Postgres session-pooler URI) in `.env` to use
@@ -104,6 +123,9 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - **Products** (Phase 2): products table is the catalogue source; AI sends catalogue/product cards
   with exact data; `/products` CRUD page; generation auto-fills products
 - Next.js console: dashboard (modal w/ stat cards), wizard (+AI generate), editor, /chats /orders /products
+- **Marketing website** (`site/`): full OnlineDukan landing page — Hero, Problem, 4 pillars,
+  3-stage How It Works, Pricing (₹999/₹2,499/₹4,999), CTA. Pushed to GitHub; deploy as a
+  second Vercel project with root dir `site/`.
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
 
@@ -137,9 +159,19 @@ Working end-to-end in production (Render + Vercel + Supabase):
   limits, atomic reserve-then-act daily cap (`public_usage`), input cap, notify filtered out.
   Web channel (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome) +
   Settings "Share & embed" (link + iframe). Migration `0005`.
-- **Next (see [PRD.md](PRD.md) §6):** F signup + ownership scoping (atomic). Documents media + a
-  native (Shadow-DOM) widget when needed. **Rotate the Gemini key before heavy public traffic.**
-- Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
+- ✅ **Marketing site** (done): `site/` — full OnlineDukan landing page, pushed to GitHub.
+- **Phase F — self-serve signup + CRM panel** (next, see [HANDOFF.md](HANDOFF.md)):
+  - Self-serve signup (email/password) + per-owner data scoping (atomic — must ship together)
+  - Full CRM admin panel replacing the current bare `web/` dashboard:
+    - **Left sidebar nav**: Dashboard · Website · WhatsApp · Instagram · Marketing (locked) · Settings
+    - **WhatsApp workspace**: Conversations, AI Prompt, Templates, Active Users, Orders & Enquiries
+    - **Website workspace**: template picker, products, SEO, analytics
+    - **Instagram workspace**: connect account, DM auto-replies, comment funnels (locked until built)
+    - **Marketing workspace**: locked — premium add-on placeholder
+  - "Start Free Trial" + "Login" on the marketing site link into this panel
+- Documents media type + native Shadow-DOM widget — on demand.
+- **Rotate the Gemini key before heavy public traffic.**
+- Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode, billing (Razorpay).
 
 ## Current live bindings (Supabase `bots` table)
 
