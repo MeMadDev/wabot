@@ -104,7 +104,7 @@ func main() {
 		keyFunc = kf.Keyfunc
 		log.Info("management API authenticated via supabase jwks", "url", jwksURL)
 	}
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, keyFunc, cfg.AdminEmails, cfg.SupabaseURL, cfg.SupabaseServiceKey, log)
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, cfg.AdminOrigin, keyFunc, cfg.SupabaseURL, cfg.SupabaseServiceKey, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

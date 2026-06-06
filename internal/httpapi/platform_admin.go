@@ -29,11 +29,12 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 }
 
 // adminMe returns the caller's email and whether they are a platform admin.
+// The is_admin flag comes from app_metadata.role == "admin" in the Supabase JWT
+// (set in the Supabase dashboard — not from any env var).
 func (s *Server) adminMe(w http.ResponseWriter, r *http.Request) {
-	email := emailFromCtx(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{
-		"email":    email,
-		"is_admin": s.isAdmin(email),
+		"email":    emailFromCtx(r.Context()),
+		"is_admin": isAdminFromCtx(r.Context()),
 	})
 }
 
