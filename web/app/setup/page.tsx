@@ -6,9 +6,14 @@ import { api, type BotConfig } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 
-const inputCls =
-  "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
-const labelCls = "block text-sm font-medium text-neutral-700 mb-1";
+const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
+const inputStyle = {
+  backgroundColor: "var(--bg-app)",
+  color: "var(--text-primary)",
+  border: "1px solid var(--border)",
+};
+const labelCls = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
+const labelStyle = { color: "var(--text-muted)" };
 
 const SAMPLE_PROMPT = `You are a friendly WhatsApp assistant for my business.
 
@@ -42,7 +47,6 @@ export default function SetupWizard() {
 
   const set = (patch: Partial<BotConfig>) => setDraft({ ...draft, ...patch });
 
-  // AI generation from a URL
   const [genUrl, setGenUrl] = useState("");
   const [generating, setGenerating] = useState(false);
   const generate = async () => {
@@ -58,7 +62,7 @@ export default function SetupWizard() {
         templates: cfg.templates ?? [],
         products: cfg.products ?? [],
       }));
-      setStep(1); // jump to review the generated prompt
+      setStep(1);
     } catch (e) {
       setError(
         `Couldn't generate from that link: ${(e as Error).message}. You can still set it up manually below.`,
@@ -79,7 +83,6 @@ export default function SetupWizard() {
     setError(null);
     try {
       const saved = await api.createBot(draft);
-      // Land in the test chat — try the bot first, connect WhatsApp later.
       router.push(`/bots/${saved.id}/test`);
     } catch (e) {
       setError((e as Error).message);
@@ -88,20 +91,33 @@ export default function SetupWizard() {
   };
 
   return (
-    <div className="space-y-6">
-      <h1 className="text-2xl font-semibold">Set up a new bot</h1>
+    <div className="p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
+      {/* Header */}
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
+        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up a new bot</h1>
+      </div>
 
+      {/* Step pills */}
       <ol className="flex flex-wrap gap-2 text-sm">
         {STEPS.map((s, i) => (
           <li
             key={s}
-            className={`rounded-full px-3 py-1 ${
-              i === step
-                ? "bg-[#25D366] text-white"
-                : i < step
-                  ? "bg-[#25D366]/15 text-[#1ebe5b]"
-                  : "bg-neutral-200 text-neutral-500"
-            }`}
+            className="rounded-full px-3 py-1 text-xs font-semibold"
+            style={{
+              backgroundColor:
+                i === step
+                  ? "var(--brand)"
+                  : i < step
+                  ? "rgba(249,115,22,0.12)"
+                  : "var(--bg-hover)",
+              color:
+                i === step
+                  ? "#ffffff"
+                  : i < step
+                  ? "var(--brand)"
+                  : "var(--text-muted)",
+            }}
           >
             {i + 1}. {s}
           </li>
@@ -109,25 +125,37 @@ export default function SetupWizard() {
       </ol>
 
       {error && (
-        <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+        <div
+          className="rounded-xl px-4 py-3 text-sm"
+          style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}
+        >
           {error}
         </div>
       )}
 
-      <div className="rounded-xl border border-neutral-200 bg-white p-6">
+      {/* Step content card */}
+      <div
+        className="rounded-2xl p-6"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      >
         {step === 0 && (
-          <div className="space-y-4">
-            <div className="rounded-xl border border-[#25D366]/40 bg-[#25D366]/5 p-4">
-              <p className="mb-1 text-sm font-semibold text-[#1ebe5b]">
+          <div className="space-y-5">
+            {/* AI generate box */}
+            <div
+              className="rounded-xl p-4 space-y-3"
+              style={{ backgroundColor: "rgba(249,115,22,0.06)", border: "1px solid rgba(249,115,22,0.18)" }}
+            >
+              <p className="text-sm font-semibold" style={{ color: "var(--brand)" }}>
                 ✨ Generate with AI from a link
               </p>
-              <p className="mb-3 text-xs text-neutral-600">
+              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 Paste your website / shop / portfolio URL — we&apos;ll read it and draft
                 the prompt and templates (with real products &amp; prices) for you to review.
               </p>
               <div className="flex gap-2">
                 <input
                   className={inputCls}
+                  style={inputStyle}
                   value={genUrl}
                   onChange={(e) => setGenUrl(e.target.value)}
                   placeholder="https://yourbusiness.com"
@@ -136,59 +164,66 @@ export default function SetupWizard() {
                   type="button"
                   onClick={generate}
                   disabled={generating || !genUrl.trim()}
-                  className="shrink-0 rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+                  className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+                  style={{ backgroundColor: "var(--brand)" }}
                 >
                   {generating ? "Reading…" : "Generate"}
                 </button>
               </div>
-              <p className="mt-2 text-xs text-neutral-400">
+              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 Takes ~15–30s. Or fill it in manually below.
               </p>
             </div>
 
-            <div className="relative text-center text-xs text-neutral-400">
-              <span className="bg-white px-2">or set up manually</span>
-              <div className="absolute inset-x-0 top-1/2 -z-10 border-t border-neutral-200" />
+            {/* Divider */}
+            <div className="relative flex items-center">
+              <div className="flex-1" style={{ borderTop: "1px solid var(--border-soft)" }} />
+              <span className="px-3 text-xs" style={{ color: "var(--text-muted)", backgroundColor: "var(--bg-card)" }}>
+                or set up manually
+              </span>
+              <div className="flex-1" style={{ borderTop: "1px solid var(--border-soft)" }} />
             </div>
 
             <div>
-              <label className={labelCls}>Bot name</label>
+              <label className={labelCls} style={labelStyle}>Bot name</label>
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={draft.name}
                 onChange={(e) => set({ name: e.target.value })}
                 placeholder="My Coffee Shop Bot"
               />
             </div>
             <div>
-              <label className={labelCls}>
+              <label className={labelCls} style={labelStyle}>
                 WhatsApp phone number ID{" "}
-                <span className="font-normal text-neutral-400">(optional)</span>
+                <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(optional)</span>
               </label>
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={draft.phone_number_id}
                 onChange={(e) => set({ phone_number_id: e.target.value })}
                 placeholder="Leave blank — connect WhatsApp later"
               />
-              <p className="mt-2 text-xs text-neutral-500">
-                You don&apos;t need this yet. Create the bot, <b>try it in the test
-                chat</b>, then connect WhatsApp from <b>Settings</b> when you&apos;re
-                happy (you&apos;ll paste the <b>Phone number ID</b> from Meta →
-                WhatsApp → API Setup).
+              <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+                You don&apos;t need this yet. Create the bot, <strong style={{ color: "var(--text-secondary)" }}>try it in the test
+                chat</strong>, then connect WhatsApp from <strong style={{ color: "var(--text-secondary)" }}>Settings</strong> when you&apos;re
+                happy.
               </p>
             </div>
           </div>
         )}
 
         {step === 1 && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <PromptTips />
             <div className="flex items-center justify-between">
-              <label className={labelCls}>Behaviour prompt</label>
+              <label className={labelCls} style={labelStyle}>Behaviour prompt</label>
               <button
                 type="button"
-                className="text-xs text-[#25D366] hover:underline"
+                className="text-xs font-medium transition-colors"
+                style={{ color: "var(--brand)" }}
                 onClick={() => set({ system_prompt: SAMPLE_PROMPT })}
               >
                 Use a starter example
@@ -196,6 +231,7 @@ export default function SetupWizard() {
             </div>
             <textarea
               className={`${inputCls} font-mono`}
+              style={inputStyle}
               rows={16}
               value={draft.system_prompt}
               onChange={(e) => set({ system_prompt: e.target.value })}
@@ -205,7 +241,7 @@ export default function SetupWizard() {
         )}
 
         {step === 2 && (
-          <div className="space-y-3">
+          <div className="space-y-4">
             <TemplateTips />
             <TemplateEditor
               templates={draft.templates}
@@ -219,27 +255,25 @@ export default function SetupWizard() {
             <Row label="Name" value={draft.name} />
             <Row
               label="WhatsApp"
-              value={
-                draft.phone_number_id || "Not connected yet — try it in the test chat first"
-              }
+              value={draft.phone_number_id || "Not connected yet — try it in the test chat first"}
               mono={!!draft.phone_number_id}
             />
             <Row
               label="Prompt"
-              value={`${draft.system_prompt.slice(0, 200)}${
-                draft.system_prompt.length > 200 ? "…" : ""
-              }`}
+              value={`${draft.system_prompt.slice(0, 200)}${draft.system_prompt.length > 200 ? "…" : ""}`}
             />
             <Row label="Templates" value={`${draft.templates.length}`} />
           </div>
         )}
       </div>
 
+      {/* Navigation */}
       <div className="flex items-center justify-between">
         <button
           onClick={() => setStep((s) => Math.max(0, s - 1))}
           disabled={step === 0}
-          className="rounded-lg border border-neutral-300 px-4 py-2 text-sm disabled:opacity-40"
+          className="rounded-xl px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-40"
+          style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
         >
           Back
         </button>
@@ -248,17 +282,19 @@ export default function SetupWizard() {
           <button
             onClick={() => setStep((s) => s + 1)}
             disabled={!canNext()}
-            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            style={{ backgroundColor: "var(--brand)" }}
           >
-            Next
+            Next →
           </button>
         ) : (
           <button
             onClick={create}
             disabled={creating}
-            className="rounded-lg bg-[#25D366] px-4 py-2 text-sm font-medium text-white hover:bg-[#1ebe5b] disabled:opacity-50"
+            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            style={{ backgroundColor: "var(--brand)" }}
           >
-            {creating ? "Creating…" : "Create bot"}
+            {creating ? "Creating…" : "Create bot →"}
           </button>
         )}
       </div>
@@ -276,9 +312,15 @@ function Row({
   mono?: boolean;
 }) {
   return (
-    <div className="flex gap-3">
-      <span className="w-36 shrink-0 text-neutral-500">{label}</span>
-      <span className={mono ? "font-mono" : "whitespace-pre-wrap"}>
+    <div
+      className="flex gap-3 rounded-xl px-4 py-3"
+      style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
+    >
+      <span className="w-28 shrink-0 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{label}</span>
+      <span
+        className={mono ? "font-mono text-xs" : "whitespace-pre-wrap text-sm"}
+        style={{ color: "var(--text-secondary)" }}
+      >
         {value || "—"}
       </span>
     </div>

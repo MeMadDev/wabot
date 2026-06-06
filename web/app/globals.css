@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
-/* ── OnlineDukan CRM — Design tokens (matches marketing site palette) ── */
+/* ── OnlineDukan CRM — Design tokens ── */
+
+/* Default: dark mode */
 :root {
   --bg-sidebar:  #080E1C;
   --bg-app:      #0D1526;
@@ -19,6 +21,27 @@
   --wa-green:    #25D366;
   --wa-green-bg: rgba(37, 211, 102, 0.10);
   --emerald:     #10b981;
+  /* Input styling */
+  --input-bg:    #0a1220;
+  --input-border: #1e3052;
+}
+
+/* Light mode overrides */
+[data-theme="light"] {
+  --bg-app:      #f4f7fb;
+  --bg-card:     #ffffff;
+  --bg-card-alt: #f8fafc;
+  --bg-hover:    #eef2f8;
+  --border:      #dde3ee;
+  --border-soft: #e8edf5;
+  --text-primary:   #111827;
+  --text-secondary: #374151;
+  --text-muted:     #6b7280;
+  --brand-soft:  rgba(249, 115, 22, 0.10);
+  --brand-glow:  rgba(249, 115, 22, 0.18);
+  --input-bg:    #f8fafc;
+  --input-border: #dde3ee;
+  /* sidebar bg-sidebar stays dark — it's always #080E1C */
 }
 
 html { scroll-behavior: smooth; }
@@ -48,3 +71,20 @@ body {
   50%       { opacity: 0.35; }
 }
 .animate-pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
+
+/* ── Light mode: text-white on content surfaces becomes dark text ── */
+/* Scoped to <main> so sidebar (always dark) is unaffected */
+[data-theme="light"] main .text-white {
+  color: var(--text-primary);
+}
+
+/* Restore white text for elements with an explicit background-color style
+   (branded buttons/badges like orange CTA, etc.) */
+[data-theme="light"] main .text-white[style*="background"] {
+  color: #ffffff;
+}
+
+/* Cards and panels should use CSS-variable backgrounds in light mode */
+[data-theme="light"] main {
+  background-color: var(--bg-app);
+}

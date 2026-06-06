@@ -85,6 +85,20 @@ function IconPlus() {
     </svg>
   );
 }
+function IconSun() {
+  return (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m12.728 0l-.707-.707M6.343 6.343l-.707-.707M12 8a4 4 0 100 8 4 4 0 000-8z" />
+    </svg>
+  );
+}
+function IconMoon() {
+  return (
+    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z" />
+    </svg>
+  );
+}
 
 /* ── Sidebar nav item ─────────────────────────────────────────────────────── */
 function NavItem({
@@ -208,7 +222,7 @@ function NavSection({
           {icon}
         </span>
         <span className="flex-1 text-left">{label}</span>
-        {locked ? <IconLock /> : <IconChevron open={open} />}
+        {locked ? <IconLock /> : <IconChevron open={!!open} />}
       </button>
       {open && !locked && <div className="mt-0.5 space-y-0.5">{children}</div>}
     </div>
@@ -221,6 +235,7 @@ export default function Sidebar() {
   const [email, setEmail] = useState<string | null>(null);
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [needsReply, setNeedsReply] = useState(0);
+  const [theme, setTheme] = useState<"dark" | "light">("dark");
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
@@ -230,11 +245,32 @@ export default function Sidebar() {
       setEmail(session?.user?.email ?? null)
     );
     api.listBots().then((bots) => {
-      if (bots.length > 0) setBot(bots[0]);
+      if (bots.length > 0) {
+        // prefer the active (non-disabled) bot; fall back to first
+        const active = bots.find((b) => !b.disabled) ?? bots[0];
+        setBot(active);
+      }
     }).catch(() => {});
     api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
+
+    // read saved theme
+    try {
+      const saved = (localStorage.getItem("od-theme") as "dark" | "light") || "dark";
+      setTheme(saved);
+      document.documentElement.setAttribute("data-theme", saved);
+    } catch {}
+
     return () => sub.subscription.unsubscribe();
   }, []);
+
+  const toggleTheme = () => {
+    const next = theme === "dark" ? "light" : "dark";
+    setTheme(next);
+    try {
+      localStorage.setItem("od-theme", next);
+      document.documentElement.setAttribute("data-theme", next);
+    } catch {}
+  };
 
   const signOut = async () => {
     await supabase.auth.signOut();
@@ -246,7 +282,7 @@ export default function Sidebar() {
   return (
     <aside
       className="flex flex-col w-60 shrink-0 h-screen sticky top-0 overflow-y-auto"
-      style={{ backgroundColor: "var(--bg-sidebar)", borderRight: "1px solid var(--border-soft)" }}
+      style={{ backgroundColor: "var(--bg-sidebar)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
     >
       {/* Logo */}
       <div className="px-4 py-5 flex items-center gap-2.5 shrink-0">
@@ -267,12 +303,8 @@ export default function Sidebar() {
       <nav className="flex-1 px-3 space-y-0.5 pb-4">
         <NavItem href="/" icon={<IconDashboard />} label="Dashboard" exact />
 
-        {/* Website */}
-        <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website">
-          <SubNavItem href="/website" label="Store" />
-          <SubNavItem href="/website/products" label="Products" />
-          <SubNavItem href="/website/seo" label="SEO & Analytics" locked />
-        </NavSection>
+        {/* Website — locked (coming soon) */}
+        <NavItem href="/website" icon={<IconWebsite />} label="Website" locked />
 
         {/* WhatsApp */}
         <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen activePrefix="/bots">
@@ -290,9 +322,7 @@ export default function Sidebar() {
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
           ) : (
-            <>
-              <SubNavItem href="/setup" label="Set up your bot" />
-            </>
+            <SubNavItem href="/setup" label="Set up your bot" />
           )}
         </NavSection>
 
@@ -305,7 +335,7 @@ export default function Sidebar() {
         <NavItem href="/marketing" icon={<IconMarketing />} label="Marketing" locked />
 
         {/* Divider */}
-        <div className="my-2" style={{ borderTop: "1px solid var(--border-soft)" }} />
+        <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
 
         <NavItem href="/settings" icon={<IconSettings />} label="Settings" />
         <NavItem href="/help" icon={<IconHelp />} label="Help" />
@@ -325,30 +355,43 @@ export default function Sidebar() {
         </div>
       )}
 
-      {/* User + sign out */}
-      {email && (
-        <div
-          className="px-4 py-3 shrink-0 flex items-center justify-between gap-3"
-          style={{ borderTop: "1px solid var(--border-soft)" }}
+      {/* User row + theme toggle + sign out */}
+      <div
+        className="px-3 py-3 shrink-0 space-y-2"
+        style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}
+      >
+        {/* Theme toggle */}
+        <button
+          onClick={toggleTheme}
+          title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all"
         >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div
-              className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-              style={{ backgroundColor: "var(--brand)" }}
-            >
-              {email[0].toUpperCase()}
+          {theme === "dark" ? <IconSun /> : <IconMoon />}
+          <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+        </button>
+
+        {/* Email + sign out */}
+        {email && (
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <div
+                className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
+                style={{ backgroundColor: "var(--brand)" }}
+              >
+                {email[0].toUpperCase()}
+              </div>
+              <span className="text-xs text-slate-400 truncate">{email}</span>
             </div>
-            <span className="text-xs text-slate-400 truncate">{email}</span>
+            <button
+              onClick={signOut}
+              title="Sign out"
+              className="shrink-0 p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
+            >
+              <IconLogout />
+            </button>
           </div>
-          <button
-            onClick={signOut}
-            title="Sign out"
-            className="shrink-0 p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
-          >
-            <IconLogout />
-          </button>
-        </div>
-      )}
+        )}
+      </div>
     </aside>
   );
 }

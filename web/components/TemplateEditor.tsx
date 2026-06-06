@@ -11,9 +11,15 @@ import type {
 const TYPES: TemplateType[] = ["text", "image", "buttons", "list"];
 const TRIGGERS: Trigger[] = ["keyword", "exact", "regex"];
 
-const labelCls = "block text-xs font-medium text-neutral-500 mb-1";
-const inputCls =
-  "w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm focus:border-[#25D366] focus:outline-none";
+const labelCls = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
+const labelStyle = { color: "var(--text-muted)" };
+
+const inputCls = "w-full rounded-lg px-3 py-2 text-sm focus:outline-none transition-all";
+const inputStyle = {
+  backgroundColor: "var(--input-bg, var(--bg-app))",
+  color: "var(--text-primary)",
+  border: "1px solid var(--input-border, var(--border))",
+};
 
 function blankTemplate(): Template {
   return {
@@ -44,7 +50,7 @@ export default function TemplateEditor({
   return (
     <div className="space-y-4">
       {templates.length === 0 && (
-        <p className="text-sm text-neutral-500">
+        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
           No templates yet. Templates are instant, deterministic replies matched
           before the AI runs — great for greetings, menus, and pricing.
         </p>
@@ -53,16 +59,18 @@ export default function TemplateEditor({
       {templates.map((t, i) => (
         <div
           key={i}
-          className="rounded-xl border border-neutral-200 bg-white p-4 shadow-sm"
+          className="rounded-xl p-4 space-y-3"
+          style={{ backgroundColor: "var(--bg-card-alt)", border: "1px solid var(--border)" }}
         >
-          <div className="mb-3 flex items-center justify-between">
-            <span className="text-sm font-semibold text-neutral-700">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
               {t.name || `Template ${i + 1}`}
             </span>
             <button
               type="button"
               onClick={() => remove(i)}
-              className="text-xs text-red-500 hover:underline"
+              className="text-xs font-medium px-2.5 py-1 rounded-lg transition-all"
+              style={{ color: "#f87171", backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.15)" }}
             >
               Remove
             </button>
@@ -70,100 +78,100 @@ export default function TemplateEditor({
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div className="col-span-2">
-              <label className={labelCls}>Name</label>
+              <label className={labelCls} style={labelStyle}>Name</label>
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={t.name}
                 onChange={(e) => update(i, { name: e.target.value })}
                 placeholder="greeting"
               />
             </div>
             <div>
-              <label className={labelCls}>Trigger</label>
+              <label className={labelCls} style={labelStyle}>Trigger</label>
               <select
                 className={inputCls}
+                style={inputStyle}
                 value={t.trigger}
-                onChange={(e) =>
-                  update(i, { trigger: e.target.value as Trigger })
-                }
+                onChange={(e) => update(i, { trigger: e.target.value as Trigger })}
               >
                 {TRIGGERS.map((tr) => (
-                  <option key={tr} value={tr}>
-                    {tr}
-                  </option>
+                  <option key={tr} value={tr}>{tr}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className={labelCls}>Priority</label>
+              <label className={labelCls} style={labelStyle}>Priority</label>
               <input
                 type="number"
                 className={inputCls}
+                style={inputStyle}
                 value={t.priority ?? 0}
-                onChange={(e) =>
-                  update(i, { priority: Number(e.target.value) })
-                }
+                onChange={(e) => update(i, { priority: Number(e.target.value) })}
               />
             </div>
             <div className="col-span-2">
-              <label className={labelCls}>
+              <label className={labelCls} style={labelStyle}>
                 Pattern{" "}
-                <span className="text-neutral-400">
+                <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>
                   ({t.trigger === "regex" ? "regex" : "word/phrase"})
                 </span>
               </label>
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={t.pattern}
                 onChange={(e) => update(i, { pattern: e.target.value })}
                 placeholder={t.trigger === "regex" ? "(?i)order\\s+#\\d+" : "hello"}
               />
             </div>
             <div className="col-span-2">
-              <label className={labelCls}>Reply type</label>
+              <label className={labelCls} style={labelStyle}>Reply type</label>
               <select
                 className={inputCls}
+                style={inputStyle}
                 value={t.type}
-                onChange={(e) =>
-                  update(i, { type: e.target.value as TemplateType })
-                }
+                onChange={(e) => update(i, { type: e.target.value as TemplateType })}
               >
                 {TYPES.map((ty) => (
-                  <option key={ty} value={ty}>
-                    {ty}
-                  </option>
+                  <option key={ty} value={ty}>{ty}</option>
                 ))}
               </select>
             </div>
           </div>
 
-          <div className="mt-3">
-            <label className={labelCls}>
+          {/* AI description */}
+          <div>
+            <label className={labelCls} style={labelStyle}>
               When should the AI use this?{" "}
-              <span className="text-neutral-400">(description — recommended)</span>
+              <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(description — recommended)</span>
             </label>
             <input
               className={inputCls}
+              style={inputStyle}
               value={t.description ?? ""}
               onChange={(e) => update(i, { description: e.target.value })}
               placeholder="e.g. Customer asks for prices or the rate card"
             />
-            <p className="mt-1 text-[11px] text-neutral-400">
+            <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
               The AI picks a template by this description and sends it exactly — great
               for fixed wording/prices. Leave the pattern blank if you rely on this.
             </p>
           </div>
 
-          <div className="mt-3">
-            <TypeFields t={t} onPatch={(patch) => update(i, patch)} />
-          </div>
+          <TypeFields t={t} onPatch={(patch) => update(i, patch)} />
         </div>
       ))}
 
       <button
         type="button"
         onClick={add}
-        className="rounded-lg border border-dashed border-neutral-300 px-4 py-2 text-sm text-neutral-600 hover:border-[#25D366] hover:text-[#25D366]"
+        className="rounded-xl px-4 py-2.5 text-sm font-medium transition-all border-dashed hover:opacity-80"
+        style={{
+          border: "1px dashed var(--border)",
+          color: "var(--brand)",
+          backgroundColor: "var(--brand-soft)",
+        }}
       >
         + Add template
       </button>
@@ -178,12 +186,15 @@ function TypeFields({
   t: Template;
   onPatch: (patch: Partial<Template>) => void;
 }) {
+  const labelCls2 = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
+
   if (t.type === "text") {
     return (
       <div>
-        <label className={labelCls}>Response text</label>
+        <label className={labelCls2} style={labelStyle}>Response text</label>
         <textarea
           className={inputCls}
+          style={inputStyle}
           rows={2}
           value={t.response ?? ""}
           onChange={(e) => onPatch({ response: e.target.value })}
@@ -197,18 +208,20 @@ function TypeFields({
     return (
       <div className="space-y-3">
         <div>
-          <label className={labelCls}>Image URL (https)</label>
+          <label className={labelCls2} style={labelStyle}>Image URL (https)</label>
           <input
             className={inputCls}
+            style={inputStyle}
             value={t.image ?? ""}
             onChange={(e) => onPatch({ image: e.target.value })}
             placeholder="https://example.com/style.jpg"
           />
         </div>
         <div>
-          <label className={labelCls}>Caption (optional)</label>
+          <label className={labelCls2} style={labelStyle}>Caption (optional)</label>
           <input
             className={inputCls}
+            style={inputStyle}
             value={t.caption ?? ""}
             onChange={(e) => onPatch({ caption: e.target.value })}
           />
@@ -223,9 +236,10 @@ function TypeFields({
     return (
       <div className="space-y-3">
         <div>
-          <label className={labelCls}>Body text (shown above buttons)</label>
+          <label className={labelCls2} style={labelStyle}>Body text (shown above buttons)</label>
           <input
             className={inputCls}
+            style={inputStyle}
             value={t.body ?? ""}
             onChange={(e) => onPatch({ body: e.target.value })}
             placeholder="What would you like to do?"
@@ -236,6 +250,7 @@ function TypeFields({
             <div key={bi} className="flex gap-2">
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={b.id}
                 onChange={(e) => {
                   const next = buttons.slice();
@@ -246,6 +261,7 @@ function TypeFields({
               />
               <input
                 className={inputCls}
+                style={inputStyle}
                 value={b.title}
                 onChange={(e) => {
                   const next = buttons.slice();
@@ -256,7 +272,8 @@ function TypeFields({
               />
               <button
                 type="button"
-                className="px-2 text-red-500"
+                className="px-2 text-sm transition-colors"
+                style={{ color: "#f87171" }}
                 onClick={() => setButtons(buttons.filter((_, j) => j !== bi))}
               >
                 ✕
@@ -266,7 +283,8 @@ function TypeFields({
           {buttons.length < 3 && (
             <button
               type="button"
-              className="text-xs text-[#25D366] hover:underline"
+              className="text-xs font-medium transition-colors"
+              style={{ color: "var(--brand)" }}
               onClick={() => setButtons([...buttons, { id: "", title: "" }])}
             >
               + Add button (max 3)
@@ -286,18 +304,20 @@ function TypeFields({
     <div className="space-y-3">
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className={labelCls}>Body text</label>
+          <label className={labelCls2} style={labelStyle}>Body text</label>
           <input
             className={inputCls}
+            style={inputStyle}
             value={t.body ?? ""}
             onChange={(e) => onPatch({ body: e.target.value })}
             placeholder="Pick a service:"
           />
         </div>
         <div>
-          <label className={labelCls}>List button label (CTA)</label>
+          <label className={labelCls2} style={labelStyle}>List button label (CTA)</label>
           <input
             className={inputCls}
+            style={inputStyle}
             value={t.cta ?? ""}
             onChange={(e) => onPatch({ cta: e.target.value })}
             placeholder="View services"
@@ -309,6 +329,7 @@ function TypeFields({
           <div key={ri} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2">
             <input
               className={inputCls}
+              style={inputStyle}
               value={r.id}
               onChange={(e) => {
                 const next = rows.slice();
@@ -319,6 +340,7 @@ function TypeFields({
             />
             <input
               className={inputCls}
+              style={inputStyle}
               value={r.title}
               onChange={(e) => {
                 const next = rows.slice();
@@ -329,6 +351,7 @@ function TypeFields({
             />
             <input
               className={inputCls}
+              style={inputStyle}
               value={r.description ?? ""}
               onChange={(e) => {
                 const next = rows.slice();
@@ -339,7 +362,8 @@ function TypeFields({
             />
             <button
               type="button"
-              className="px-2 text-red-500"
+              className="px-2 text-sm"
+              style={{ color: "#f87171" }}
               onClick={() => setRows(rows.filter((_, j) => j !== ri))}
             >
               ✕
@@ -349,7 +373,8 @@ function TypeFields({
         {rows.length < 10 && (
           <button
             type="button"
-            className="text-xs text-[#25D366] hover:underline"
+            className="text-xs font-medium transition-colors"
+            style={{ color: "var(--brand)" }}
             onClick={() => setRows([...rows, { id: "", title: "", description: "" }])}
           >
             + Add row (max 10)
