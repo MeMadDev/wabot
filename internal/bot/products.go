@@ -30,6 +30,9 @@ type Product struct {
 	// Images is the photo gallery (URLs) shown in the storefront product modal.
 	// ImageURL stays the primary thumbnail (used by WhatsApp catalogue cards).
 	Images []string `json:"images,omitempty"`
+	// Details is the longer product-page copy (highlights / specs / what's
+	// included), shown on the storefront product detail page.
+	Details string `json:"details,omitempty"`
 }
 
 // NormalizeKind returns a valid product kind, defaulting to "product".

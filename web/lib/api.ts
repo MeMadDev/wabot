@@ -53,6 +53,7 @@ export interface Product {
   active?: boolean;
   kind?: "product" | "service";
   images?: string[];
+  details?: string;
 }
 
 export interface BotConfig {
@@ -67,6 +68,7 @@ export interface BotConfig {
   access_token?: string; // write-only: per-bot WhatsApp token (never returned)
   whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
   public_enabled?: boolean; // expose the bot via the public link/widget
+  whatsapp_number?: string; // dialable WhatsApp number (digits, country code first) for wa.me links
   workspace_id?: string; // set on admin reads so bots can be grouped by workspace
 }
 
@@ -415,6 +417,15 @@ export const api = {
 
   // ── Orders inbox (authed, workspace-scoped) ─────────────────────────────────
   listOrders: () => req<Order[]>("/api/orders"),
+  // Preview-tab checkout: creates a REAL (tagged) order in the owner's workspace
+  // so it shows in the Orders inbox — no published slug needed.
+  previewOrder: (body: {
+    items: { product_id: number; qty: number }[];
+    customer: { name: string; phone: string; address: string };
+    note?: string;
+  }) => req<{ ref: string; amount: number; currency: string }>("/api/orders/preview", { method: "POST", body: JSON.stringify(body) }),
+  previewConfirm: (id: string, outcome: "success" | "fail") =>
+    req<{ paid: boolean }>(`/api/orders/preview/${id}/confirm`, { method: "POST", body: JSON.stringify({ outcome }) }),
   getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
   updateOrderStatus: (id: string, status: OrderStatus) =>
     req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),

@@ -61,6 +61,9 @@ create unique index if not exists bots_phone_number_id_uniq
 alter table bots add column if not exists access_token text;
 -- public chat (shareable link + website widget) is OFF until the owner enables it.
 alter table bots add column if not exists public_enabled boolean not null default false;
+-- dialable WhatsApp number (digits only, country code first) for customer-facing
+-- wa.me deep links; distinct from phone_number_id (Meta's internal routing id).
+alter table bots add column if not exists whatsapp_number text;
 -- workspace_id links each bot to its owner's workspace (migration 0006).
 alter table bots add column if not exists workspace_id uuid references workspaces(id) on delete cascade;
 create index if not exists bots_workspace_idx on bots (workspace_id);
@@ -135,6 +138,8 @@ update products p set workspace_id = b.workspace_id
 alter table products add column if not exists kind text not null default 'product';
 -- Phase G1.5: multiple product photos — a gallery of image URLs (migration 0011).
 alter table products add column if not exists images jsonb not null default '[]';
+-- Phase G1.5: richer product page — long-form details (migration 0014).
+alter table products add column if not exists details text not null default '';
 
 -- per-bot per-day counter for the PUBLIC channel — a durable circuit breaker so
 -- an unauthenticated link/widget can't run up unbounded LLM cost.
@@ -226,7 +231,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'') from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +253,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'') from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -276,15 +281,16 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 	// Store NULL (not '') for a number-less bot so the partial unique index lets
 	// many of them coexist; nullif maps the empty string to NULL.
 	_, err = s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9)
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''))
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
 		   system_prompt=excluded.system_prompt, templates=excluded.templates,
 		   access_token=coalesce(nullif($8,''), bots.access_token),
-		   public_enabled=excluded.public_enabled`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled)
+		   public_enabled=excluded.public_enabled,
+		   whatsapp_number=nullif($10,'')`,
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
@@ -329,7 +335,7 @@ func (s *PostgresStore) Delete(id string) error {
 func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots where workspace_id=$1 order by id`, wsID)
 	if err != nil {
 		return nil, err
@@ -352,7 +358,7 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots where id=$1 and workspace_id=$2`, id, wsID)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -379,16 +385,17 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 		}
 	}
 	_, err = s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,workspace_id)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,$10)
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number,workspace_id)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''),$11)
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
 		   system_prompt=excluded.system_prompt, templates=excluded.templates,
 		   access_token=coalesce(nullif($8,''), bots.access_token),
 		   public_enabled=excluded.public_enabled,
+		   whatsapp_number=nullif($10,''),
 		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, wsID)
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID)
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
@@ -501,7 +508,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 	// 2. All bots (workspace_id included via scanBot).
 	botRows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots order by id`)
 	if err != nil {
 		return nil, fmt.Errorf("list bots for workspaces: %w", err)
@@ -627,12 +634,12 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 // The SELECT must produce columns in this exact order:
 //
 //	id, name, phone_number_id, model, disabled, system_prompt, templates,
-//	whatsapp_connected (bool expr), public_enabled, workspace_id
+//	whatsapp_connected (bool expr), public_enabled, whatsapp_number, workspace_id
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
 	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
-		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WorkspaceID); err != nil {
+		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {
@@ -913,7 +920,7 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 
 func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details
 		 from products where bot_id=$1 order by position, id`, botID)
 	if err != nil {
 		return nil, err
@@ -926,26 +933,26 @@ func (s *PostgresStore) SaveProduct(botID string, p Product) (Product, error) {
 	ctx := context.Background()
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images)).Scan(&p.ID)
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details).Scan(&p.ID)
 		return p, err
 	}
 	_, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13
 		 where bot_id=$1 and id=$2`,
-		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images))
+		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details)
 	return p, err
 }
 
 // scanProducts reads product rows in the column order:
-// id,name,description,price,image_url,buy_url,category,position,active,kind,images
+// id,name,description,price,image_url,buy_url,category,position,active,kind,images,details
 func scanProducts(rows pgx.Rows) ([]Product, error) {
 	var out []Product
 	for rows.Next() {
 		var p Product
 		var imgs []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs, &p.Details); err != nil {
 			return nil, err
 		}
 		if len(imgs) > 0 {
@@ -979,7 +986,7 @@ func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
 // source every channel (WhatsApp, Website, …) reads from.
 func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details
 		 from products where workspace_id=$1 order by position, id`, wsID)
 	if err != nil {
 		return nil, err
@@ -994,16 +1001,16 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 	ctx := context.Background()
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images)).Scan(&p.ID)
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details).Scan(&p.ID)
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
 	_, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13
 		 where workspace_id=$1 and id=$2`,
-		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images))
+		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details)
 	return p, err
 }
 
@@ -1028,9 +1035,9 @@ func (s *PostgresStore) ReplaceProductsInWorkspace(wsID string, ps []Product) er
 	}
 	for i, p := range ps {
 		if _, err := tx.Exec(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images)); err != nil {
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11)`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details); err != nil {
 			return err
 		}
 	}
@@ -1115,9 +1122,9 @@ func (s *PostgresStore) ReplaceProducts(botID string, ps []Product) error {
 	}
 	for i, p := range ps {
 		if _, err := tx.Exec(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10)`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images)); err != nil {
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11)`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details); err != nil {
 			return err
 		}
 	}

@@ -51,14 +51,14 @@ function Box({ title, children }: { title: string; children: React.ReactNode }) 
 
 export function PromptTips() {
   return (
-    <Box title="How to write a good behaviour prompt">
-      <p className="mb-2">The prompt is the AI&apos;s instructions for every message no template handles. Describe <i>behaviour</i>, not formatting. Cover:</p>
+    <Box title="How should your WhatsApp assistant talk to customers?">
+      <p className="mb-2">This is where you tell your assistant how to behave in every chat that isn&apos;t already covered by a saved reply. Think of it like training a new staff member — describe <i>how it should talk and act</i>, not how to format messages. For example:</p>
       <ul className="ml-4 list-disc space-y-1">
-        <li><b>Who it is</b> — the business and the assistant&apos;s persona.</li>
-        <li><b>What it helps with</b> — bookings, pricing, orders, FAQs.</li>
-        <li><b>Tone</b> — friendly/professional, concise, emoji use.</li>
-        <li><b>Facts it may share</b> — real prices, hours, policies.</li>
-        <li><b>Rules &amp; limits</b> — stay on-topic, don&apos;t invent prices, offer a human when unsure.</li>
+        <li><b>Tone</b> — friendly and warm? short and professional? casual with emojis?</li>
+        <li><b>Language</b> — English, Hindi, Hinglish? Match the customer?</li>
+        <li><b>What it should do</b> — greet customers, answer product questions, take orders, ask for address &amp; phone, confirm before placing an order.</li>
+        <li><b>What it should <i>not</i> do</b> — never make up prices or products, never promise discounts, don&apos;t give medical/legal advice.</li>
+        <li><b>When to hand over</b> — if a customer is angry or asks something it can&apos;t answer, say a team member will reply.</li>
       </ul>
     </Box>
   );

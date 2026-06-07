@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, formatINR, type Product, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
+import ProductDetail from "@/components/website/ProductDetail";
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
@@ -35,10 +36,20 @@ export default function StorefrontApp({
   preview?: boolean;
 }) {
   const primary = config.theme?.primary || "#b45309";
+  // Local product copy so inline edits (preview/owner) reflect immediately.
+  const [prods, setProds] = useState<Product[]>(products);
+  useEffect(() => setProds(products), [products]);
   const [cart, setCart] = useState<CartLine[]>([]);
   const [modal, setModal] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [view, setView] = useState<View>("store");
+
+  // Save an inline product edit (Preview/owner) to the shared catalogue.
+  const saveProduct = async (p: Product) => {
+    const saved = await api.saveCatalogueProduct(p);
+    setProds((list) => list.map((x) => (x.id === saved.id ? saved : x)));
+    setModal((m) => (m && m.id === saved.id ? saved : m));
+  };
 
   // checkout / order state
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
@@ -83,9 +94,15 @@ export default function StorefrontApp({
     setError(null);
     try {
       if (preview) {
-        // Simulate — no published slug / no real order on the preview tab.
-        setOrderRef("preview");
-        setOrderAmount(subtotal);
+        // Create a real (tagged) order in the owner's workspace so it shows in
+        // the Orders inbox — no published slug needed.
+        const res = await api.previewOrder({
+          items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
+          customer: { name: form.name, phone: form.phone, address: form.address },
+          note: form.note,
+        });
+        setOrderRef(res.ref);
+        setOrderAmount(res.amount);
         setView("pay");
         setPayFailed(false);
         return;
@@ -111,9 +128,9 @@ export default function StorefrontApp({
     setError(null);
     try {
       if (preview) {
-        if (outcome === "fail") { setPayFailed(true); return; }
-        setCart([]);
-        setView("done");
+        const res = await api.previewConfirm(orderRef, outcome);
+        if (res.paid) { setCart([]); setView("done"); }
+        else setPayFailed(true);
         return;
       }
       await api.startPayment(slug, orderRef); // create the intent (sandbox)
@@ -140,21 +157,23 @@ export default function StorefrontApp({
       )}
       <SiteRenderer
         config={config}
-        products={products}
+        products={prods}
         interactive
         cartCount={cartCount}
         onCartClick={() => setCartOpen(true)}
         onProductClick={(p) => setModal(p)}
       />
 
-      {/* Product modal */}
+      {/* Product detail page */}
       {modal && (
-        <ProductModal
+        <ProductDetail
           product={modal}
           primary={primary}
+          editable={preview}
           onClose={() => setModal(null)}
           onAdd={(qty) => { addToCart(modal, qty); setModal(null); setCartOpen(true); }}
           onBuyNow={(qty) => { addToCart(modal, qty); setModal(null); setView("checkout"); }}
+          onSave={saveProduct}
         />
       )}
 
@@ -274,87 +293,6 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
     <div>
       <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</label>
       {children}
-    </div>
-  );
-}
-
-function ProductModal({
-  product,
-  primary,
-  onClose,
-  onAdd,
-  onBuyNow,
-}: {
-  product: Product;
-  primary: string;
-  onClose: () => void;
-  onAdd: (qty: number) => void;
-  onBuyNow: (qty: number) => void;
-}) {
-  const gallery = product.images && product.images.length ? product.images : product.image_url ? [product.image_url] : [];
-  const [active, setActive] = useState(0);
-  const [qty, setQty] = useState(1);
-  const isService = product.kind === "service";
-
-  return (
-    <div className="fixed inset-0 z-40 flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
-      <div className="max-h-[92vh] w-full max-w-3xl overflow-y-auto rounded-t-2xl bg-white sm:rounded-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="grid gap-0 sm:grid-cols-2">
-          {/* Gallery */}
-          <div className="bg-gray-50 p-4">
-            {gallery[active] ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={gallery[active]} alt={product.name} className="aspect-square w-full rounded-xl object-cover" />
-            ) : (
-              <div className="grid aspect-square w-full place-items-center rounded-xl bg-gray-100 text-gray-400">No image</div>
-            )}
-            {gallery.length > 1 && (
-              <div className="mt-3 flex gap-2 overflow-x-auto">
-                {gallery.map((g, i) => (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img key={i} src={g} alt="" onClick={() => setActive(i)} className={`h-14 w-14 shrink-0 cursor-pointer rounded-lg object-cover ${i === active ? "ring-2" : "opacity-70"}`} style={i === active ? { boxShadow: `0 0 0 2px ${primary}` } : {}} />
-                ))}
-              </div>
-            )}
-          </div>
-          {/* Details */}
-          <div className="flex flex-col p-5">
-            <div className="flex items-start justify-between">
-              <h2 className="text-xl font-bold text-gray-900">{product.name}</h2>
-              <button onClick={onClose} className="text-gray-400">✕</button>
-            </div>
-            {product.category && <div className="mt-0.5 text-xs text-gray-400">{product.category}</div>}
-            {product.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{product.price}</div>}
-            {product.description && <p className="mt-3 text-sm leading-relaxed text-gray-600">{product.description}</p>}
-
-            {!isService && (
-              <div className="mt-5 flex items-center gap-3">
-                <span className="text-sm text-gray-500">Qty</span>
-                <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-8 w-8 rounded-lg border text-gray-600">−</button>
-                <span className="w-6 text-center text-sm tabular-nums">{qty}</span>
-                <button onClick={() => setQty(qty + 1)} className="h-8 w-8 rounded-lg border text-gray-600">+</button>
-              </div>
-            )}
-
-            <div className="mt-auto flex gap-2 pt-6">
-              {isService ? (
-                <button onClick={() => onBuyNow(1)} className="flex-1 rounded-xl py-3 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
-                  Book now
-                </button>
-              ) : (
-                <>
-                  <button onClick={() => onAdd(qty)} className="flex-1 rounded-xl border py-3 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>
-                    Add to cart
-                  </button>
-                  <button onClick={() => onBuyNow(qty)} className="flex-1 rounded-xl py-3 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
-                    Order now
-                  </button>
-                </>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }

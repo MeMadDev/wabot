@@ -29,17 +29,65 @@ func (s *Server) orderStore() (bot.OrderStore, bool) {
 
 // ── public storefront: order → pay → confirm ────────────────────────────────
 
+type orderItemReq struct {
+	ProductID int64 `json:"product_id"`
+	Qty       int   `json:"qty"`
+}
+
 type createOrderReq struct {
-	Items []struct {
-		ProductID int64 `json:"product_id"`
-		Qty       int   `json:"qty"`
-	} `json:"items"`
+	Items    []orderItemReq `json:"items"`
 	Customer struct {
 		Name    string `json:"name"`
 		Phone   string `json:"phone"`
 		Address string `json:"address"`
 	} `json:"customer"`
 	Note string `json:"note"`
+}
+
+// buildOrderItems resolves requested {product_id, qty} against the workspace
+// catalogue, computing line amounts SERVER-SIDE (never trusting client prices).
+// Returns the items, the total in paise, the order kind ("booking" if any item
+// is a service, else "order"), and ok=false when nothing valid remained.
+func (s *Server) buildOrderItems(ps bot.ProductStore, wsID string, reqItems []orderItemReq) ([]bot.OrderItem, int64, string, bool) {
+	catalogue, err := ps.ListProductsByWorkspace(wsID)
+	if err != nil {
+		return nil, 0, "", false
+	}
+	byID := make(map[int64]bot.Product, len(catalogue))
+	for _, p := range catalogue {
+		byID[p.ID] = p
+	}
+	var items []bot.OrderItem
+	var amount int64
+	hasService := false
+	for _, it := range reqItems {
+		p, ok := byID[it.ProductID]
+		if !ok || !p.Active {
+			continue
+		}
+		qty := it.Qty
+		if qty < 1 {
+			qty = 1
+		}
+		if qty > 99 {
+			qty = 99
+		}
+		each := bot.PriceToPaise(p.Price)
+		kind := bot.NormalizeKind(p.Kind)
+		if kind == "service" {
+			hasService = true
+		}
+		items = append(items, bot.OrderItem{ProductID: p.ID, Name: p.Name, Price: p.Price, AmountEach: each, Qty: qty, Kind: kind})
+		amount += each * int64(qty)
+	}
+	if len(items) == 0 {
+		return nil, 0, "", false
+	}
+	kind := "order"
+	if hasService {
+		kind = "booking"
+	}
+	return items, amount, kind, true
 }
 
 // publicCreateOrder creates an order from the storefront. The AMOUNT is computed
@@ -78,51 +126,10 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Load the workspace catalogue and index by id — the source of truth for
-	// names, prices, and product/service kind.
-	catalogue, err := ps.ListProductsByWorkspace(site.WorkspaceID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	byID := make(map[int64]bot.Product, len(catalogue))
-	for _, p := range catalogue {
-		byID[p.ID] = p
-	}
-
-	var items []bot.OrderItem
-	var amount int64
-	hasService := false
-	for _, it := range body.Items {
-		p, ok := byID[it.ProductID]
-		if !ok || !p.Active {
-			continue // silently drop unknown/inactive items
-		}
-		qty := it.Qty
-		if qty < 1 {
-			qty = 1
-		}
-		if qty > 99 {
-			qty = 99
-		}
-		each := bot.PriceToPaise(p.Price)
-		kind := bot.NormalizeKind(p.Kind)
-		if kind == "service" {
-			hasService = true
-		}
-		items = append(items, bot.OrderItem{
-			ProductID: p.ID, Name: p.Name, Price: p.Price, AmountEach: each, Qty: qty, Kind: kind,
-		})
-		amount += each * int64(qty)
-	}
-	if len(items) == 0 {
+	items, amount, kind, ok4 := s.buildOrderItems(ps, site.WorkspaceID, body.Items)
+	if !ok4 {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
 		return
-	}
-
-	kind := "order"
-	if hasService {
-		kind = "booking"
 	}
 	order, err := os.CreateOrder(bot.Order{
 		WorkspaceID:     site.WorkspaceID,
@@ -240,6 +247,74 @@ func (s *Server) lookupPublicOrder(r *http.Request) (bot.Order, error) {
 		return bot.Order{}, errors.New("order not found")
 	}
 	return order, nil
+}
+
+// ── preview orders (authed) — let the owner test checkout from the Preview tab ─
+// These create REAL orders in the owner's workspace (so they appear in the Orders
+// inbox), tagged as preview tests. They need no published slug. Until real
+// payments land, this is how the owner sees the order loop.
+
+func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	ps, ok2 := s.store.(bot.ProductStore)
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	var body createOrderReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	items, amount, kind, valid := s.buildOrderItems(ps, wsID, body.Items)
+	if !valid {
+		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
+		return
+	}
+	note := "🧪 Preview test order"
+	if strings.TrimSpace(body.Note) != "" {
+		note += " — " + strings.TrimSpace(body.Note)
+	}
+	order, err := os.CreateOrder(bot.Order{
+		WorkspaceID: wsID, Source: "web", Kind: kind,
+		CustomerName: strings.TrimSpace(body.Customer.Name), CustomerPhone: strings.TrimSpace(body.Customer.Phone),
+		CustomerAddr: strings.TrimSpace(body.Customer.Address), Note: note,
+		Items: items, Amount: amount, Currency: "INR", PaymentProvider: "preview",
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ref": order.ID, "amount": order.Amount, "currency": order.Currency})
+}
+
+func (s *Server) confirmPreviewOrder(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if _, err := os.GetOrderInWorkspace(wsID, id); err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	var body struct {
+		Outcome string `json:"outcome"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	if body.Outcome == "fail" {
+		_ = os.MarkOrderPaymentFailed(id)
+		writeJSON(w, http.StatusOK, map[string]any{"paid": false})
+		return
+	}
+	if _, err := os.MarkOrderPaid(id, "preview", id); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paid": true, "ref": id})
 }
 
 // ── admin: orders inbox ──────────────────────────────────────────────────────

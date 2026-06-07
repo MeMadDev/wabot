@@ -2,20 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, type BotConfig, type DashboardStats } from "@/lib/api";
+import { api, type BotConfig, type DashboardStats, type Site } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
-
-/* ── helpers ─────────────────────────────────────────────────────────────── */
-function useCopyToClipboard() {
-  const [copied, setCopied] = useState(false);
-  const copy = (text: string) => {
-    navigator.clipboard.writeText(text).then(() => {
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    });
-  };
-  return { copy, copied };
-}
 
 /* ── stat card ──────────────────────────────────────────────────────────── */
 function StatCard({
@@ -121,8 +109,8 @@ function QuickAction({
   return (
     <Link
       href={href}
-      className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90"
-      style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)" }}
+      className="flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-medium transition-all hover:opacity-90"
+      style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
     >
       <span style={{ color: "var(--brand)" }}>{icon}</span>
       {label}
@@ -130,18 +118,81 @@ function QuickAction({
   );
 }
 
+/* ── link row (Your Links card) ──────────────────────────────────────────── */
+function LinkRow({
+  icon,
+  label,
+  url,
+  empty,
+  onCopy,
+  copiedLabel,
+}: {
+  icon: React.ReactNode;
+  label: string;
+  url: string;
+  empty?: React.ReactNode;
+  onCopy?: () => void;
+  copiedLabel?: boolean;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+        <span style={{ color: "var(--brand)" }}>{icon}</span>
+        {label}
+      </div>
+      {url ? (
+        <div className="flex gap-2">
+          <div
+            className="flex-1 rounded-xl px-3 py-2 font-mono text-xs break-all"
+            style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border-soft)" }}
+          >
+            {url}
+          </div>
+          <button
+            onClick={onCopy}
+            className="shrink-0 rounded-xl px-3 text-xs font-medium transition-all hover:opacity-90"
+            style={{ backgroundColor: copiedLabel ? "#10b981" : "var(--bg-hover)", color: copiedLabel ? "#fff" : "var(--text-secondary)", border: "1px solid var(--border)" }}
+          >
+            {copiedLabel ? "Copied" : "Copy"}
+          </button>
+          <Link
+            href={url}
+            target="_blank"
+            className="shrink-0 rounded-xl px-3 grid place-items-center transition-all hover:opacity-90"
+            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            title="Open"
+          >
+            <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            </svg>
+          </Link>
+        </div>
+      ) : (
+        <div className="text-xs" style={{ color: "var(--text-muted)" }}>{empty}</div>
+      )}
+    </div>
+  );
+}
+
 /* ── page ────────────────────────────────────────────────────────────────── */
 export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
+  const [site, setSite] = useState<Site | null>(null);
   const [userName, setUserName] = useState<string>("there");
   const [businessName, setBusinessName] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
-  const { copy, copied } = useCopyToClipboard();
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copyLink = (key: string, text: string) => {
+    navigator.clipboard?.writeText(text);
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
+  };
 
   useEffect(() => {
     api.listBots().then(setBots).catch(() => {});
     api.dashboardStats().then(setStats).catch(() => {});
+    api.getWebsite().then(setSite).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
@@ -169,11 +220,12 @@ export default function Dashboard() {
   const isActive = bot && !bot.disabled;
   const notConnected = !bot?.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");
 
-  // Public chat link
-  const apiBase = process.env.NEXT_PUBLIC_API_BASE ?? "";
-  const chatLink = botId
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/chat/${botId}`
-    : "";
+  // Shareable links
+  const origin = typeof window !== "undefined" ? window.location.origin : "";
+  const chatLink = botId ? `${origin}/chat/${botId}` : "";
+  const websiteLink = site?.published && site.slug ? `${origin}/storefront/${site.slug}` : "";
+  const waNumber = (bot?.whatsapp_number ?? "").replace(/\D/g, "");
+  const waLink = waNumber ? `https://wa.me/${waNumber}` : "";
 
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
@@ -259,7 +311,7 @@ export default function Dashboard() {
       )}
 
       {/* Stats */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Conversations"
           value={stats?.conversations}
@@ -268,6 +320,17 @@ export default function Dashboard() {
           icon={
             <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+            </svg>
+          }
+        />
+        <StatCard
+          label="Products"
+          value={stats?.products}
+          href="/products"
+          sub="In your catalogue"
+          icon={
+            <svg className="w-5 h-5 text-violet-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
             </svg>
           }
         />
@@ -299,7 +362,7 @@ export default function Dashboard() {
       {/* Bot link + Quick actions row */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
 
-        {/* Bot link */}
+        {/* Your links */}
         <div
           className="rounded-2xl p-5 space-y-4"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
@@ -308,56 +371,63 @@ export default function Dashboard() {
             <svg className="w-4 h-4 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1" />
             </svg>
-            <h2 className="text-sm font-semibold text-white">Your Bot Chat Link</h2>
+            <h2 className="text-sm font-semibold text-white">Your Links</h2>
           </div>
 
           {botId ? (
-            <>
-              <div
-                className="rounded-xl px-4 py-3 font-mono text-xs break-all"
-                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border-soft)" }}
-              >
-                {chatLink}
-              </div>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => copy(chatLink)}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-white transition-all hover:opacity-90"
-                  style={{ backgroundColor: copied ? "#10b981" : "var(--brand)" }}
-                >
-                  {copied ? (
-                    <>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                      </svg>
-                      Copied!
-                    </>
-                  ) : (
-                    <>
-                      <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
-                      </svg>
-                      Copy Link
-                    </>
-                  )}
-                </button>
-                <Link
-                  href={chatLink}
-                  target="_blank"
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-all"
-                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-                >
-                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+            <div className="space-y-4">
+              {/* Website */}
+              <LinkRow
+                label="Website"
+                url={websiteLink}
+                onCopy={() => copyLink("site", websiteLink)}
+                copiedLabel={copiedKey === "site"}
+                icon={
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 12a9 9 0 01-9 9m9-9a9 9 0 00-9-9m9 9H3m9 9a9 9 0 01-9-9m9 9c1.657 0 3-4.03 3-9s-1.343-9-3-9m0 18c-1.657 0-3-4.03-3-9s1.343-9 3-9m-9 9a9 9 0 019-9" />
                   </svg>
-                  Preview
-                </Link>
-              </div>
-            </>
+                }
+                empty={
+                  <>
+                    No published website yet.{" "}
+                    <Link href="/website" style={{ color: "var(--brand)" }}>Set up your website →</Link>
+                  </>
+                }
+              />
+              {/* WhatsApp */}
+              <LinkRow
+                label="WhatsApp"
+                url={waLink}
+                onCopy={() => copyLink("wa", waLink)}
+                copiedLabel={copiedKey === "wa"}
+                icon={
+                  <svg className="w-3.5 h-3.5" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884" />
+                  </svg>
+                }
+                empty={
+                  <>
+                    No WhatsApp number added.{" "}
+                    <Link href={`/bots/${botId}/settings`} style={{ color: "var(--brand)" }}>Add it in Settings →</Link>
+                  </>
+                }
+              />
+              {/* Bot chat (web) */}
+              <LinkRow
+                label="Bot chat link"
+                url={chatLink}
+                onCopy={() => copyLink("chat", chatLink)}
+                copiedLabel={copiedKey === "chat"}
+                icon={
+                  <svg className="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+                  </svg>
+                }
+              />
+            </div>
           ) : (
             <div className="text-sm" style={{ color: "var(--text-muted)" }}>
-              Set up your AI bot first to get your public chat link.
+              Set up your AI bot first to get your shareable links.
             </div>
           )}
         </div>

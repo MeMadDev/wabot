@@ -14,6 +14,18 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **CRM UX polish (2026-06-07)** — 7 console tweaks:
+  (1) dashboard **Products** stat card; (2) fixed invisible white Quick-Action text in light mode
+  (the `.text-white[style*=background]` rule was keeping CTA-style buttons white — switched to
+  `var(--text-primary)`); (3) dashboard **"Your Links"** card (website storefront link + **wa.me**
+  WhatsApp link + web bot-chat link); (4) redesigned WhatsApp-overview **Manage** cards (accent
+  icon tiles + hover lift, `.action-card` CSS); (5) **search + sort** (Recent/Needs reply/Most
+  active) on the chats contact list; (6) Settings **"Chat on WhatsApp"** wa.me deep link with an
+  editable pre-filled message; (7) reworded the behaviour-prompt helper (`PromptTips`).
+  Backed by a new **dialable WhatsApp number** field — `bots.whatsapp_number` (migration `0012`,
+  mirrored in `schemaSQL`, additive/idempotent), exposed on `BotConfig` + Settings input.
+  Migration `0012` **applied to Supabase & verified** (2026-06-07). Frontend needs a Vercel
+  redeploy to ship; backend (Render) self-migrates via `schemaSQL` on boot.
 - Webhook (verify + signature + async), WhatsApp text + interactive taps + AI flow.
 - Gemini two-layer generate→validate→self-correct (temp 0.4, thinking off).
 - AI-judged templates + **products** as catalogue source (server-substituted exact data).

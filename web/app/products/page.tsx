@@ -215,6 +215,14 @@ export default function Products() {
                 value={editing.description ?? ""}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
               />
+              <textarea
+                className={`${inputCls} col-span-2`}
+                style={inputStyle}
+                rows={3}
+                placeholder="Product details (shown on the product page — what's included, sizes, materials, how the service works…)"
+                value={editing.details ?? ""}
+                onChange={(e) => setEditing({ ...editing, details: e.target.value })}
+              />
             </div>
 
             {/* Photos — multiple URLs (the storefront shows them as a gallery). */}

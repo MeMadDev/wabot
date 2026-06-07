@@ -38,6 +38,11 @@ type BotConfig struct {
 	// false — nothing is public until the owner turns it on).
 	PublicEnabled bool `json:"public_enabled"`
 
+	// WhatsAppNumber is the business's dialable WhatsApp number (e.g. "919812345678",
+	// digits only, country code first). Unlike PhoneNumberID (Meta's internal id),
+	// this builds customer-facing wa.me deep links. Optional.
+	WhatsAppNumber string `json:"whatsapp_number"`
+
 	// WorkspaceID is the workspace this bot belongs to. Populated on reads so
 	// the admin panel can group bots by workspace/owner. Omitted for user-facing
 	// endpoints (the workspace is already known from the JWT context).

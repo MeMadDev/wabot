@@ -46,33 +46,58 @@ function ActionCard({
   title,
   desc,
   badge,
+  icon,
+  accent,
 }: {
   href: string;
   title: string;
   desc: string;
   badge?: string;
+  icon: React.ReactNode;
+  accent: string;
 }) {
   return (
     <Link
       href={href}
-      className="group flex items-start justify-between gap-3 rounded-2xl p-4 transition-all"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      className="action-card group relative flex items-start gap-4 overflow-hidden rounded-2xl p-4 transition-all hover:-translate-y-0.5"
+      style={{
+        backgroundColor: "var(--bg-card)",
+        border: "1px solid var(--border)",
+        // expose the accent so the hover border (CSS) can pick it up
+        ["--card-accent" as string]: accent,
+      }}
     >
-      <div>
-        <div className="font-semibold text-white text-sm">{title}</div>
+      {/* accent wash that fades in on hover */}
+      <span
+        className="pointer-events-none absolute inset-0 opacity-0 transition-opacity group-hover:opacity-100"
+        style={{ background: `linear-gradient(135deg, ${accent}14, transparent 60%)` }}
+      />
+      <div
+        className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl transition-transform group-hover:scale-105"
+        style={{ backgroundColor: `${accent}1f`, color: accent }}
+      >
+        {icon}
+      </div>
+      <div className="relative min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="font-semibold text-white text-sm">{title}</span>
+          {badge && (
+            <span
+              className="rounded-full text-[11px] font-medium px-2 py-0.5"
+              style={{ backgroundColor: `${accent}1f`, color: accent }}
+            >
+              {badge}
+            </span>
+          )}
+        </div>
         <p className="mt-0.5 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>{desc}</p>
       </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {badge && (
-          <span
-            className="rounded-full text-[11px] font-medium px-2 py-0.5"
-            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}
-          >
-            {badge}
-          </span>
-        )}
-        <span className="transition-colors" style={{ color: "var(--text-muted)" }}>→</span>
-      </div>
+      <span
+        className="relative shrink-0 self-center text-lg transition-all group-hover:translate-x-0.5"
+        style={{ color: accent }}
+      >
+        →
+      </span>
     </Link>
   );
 }
@@ -254,23 +279,47 @@ export default function Overview() {
             title="Conversations"
             desc="Read chats and reply to customers as the business."
             badge={stats?.needs_reply ? `${stats.needs_reply} need reply` : undefined}
+            accent="#3b82f6"
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
+              </svg>
+            }
           />
           <ActionCard
             href={`/bots/${id}/orders`}
             title="Orders & Enquiries"
             desc="Everything the bot captured — mark items handled."
             badge={(stats?.orders || stats?.enquiries) ? `${(stats?.orders ?? 0) + (stats?.enquiries ?? 0)} total` : undefined}
+            accent="#10b981"
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+              </svg>
+            }
           />
           <ActionCard
             href="/products"
             title="Products & Services"
             desc="Your shared catalogue — exact prices & photos, used by every channel."
             badge={productCount ? `${productCount} items` : "add some"}
+            accent="#8b5cf6"
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+              </svg>
+            }
           />
           <ActionCard
             href={`/bots/${id}/settings`}
             title="AI Prompt & Templates"
             desc="Bot name, WhatsApp number, behaviour prompt & canned replies."
+            accent="#f97316"
+            icon={
+              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
+              </svg>
+            }
           />
         </div>
       </div>

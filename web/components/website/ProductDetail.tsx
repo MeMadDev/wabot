@@ -1,0 +1,192 @@
+"use client";
+
+import { useState } from "react";
+import { formatINR, type Product } from "@/lib/api";
+
+// ProductDetail is a full, page-like product view (not a tiny modal): gallery +
+// info + a details section + buy/book actions — like a real e-commerce product
+// page. In "editable" mode (the owner viewing their own site in Preview) every
+// field is editable inline with helpful placeholders, photos can be added, and
+// Save writes back to the shared catalogue — so owners can polish products right
+// from the storefront. For public visitors it is read-only.
+
+const inp = "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
+
+export default function ProductDetail({
+  product,
+  primary,
+  editable,
+  onClose,
+  onAdd,
+  onBuyNow,
+  onSave,
+}: {
+  product: Product;
+  primary: string;
+  editable: boolean;
+  onClose: () => void;
+  onAdd: (qty: number) => void;
+  onBuyNow: (qty: number) => void;
+  onSave: (p: Product) => Promise<void>;
+}) {
+  const [qty, setQty] = useState(1);
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<Product>(product);
+  const [active, setActive] = useState(0);
+
+  const p = editing ? draft : product;
+  const isService = p.kind === "service";
+  const gallery = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const images = (draft.images ?? []).map((u) => u.trim()).filter(Boolean);
+      await onSave({ ...draft, images, image_url: images[0] ?? draft.image_url ?? "" });
+      setEditing(false);
+    } catch (e) {
+      alert((e as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-40 overflow-y-auto bg-white">
+      {/* Top bar */}
+      <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white/90 px-5 py-3 backdrop-blur">
+        <button onClick={onClose} className="text-sm font-medium text-gray-600">← Back to store</button>
+        {editable && !editing && (
+          <button onClick={() => { setDraft(product); setEditing(true); }} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
+            ✎ Edit details
+          </button>
+        )}
+        {editing && (
+          <div className="flex gap-2">
+            <button onClick={() => setEditing(false)} className="rounded-lg border px-3 py-1.5 text-sm font-medium text-gray-600">Cancel</button>
+            <button onClick={save} disabled={saving} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: primary }}>
+              {saving ? "Saving…" : "Save changes"}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <div className="mx-auto max-w-5xl px-5 py-8">
+        <div className="grid gap-8 md:grid-cols-2">
+          {/* Gallery */}
+          <div>
+            {gallery[active] ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={gallery[active]} alt={p.name} className="aspect-square w-full rounded-2xl object-cover" />
+            ) : (
+              <div className="grid aspect-square w-full place-items-center rounded-2xl bg-gray-100 text-gray-400">
+                {editing ? "Add a photo URL below" : "No image"}
+              </div>
+            )}
+            {gallery.length > 1 && (
+              <div className="mt-3 flex gap-2 overflow-x-auto">
+                {gallery.map((g, i) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img key={i} src={g} alt="" onClick={() => setActive(i)} className="h-16 w-16 shrink-0 cursor-pointer rounded-lg object-cover" style={i === active ? { boxShadow: `0 0 0 2px ${primary}` } : { opacity: 0.7 }} />
+                ))}
+              </div>
+            )}
+            {/* Edit: manage photos */}
+            {editing && (
+              <div className="mt-4 space-y-2 rounded-xl border border-gray-200 p-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Photos</span>
+                  <button disabled title="Upload coming soon — paste image URLs for now" className="cursor-not-allowed rounded-md border px-2 py-1 text-xs text-gray-400">⬆ Upload (soon)</button>
+                </div>
+                {(draft.images ?? []).map((url, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input className={inp} placeholder="https://… image URL" value={url} onChange={(e) => {
+                      const images = [...(draft.images ?? [])]; images[i] = e.target.value; setDraft({ ...draft, images });
+                    }} />
+                    <button onClick={() => setDraft({ ...draft, images: (draft.images ?? []).filter((_, idx) => idx !== i) })} className="shrink-0 text-sm text-red-400">✕</button>
+                  </div>
+                ))}
+                <button onClick={() => setDraft({ ...draft, images: [...(draft.images ?? []), ""] })} className="text-xs font-medium" style={{ color: primary }}>+ Add photo URL</button>
+              </div>
+            )}
+          </div>
+
+          {/* Info */}
+          <div>
+            {editing ? (
+              <div className="space-y-3">
+                <Labeled label="Product name"><input className={inp} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} /></Labeled>
+                <div className="grid grid-cols-2 gap-3">
+                  <Labeled label="Price"><input className={inp} placeholder="₹1,799" value={draft.price ?? ""} onChange={(e) => setDraft({ ...draft, price: e.target.value })} /></Labeled>
+                  <Labeled label="Category"><input className={inp} placeholder="e.g. Sarees" value={draft.category ?? ""} onChange={(e) => setDraft({ ...draft, category: e.target.value })} /></Labeled>
+                </div>
+                <Labeled label="Type">
+                  <div className="flex gap-2">
+                    {(["product", "service"] as const).map((k) => (
+                      <button key={k} onClick={() => setDraft({ ...draft, kind: k })} className="flex-1 rounded-lg border px-3 py-2 text-sm font-medium capitalize" style={(draft.kind ?? "product") === k ? { backgroundColor: primary, color: "#fff", borderColor: primary } : { color: "#374151" }}>
+                        {k === "product" ? "Product (buy)" : "Service (book)"}
+                      </button>
+                    ))}
+                  </div>
+                </Labeled>
+                <Labeled label="Short description"><textarea rows={3} className={inp} placeholder="A short line customers see first — what it is and why they'll love it." value={draft.description ?? ""} onChange={(e) => setDraft({ ...draft, description: e.target.value })} /></Labeled>
+                <Labeled label="Product details"><textarea rows={5} className={inp} placeholder="The full details — what's included, sizes, materials, care, how the service works, timing, etc." value={draft.details ?? ""} onChange={(e) => setDraft({ ...draft, details: e.target.value })} /></Labeled>
+              </div>
+            ) : (
+              <>
+                {p.category && <div className="text-sm font-medium uppercase tracking-wide text-gray-400">{p.category}</div>}
+                <h1 className="mt-1 text-3xl font-extrabold text-gray-900">{p.name}</h1>
+                {p.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{p.price}</div>}
+                <p className="mt-4 text-base leading-relaxed text-gray-600">
+                  {p.description || (editable ? <span className="italic text-gray-400">Add a short description so customers know what this is — tap “Edit details”.</span> : "")}
+                </p>
+
+                {/* Actions */}
+                {!isService && (
+                  <div className="mt-6 flex items-center gap-3">
+                    <span className="text-sm text-gray-500">Quantity</span>
+                    <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-9 w-9 rounded-lg border text-gray-600">−</button>
+                    <span className="w-8 text-center tabular-nums">{qty}</span>
+                    <button onClick={() => setQty(qty + 1)} className="h-9 w-9 rounded-lg border text-gray-600">+</button>
+                  </div>
+                )}
+                <div className="mt-5 flex flex-wrap gap-3">
+                  {isService ? (
+                    <button onClick={() => onBuyNow(1)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Book now</button>
+                  ) : (
+                    <>
+                      <button onClick={() => onAdd(qty)} className="rounded-xl border px-6 py-3.5 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>Add to cart</button>
+                      <button onClick={() => onBuyNow(qty)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Order now</button>
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Details section (read mode) */}
+        {!editing && (
+          <div className="mt-12 border-t border-gray-100 pt-8">
+            <h2 className="text-lg font-bold text-gray-900">Product details</h2>
+            <p className="mt-3 whitespace-pre-line text-sm leading-relaxed text-gray-600">
+              {p.details || (editable
+                ? <span className="italic text-gray-400">No details yet — tap “Edit details” to add highlights, sizes, materials, or how your service works.</span>
+                : "More details coming soon.")}
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Labeled({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</label>
+      {children}
+    </div>
+  );
+}
