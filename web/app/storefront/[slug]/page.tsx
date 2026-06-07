@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { PublicSite } from "@/lib/api";
-import SiteRenderer from "@/components/website/SiteRenderer";
+import StorefrontApp from "@/components/website/StorefrontApp";
 
 // Public storefront — server-rendered (SSR), SEO-correct, and 0 tokens per view:
 // it fetches the published WebsiteConfig + resolved product cards and renders the
@@ -52,9 +52,5 @@ export default async function Storefront({
   const site = await loadSite(slug);
   if (!site) notFound();
 
-  return (
-    <div className="min-h-screen bg-white">
-      <SiteRenderer config={site.config} products={site.products || []} />
-    </div>
-  );
+  return <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} />;
 }

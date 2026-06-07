@@ -1,0 +1,404 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/payment"
+)
+
+// Public storefront commerce endpoints are rate-limited per slug (spoof-proof —
+// the slug is in the URL) on top of the existing publicSiteRL.
+var publicOrderRL = newRateLimiter(30, time.Minute)
+
+const maxCartItems = 50
+
+// orderStore returns the order persistence if supported (Postgres).
+func (s *Server) orderStore() (bot.OrderStore, bool) {
+	os, ok := s.store.(bot.OrderStore)
+	return os, ok
+}
+
+// ── public storefront: order → pay → confirm ────────────────────────────────
+
+type createOrderReq struct {
+	Items []struct {
+		ProductID int64 `json:"product_id"`
+		Qty       int   `json:"qty"`
+	} `json:"items"`
+	Customer struct {
+		Name    string `json:"name"`
+		Phone   string `json:"phone"`
+		Address string `json:"address"`
+	} `json:"customer"`
+	Note string `json:"note"`
+}
+
+// publicCreateOrder creates an order from the storefront. The AMOUNT is computed
+// server-side from the catalogue (never trusted from the client). Returns the
+// order ref + amount so the storefront can render the pay screen.
+func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	os, ok2 := s.orderStore()
+	ps, ok3 := s.store.(bot.ProductStore)
+	if !ok || !ok2 || !ok3 {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	slug := strings.ToLower(chi.URLParam(r, "slug"))
+	if !publicOrderRL.allow(slug) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	site, err := ws.GetPublishedBySlug(slug)
+	if err != nil || !site.Exists {
+		writeErr(w, http.StatusNotFound, errors.New("store not found"))
+		return
+	}
+
+	var body createOrderReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if len(body.Items) == 0 || len(body.Items) > maxCartItems {
+		writeErr(w, http.StatusBadRequest, errors.New("cart is empty"))
+		return
+	}
+	if strings.TrimSpace(body.Customer.Name) == "" || strings.TrimSpace(body.Customer.Phone) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("name and phone are required"))
+		return
+	}
+
+	// Load the workspace catalogue and index by id — the source of truth for
+	// names, prices, and product/service kind.
+	catalogue, err := ps.ListProductsByWorkspace(site.WorkspaceID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	byID := make(map[int64]bot.Product, len(catalogue))
+	for _, p := range catalogue {
+		byID[p.ID] = p
+	}
+
+	var items []bot.OrderItem
+	var amount int64
+	hasService := false
+	for _, it := range body.Items {
+		p, ok := byID[it.ProductID]
+		if !ok || !p.Active {
+			continue // silently drop unknown/inactive items
+		}
+		qty := it.Qty
+		if qty < 1 {
+			qty = 1
+		}
+		if qty > 99 {
+			qty = 99
+		}
+		each := bot.PriceToPaise(p.Price)
+		kind := bot.NormalizeKind(p.Kind)
+		if kind == "service" {
+			hasService = true
+		}
+		items = append(items, bot.OrderItem{
+			ProductID: p.ID, Name: p.Name, Price: p.Price, AmountEach: each, Qty: qty, Kind: kind,
+		})
+		amount += each * int64(qty)
+	}
+	if len(items) == 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
+		return
+	}
+
+	kind := "order"
+	if hasService {
+		kind = "booking"
+	}
+	order, err := os.CreateOrder(bot.Order{
+		WorkspaceID:     site.WorkspaceID,
+		Source:          "web",
+		Kind:            kind,
+		CustomerName:    strings.TrimSpace(body.Customer.Name),
+		CustomerPhone:   strings.TrimSpace(body.Customer.Phone),
+		CustomerAddr:    strings.TrimSpace(body.Customer.Address),
+		Note:            strings.TrimSpace(body.Note),
+		Items:           items,
+		Amount:          amount,
+		Currency:        "INR",
+		PaymentProvider: s.payments.Name(),
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ref": order.ID, "amount": order.Amount, "currency": order.Currency})
+}
+
+// publicStartPayment creates a payment intent for an order (the pay screen).
+func (s *Server) publicStartPayment(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	order, err := s.lookupPublicOrder(r)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	_ = os // order already loaded + slug-scoped
+	intent, err := s.payments.CreateIntent(r.Context(), payment.Order{
+		Ref: order.ID, Amount: order.Amount, Currency: order.Currency, Customer: order.CustomerName,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, intent)
+}
+
+// publicConfirmPayment verifies a payment SERVER-SIDE (never a client "paid"
+// flag), marks the order paid idempotently, and notifies the customer on
+// WhatsApp once. The dummy provider reads the sandbox screen's posted outcome.
+func (s *Server) publicConfirmPayment(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	order, err := s.lookupPublicOrder(r)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	var payload map[string]any
+	_ = json.NewDecoder(r.Body).Decode(&payload)
+
+	result, err := s.payments.Verify(r.Context(), order.ID, payload)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err)
+		return
+	}
+	if !result.Paid {
+		_ = os.MarkOrderPaymentFailed(order.ID)
+		writeJSON(w, http.StatusOK, map[string]any{"paid": false, "message": result.Message})
+		return
+	}
+	transitioned, err := os.MarkOrderPaid(order.ID, s.payments.Name(), order.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if transitioned {
+		// Notify the customer on WhatsApp (best-effort; 24h-window rules apply).
+		go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone,
+			orderPaidMessage(order))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"paid": true, "ref": order.ID})
+}
+
+// publicOrderStatus returns an order's status for the confirmation page.
+func (s *Server) publicOrderStatus(w http.ResponseWriter, r *http.Request) {
+	order, err := s.lookupPublicOrder(r)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ref": order.ID, "status": order.Status, "payment_status": order.PaymentStatus,
+		"amount": order.Amount, "currency": order.Currency, "kind": order.Kind,
+		"customer_name": order.CustomerName, "items": order.Items,
+	})
+}
+
+// lookupPublicOrder loads the order named in {ref} and verifies it belongs to the
+// published site in {slug} (defence-in-depth on top of the unguessable uuid).
+func (s *Server) lookupPublicOrder(r *http.Request) (bot.Order, error) {
+	ws, ok := s.websiteStore()
+	os, ok2 := s.orderStore()
+	if !ok || !ok2 {
+		return bot.Order{}, errors.New("not found")
+	}
+	slug := strings.ToLower(chi.URLParam(r, "slug"))
+	ref := chi.URLParam(r, "ref")
+	site, err := ws.GetPublishedBySlug(slug)
+	if err != nil || !site.Exists {
+		return bot.Order{}, errors.New("store not found")
+	}
+	order, err := os.GetOrder(ref)
+	if err != nil || order.WorkspaceID != site.WorkspaceID {
+		return bot.Order{}, errors.New("order not found")
+	}
+	return order, nil
+}
+
+// ── admin: orders inbox ──────────────────────────────────────────────────────
+
+func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	if !ok {
+		writeJSON(w, http.StatusOK, []bot.Order{})
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeJSON(w, http.StatusOK, []bot.Order{})
+		return
+	}
+	orders, err := os.ListOrdersByWorkspace(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if orders == nil {
+		orders = []bot.Order{}
+	}
+	writeJSON(w, http.StatusOK, orders)
+}
+
+func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	order, err := os.GetOrderInWorkspace(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, order)
+}
+
+type updateOrderStatusReq struct {
+	Status string `json:"status"`
+}
+
+// updateOrderStatus advances fulfilment and pushes a WhatsApp update to the
+// customer.
+func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
+	os, ok := s.orderStore()
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	var body updateOrderStatusReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if !bot.ValidOrderStatus(body.Status) {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid status"))
+		return
+	}
+	order, err := os.UpdateOrderStatus(wsID, chi.URLParam(r, "id"), body.Status)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderStatusMessage(order))
+	writeJSON(w, http.StatusOK, order)
+}
+
+// ── WhatsApp customer notification ───────────────────────────────────────────
+
+// notifyCustomer sends a free-form WhatsApp message to the customer using the
+// workspace's connected bot. Best-effort: it logs and returns on any problem
+// (no connected bot, send failure, 24h-window rejection — OQ-9). Never blocks the
+// order flow.
+func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
+	phone = strings.TrimSpace(phone)
+	if phone == "" || text == "" {
+		return
+	}
+	bots, err := s.store.ListByWorkspace(wsID)
+	if err != nil {
+		return
+	}
+	var b *bot.BotConfig
+	for i := range bots {
+		if bots[i].PhoneNumberID != "" {
+			b = &bots[i]
+			break
+		}
+	}
+	if b == nil {
+		s.log.Info("order notify skipped: no connected WhatsApp bot", "workspace", wsID)
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := s.processor.ManualReply(ctx, b.ID, b.PhoneNumberID, phone, text); err != nil {
+		s.log.Warn("order WhatsApp notify failed (24h window?)", "workspace", wsID, "error", err)
+	}
+}
+
+func orderPaidMessage(o bot.Order) string {
+	noun := "order"
+	if o.Kind == "booking" {
+		noun = "booking"
+	}
+	return fmt.Sprintf("✅ Hi %s, we've received your %s and payment of %s. Thank you! We'll keep you posted here on WhatsApp.",
+		firstName(o.CustomerName), noun, formatINR(o.Amount))
+}
+
+func orderStatusMessage(o bot.Order) string {
+	label := map[string]string{
+		"confirmed": "is confirmed ✅",
+		"packed":    "is packed 📦",
+		"shipped":   "is on its way 🚚",
+		"delivered": "has been delivered 🎉",
+		"cancelled": "has been cancelled",
+	}[o.Status]
+	if label == "" {
+		label = "has been updated to: " + o.Status
+	}
+	noun := "order"
+	if o.Kind == "booking" {
+		noun = "booking"
+	}
+	return fmt.Sprintf("Hi %s, your %s %s", firstName(o.CustomerName), noun, label)
+}
+
+func firstName(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.IndexByte(name, ' '); i > 0 {
+		return name[:i]
+	}
+	if name == "" {
+		return "there"
+	}
+	return name
+}
+
+// formatINR renders paise as a ₹ string (e.g. 179900 → "₹1,799").
+func formatINR(paise int64) string {
+	rupees := paise / 100
+	// Indian digit grouping.
+	s := fmt.Sprintf("%d", rupees)
+	n := len(s)
+	if n <= 3 {
+		return "₹" + s
+	}
+	head := s[:n-3]
+	tail := s[n-3:]
+	var groups []string
+	for len(head) > 2 {
+		groups = append([]string{head[len(head)-2:]}, groups...)
+		head = head[:len(head)-2]
+	}
+	groups = append([]string{head}, groups...)
+	return "₹" + strings.Join(groups, ",") + "," + tail
+}

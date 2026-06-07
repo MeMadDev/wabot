@@ -345,7 +345,7 @@ func (s *Server) workspaceProductRefs(wsID string) []website.ProductRef {
 			continue
 		}
 		refs = append(refs, website.ProductRef{
-			ID: p.ID, Name: p.Name, Category: p.Category, Price: p.Price, Description: p.Description,
+			ID: p.ID, Name: p.Name, Category: p.Category, Price: p.Price, Description: p.Description, Kind: p.Kind,
 		})
 	}
 	return refs

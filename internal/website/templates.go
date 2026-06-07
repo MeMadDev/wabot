@@ -18,37 +18,35 @@ type Template struct {
 	Sections     []string `json:"sections"`      // default section order for generation
 }
 
-// Templates is the v1 set. Each covers a business archetype; "generic" is the
-// catch-all. The section lists are the generator's starting layout (the owner
-// can reorder/add/remove later — all 0-token edits).
+// Templates is the v1 set — presented as VISUAL STYLES (not business types), so
+// the builder never feels locked to "salon/boutique". Every style is a full
+// e-commerce storefront (header nav, product grid, quick-view modal, cart,
+// checkout) and works for any business. The section lists are the generator's
+// starting layout (the owner can reorder/add/remove later — all 0-token edits).
 var Templates = []Template{
 	{
-		ID:           "salon-elegant",
-		Name:         "Salon Elegant",
-		BusinessType: "salon",
-		Description:  "Warm, refined layout for salons, spas, barbers and clinics — services with prices and an easy way to book on WhatsApp.",
-		Sections:     []string{"hero", "services", "about", "testimonials", "contact"},
+		ID:          "classic-store",
+		Name:        "Classic Store",
+		Description: "A clean, classic storefront — bold hero, product grid, story and contact. A safe, professional look for any business.",
+		Sections:    []string{"hero", "services", "about", "testimonials", "contact"},
 	},
 	{
-		ID:           "boutique-grid",
-		Name:         "Boutique Grid",
-		BusinessType: "boutique",
-		Description:  "Product-forward grid for boutiques, brands and retail — a clean catalogue with photos and prices.",
-		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+		ID:          "modern-grid",
+		Name:        "Modern Grid",
+		Description: "Image-forward and modern — puts your products front and centre in a tidy grid, with a gallery.",
+		Sections:    []string{"hero", "services", "gallery", "about", "contact"},
 	},
 	{
-		ID:           "food-menu",
-		Name:         "Food Menu",
-		BusinessType: "food",
-		Description:  "Appetising layout for restaurants, cafés, cloud kitchens and home chefs — a menu with prices and quick ordering.",
-		Sections:     []string{"hero", "services", "gallery", "testimonials", "contact"},
+		ID:          "elegant",
+		Name:        "Elegant",
+		Description: "Refined and editorial, with generous spacing — great for premium brands and services.",
+		Sections:    []string{"hero", "about", "services", "testimonials", "contact"},
 	},
 	{
-		ID:           "simple-one-page",
-		Name:         "Simple One-Page",
-		BusinessType: "generic",
-		Description:  "A flexible single-page site for any business — tell your story, show what you offer, and let customers reach you.",
-		Sections:     []string{"hero", "about", "services", "contact"},
+		ID:          "minimal",
+		Name:        "Minimal",
+		Description: "A simple, fast one-page site — your story, what you offer, and how to reach you.",
+		Sections:    []string{"hero", "services", "about", "contact"},
 	},
 }
 

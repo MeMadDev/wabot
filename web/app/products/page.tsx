@@ -11,7 +11,7 @@ const inputStyle = {
 };
 
 function blank(): Product {
-  return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true };
+  return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true, kind: "product", images: [] };
 }
 
 export default function Products() {
@@ -29,13 +29,22 @@ export default function Products() {
 
   const save = async () => {
     if (!editing || !editing.name.trim()) return;
+    // The first gallery image is the primary thumbnail (used by WhatsApp cards).
+    const images = (editing.images ?? []).map((u) => u.trim()).filter(Boolean);
+    const payload: Product = { ...editing, images, image_url: images[0] ?? editing.image_url ?? "" };
     try {
-      await api.saveCatalogueProduct(editing);
+      await api.saveCatalogueProduct(payload);
       setEditing(null);
       load();
     } catch (e) {
       alert((e as Error).message);
     }
+  };
+
+  // Seed the gallery from the legacy single image_url when opening an older item.
+  const openEdit = (p: Product) => {
+    const images = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
+    setEditing({ ...p, kind: p.kind ?? "product", images });
   };
 
   const remove = async (pid?: number) => {
@@ -124,15 +133,24 @@ export default function Products() {
                 <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
                 <span className="text-sm font-medium shrink-0" style={{ color: "var(--emerald)" }}>{p.price}</span>
               </div>
-              {p.category && (
-                <div className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{p.category}</div>
-              )}
+              <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                <span
+                  className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                  style={{
+                    backgroundColor: p.kind === "service" ? "rgba(139,92,246,0.15)" : "var(--bg-hover)",
+                    color: p.kind === "service" ? "#a78bfa" : "var(--text-muted)",
+                  }}
+                >
+                  {p.kind === "service" ? "Service" : "Product"}
+                </span>
+                {p.category && <span>{p.category}</span>}
+              </div>
               {p.description && (
                 <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
               )}
               <div className="mt-2 flex gap-3 text-xs">
                 <button
-                  onClick={() => setEditing(p)}
+                  onClick={() => openEdit(p)}
                   className="font-medium transition-colors hover:underline"
                   style={{ color: "var(--brand)" }}
                 >
@@ -163,14 +181,32 @@ export default function Products() {
             onClick={(e) => e.stopPropagation()}
           >
             <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-              {editing.id ? "Edit product" : "Add product"}
+              {editing.id ? "Edit item" : "Add item"}
             </h2>
+
+            {/* Type toggle — product (buy) vs service (book) */}
+            <div className="flex gap-2">
+              {(["product", "service"] as const).map((k) => (
+                <button
+                  key={k}
+                  onClick={() => setEditing({ ...editing, kind: k })}
+                  className="flex-1 rounded-xl px-3 py-2 text-sm font-medium capitalize transition-all"
+                  style={
+                    (editing.kind ?? "product") === k
+                      ? { backgroundColor: "var(--brand)", color: "#fff" }
+                      : { backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+                  }
+                >
+                  {k === "product" ? "🛍️ Product (buy)" : "📅 Service (book)"}
+                </button>
+              ))}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <input className={inputCls} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Price (e.g. ₹1,799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
-              <input className={inputCls} style={inputStyle} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
-              <input className={inputCls} style={inputStyle} placeholder="Image URL (https)" value={editing.image_url ?? ""} onChange={(e) => setEditing({ ...editing, image_url: e.target.value })} />
-              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Buy / product URL" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
+              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
               <textarea
                 className={`${inputCls} col-span-2`}
                 style={inputStyle}
@@ -179,6 +215,55 @@ export default function Products() {
                 value={editing.description ?? ""}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
               />
+            </div>
+
+            {/* Photos — multiple URLs (the storefront shows them as a gallery). */}
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Photos</label>
+                <button
+                  type="button"
+                  disabled
+                  title="Photo upload is coming soon — paste image URLs for now"
+                  className="cursor-not-allowed rounded-lg px-2.5 py-1 text-xs font-medium opacity-50"
+                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }}
+                >
+                  ⬆ Upload (soon)
+                </button>
+              </div>
+              <div className="space-y-2">
+                {(editing.images ?? []).map((url, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <input
+                      className={inputCls}
+                      style={inputStyle}
+                      placeholder="https://… image URL"
+                      value={url}
+                      onChange={(e) => {
+                        const images = [...(editing.images ?? [])];
+                        images[i] = e.target.value;
+                        setEditing({ ...editing, images });
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setEditing({ ...editing, images: (editing.images ?? []).filter((_, idx) => idx !== i) })}
+                      className="shrink-0 text-sm text-red-400"
+                    >
+                      ✕
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  onClick={() => setEditing({ ...editing, images: [...(editing.images ?? []), ""] })}
+                  className="text-xs font-medium"
+                  style={{ color: "var(--brand)" }}
+                >
+                  + Add photo URL
+                </button>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>The first photo is the main thumbnail.</p>
+              </div>
             </div>
             <div className="flex justify-end gap-3">
               <button

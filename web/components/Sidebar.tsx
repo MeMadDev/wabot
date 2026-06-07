@@ -21,6 +21,13 @@ function IconProducts() {
     </svg>
   );
 }
+function IconOrders() {
+  return (
+    <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+    </svg>
+  );
+}
 function IconWebsite() {
   return (
     <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -321,6 +328,9 @@ export default function Sidebar() {
 
         {/* Products — the shared catalogue, powers every channel (Phase F.5) */}
         <NavItem href="/products" icon={<IconProducts />} label="Products" exact />
+
+        {/* Orders — website orders & bookings (Phase G1.5) */}
+        <NavItem href="/orders" icon={<IconOrders />} label="Orders" exact />
 
         {/* Website (Phase G1) */}
         <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website">

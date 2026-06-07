@@ -138,6 +138,17 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
 
+- ✅ **Phase G1.5 — Orders & Payments + e-commerce storefront** (built 2026-06-07, migrations
+  `0009`/`0010`/`0011` applied): the storefront takes real orders/bookings, not just WhatsApp clicks.
+  Pluggable `payment.Provider` + sandbox `DummyProvider` (`PAYMENT_PROVIDER` env; Razorpay later).
+  `orders` table (paise, server-computed amount, server-confirmed, idempotent); `products.kind`
+  (product|service) + `products.images` (gallery). Public commerce APIs (`/public/site/{slug}/order|
+  pay|confirm`) + admin `/api/orders` + status→WhatsApp (`ManualReply`). Storefront: header nav,
+  product quick-view modal (gallery, qty, Add to cart/Order now, services→Book now), cart, checkout,
+  sandbox pay, confirmation; `SiteRenderer` e-commerce layout shared with the editor preview;
+  `StorefrontApp` owns cart state. CRM `/orders` inbox + status stepper. Templates reframed as visual
+  styles. VoiceInput continuous (60s, manual stop); description capped 1000; full-tab `/website/preview`.
+  Next: G2 (real Razorpay + HSM, photo upload, rewrite-copy, subdomain).
 - ✅ **Phase G1 — Website Builder MVP** (built 2026-06-07, migration `0008` applied, deploying):
   AI-assisted, template-based, Shopify-style. `internal/website` (config+Validate, 4 templates, 6
   theme presets, content-only Generator→Validator, `website.Store`). **Token rule honoured — the LLM

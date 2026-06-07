@@ -175,7 +175,31 @@ voice**) → pick theme → **ONE** AI generation → section editor → publish
 - **Deferred to G2:** Vercel wildcard subdomain (DNS — preview via `/storefront/<slug>` now), Domain/
   SEO/Analytics/Settings sidebar tabs, per-section "rewrite copy", more templates/sections.
 
-**Phase G1.5 — Orders & Payments (D8).** Website checkout → payment screen → order in the CRM →
+**Phase G1.5 — Orders & Payments — ✅ BUILT 2026-06-07 (sandbox; migrations 0009/0010/0011 applied).**
+The storefront is now a real e-commerce store, not a WhatsApp funnel:
+- **internal/payment** — pluggable `payment.Provider` + `DummyProvider` (sandbox pay screen with
+  success/fail; server-confirms via `Verify`). `PAYMENT_PROVIDER` env (default dummy); Razorpay later
+  (OQ-10 locked) = config + one adapter. Wired into `httpapi.NewServer`.
+- **Data** — migration `0010` (`orders`: items jsonb, amount in **paise**, status, payment_status,
+  payment_ref unique-per-provider), `0009` (`products.kind` product|service), `0011`
+  (`products.images` gallery). All mirrored in `schemaSQL`, applied to Supabase.
+- **Public commerce APIs** (rate-limited, own router): `POST /public/site/{slug}/order` (amount
+  computed **server-side** from the catalogue), `/pay/{ref}`, `/pay/{ref}/confirm` (server-verified,
+  idempotent), `GET /order/{ref}`. **Admin**: `GET /api/orders`, `/api/orders/{id}`,
+  `PUT /api/orders/{id}/status` → WhatsApp update via `ManualReply` (24h-window caveat, OQ-9).
+- **Storefront** — header nav (Shop/About/Contact + cart), product **quick-view modal** (image
+  gallery, qty, Add to cart / Order now; services → **Book now**), cart drawer, checkout form,
+  sandbox **pay screen**, confirmation. `SiteRenderer` is now an e-commerce layout (shared by the
+  editor preview + public store); `StorefrontApp` (client) owns cart/checkout/pay state.
+- **CRM** — `/orders` inbox (web+whatsapp source-tagged, status stepper → WhatsApp) + sidebar
+  **Orders** item. Products editor: **product/service** toggle + **multiple photo URLs** + disabled
+  **Upload** (storage later). Templates reframed as **visual styles** (no business-type lock).
+  VoiceInput is **continuous** (60s cap, manual stop); description capped **1000 chars**; **full-tab
+  Preview** at `/website/preview`.
+- **Remaining (G2):** real Razorpay adapter + Meta HSM templates for out-of-window updates; photo
+  upload/storage; per-section "rewrite copy"; wildcard subdomain.
+
+**(Original plan) Phase G1.5 — Orders & Payments (D8).** Website checkout → payment screen → order in the CRM →
 fulfilment status updates pushed to the customer on **WhatsApp**. (The user's "orders vendor, track
 from there, update on WhatsApp" system.)
 - **Pluggable `payment.Provider`** (mirrors swappable `llm.Provider`): **DummyProvider / sandbox

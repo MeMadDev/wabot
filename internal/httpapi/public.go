@@ -41,6 +41,11 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Post("/chat/{id}", s.publicChat)
 	// Published storefront for the public SSR renderer (read-only, rate-limited).
 	r.Get("/site/{slug}", s.publicSite)
+	// Storefront commerce (Phase G1.5): order → pay → confirm → status.
+	r.Post("/site/{slug}/order", s.publicCreateOrder)
+	r.Post("/site/{slug}/pay/{ref}", s.publicStartPayment)
+	r.Post("/site/{slug}/pay/{ref}/confirm", s.publicConfirmPayment)
+	r.Get("/site/{slug}/order/{ref}", s.publicOrderStatus)
 }
 
 // publicCORS allows any origin (so the widget works on customer sites) but never

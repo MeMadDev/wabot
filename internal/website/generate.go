@@ -18,6 +18,7 @@ type ProductRef struct {
 	Category    string
 	Price       string
 	Description string
+	Kind        string // "product" | "service"
 }
 
 // GenerateInput is everything the one generation call needs. No image URLs are

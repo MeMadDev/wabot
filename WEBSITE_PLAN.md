@@ -638,11 +638,16 @@ Phase G1 — Website MVP (Part 2 core)   ✅ BUILT 2026-06-07 (migration 0008 ap
   10. Website sidebar dropdown (Overview / Design-Editor)  ✅ (Domain/SEO/Analytics tabs = G2)
   11. Senior review + QA gates + deploy + docs  ⏳ deploying
 
-Phase G1.5 — Orders & Payments (Part 2B)   [dummy provider; the full loop, testable]
-  12. Migration 0009 (orders) + schemaSQL; internal/payment (Provider iface + DummyProvider)
-  13. Storefront cart → checkout → dummy pay screen → order create (server-computed amount, idempotent)
-  14. CRM Orders inbox (web + whatsapp, source-tagged) + status stepper
-  15. WhatsApp status-update send on status change (SendAs; 24h-window note); senior + security review
+Phase G1.5 — Orders & Payments (Part 2B)   ✅ BUILT 2026-06-07 (sandbox provider; migrations applied)
+  12. internal/payment (Provider iface + DummyProvider sandbox); migrations 0010 (orders) + 0009
+      (products.kind product|service) + 0011 (products.images gallery) + schemaSQL mirror  ✅
+  13. Storefront e-commerce: header nav (Shop/About/Contact), product quick-view modal (gallery, qty,
+      Add to cart / Order now; services → Book now), cart drawer, checkout, sandbox pay screen
+      (success + fail), order create (server-computed amount, idempotent, server-confirmed)  ✅
+  14. CRM Orders inbox (/orders, web+whatsapp source-tagged) + status stepper + sidebar item  ✅
+  15. WhatsApp status-update send on paid + status change (ManualReply; 24h-window note)  ✅
+  + Templates reframed as VISUAL STYLES (no business-type lock); VoiceInput continuous (60s cap,
+    manual stop); description capped 1000 chars; full-tab Preview (/website/preview).
 
 Phase G2 — Website depth + real payments (fast-follow)
   16. More templates (cover all business types) + more sections

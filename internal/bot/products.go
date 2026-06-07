@@ -24,6 +24,20 @@ type Product struct {
 	Category    string `json:"category,omitempty"`
 	Position    int    `json:"position"`
 	Active      bool   `json:"active"`
+	// Kind is "product" (buyable: cart/checkout/pay) or "service" (bookable:
+	// book now). Defaults to "product". Drives the storefront call-to-action.
+	Kind string `json:"kind,omitempty"`
+	// Images is the photo gallery (URLs) shown in the storefront product modal.
+	// ImageURL stays the primary thumbnail (used by WhatsApp catalogue cards).
+	Images []string `json:"images,omitempty"`
+}
+
+// NormalizeKind returns a valid product kind, defaulting to "product".
+func NormalizeKind(k string) string {
+	if k == "service" {
+		return "service"
+	}
+	return "product"
 }
 
 // ProductLister loads a bot's products at runtime (Postgres only).

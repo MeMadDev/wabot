@@ -119,6 +119,13 @@ export default function WebsiteEditor() {
           {dirty && <span className="text-xs" style={{ color: "var(--brand)" }}>● Unsaved</span>}
         </div>
         <div className="flex items-center gap-2">
+          <button
+            onClick={async () => { if (dirty) await save(); window.open("/website/preview", "_blank"); }}
+            className="rounded-lg px-3 py-2 text-sm font-medium"
+            style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+          >
+            Preview ↗
+          </button>
           {site?.published && site.slug && (
             <a
               href={`/storefront/${site.slug}`}

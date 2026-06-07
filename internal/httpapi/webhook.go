@@ -15,6 +15,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
@@ -25,9 +26,10 @@ type Server struct {
 	processor   *bot.Processor
 	store       bot.Store
 	registry    *bot.Registry
-	provider    llm.Provider // for one-shot generations (website builder); nil-safe handlers guard
-	allowOrigin string       // CORS origin for the management UI ("" => "*")
-	keyFunc     jwt.Keyfunc  // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	provider    llm.Provider     // for one-shot generations (website builder); nil-safe handlers guard
+	payments    payment.Provider // storefront payments (dummy now, Razorpay later)
+	allowOrigin string           // CORS origin for the management UI ("" => "*")
+	keyFunc     jwt.Keyfunc      // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
 }
 
@@ -39,6 +41,7 @@ func NewServer(
 	store bot.Store,
 	registry *bot.Registry,
 	provider llm.Provider,
+	payments payment.Provider,
 	allowOrigin string,
 	keyFunc jwt.Keyfunc,
 	log *slog.Logger,
@@ -50,6 +53,7 @@ func NewServer(
 		store:       store,
 		registry:    registry,
 		provider:    provider,
+		payments:    payments,
 		allowOrigin: allowOrigin,
 		keyFunc:     keyFunc,
 		log:         log,

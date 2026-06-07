@@ -12,19 +12,14 @@ import VoiceInput from "@/components/website/VoiceInput";
 
 type Step = 1 | 2 | 3 | 4;
 
-const businessChips = [
-  { key: "salon", label: "Salon / Spa" },
-  { key: "boutique", label: "Boutique / Retail" },
-  { key: "food", label: "Food / Café" },
-  { key: "generic", label: "Other" },
-];
+// Cap the description so it stays cheap for the AI (it's the one generation input).
+const MAX_DESC = 1000;
 
 export default function NewWebsite() {
   const router = useRouter();
   const [step, setStep] = useState<Step>(1);
   const [templates, setTemplates] = useState<WebsiteTemplate[]>([]);
   const [themes, setThemes] = useState<ThemePreset[]>([]);
-  const [filter, setFilter] = useState<string>("all");
 
   const [template, setTemplate] = useState<string>("");
   const [theme, setTheme] = useState<ThemePreset | null>(null);
@@ -49,9 +44,6 @@ export default function NewWebsite() {
       if (b?.name) setBusinessName((n) => n || b.name);
     }).catch(() => {});
   }, []);
-
-  const shownTemplates =
-    filter === "all" ? templates : templates.filter((t) => t.business_type === filter);
 
   const generate = async () => {
     if (!template || !theme) return;
@@ -122,26 +114,10 @@ export default function NewWebsite() {
           <div>
             <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Choose a style</h1>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              Pick a template — you can change everything later.
+              Every style is a full online store — pick the look you like, you can change everything later.
             </p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              {[{ key: "all", label: "All" }, ...businessChips].map((c) => (
-                <button
-                  key={c.key}
-                  onClick={() => setFilter(c.key)}
-                  className="rounded-full px-3.5 py-1.5 text-sm font-medium transition-all"
-                  style={
-                    filter === c.key
-                      ? { backgroundColor: "var(--brand)", color: "#fff" }
-                      : { backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
-                  }
-                >
-                  {c.label}
-                </button>
-              ))}
-            </div>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              {shownTemplates.map((t) => (
+              {templates.map((t) => (
                 <button
                   key={t.id}
                   onClick={() => setTemplate(t.id)}
@@ -187,19 +163,25 @@ export default function NewWebsite() {
               />
             </div>
 
-            <label className="mt-4 block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-              Describe your business
-            </label>
+            <div className="mt-4 flex items-center justify-between">
+              <label className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                Describe your business
+              </label>
+              <span className="text-xs tabular-nums" style={{ color: description.length > 900 ? "var(--brand)" : "var(--text-muted)" }}>
+                {description.length}/{MAX_DESC}
+              </span>
+            </div>
             <div className="mt-2 flex items-start gap-3">
               <textarea
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                onChange={(e) => setDescription(e.target.value.slice(0, MAX_DESC))}
                 rows={5}
+                maxLength={MAX_DESC}
                 placeholder="e.g. We're a family salon in Jaipur, 12 years of bridal makeup and hair styling, warm and friendly."
                 className="flex-1 rounded-xl px-4 py-3 text-sm focus:outline-none"
                 style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
               />
-              <VoiceInput onResult={(t) => setDescription((d) => (d ? d.trim() + " " + t : t))} />
+              <VoiceInput onResult={(t) => setDescription((d) => (d ? d.trim() + " " + t : t).slice(0, MAX_DESC))} />
             </div>
             <div className="mt-4">
               <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
@@ -297,10 +279,10 @@ function StepNav({
 // shipping screenshots. Each template id gets a distinct mini-layout.
 function TemplateThumb({ id }: { id: string }) {
   const palettes: Record<string, [string, string]> = {
-    "salon-elegant": ["#b45309", "#f59e0b"],
-    "boutique-grid": ["#e11d48", "#fb7185"],
-    "food-menu": ["#047857", "#10b981"],
-    "simple-one-page": ["#4338ca", "#818cf8"],
+    "classic-store": ["#b45309", "#f59e0b"],
+    "modern-grid": ["#e11d48", "#fb7185"],
+    "elegant": ["#1e293b", "#eab308"],
+    "minimal": ["#4338ca", "#818cf8"],
   };
   const [p, a] = palettes[id] || ["#64748b", "#94a3b8"];
   return (

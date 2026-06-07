@@ -18,6 +18,7 @@ import (
 	"github.com/memaddev/wabot/internal/config"
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/store"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -104,7 +105,12 @@ func main() {
 		keyFunc = kf.Keyfunc
 		log.Info("management API authenticated via supabase jwks", "url", jwksURL)
 	}
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, provider, cfg.AdminOrigin, keyFunc, log)
+	// Storefront payments: pluggable provider (dummy sandbox now; Razorpay later
+	// via PAYMENT_PROVIDER). Unknown values fall back to the sandbox.
+	payProvider := payment.New(os.Getenv("PAYMENT_PROVIDER"))
+	log.Info("payment provider", "provider", payProvider.Name())
+
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, provider, payProvider, cfg.AdminOrigin, keyFunc, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

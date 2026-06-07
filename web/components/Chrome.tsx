@@ -19,7 +19,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   }
 
   // Website builder — full-screen immersive flow (auth-guarded, no sidebar)
-  if (pathname === "/website/new" || pathname === "/website/editor") {
+  if (pathname === "/website/new" || pathname === "/website/editor" || pathname === "/website/preview") {
     return <AuthGuard>{children}</AuthGuard>;
   }
 

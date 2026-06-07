@@ -51,6 +51,8 @@ export interface Product {
   category?: string;
   position?: number;
   active?: boolean;
+  kind?: "product" | "service";
+  images?: string[];
 }
 
 export interface BotConfig {
@@ -240,6 +242,50 @@ export interface PublicSite {
   products: Product[];
 }
 
+// ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
+export interface OrderItem {
+  product_id: number;
+  name: string;
+  price: string;
+  amount_each: number; // paise
+  qty: number;
+  kind: "product" | "service";
+}
+export type OrderStatus = "pending" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+export interface Order {
+  id: string;
+  workspace_id: string;
+  source: "web" | "whatsapp";
+  kind: "order" | "booking";
+  customer_name: string;
+  customer_phone: string;
+  customer_addr: string;
+  note?: string;
+  items: OrderItem[];
+  amount: number; // paise
+  currency: string;
+  status: OrderStatus;
+  payment_status: "unpaid" | "paid" | "failed" | "refunded";
+  payment_provider: string;
+  payment_ref: string;
+  created_at: string;
+  updated_at: string;
+}
+// PayIntent is what the storefront pay screen renders.
+export interface PayIntent {
+  provider: string;
+  ref: string;
+  amount: number;
+  currency: string;
+  params?: Record<string, unknown>;
+}
+
+// formatINR renders paise as ₹ with Indian digit grouping.
+export function formatINR(paise: number): string {
+  const rupees = Math.round(paise / 100);
+  return "₹" + rupees.toLocaleString("en-IN");
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -364,6 +410,44 @@ export const api = {
     fetch(`${API_BASE}/public/site/${slug}`).then((r) =>
       r.ok ? (r.json() as Promise<PublicSite>) : null,
     ),
+
+  // ── Orders inbox (authed, workspace-scoped) ─────────────────────────────────
+  listOrders: () => req<Order[]>("/api/orders"),
+  getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
+  updateOrderStatus: (id: string, status: OrderStatus) =>
+    req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
+
+  // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
+  createOrder: (
+    slug: string,
+    body: {
+      items: { product_id: number; qty: number }[];
+      customer: { name: string; phone: string; address: string };
+      note?: string;
+    },
+  ) =>
+    fetch(`${API_BASE}/public/site/${slug}/order`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<{ ref: string; amount: number; currency: string }>;
+    }),
+  startPayment: (slug: string, ref: string) =>
+    fetch(`${API_BASE}/public/site/${slug}/pay/${ref}`, { method: "POST" }).then(async (r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json() as Promise<PayIntent>;
+    }),
+  confirmPayment: (slug: string, ref: string, outcome: "success" | "fail") =>
+    fetch(`${API_BASE}/public/site/${slug}/pay/${ref}/confirm`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ outcome }),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return r.json() as Promise<{ paid: boolean; ref?: string; message?: string }>;
+    }),
 };
 
 // ── Workspace ────────────────────────────────────────────────────────────────

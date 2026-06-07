@@ -7,7 +7,7 @@ import (
 
 func TestValidate_DropsUnknownSectionsAndBadProductIDs(t *testing.T) {
 	cfg := Config{
-		Template: "salon-elegant",
+		Template: "classic-store",
 		Business: Business{Name: "Glow Salon"},
 		Sections: []Section{
 			{Type: "hero", Heading: "Welcome"},
@@ -40,14 +40,14 @@ func TestValidate_RejectsUnknownTemplateAndEmptyName(t *testing.T) {
 	if err := cfg.Validate(TemplateExists, nil); err == nil {
 		t.Error("expected error for unknown template")
 	}
-	cfg2 := Config{Template: "salon-elegant", Sections: []Section{{Type: "hero"}}}
+	cfg2 := Config{Template: "classic-store", Sections: []Section{{Type: "hero"}}}
 	if err := cfg2.Validate(TemplateExists, nil); err == nil {
 		t.Error("expected error for empty business name")
 	}
 }
 
 func TestValidate_RejectsNoRenderableSections(t *testing.T) {
-	cfg := Config{Template: "salon-elegant", Business: Business{Name: "X"},
+	cfg := Config{Template: "classic-store", Business: Business{Name: "X"},
 		Sections: []Section{{Type: "unknown"}}}
 	if err := cfg.Validate(TemplateExists, nil); err == nil {
 		t.Error("expected error when all sections are unknown")
@@ -56,7 +56,7 @@ func TestValidate_RejectsNoRenderableSections(t *testing.T) {
 
 func TestValidate_TrimsOverLengthCopy(t *testing.T) {
 	long := strings.Repeat("a", maxHeading+50)
-	cfg := Config{Template: "salon-elegant", Business: Business{Name: "X"},
+	cfg := Config{Template: "classic-store", Business: Business{Name: "X"},
 		Sections: []Section{{Type: "hero", Heading: long}}}
 	if err := cfg.Validate(TemplateExists, nil); err != nil {
 		t.Fatalf("validate: %v", err)
