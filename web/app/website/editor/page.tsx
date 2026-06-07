@@ -199,6 +199,19 @@ export default function WebsiteEditor() {
             <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
             <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Theme & colours</button>
           </div>
+
+          <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+            <button
+              onClick={async () => {
+                if (!confirm("Delete this website and start over with a new template? This can't be undone.")) return;
+                try { await api.deleteWebsite(); router.replace("/website/new"); }
+                catch (e) { alert((e as Error).message); }
+              }}
+              className="w-full rounded-lg px-2.5 py-2 text-left text-sm font-medium text-red-400 transition-all hover:bg-red-400/10"
+            >
+              Start over (delete &amp; pick a new template)
+            </button>
+          </div>
         </aside>
 
         {/* Center — live preview */}

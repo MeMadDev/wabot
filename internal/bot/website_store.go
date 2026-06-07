@@ -59,6 +59,13 @@ func (s *PostgresStore) Unpublish(workspaceID string) error {
 	return err
 }
 
+// DeleteSite removes the workspace's website entirely (used by "start over").
+func (s *PostgresStore) DeleteSite(workspaceID string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`delete from website_config where workspace_id=$1`, workspaceID)
+	return err
+}
+
 // SlugTaken reports whether another workspace already uses the slug.
 func (s *PostgresStore) SlugTaken(slug, exceptWorkspaceID string) (bool, error) {
 	var n int

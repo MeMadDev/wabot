@@ -405,6 +405,8 @@ export const api = {
   publishWebsite: (slug?: string) =>
     req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
   unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),
+  // Delete the whole website so the owner can start over with another template.
+  deleteWebsite: () => req<void>("/api/website", { method: "DELETE" }),
   // Public storefront (UNAUTHENTICATED) — used by the SSR route.
   publicSite: (slug: string) =>
     fetch(`${API_BASE}/public/site/${slug}`).then((r) =>

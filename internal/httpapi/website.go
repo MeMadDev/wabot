@@ -29,6 +29,7 @@ func (s *Server) websiteRoutes(r chi.Router) {
 	r.Put("/website", s.saveWebsite)
 	r.Post("/website/publish", s.publishWebsite)
 	r.Post("/website/unpublish", s.unpublishWebsite)
+	r.Delete("/website", s.deleteWebsite)
 }
 
 // websiteStore returns the website.Store if the backend supports it (Postgres).
@@ -233,6 +234,26 @@ func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	updated, _ := ws.GetByWorkspace(wsID)
 	writeJSON(w, http.StatusOK, updated)
+}
+
+// deleteWebsite removes the workspace's website entirely so the owner can start
+// over with a different template.
+func (s *Server) deleteWebsite(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	if err := ws.DeleteSite(wsID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // unpublishWebsite takes the site offline (config kept).

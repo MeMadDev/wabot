@@ -2,12 +2,27 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { api, type Site } from "@/lib/api";
 
 export default function WebsiteOverview() {
+  const router = useRouter();
   const [site, setSite] = useState<Site | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const startOver = async () => {
+    if (!confirm("Delete this website and start over with a new template? This can't be undone.")) return;
+    setDeleting(true);
+    try {
+      await api.deleteWebsite();
+      router.push("/website/new");
+    } catch (e) {
+      alert((e as Error).message);
+      setDeleting(false);
+    }
+  };
 
   useEffect(() => {
     api.getWebsite()
@@ -106,6 +121,22 @@ export default function WebsiteOverview() {
             <Stat label="Template" value={site.template.replace(/-/g, " ")} />
             <Stat label="Sections" value={String(site.config.sections.length)} />
             <Stat label="Status" value={site.published ? "Live" : "Draft"} />
+          </div>
+
+          {/* Start over — delete & try another template */}
+          <div className="flex items-center justify-between gap-4 rounded-2xl p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid rgba(248,113,113,0.25)" }}>
+            <div>
+              <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Want a different look?</p>
+              <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>Delete this website and start fresh with another template.</p>
+            </div>
+            <button
+              onClick={startOver}
+              disabled={deleting}
+              className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all disabled:opacity-40"
+              style={{ backgroundColor: "rgba(248,113,113,0.12)", color: "#f87171", border: "1px solid rgba(248,113,113,0.3)" }}
+            >
+              {deleting ? "Deleting…" : "Start over"}
+            </button>
           </div>
         </div>
       )}

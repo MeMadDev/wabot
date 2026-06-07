@@ -28,6 +28,8 @@ type Store interface {
 	Publish(workspaceID, slug string) error
 	// Unpublish takes the site offline (keeps the config + slug).
 	Unpublish(workspaceID string) error
+	// DeleteSite removes the workspace's website entirely (start over).
+	DeleteSite(workspaceID string) error
 	// SlugTaken reports whether a slug is already used by ANOTHER workspace.
 	SlugTaken(slug, exceptWorkspaceID string) (bool, error)
 	// GetPublishedBySlug returns a published site for the public SSR renderer.
