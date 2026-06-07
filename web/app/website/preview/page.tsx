@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api, type Product, type WebsiteConfig } from "@/lib/api";
-import SiteRenderer from "@/components/website/SiteRenderer";
+import StorefrontApp from "@/components/website/StorefrontApp";
 
 // Full-tab preview of the saved draft — the site as it will publish, rendered
 // with the same SiteRenderer, in a clean full-width tab. Read-only (inert cart).
@@ -39,12 +39,15 @@ export default function WebsitePreview() {
 
   return (
     <div className="min-h-screen bg-white">
-      {/* Floating preview bar */}
-      <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-full px-4 py-2 text-sm text-white shadow-lg" style={{ backgroundColor: "#111827" }}>
-        <span className="font-medium">👁 Preview</span>
-        <button onClick={() => window.close()} className="rounded-full bg-white/15 px-3 py-1 text-xs font-semibold hover:bg-white/25">Close</button>
-      </div>
-      <SiteRenderer config={config} products={products} />
+      {/* Floating close button */}
+      <button
+        onClick={() => window.close()}
+        className="fixed bottom-4 right-4 z-50 rounded-full px-4 py-2 text-xs font-semibold text-white shadow-lg hover:opacity-90"
+        style={{ backgroundColor: "#111827" }}
+      >
+        ✕ Close preview
+      </button>
+      <StorefrontApp slug="" config={config} products={products} preview />
     </div>
   );
 }

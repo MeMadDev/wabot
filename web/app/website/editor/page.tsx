@@ -99,6 +99,12 @@ export default function WebsiteEditor() {
     }
   };
 
+  // Save (if needed) then open the full interactive preview tab.
+  const openPreview = async () => {
+    if (dirty) await save();
+    window.open("/website/preview", "_blank");
+  };
+
   if (error && !config) {
     return <div className="p-8 text-sm text-red-400">{error}</div>;
   }
@@ -120,7 +126,7 @@ export default function WebsiteEditor() {
         </div>
         <div className="flex items-center gap-2">
           <button
-            onClick={async () => { if (dirty) await save(); window.open("/website/preview", "_blank"); }}
+            onClick={openPreview}
             className="rounded-lg px-3 py-2 text-sm font-medium"
             style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
@@ -214,10 +220,22 @@ export default function WebsiteEditor() {
           </div>
         </aside>
 
-        {/* Center — live preview */}
+        {/* Center — live preview. Cards/cart open the full interactive Preview tab. */}
         <main className="flex-1 overflow-y-auto" style={{ backgroundColor: "#e5e7eb" }}>
-          <div className="mx-auto my-6 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
-            <SiteRenderer config={config} products={products} />
+          <div className="mx-auto mt-4 max-w-3xl px-4 text-center">
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+              Visual preview — click a product or the cart to open the full interactive preview.
+            </span>
+          </div>
+          <div className="mx-auto my-4 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
+            <SiteRenderer
+              config={config}
+              products={products}
+              interactive
+              cartCount={0}
+              onCartClick={openPreview}
+              onProductClick={openPreview}
+            />
           </div>
         </main>
 

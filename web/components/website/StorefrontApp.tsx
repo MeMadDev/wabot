@@ -23,10 +23,16 @@ export default function StorefrontApp({
   slug,
   config,
   products,
+  preview = false,
 }: {
   slug: string;
   config: WebsiteConfig;
   products: Product[];
+  // preview = true on the in-app Preview tab: the full shopping experience works
+  // (modal, cart, checkout, pay) but is SIMULATED — no real order is placed (the
+  // site may be an unpublished draft with no slug). The published store uses the
+  // real APIs (preview = false).
+  preview?: boolean;
 }) {
   const primary = config.theme?.primary || "#b45309";
   const [cart, setCart] = useState<CartLine[]>([]);
@@ -42,7 +48,7 @@ export default function StorefrontApp({
   const [error, setError] = useState<string | null>(null);
   const [payFailed, setPayFailed] = useState(false);
 
-  const cartKey = `od-cart-${slug}`;
+  const cartKey = preview ? "od-cart-preview" : `od-cart-${slug}`;
   useEffect(() => {
     try {
       const raw = localStorage.getItem(cartKey);
@@ -76,6 +82,14 @@ export default function StorefrontApp({
     setBusy(true);
     setError(null);
     try {
+      if (preview) {
+        // Simulate — no published slug / no real order on the preview tab.
+        setOrderRef("preview");
+        setOrderAmount(subtotal);
+        setView("pay");
+        setPayFailed(false);
+        return;
+      }
       const res = await api.createOrder(slug, {
         items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
         customer: { name: form.name, phone: form.phone, address: form.address },
@@ -96,6 +110,12 @@ export default function StorefrontApp({
     setBusy(true);
     setError(null);
     try {
+      if (preview) {
+        if (outcome === "fail") { setPayFailed(true); return; }
+        setCart([]);
+        setView("done");
+        return;
+      }
       await api.startPayment(slug, orderRef); // create the intent (sandbox)
       const res = await api.confirmPayment(slug, orderRef, outcome);
       if (res.paid) {
@@ -113,6 +133,11 @@ export default function StorefrontApp({
 
   return (
     <div className="min-h-screen bg-white">
+      {preview && (
+        <div className="px-4 py-2 text-center text-xs font-medium text-white" style={{ backgroundColor: "#111827" }}>
+          👁 Preview — the full shopping flow works here, but orders are simulated. Publish to take real orders.
+        </div>
+      )}
       <SiteRenderer
         config={config}
         products={products}
