@@ -629,14 +629,14 @@ Phase F.5 — Shared Catalogue (Part 1)   ✅ BUILT 2026-06-07 (deploy pending m
   3. Top-level /api/products + /products page; sidebar lift; WhatsApp Products → pointer  ✅
   4. Regression: live bot still lists catalogue. Ship.                        ⏳ verify after migration
 
-Phase G1 — Website MVP (Part 2 core)
-  5. Migration 0008 (website_config) + schemaSQL; internal/website skeleton + templates (1–2 done)
-  6. Generation (content-only, Generator→Validator) + /api/website/generate; token budget verified
-  7. Creation wizard (template → describe+🎤 → theme → generate)
-  8. Section editor + live preview (direct-edit, 0 tokens) + theme bar
-  9. Public storefront SSR route + wildcard subdomain + publish/unpublish
-  10. Website sidebar dropdown (Overview/Editor/Domain/SEO/Settings)
-  11. Senior review + QA gates + deploy + docs
+Phase G1 — Website MVP (Part 2 core)   ✅ BUILT 2026-06-07 (migration 0008 applied; live gen verified)
+  5. Migration 0008 (website_config) + schemaSQL; internal/website + 4 templates + 6 theme presets  ✅
+  6. Generation (content-only, Generator→Validator) + /api/website/generate; ~1.9k tokens/site verified  ✅
+  7. Creation wizard (template → describe+🎤 → theme → generate)  ✅ /website/new
+  8. Section editor + live preview (direct-edit, 0 tokens) + theme bar  ✅ /website/editor
+  9. Public storefront SSR route + publish/unpublish  ✅ /storefront/[slug] (wildcard subdomain = DNS, deferred)
+  10. Website sidebar dropdown (Overview / Design-Editor)  ✅ (Domain/SEO/Analytics tabs = G2)
+  11. Senior review + QA gates + deploy + docs  ⏳ deploying
 
 Phase G1.5 — Orders & Payments (Part 2B)   [dummy provider; the full loop, testable]
   12. Migration 0009 (orders) + schemaSQL; internal/payment (Provider iface + DummyProvider)

@@ -61,6 +61,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/bots/{id}/products", s.saveProduct)
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
+
+		// Website builder (Phase G1) — workspace-scoped.
+		s.websiteRoutes(r)
 	})
 }
 

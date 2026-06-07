@@ -9,12 +9,18 @@ import Sidebar from "@/components/Sidebar";
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  // Public chat widget — no chrome, no auth
+  // Public chat widget + public storefront — no chrome, no auth
   if (pathname?.startsWith("/chat/")) return <>{children}</>;
+  if (pathname?.startsWith("/storefront/")) return <>{children}</>;
 
   // Login page — centered full-screen, no sidebar
   if (pathname === "/login") {
     return <>{children}</>;
+  }
+
+  // Website builder — full-screen immersive flow (auth-guarded, no sidebar)
+  if (pathname === "/website/new" || pathname === "/website/editor") {
+    return <AuthGuard>{children}</AuthGuard>;
   }
 
   // CRM shell — sidebar + content area

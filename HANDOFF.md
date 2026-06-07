@@ -155,18 +155,25 @@ WhatsApp + Website + Instagram ("add once, sell everywhere"). What shipped:
   `SELECT COUNT(*) FROM products WHERE workspace_id IS NULL` = 0, then `ALTER ... SET NOT NULL`.
   **Live-bot gate:** confirm `indian-blocks-print` still answers AND lists its catalogue.
 
-**Phase G1 — Website Builder MVP.** AI-assisted, template-based, Shopify-style. Flow: pick template
-→ describe business (type **or 🎤 voice = browser Web Speech API, 0 backend tokens**) → pick colour
-theme → **ONE** AI generation → structured section editor (D2) → publish to `<slug>.onlinedukan.in`.
-- **TOKEN RULE (non-negotiable — the user's #1 ask):** the LLM emits **content JSON only, never
-  HTML/CSS**. Templates are static React components; render = pure server-side substitution =
-  **0 tokens per page view**. One generation call per site (bot-gen sized). Reuses the existing
-  Generator→Validator loop + `internal/scrape`. Editing the site = direct JSON edits, 0 tokens.
-- Migration `0008_website.sql` (`website_config`, one per workspace, D6); new `internal/website`
-  package; 3–4 hand-built templates (salon/boutique/food/generic, D7); public SSR storefront route +
-  Vercel wildcard subdomain (D5, same bypass treatment as `/chat/*` in `Chrome.tsx`).
-- Website sidebar dropdown: Overview · Design/Editor · Pages · Products(→shared) · Domain · SEO ·
-  Analytics · Settings.
+**Phase G1 — Website Builder MVP — ✅ BUILT 2026-06-07 (migration 0008 applied; deploying).**
+AI-assisted, template-based, Shopify-style. Flow shipped: pick template → describe (type **or 🎤
+voice**) → pick theme → **ONE** AI generation → section editor → publish to `<slug>.onlinedukan.in`.
+- **TOKEN RULE honoured:** the LLM emits **content JSON only, never HTML/CSS** (`internal/website`
+  meta-prompt). Templates are static React (`SiteRenderer`); render = pure substitution =
+  **0 tokens/view**. **Live-verified: one site ≈ 1.9k tokens.** Editing = direct JSON edits, 0 tokens.
+  Reuses the Generator→Validator loop + `internal/scrape` (the "paste your site" option).
+- Backend: `internal/website` (config+Validate, 4 templates, 6 theme presets, generate, store iface);
+  `bot.PostgresStore` implements `website.Store`; APIs `GET /api/website`, `/api/website/templates`,
+  `POST /api/website/generate`, `PUT /api/website`, `POST /api/website/publish|unpublish`, public
+  `GET /public/site/{slug}` (rate-limited, cached, read-only, 0 LLM). Migration `0008_website.sql`
+  (`website_config`, one per workspace, D6) — applied to Supabase + mirrored in `schemaSQL`.
+- Frontend: `/website` overview (status + live URL + copy), `/website/new` 4-step wizard (full-screen,
+  VoiceInput), `/website/editor` (section list + reorder/visibility/add/delete + live preview +
+  per-section/business/theme panels + publish modal), public SSR `/storefront/[slug]` (SEO metadata,
+  Chrome-bypassed), `SiteRenderer` shared by preview + storefront, Website sidebar dropdown
+  (Overview · Design/Editor). `provider` passed into `httpapi.NewServer` for one-shot generation.
+- **Deferred to G2:** Vercel wildcard subdomain (DNS — preview via `/storefront/<slug>` now), Domain/
+  SEO/Analytics/Settings sidebar tabs, per-section "rewrite copy", more templates/sections.
 
 **Phase G1.5 — Orders & Payments (D8).** Website checkout → payment screen → order in the CRM →
 fulfilment status updates pushed to the customer on **WhatsApp**. (The user's "orders vendor, track

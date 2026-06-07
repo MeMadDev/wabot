@@ -14,7 +14,7 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 )
 
-// schemaSQL mirrors migrations/0001–0007. Kept here so the server can run it
+// schemaSQL mirrors migrations/0001–0008. Kept here so the server can run it
 // at startup (idempotent). The migrations/ files are the canonical copy for
 // manual/tooling runs.
 const schemaSQL = `
@@ -141,6 +141,24 @@ create table if not exists public_usage (
     tokens bigint      not null default 0,
     primary key (bot_id, day)
 );
+
+-- Phase G1: one website per workspace, stored as data (WebsiteConfig JSONB) so
+-- rendering is pure server-side substitution (0 tokens per view). Migration 0008.
+create table if not exists website_config (
+    id           uuid        primary key default gen_random_uuid(),
+    workspace_id uuid        not null unique references workspaces(id) on delete cascade,
+    slug         text        unique,                 -- <slug>.onlinedukan.in (null until first publish)
+    template     text        not null default '',
+    config       jsonb       not null default '{}',
+    published    boolean     not null default false,
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now()
+);
+create index if not exists website_workspace_idx on website_config (workspace_id);
+create index if not exists website_slug_idx       on website_config (slug) where slug is not null;
+drop trigger if exists website_set_updated_at on website_config;
+create trigger website_set_updated_at before update on website_config
+    for each row execute function set_updated_at();
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB

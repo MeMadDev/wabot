@@ -138,8 +138,17 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
 
-- ✅ **Phase F.5 — shared product catalogue** (code complete 2026-06-07; deploy gated on migration
-  `0007`): products re-parented from bot to **workspace** (migration `0007`, `schemaSQL` mirrored).
+- ✅ **Phase G1 — Website Builder MVP** (built 2026-06-07, migration `0008` applied, deploying):
+  AI-assisted, template-based, Shopify-style. `internal/website` (config+Validate, 4 templates, 6
+  theme presets, content-only Generator→Validator, `website.Store`). **Token rule honoured — the LLM
+  emits content JSON only, never HTML/CSS; render = pure substitution = 0 tokens/view; one site ≈
+  1.9k tokens (live-verified).** APIs `/api/website*` (authed) + public `/public/site/{slug}` (SSR,
+  rate-limited, 0 LLM). Frontend: `/website` overview, `/website/new` 4-step wizard (🎤 voice),
+  `/website/editor` (section editor + live preview + theme + publish), public `/storefront/[slug]`
+  (SSR + SEO), shared `SiteRenderer`. Wildcard subdomain + Domain/SEO/Analytics tabs = G2. Next:
+  Phase G1.5 (Orders & Payments, dummy provider) — see [WEBSITE_PLAN.md](WEBSITE_PLAN.md).
+- ✅ **Phase F.5 — shared product catalogue** (deployed 2026-06-07, commit `b85922a`; migration
+  `0007` applied, live bot verified): products re-parented from bot to **workspace** (`schemaSQL` mirrored).
   Workspace-scoped product CRUD + `ProductWorkspaceLister`; `Processor.loadCatalogue` reads by
   `workspace_id` (bot-scoped fallback in dev). Top-level `/api/products` + `/products` page +
   sidebar **Products** item; WhatsApp Products tab → pointer. Go + web builds green. **Before deploy:

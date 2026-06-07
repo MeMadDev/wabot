@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
@@ -24,10 +25,10 @@ type Server struct {
 	processor   *bot.Processor
 	store       bot.Store
 	registry    *bot.Registry
-	allowOrigin string      // CORS origin for the management UI ("" => "*")
-	keyFunc     jwt.Keyfunc // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	provider    llm.Provider // for one-shot generations (website builder); nil-safe handlers guard
+	allowOrigin string       // CORS origin for the management UI ("" => "*")
+	keyFunc     jwt.Keyfunc  // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	log         *slog.Logger
-
 }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
@@ -37,6 +38,7 @@ func NewServer(
 	processor *bot.Processor,
 	store bot.Store,
 	registry *bot.Registry,
+	provider llm.Provider,
 	allowOrigin string,
 	keyFunc jwt.Keyfunc,
 	log *slog.Logger,
@@ -47,6 +49,7 @@ func NewServer(
 		processor:   processor,
 		store:       store,
 		registry:    registry,
+		provider:    provider,
 		allowOrigin: allowOrigin,
 		keyFunc:     keyFunc,
 		log:         log,

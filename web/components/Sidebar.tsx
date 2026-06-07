@@ -322,8 +322,11 @@ export default function Sidebar() {
         {/* Products — the shared catalogue, powers every channel (Phase F.5) */}
         <NavItem href="/products" icon={<IconProducts />} label="Products" exact />
 
-        {/* Website — locked (coming soon) */}
-        <NavItem href="/website" icon={<IconWebsite />} label="Website" locked />
+        {/* Website (Phase G1) */}
+        <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website">
+          <SubNavItem href="/website" label="Overview" />
+          <SubNavItem href="/website/editor" label="Design / Editor" />
+        </NavSection>
 
         {/* WhatsApp */}
         <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen activePrefix="/bots">

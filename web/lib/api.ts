@@ -167,6 +167,79 @@ export interface BotEvent {
   created_at: string;
 }
 
+// ── Website builder (Phase G1) ────────────────────────────────────────────────
+
+export interface WebsiteTheme {
+  preset?: string;
+  primary?: string;
+  accent?: string;
+  font?: string;
+}
+export interface WebsiteBusiness {
+  name: string;
+  tagline?: string;
+  about?: string;
+  phone?: string;
+  whatsapp?: string;
+  email?: string;
+  address?: string;
+  hours?: string;
+}
+export type WebsiteSectionType =
+  | "hero" | "services" | "gallery" | "about" | "testimonials" | "contact" | "cta";
+export interface WebsiteSectionItem {
+  title?: string;
+  body?: string;
+  author?: string;
+}
+export interface WebsiteSection {
+  type: WebsiteSectionType;
+  heading?: string;
+  subheading?: string;
+  body?: string;
+  cta?: string;
+  product_ids?: number[];
+  items?: WebsiteSectionItem[];
+  visible?: boolean;
+}
+export interface WebsiteConfig {
+  template: string;
+  theme: WebsiteTheme;
+  business: WebsiteBusiness;
+  sections: WebsiteSection[];
+  seo: { title?: string; description?: string; keywords?: string[] };
+}
+export interface Site {
+  workspace_id: string;
+  slug: string;
+  template: string;
+  config: WebsiteConfig;
+  published: boolean;
+  updated_at: string;
+  exists: boolean;
+}
+export interface WebsiteTemplate {
+  id: string;
+  name: string;
+  business_type: string;
+  description: string;
+  sections: WebsiteSectionType[];
+}
+export interface ThemePreset {
+  id: string;
+  name: string;
+  primary: string;
+  accent: string;
+  font: string;
+}
+// PublicSite is what the storefront SSR route fetches (no auth).
+export interface PublicSite {
+  slug: string;
+  template: string;
+  config: WebsiteConfig;
+  products: Product[];
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -272,6 +345,25 @@ export const api = {
   // Lists all workspaces with owner + bots + channel statuses (platform admin only).
   adminListWorkspaces: () =>
     req<{ workspaces: AdminWorkspaceDetail[]; total: number }>("/api/admin/workspaces"),
+
+  // ── Website builder (Phase G1) ──────────────────────────────────────────────
+  getWebsite: () => req<Site>("/api/website"),
+  websiteTemplates: () =>
+    req<{ templates: WebsiteTemplate[]; themes: ThemePreset[] }>("/api/website/templates"),
+  // ONE content-only AI generation → a draft config (not saved). Long timeout.
+  generateWebsite: (body: { template: string; theme: WebsiteTheme; description: string; url?: string }) =>
+    req<WebsiteConfig>("/api/website/generate", { method: "POST", body: JSON.stringify(body) }),
+  // Save the (edited) config — a 0-token write.
+  saveWebsite: (template: string, config: WebsiteConfig) =>
+    req<Site>("/api/website", { method: "PUT", body: JSON.stringify({ template, config }) }),
+  publishWebsite: (slug?: string) =>
+    req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
+  unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),
+  // Public storefront (UNAUTHENTICATED) — used by the SSR route.
+  publicSite: (slug: string) =>
+    fetch(`${API_BASE}/public/site/${slug}`).then((r) =>
+      r.ok ? (r.json() as Promise<PublicSite>) : null,
+    ),
 };
 
 // ── Workspace ────────────────────────────────────────────────────────────────
