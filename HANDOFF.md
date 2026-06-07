@@ -73,51 +73,66 @@ done / what's next" so a new session needs no re-explanation.
   (3 stages × 3 steps: website → WhatsApp → Instagram), Pricing (₹999/₹2,499/₹4,999),
   CTA Banner ("every channel" messaging), Footer. Deploy: new Vercel project, root dir = `site/`.
 
+- **CRM dark sidebar shell** (done, 2026-06-06, commit `ef0038f`) — full visual overhaul of `web/`:
+  - **Color palette**: `#080E1C` sidebar + `#0D1526` content + `#f97316` orange accent — matches
+    the marketing site hero exactly so the CRM feels like the same product.
+  - **`web/components/Sidebar.tsx`** (new): left sidebar with logo, collapsible WhatsApp sub-nav
+    (6 items), locked Instagram/Marketing with lock icons, user avatar + email + sign-out.
+    Active nav item highlights in orange (`var(--brand-soft)` bg).
+  - **`web/components/Chrome.tsx`** rewritten: sidebar layout for authenticated routes; `/chat/*`
+    and `/login` bypass the sidebar.
+  - **`web/app/globals.css`**: CSS custom properties (`--bg-sidebar`, `--bg-card`, `--brand`,
+    `--border`, `--text-muted`, etc.) matching the site palette. Dark scrollbar. Fade-up animation.
+  - **Dashboard** (`web/app/page.tsx`): 3 stat cards (Conversations · Orders & Enquiries · Needs
+    Reply — cost card removed); bot chat link + copy button; 4 quick-action buttons; 4-pillar
+    channel status cards (WhatsApp active/disabled/not set, Website coming soon, Instagram locked,
+    Marketing premium); orange "WhatsApp not connected" callout.
+  - **Bot workspace** (`web/app/bots/[id]/layout.tsx`): simplified — tab bar removed, sidebar
+    handles navigation.
+  - **All sub-pages dark-themed**: chats and test-chat use WhatsApp dark colors (`#0B141A` chat bg,
+    `#005C4B` outbound, `#202C33` inbound — matching the site phone mockup). Orders, Products,
+    Settings, Overview all use dark cards with orange/emerald accents.
+  - **New pages**: `/website` (store URL + products tile + coming-soon tiles), `/instagram`
+    (locked teaser with feature list), `/marketing` (premium add-on CTA, mailto link).
+  - **Login page**: branded dark screen (navy bg, logo, orange button, gradient blobs).
+  - **`CRM_PLAN.md`**: full cross-functional team planning document (sidebar map, dashboard layout,
+    onboarding tour 5-step spec, build order, definition of done).
+  - Build: `npm run build` — zero errors, all 15 routes generated. Deployed Vercel auto-deploy.
+
 ## 🔜 REMAINING (do next, in order)
 
-### Phase F — Self-serve signup + full CRM panel (NEXT — highest priority)
+### Phase F — Remaining (CRM shell is done; auth + tour are next)
 
-This is the unlock that turns the platform into a real SaaS product. Must ship as one atomic
-release: signup + per-owner scoping + the CRM panel. Never ship signup without scoping.
+The CRM sidebar shell is **deployed** (commit `ef0038f`, 2026-06-06). See [CRM_PLAN.md](CRM_PLAN.md)
+for the full team design agreement. What remains of Phase F:
 
-**What gets built:**
-
-#### 1. Auth — self-serve signup
+#### 1. Auth — self-serve signup (NEXT — must ship with scoping, atomically)
 - Email + password signup via Supabase Auth (OTP email confirmation)
-- On signup: create a `tenant` row + scope all existing and future bot/message/product/event rows
-  to that `owner_id` (Supabase user UUID)
+- On signup: scope all bot/message/product/event/bot_usage/public_usage rows to `owner_id` (Supabase user UUID)
 - Backend enforces owner scoping on every `/api/*` route (JWT sub = owner_id)
-- "Start Free Trial" + "Login" on the marketing site (`site/`) link to this
+- Schema migration `0006`: add `owner_id UUID` (nullable) to all tables; index on `bots(owner_id)`
+- **Never ship signup without scoping** — see PRD §0.2
 
-#### 2. CRM Admin Panel — left sidebar layout (replaces current `web/` dashboard)
+#### 2. Onboarding tour (5 steps, `react-joyride`)
+- Fires on first login (`localStorage` flag `onboarding_complete`)
+- Steps: Dashboard → WhatsApp sidebar → Conversations tab → Test Chat tab → Celebration card
+- Re-launchable from Help page ("Take the tour again")
+- See [CRM_PLAN.md](CRM_PLAN.md) §3 for full step content
 
-New layout: persistent **left sidebar** + content area. The sidebar has these top-level sections:
+#### 3. Wire marketing site CTAs
+- "Start Free Trial" button on `site/` → `/signup` page (new)
+- "Login" link on `site/` → `/login` page (already done)
 
-| Sidebar item | Panel content |
-|---|---|
-| **Dashboard** | Aggregate stats across all channels (conversations, orders, revenue, tokens/cost) |
-| **Website** | Template picker, products CRUD, SEO settings, analytics |
-| **WhatsApp** | Sub-tabs: Conversations · AI Prompt · Templates · Active Users · Orders & Enquiries |
-| **Instagram** | Sub-tabs: Connect account · DM auto-replies · Comment funnels (greyed until built) |
-| **Marketing** | Locked placeholder — premium add-on (shows upgrade CTA) |
-| **Settings** | Account info, billing, WhatsApp connection, bot enable/disable |
-
-The **WhatsApp workspace** maps directly to existing pages — rename/reorganise, don't rebuild the
-underlying logic. The Conversations, Orders, Products, Settings tabs already exist in `web/app/bots/[id]/`;
-lift them into the new sidebar structure.
-
-**Sequencing:**
-1. Schema migration: add `owner_id UUID` (nullable) to `bots`, `messages`, `events`, `products`,
-   `bot_usage`, `public_usage`. Partial unique index; existing rows get NULL (admin-owned).
-2. Signup API + backend scoping middleware.
-3. New `web/` layout with sidebar.
-4. Wire "Start Free Trial" + "Login" on `site/` to the new signup/login URLs.
+#### 4. Settings page (account + subscription)
+- Account section: name, email, change password
+- Subscription section: current plan display + "Upgrade" CTA (Razorpay — Phase G)
+- WhatsApp section: already in `/bots/[id]/settings`
 
 ### After Phase F
+- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999) — Phase G.
+- **Website builder** — no-code storefront, pre-built templates, subdomain — Phase G.
+- **Instagram automation** — Meta Graph API, DM auto-replies, comment funnels — Phase H.
 - **Documents media type** + native Shadow-DOM widget — on demand.
-- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999).
-- **Website builder** — no-code storefront, pre-built templates, subdomain.
-- **Instagram automation** — Meta Graph API, DM auto-replies, comment funnels.
 - **Rotate the Gemini key** before heavy public traffic.
 
 ## 📌 Conventions / gotchas (also in CLAUDE.md)

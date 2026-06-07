@@ -20,9 +20,9 @@ The **four pillars** (build order):
 3. **Instagram Automation** — comment-to-DM funnels, auto-replies, Instagram→WhatsApp purchase flow
 4. **Digital Marketing** — Google/Meta Ads managed service, WhatsApp broadcasts (premium add-on)
 
-The underlying **WhatsApp AI bot engine** is fully built and deployed. The next build is the
-**OnlineDukan SaaS shell**: self-serve signup, per-owner data scoping, and a full CRM panel
-(left-sidebar nav with per-channel workspaces).
+The underlying **WhatsApp AI bot engine** is fully built and deployed. The **CRM dark sidebar
+shell** is also built and deployed (commit `ef0038f`). The next build is the **SaaS auth layer**:
+self-serve signup, per-owner data scoping, and the onboarding tour.
 
 ## Stack & decisions (locked)
 
@@ -37,7 +37,7 @@ The underlying **WhatsApp AI bot engine** is fully built and deployed. The next 
 | Products | **products table is the catalogue source**; AI emits `{"type":"catalogue"}` / `{"type":"product","name":...}` → server substitutes exact list/cards (no hallucinated prices) | CRUD `/api/bots/{id}/products`; generation auto-fills it |
 | Staff inbox | AI emits `{"type":"notify","kind":"order"|"enquiry"}` (hidden) → `events` table; conversation flagged + Orders/Enquiries list; staff reply from panel | delivery/read ✓✓ status per outbound message |
 | Analytics | per-bot stats: conversations, orders, enquiries, needs-reply, tokens(0 till Phase 3) | `GET /api/bots/{id}/stats` |
-| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | dashboard (bot detail modal w/ stats), wizard (+AI generate), editor, pages: /chats (reply), /orders, /products; Supabase-Auth login |
+| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette matching site); left-sidebar nav: Dashboard · Website · WhatsApp (6 sub-tabs) · Instagram (locked) · Marketing (locked) · Settings · Help; login page branded; Supabase-Auth |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
 | Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`), **web → Vercel** (`wabot-sooty.vercel.app`), DB → Supabase | DEPLOYED. `render.yaml` + `Dockerfile`; `fly.toml` also present (unused) |
@@ -57,14 +57,16 @@ internal/bot/           config load, template match, processor (products+templat
                         generate_config.go (URL→BotConfig+products), products.go (catalogue/card
                         builders), Registry (hot-reload), Store/FileStore/PostgresStore
                         (bots, messages, events, products, bot_usage)
-web pages:              app/bots/[id]/{chats,orders,products}/page.tsx + the editor + setup wizard
+web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,products,settings,test}/page.tsx,
+                        app/website, app/instagram, app/marketing — all dark-themed; Sidebar.tsx new
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
 cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
 bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
-web/                    Next.js 16 CRM/admin panel: dashboard, /setup, /bots/[id] tabbed workspace,
-                        /chats, /orders, /products, /help, /login — deployed on Vercel
+web/                    Next.js 16 CRM: dark sidebar shell (Sidebar.tsx, Chrome.tsx), dashboard,
+                        /bots/[id]/{chats,orders,products,settings,test}, /website, /instagram,
+                        /marketing, /login, /setup, /help — deployed on Vercel
 site/                   Next.js 16 marketing website (OnlineDukan.in): Nav, Hero, Problem,
                         Features (4 pillars), How It Works (3 stages), Pricing, CTA, Footer.
                         Runs on :3001 locally. Deploy as a separate Vercel project (root=site/).
@@ -122,7 +124,14 @@ Working end-to-end in production (Render + Vercel + Supabase):
   staff reply from `/chats` (WhatsApp send, marks handled)
 - **Products** (Phase 2): products table is the catalogue source; AI sends catalogue/product cards
   with exact data; `/products` CRUD page; generation auto-fills products
-- Next.js console: dashboard (modal w/ stat cards), wizard (+AI generate), editor, /chats /orders /products
+- Next.js CRM console: **dark sidebar shell** — Dashboard (3 stat cards: conversations, orders,
+  needs-reply; bot link + copy; quick actions; 4-pillar channel status cards), WhatsApp workspace
+  (6 sub-tabs all dark-themed with WhatsApp chat colors #0B141A/#005C4B/#202C33), Website workspace
+  (store URL + products), Instagram workspace (locked teaser), Marketing workspace (premium CTA),
+  branded dark login page. Sidebar active-state in orange. `Sidebar.tsx` + `Chrome.tsx` rewritten.
+  Build: zero errors. Deployed to Vercel (commit `ef0038f`, 2026-06-06).
+- **CRM planning doc** (`CRM_PLAN.md`): full cross-functional team design agreement — sidebar map,
+  dashboard layout, onboarding tour spec, build order, definition of done.
 - **Marketing website** (`site/`): full OnlineDukan landing page — Hero, Problem, 4 pillars,
   3-stage How It Works, Pricing (₹999/₹2,499/₹4,999), CTA. Pushed to GitHub; deploy as a
   second Vercel project with root dir `site/`.
@@ -160,18 +169,19 @@ Working end-to-end in production (Render + Vercel + Supabase):
   Web channel (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome) +
   Settings "Share & embed" (link + iframe). Migration `0005`.
 - ✅ **Marketing site** (done): `site/` — full OnlineDukan landing page, pushed to GitHub.
-- **Phase F — self-serve signup + CRM panel** (next, see [HANDOFF.md](HANDOFF.md)):
+- ✅ **CRM sidebar shell** (done, 2026-06-06): dark left-sidebar CRM (orange/#080E1C palette matching
+  `site/`). `Sidebar.tsx` + `Chrome.tsx` rewritten. All pages dark-themed. Dashboard redesigned
+  (3 stat cards — no cost card; bot link + copy; quick actions; 4 channel status cards). WhatsApp
+  chat in WhatsApp dark colors. New pages: /website, /instagram (locked), /marketing (locked).
+  Branded dark login. Build clean. Deployed Vercel commit `ef0038f`. See [CRM_PLAN.md](CRM_PLAN.md).
+- **Phase F — remaining (next, see [HANDOFF.md](HANDOFF.md)):**
   - Self-serve signup (email/password) + per-owner data scoping (atomic — must ship together)
-  - Full CRM admin panel replacing the current bare `web/` dashboard:
-    - **Left sidebar nav**: Dashboard · Website · WhatsApp · Instagram · Marketing (locked) · Settings
-    - **WhatsApp workspace**: Conversations, AI Prompt, Templates, Active Users, Orders & Enquiries
-    - **Website workspace**: template picker, products, SEO, analytics
-    - **Instagram workspace**: connect account, DM auto-replies, comment funnels (locked until built)
-    - **Marketing workspace**: locked — premium add-on placeholder
-  - "Start Free Trial" + "Login" on the marketing site link into this panel
+  - 5-step onboarding tour (`react-joyride`) — fires on first login
+  - "Start Free Trial" + "Login" on `site/` link to `/signup` and `/login`
+  - Settings page for account info + subscription placeholder
 - Documents media type + native Shadow-DOM widget — on demand.
 - **Rotate the Gemini key before heavy public traffic.**
-- Later: custom domain (`api.`/`app.`), River queue, per-conversation agent-mode, billing (Razorpay).
+- Later: billing (Razorpay), custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)
 

@@ -1,124 +1,162 @@
-# wabot — User Guide
+# OnlineDukan — User Guide
 
-A step-by-step walkthrough of the console for the people running a business bot. For the
-architecture and developer notes see [CLAUDE.md](CLAUDE.md) and [DESIGN.md](DESIGN.md);
-this guide is task-oriented and assumes no knowledge of the code.
+A step-by-step walkthrough of the CRM dashboard for business owners. For architecture and
+developer notes see [CLAUDE.md](CLAUDE.md); this guide is task-oriented and assumes no
+knowledge of the code.
 
-The console lives at **https://wabot-sooty.vercel.app**. The same steps are available
-in-app under **Help** in the top nav.
+The CRM lives at **https://wabot-sooty.vercel.app**.
 
 ---
 
 ## 1. Sign in
 
-Open the console and sign in with your email on the **Login** page. The session is handled
-by Supabase Auth; every request to the backend carries your token, so you only see and edit
-your own bots.
+Open the CRM and sign in with your email on the **Login** page. The session is handled by
+Supabase Auth; every request to the backend carries your token so you only see and edit
+your own data.
 
-## 2. Create a bot
+---
 
-Click **+ New bot** (top-right) to open the setup wizard. Two ways to build one:
+## 2. The Dashboard
 
-- **Generate with AI from a link (recommended).** Paste your website/shop URL. The bot
-  scrapes a few pages (home, about, shop, contact), then drafts a complete bot for you:
-  a name, a behaviour prompt, reply templates, and a product/service catalogue with real
-  prices and photos. Review the draft and tweak anything before saving. Works for shops and
-  service businesses (salons, clinics, etc.).
-- **Manual.** Fill in the bot name and write the behaviour prompt + templates yourself.
+After login you land on the **Dashboard**. At a glance:
 
-You **don't need a WhatsApp number to create a bot** — leave it blank. Saving drops you
-straight into the bot's **Test chat** so you can try it immediately.
+- **Conversations** — total WhatsApp chats across all time.
+- **Orders & Enquiries** — orders and enquiries the bot captured.
+- **Needs Reply** — chats waiting for a human response (highlighted in orange).
+- **Your Bot Chat Link** — copy and share this with customers. They can chat with your AI
+  bot directly from any browser, no WhatsApp required.
+- **Quick Actions** — one-tap shortcuts: View Conversations, Manage Products, Edit AI Prompt,
+  Test Your Bot.
+- **Your Channels** — live status of WhatsApp AI (active/disabled), Website, Instagram, and
+  Marketing. Locked channels show what's coming.
 
-## 3. Try it in the Test chat (no WhatsApp needed)
+---
 
-Open the **Test chat** tab and message your bot like a customer. It runs the *real* engine
-(templates, AI, product recommendations) — nothing is sent to WhatsApp and nothing is saved.
-Tap the bot's reply buttons/options to walk through flows. This is where you refine the
-prompt/products until you're happy.
+## 3. The Sidebar — navigating the CRM
 
-## 4. Connect WhatsApp (when you're ready)
+The left sidebar is your main navigation:
 
-Each bot answers exactly **one** WhatsApp number, matched by its **phone number ID**. On the
-**Settings** tab → **Connect WhatsApp** card, paste the **Phone number ID** and the
-**access token** (stored encrypted, write-only — shows "Token connected ✓"). Once, in Meta:
+| Sidebar item | What it is |
+|---|---|
+| **Dashboard** | The overview above |
+| **Website** | Your store URL + products. More coming (SEO, templates). |
+| **WhatsApp ▼** | Expands to 6 sub-sections (see §4 below) |
+| **Instagram** | Coming — DM auto-replies, comment funnels (Growth plan) |
+| **Marketing** | Premium add-on — Google Ads, Meta Ads, broadcasts |
+| **Settings** | Account, subscription, WhatsApp connection |
+| **Help** | This guide + quick troubleshooting |
 
-1. In the [Meta for Developers](https://developers.facebook.com/) console, open your app's
-   **WhatsApp** product. Copy the **Phone number ID** and a (long-lived) **access token**.
-2. Set the **webhook callback URL** to `https://wabot-2v0w.onrender.com/webhook` and the
-   verify token your admin configured, and **subscribe to `messages`**.
-3. Put the Meta app in **Live** mode — in test mode only ~5 whitelisted numbers can message
-   the test bot, and real inbound messages aren't delivered.
+Your email and a sign-out button are at the very bottom of the sidebar.
 
-Until a number is connected, the bot shows a **WhatsApp not connected** badge (that's fine —
-use the Test chat). A bot without its own access token falls back to the platform's token.
+---
 
-> One number = one bot. To move a number to a different bot, set it there (and clear the old one).
+## 4. WhatsApp workspace
 
-## 5. Manage products & services
+Click **WhatsApp** in the sidebar to expand 6 sub-sections:
 
-Open the **Products** tab. This catalogue is the *source of truth* for what the bot quotes —
-the AI shows these exact items (as a tappable list or product cards) and **never invents
-prices or image URLs**. Product photos come from the catalogue's **Image URL**; for WhatsApp,
-the server uploads the image itself so even hotlink-protected shop CDNs deliver reliably (if an
-image can't be fetched, the bot sends a clean text card instead).
+### Overview
+Bot status (Active / Disabled), key stats (Chats, Orders, Enquiries, Needs Reply, Tokens),
+quick manage cards, and the full bot prompt + templates summary.
+Enable, Disable, or Delete the bot from here.
 
-- **+ Add** to create an item: name, price, category, image URL, buy/product URL, and a short
-  **description** (the AI uses it to recommend the best-fit item).
-- **Edit / Delete** any item inline. Generating a bot from a link auto-fills this list.
+### Conversations
+Every WhatsApp chat your customers have sent. Pick a contact to read the thread. The chat
+panel uses WhatsApp's own dark color scheme so it feels familiar.
 
-## 6. Edit the prompt & templates
+- Outbound ticks: ✓ sent · ✓✓ delivered · blue ✓✓ read · ⚠ failed (hover for reason).
+- **● needs reply** badge = the bot flagged this chat for a human. It sorts to the top.
+- Type in the reply box and **Send** to reply as the business.
+- **⚡ Quick replies** button — insert a canned template text in one tap.
+- **🛍 Products** button — insert a product name + price + link in one tap.
 
-Open the **Settings** tab.
+### Orders & Enquiries
+When the bot completes an order or detects an enquiry it files an event here.
+- **Open chat** — jumps to that conversation.
+- **Mark handled** — clears the "new" flag once actioned.
 
-- **Behaviour prompt** — how the bot talks and what it should/shouldn't do. Keep it specific
-  (tone, hours, booking rules, "never quote a price that isn't in the catalogue").
-- **Templates** — canned replies the bot can send verbatim. Each has a **description** ("When
-  should the AI use this?"); the AI picks the best-matching template by that description and the
-  server substitutes the exact content, so prices and wording stay correct. Templates can be
-  plain text, an image, tappable **buttons**, or a **list**.
+### AI Prompt & Templates
+- **Bot name** and **Active / Disabled** toggle.
+- **Connect WhatsApp** — Phone Number ID + encrypted access token (write-only).
+- **Share & embed** — enable the public chat link and iframe snippet.
+- **Behaviour prompt** — how the AI talks and what it does.
+- **Templates** — canned replies matched before the AI runs (greetings, menus, pricing).
+  Each has a description the AI uses to pick the right one.
 
-Click **Save changes**. Saved edits go live immediately — no restart.
+Click **Save changes** — edits go live immediately, no restart needed.
 
-## 7. Conversations & replying
+### Test Chat
+Try your bot here before going live. It runs the **real AI engine** — templates, product
+recommendations, everything. Nothing is sent to WhatsApp and nothing is saved.
+Tap tappable button/list options exactly like a customer would on WhatsApp.
 
-Open the **Conversations** tab to see every chat. Pick a contact to read the thread (it scrolls
-and jumps to the latest message).
+### Products
+Your full catalogue. The bot shows these **exact** items (tappable list or product cards)
+and **never invents prices or image URLs**.
+- **+ Add** — name, price, category, image URL, product URL, description (AI uses this to
+  recommend the best fit).
+- **Edit / Delete** inline.
+- Generating a bot from a URL auto-fills this list.
 
-- Outbound messages show WhatsApp-style ticks: ✓ sent, ✓✓ delivered, blue ✓✓ read, ⚠ failed.
-  **Hover the ⚠** to see *why* a message failed (the reason from WhatsApp).
-- A chat the bot flagged for a human shows a **● needs reply** badge with a note (e.g. an
-  order summary), and sorts to the top.
-- Type in the reply box and **Send** to reply as the business. Use the **⚡ Quick replies** and
-  **🛍 Products** buttons to insert a canned reply or a product's name/price/link in one tap.
-  (WhatsApp only allows free-form replies within **24 hours** of the customer's last message.)
+---
 
-## 8. Orders & enquiries inbox
+## 5. Create a bot
 
-Open the **Orders** tab. When the bot completes an order or detects an enquiry it files an
-event here, newest first, with the customer's number and a summary.
+Click **+ New bot** (shown when no bot exists yet) or go to **/setup** directly.
+Two ways to build:
 
-- **Open chat** jumps to that conversation.
-- **Mark handled** clears the *new* flag once you've actioned it.
+- **Generate with AI from a link (recommended)** — paste your website/shop URL. The bot
+  scrapes it and drafts a name, behaviour prompt, templates, and product catalogue. Review
+  and tweak before saving. Works for shops and service businesses.
+- **Manual** — fill in the bot name and write the prompt + templates yourself.
 
-## 9. Dashboard & per-bot Overview
+You **don't need a WhatsApp number to create a bot** — leave it blank and save. You'll
+land straight in Test Chat to try the bot immediately.
 
-The **Dashboard** (home) shows platform totals — active bots, chats, products, orders,
-needs-reply, estimated **cost (₹)** — above your list of bots. Each bot's **Overview** tab
-shows that bot's counters (Chats, Orders, Enquiries, Needs reply,
-**Tokens**, **Cost**) plus its number, templates, and prompt. From Overview you can
-**Enable/Disable** (a disabled bot ignores all messages) or **Delete** the bot.
+---
+
+## 6. Connect WhatsApp (when you're ready)
+
+Each bot answers exactly **one** WhatsApp number. In **WhatsApp → AI Prompt & Templates**
+→ **Connect WhatsApp**:
+
+1. Paste the **Phone Number ID** (from Meta for Developers → your app → WhatsApp → API Setup).
+2. Paste the **access token** (stored encrypted, write-only — shows "Token connected ✓").
+3. In Meta: set the webhook URL to `https://wabot-2v0w.onrender.com/webhook`, subscribe to
+   `messages`, and put the app in **Live** mode.
+
+Until connected the bot shows a "WhatsApp not connected" badge — use Test Chat freely.
+
+> One number = one bot. To move a number, set it on the new bot (and clear the old one).
+
+---
+
+## 7. Website workspace
+
+Click **Website** in the sidebar to see:
+- **Your Store URL** — your public chat link. Copy and share it anywhere.
+- **Products & Services** — same catalogue as the WhatsApp workspace (data is shared).
+- SEO & Analytics and Site Templates (coming soon).
+
+---
+
+## 8. Instagram & Marketing
+
+These workspaces show what's coming:
+
+- **Instagram** (Growth plan, Q1 2027) — comment-to-DM funnels, auto-reply to DMs,
+  Instagram → WhatsApp purchase flow.
+- **Marketing** (Premium add-on) — Google Ads, Meta Ads, WhatsApp broadcasts. Contact
+  hello@onlinedukan.in to get started.
 
 ---
 
 ## Quick troubleshooting
 
-- **No replies coming through?** Check the bot is **Active**, the **phone number ID** matches
-  Meta, a valid **access token** is connected (or the global one is set), the Meta app is in
-  **Live** mode, and the webhook is subscribed to `messages`.
-- **An image didn't deliver?** Hover the ⚠ for the reason. The bot only sends real catalogue
-  images (it won't invent URLs); if a shop image can't be fetched it sends a text card instead.
-- **First message after idle is slow.** The backend sleeps when idle and cold-starts in
-  ~30–60s; Meta retries, so the reply still arrives (no duplicates). An uptime pinger on
-  `/healthz` keeps it warm.
-- **Wrong/old answers.** Refine the **prompt** and **templates** on Settings, then Save — and
-  try them in the **Test chat** first.
+- **No replies on WhatsApp?** Check: bot is **Active**, phone number ID matches Meta, a valid
+  token is connected (or the global one is set), Meta app is in **Live** mode, webhook subscribed.
+- **Image didn't deliver?** Hover ⚠ for the reason. The bot only sends real catalogue images;
+  if a shop image can't be fetched it sends a text card instead.
+- **First message after idle is slow.** Backend sleeps when idle and cold-starts in ~30–60s;
+  Meta retries so the reply still arrives (no duplicates).
+- **Wrong/old answers?** Refine the **prompt** and **templates** in AI Prompt & Templates,
+  Save, then test in **Test Chat**.

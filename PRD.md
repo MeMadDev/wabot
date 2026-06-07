@@ -194,11 +194,20 @@ The pivot therefore needs:
   "Share & embed" (link + iframe). Native Shadow-DOM `widget.js` is a later fast-follow (iframe
   ships now). **Rotate the Gemini key before heavy public traffic.**
 
-- **Phase F — Accounts & scoping (atomic).** `1b` signup (Supabase, email-OTP) shipped
+- ✅ **CRM sidebar shell** (done, 2026-06-06). Dark left-sidebar CRM deployed to Vercel (commit
+  `ef0038f`). Color palette matches marketing site: `#080E1C` navy + `#f97316` orange. `Sidebar.tsx`
+  + `Chrome.tsx` rewritten. Dashboard: 3 stat cards (conversations, orders, needs-reply — no cost
+  card), bot link + copy, quick actions, 4-pillar channel status cards. All bot sub-pages dark.
+  WhatsApp chat uses WA dark colors (`#0B141A`/`#005C4B`/`#202C33`). New pages: /website,
+  /instagram (locked teaser), /marketing (premium CTA). Branded dark login. 15 routes, zero
+  build errors. See [CRM_PLAN.md](CRM_PLAN.md) for the team design document.
+
+- **Phase F — Accounts & scoping (remaining, atomic).** `1b` signup (Supabase, email-OTP) shipped
   **together with** ownership scoping: extract JWT `sub` in `requireAuth` → `owner_id` on
   bots (backfill to current admin) → filter every store query + sub-resource by owner →
   authz test (user B gets 403/404 on user A's bot). Until this lands, accounts stay
-  admin-provisioned (§0.2).
+  admin-provisioned (§0.2). Also: 5-step onboarding tour (`react-joyride`), Settings page,
+  "Start Free Trial" on `site/` → `/signup`.
 
 ## 7. Deferred / out of scope (v1)
 

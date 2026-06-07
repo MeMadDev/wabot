@@ -11,8 +11,9 @@ and the bot answers inbound messages — using a matching template when one fits
 LLM reply that follows the prompt. Prices come from the **products table** (never hallucinated).
 
 The **marketing website** (`site/`) is live in the repo — a full OnlineDukan landing page.
-The **CRM admin panel** (`web/`) is the current bot console, being expanded into a full
-left-sidebar CRM with per-channel workspaces (Website, WhatsApp, Instagram, Marketing).
+The **CRM admin panel** (`web/`) is now a full dark left-sidebar CRM (commit `ef0038f`, 2026-06-06):
+Dashboard · Website · WhatsApp (6 sub-tabs) · Instagram (locked) · Marketing (locked) · Settings · Help.
+Color palette matches the marketing site exactly: `#080E1C` navy + `#f97316` orange-500 accent.
 
 > Status: **WhatsApp AI live in production** — backend on Render, CRM panel on Vercel, data in
 > Supabase Postgres. Marketing site pushed to GitHub (deploy as a second Vercel project, root=`site/`).
@@ -263,8 +264,10 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   (no hallucinated URLs; media **upload-by-id**). Dashboard totals via `GET /api/stats`. Token/cost
   + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
 - **✅ Marketing site** (`site/`): OnlineDukan landing page — live in repo.
-- **Phase F (next):** self-serve signup + owner scoping + full CRM panel with left-sidebar nav
-  (Website · WhatsApp · Instagram · Marketing · Settings workspaces). See [HANDOFF.md](HANDOFF.md).
+- **✅ CRM sidebar shell (done):** dark left-sidebar CRM — Dashboard, WhatsApp (6 sub-tabs),
+  Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](CRM_PLAN.md).
+- **Phase F (remaining):** self-serve signup + owner scoping (atomic) + onboarding tour (5-step
+  `react-joyride`) + Settings page + "Start Free Trial" on `site/`. See [HANDOFF.md](HANDOFF.md).
 - **Platform later:** billing (Razorpay), custom domain, website builder, Instagram automation,
   multi-tenancy (`tenant_id`/`owner_id` on all tables), River queue, LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,
