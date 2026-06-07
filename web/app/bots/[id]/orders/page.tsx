@@ -1,14 +1,70 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type BotEvent } from "@/lib/api";
+
+/* ── filter helpers ─────────────────────────────────────────────────────── */
+
+type StatusFilter = "all" | "new" | "handled";
+type TypeFilter = "all" | "order" | "enquiry";
+type DateFilter = "all" | "today" | "7d" | "30d";
+
+function FilterChip({
+  label,
+  active,
+  count,
+  onClick,
+}: {
+  label: string;
+  active: boolean;
+  count?: number;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
+      style={{
+        backgroundColor: active ? "var(--brand)" : "var(--bg-hover)",
+        color: active ? "#fff" : "var(--text-secondary)",
+        border: `1px solid ${active ? "transparent" : "var(--border)"}`,
+      }}
+    >
+      {label}
+      {count !== undefined && (
+        <span
+          className="rounded-full px-1.5 py-px text-[10px] font-bold leading-none"
+          style={{
+            backgroundColor: active ? "rgba(255,255,255,0.2)" : "var(--bg-card)",
+            color: active ? "#fff" : "var(--text-muted)",
+          }}
+        >
+          {count}
+        </span>
+      )}
+    </button>
+  );
+}
+
+function dayStart(daysAgo: number): Date {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() - daysAgo);
+  return d;
+}
+
+/* ── page ────────────────────────────────────────────────────────────────── */
 
 export default function Orders() {
   const { id } = useParams<{ id: string }>();
   const [events, setEvents] = useState<BotEvent[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
 
   const load = () =>
     api.listEvents(id).then(setEvents).catch((e) => setError(e.message));
@@ -27,6 +83,65 @@ export default function Orders() {
     }
   };
 
+  /* counts for status chips (unfiltered by status, respects type + date) */
+  const countsByStatus = useMemo(() => {
+    if (!events) return { all: 0, new: 0, handled: 0 };
+    const base = events.filter((e) => {
+      if (typeFilter !== "all" && e.kind !== typeFilter) return false;
+      if (dateFilter !== "all") {
+        const at = new Date(e.created_at);
+        if (dateFilter === "today" && at < dayStart(0)) return false;
+        if (dateFilter === "7d" && at < dayStart(7)) return false;
+        if (dateFilter === "30d" && at < dayStart(30)) return false;
+      }
+      return true;
+    });
+    return {
+      all: base.length,
+      new: base.filter((e) => e.status === "new").length,
+      handled: base.filter((e) => e.status === "handled").length,
+    };
+  }, [events, typeFilter, dateFilter]);
+
+  /* counts for type chips (unfiltered by type, respects status + date) */
+  const countsByType = useMemo(() => {
+    if (!events) return { all: 0, order: 0, enquiry: 0 };
+    const base = events.filter((e) => {
+      if (statusFilter !== "all" && e.status !== statusFilter) return false;
+      if (dateFilter !== "all") {
+        const at = new Date(e.created_at);
+        if (dateFilter === "today" && at < dayStart(0)) return false;
+        if (dateFilter === "7d" && at < dayStart(7)) return false;
+        if (dateFilter === "30d" && at < dayStart(30)) return false;
+      }
+      return true;
+    });
+    return {
+      all: base.length,
+      order: base.filter((e) => e.kind === "order").length,
+      enquiry: base.filter((e) => e.kind === "enquiry").length,
+    };
+  }, [events, statusFilter, dateFilter]);
+
+  /* final filtered list */
+  const filtered = useMemo(() => {
+    if (!events) return [];
+    return events.filter((e) => {
+      if (statusFilter !== "all" && e.status !== statusFilter) return false;
+      if (typeFilter !== "all" && e.kind !== typeFilter) return false;
+      if (dateFilter !== "all") {
+        const at = new Date(e.created_at);
+        if (dateFilter === "today" && at < dayStart(0)) return false;
+        if (dateFilter === "7d" && at < dayStart(7)) return false;
+        if (dateFilter === "30d" && at < dayStart(30)) return false;
+      }
+      return true;
+    });
+  }, [events, statusFilter, typeFilter, dateFilter]);
+
+  const hasActiveFilter =
+    statusFilter !== "all" || typeFilter !== "all" || dateFilter !== "all";
+
   return (
     <div className="space-y-4">
       {error && (
@@ -38,6 +153,60 @@ export default function Orders() {
         </div>
       )}
 
+      {/* ── filters ──────────────────────────────────────────────────── */}
+      <div
+        className="rounded-2xl p-4 space-y-3"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      >
+        {/* Status */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Status</span>
+          <div className="flex gap-2 flex-wrap">
+            <FilterChip label="All" active={statusFilter === "all"} count={countsByStatus.all} onClick={() => setStatusFilter("all")} />
+            <FilterChip label="New" active={statusFilter === "new"} count={countsByStatus.new} onClick={() => setStatusFilter("new")} />
+            <FilterChip label="Handled" active={statusFilter === "handled"} count={countsByStatus.handled} onClick={() => setStatusFilter("handled")} />
+          </div>
+        </div>
+
+        {/* Type */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Type</span>
+          <div className="flex gap-2 flex-wrap">
+            <FilterChip label="All" active={typeFilter === "all"} count={countsByType.all} onClick={() => setTypeFilter("all")} />
+            <FilterChip label="Orders" active={typeFilter === "order"} count={countsByType.order} onClick={() => setTypeFilter("order")} />
+            <FilterChip label="Enquiries" active={typeFilter === "enquiry"} count={countsByType.enquiry} onClick={() => setTypeFilter("enquiry")} />
+          </div>
+        </div>
+
+        {/* Date */}
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Date</span>
+          <div className="flex gap-2 flex-wrap">
+            <FilterChip label="All time" active={dateFilter === "all"} onClick={() => setDateFilter("all")} />
+            <FilterChip label="Today" active={dateFilter === "today"} onClick={() => setDateFilter("today")} />
+            <FilterChip label="Last 7 days" active={dateFilter === "7d"} onClick={() => setDateFilter("7d")} />
+            <FilterChip label="Last 30 days" active={dateFilter === "30d"} onClick={() => setDateFilter("30d")} />
+          </div>
+        </div>
+
+        {/* Clear */}
+        {hasActiveFilter && (
+          <div className="flex items-center pt-1">
+            <button
+              onClick={() => { setStatusFilter("all"); setTypeFilter("all"); setDateFilter("all"); }}
+              className="text-xs font-medium transition-colors hover:underline"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Clear filters
+            </button>
+            <span className="ml-3 text-xs" style={{ color: "var(--text-muted)" }}>
+              Showing {filtered.length} of {events?.length ?? 0}
+            </span>
+          </div>
+        )}
+      </div>
+
+      {/* ── empty states ─────────────────────────────────────────────── */}
       {events && events.length === 0 && (
         <div
           className="rounded-2xl p-10 text-center"
@@ -49,8 +218,21 @@ export default function Orders() {
         </div>
       )}
 
+      {events && events.length > 0 && filtered.length === 0 && (
+        <div
+          className="rounded-2xl p-8 text-center"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <p className="text-sm font-medium text-white mb-1">No results for this filter</p>
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            Try changing the Status, Type, or Date filter above.
+          </p>
+        </div>
+      )}
+
+      {/* ── event list ───────────────────────────────────────────────── */}
       <div className="space-y-3">
-        {events?.map((e) => (
+        {filtered.map((e) => (
           <div
             key={e.id}
             className="rounded-2xl p-4 transition-all"
