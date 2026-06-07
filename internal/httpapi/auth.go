@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"github.com/memaddev/wabot/internal/bot"
 )
 
 var errUnauthorized = errors.New("unauthorized")
@@ -14,9 +16,13 @@ var errUnauthorized = errors.New("unauthorized")
 // context keys for values extracted from the verified JWT.
 type ctxKeyType struct{}
 type ctxKeyAdminType struct{}
+type ctxKeyOwnerType struct{}
+type ctxKeyWorkspaceType struct{}
 
 var ctxKeyEmail = ctxKeyType{}
 var ctxKeyAdmin = ctxKeyAdminType{}
+var ctxKeyOwner = ctxKeyOwnerType{}
+var ctxKeyWorkspace = ctxKeyWorkspaceType{}
 
 // emailFromCtx retrieves the caller's email from the request context.
 func emailFromCtx(ctx context.Context) string {
@@ -27,6 +33,18 @@ func emailFromCtx(ctx context.Context) string {
 // isAdminFromCtx returns true when the JWT app_metadata marks the caller as admin.
 func isAdminFromCtx(ctx context.Context) bool {
 	v, _ := ctx.Value(ctxKeyAdmin).(bool)
+	return v
+}
+
+// ownerFromCtx returns the Supabase user UUID ("sub" claim) from context.
+func ownerFromCtx(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyOwner).(string)
+	return v
+}
+
+// workspaceFromCtx returns the resolved workspace ID from context (set by requireWorkspace).
+func workspaceFromCtx(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyWorkspace).(string)
 	return v
 }
 
@@ -67,11 +85,17 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		// Extract email and admin flag from JWT claims and store in context.
+		// Extract email, owner ID (sub), and admin flag from JWT claims.
 		if claims, ok := tok.Claims.(jwt.MapClaims); ok {
 			if email, ok := claims["email"].(string); ok && email != "" {
 				r = r.WithContext(context.WithValue(r.Context(), ctxKeyEmail,
 					strings.ToLower(strings.TrimSpace(email))))
+			}
+			// "sub" is the Supabase user UUID — the authoritative owner_id for
+			// workspace scoping. Stored separately from email so workspace lookup
+			// uses the stable UUID, not the mutable email.
+			if sub, ok := claims["sub"].(string); ok && sub != "" {
+				r = r.WithContext(context.WithValue(r.Context(), ctxKeyOwner, sub))
 			}
 
 			// app_metadata.role == "admin" is set in the Supabase dashboard and
@@ -111,6 +135,39 @@ func (s *Server) requirePlatformAdmin(next http.Handler) http.Handler {
 			writeErr(w, http.StatusForbidden, errors.New("admin access required"))
 			return
 		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// requireWorkspace resolves (or auto-creates) the workspace for the current
+// user and stores its ID in the request context. Must run after requireAuth.
+//
+// In dev mode (no keyFunc / FileStore) the owner ID is absent — the middleware
+// skips workspace resolution so the route works without a DB workspace row.
+func (s *Server) requireWorkspace(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			next.ServeHTTP(w, r)
+			return
+		}
+		ownerID := ownerFromCtx(r.Context())
+		if ownerID == "" {
+			// Dev mode or missing JWT — skip workspace enforcement.
+			next.ServeHTTP(w, r)
+			return
+		}
+		ws, ok := s.store.(bot.WorkspaceStore)
+		if !ok {
+			// FileStore has no workspace support — skip enforcement.
+			next.ServeHTTP(w, r)
+			return
+		}
+		workspace, err := ws.GetOrCreateWorkspace(ownerID)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		r = r.WithContext(context.WithValue(r.Context(), ctxKeyWorkspace, workspace.ID))
 		next.ServeHTTP(w, r)
 	})
 }

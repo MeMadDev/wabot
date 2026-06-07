@@ -14,10 +14,28 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 )
 
-// schemaSQL mirrors migrations/0001_init.sql. Kept here so the server can run it
-// at startup (idempotent). The migrations/ file is the canonical copy for
+// schemaSQL mirrors migrations/0001–0006. Kept here so the server can run it
+// at startup (idempotent). The migrations/ files are the canonical copy for
 // manual/tooling runs.
 const schemaSQL = `
+-- workspaces (migration 0006)
+create table if not exists workspaces (
+    id           uuid        primary key default gen_random_uuid(),
+    owner_id     uuid        not null,
+    name         text        not null default '',
+    plan         text        not null default 'free_trial',
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now()
+);
+create unique index if not exists workspaces_owner_uniq on workspaces (owner_id);
+create index        if not exists workspaces_owner_idx  on workspaces (owner_id);
+create or replace function set_workspace_updated_at() returns trigger as $$
+begin new.updated_at = now(); return new; end;
+$$ language plpgsql;
+drop trigger if exists workspaces_set_updated_at on workspaces;
+create trigger workspaces_set_updated_at before update on workspaces
+    for each row execute function set_workspace_updated_at();
+
 create table if not exists bots (
     id              text primary key,
     name            text        not null,
@@ -43,6 +61,9 @@ create unique index if not exists bots_phone_number_id_uniq
 alter table bots add column if not exists access_token text;
 -- public chat (shareable link + website widget) is OFF until the owner enables it.
 alter table bots add column if not exists public_enabled boolean not null default false;
+-- workspace_id links each bot to its owner's workspace (migration 0006).
+alter table bots add column if not exists workspace_id uuid references workspaces(id) on delete cascade;
+create index if not exists bots_workspace_idx on bots (workspace_id);
 create or replace function set_updated_at() returns trigger as $$
 begin new.updated_at = now(); return new; end;
 $$ language plpgsql;
@@ -245,6 +266,211 @@ func (s *PostgresStore) Delete(id string) error {
 	}
 	_, err := s.pool.Exec(context.Background(), `delete from bots where id=$1`, id)
 	return err
+}
+
+// ── Workspace-scoped bot CRUD ─────────────────────────────────────────────────
+
+// ListByWorkspace returns all bots belonging to the given workspace.
+func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
+	ctx := context.Background()
+	rows, err := s.pool.Query(ctx,
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled
+		 from bots where workspace_id=$1 order by id`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []BotConfig
+	for rows.Next() {
+		cfg, err := scanBot(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, cfg)
+	}
+	return out, rows.Err()
+}
+
+// GetInWorkspace returns a bot only when it belongs to the given workspace.
+func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
+	if !validID.MatchString(id) {
+		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
+	}
+	row := s.pool.QueryRow(context.Background(),
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled
+		 from bots where id=$1 and workspace_id=$2`, id, wsID)
+	cfg, err := scanBot(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return BotConfig{}, fmt.Errorf("bot %q not found", id)
+	}
+	return cfg, err
+}
+
+// SaveInWorkspace validates, persists a bot, and ties it to a workspace.
+// On conflict the workspace_id is only set when the row had none (backfill path).
+func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, error) {
+	if err := validateConfig(&cfg); err != nil {
+		return BotConfig{}, err
+	}
+	tpl, err := json.Marshal(cfg.Templates)
+	if err != nil {
+		return BotConfig{}, err
+	}
+	var encToken string
+	if cfg.AccessToken != "" {
+		encToken, err = encryptSecret(cfg.AccessToken)
+		if err != nil {
+			return BotConfig{}, err
+		}
+	}
+	_, err = s.pool.Exec(context.Background(),
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,workspace_id)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,$10)
+		 on conflict (id) do update set
+		   name=excluded.name, phone_number_id=excluded.phone_number_id,
+		   model=excluded.model, disabled=excluded.disabled,
+		   system_prompt=excluded.system_prompt, templates=excluded.templates,
+		   access_token=coalesce(nullif($8,''), bots.access_token),
+		   public_enabled=excluded.public_enabled,
+		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)`,
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, wsID)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
+		}
+		return BotConfig{}, err
+	}
+	if cfg.AccessToken != "" {
+		cfg.WhatsAppConnected = true
+	}
+	cfg.AccessToken = ""
+	return cfg, nil
+}
+
+// DeleteInWorkspace deletes a bot only when it belongs to the given workspace.
+func (s *PostgresStore) DeleteInWorkspace(id, wsID string) error {
+	if !validID.MatchString(id) {
+		return fmt.Errorf("invalid bot id %q", id)
+	}
+	_, err := s.pool.Exec(context.Background(),
+		`delete from bots where id=$1 and workspace_id=$2`, id, wsID)
+	return err
+}
+
+// ── WorkspaceStore implementation ─────────────────────────────────────────────
+
+func (s *PostgresStore) GetOrCreateWorkspace(ownerID string) (Workspace, error) {
+	var ws Workspace
+	err := s.pool.QueryRow(context.Background(), `
+		insert into workspaces (owner_id, name, plan)
+		values ($1, '', 'free_trial')
+		on conflict (owner_id) do update set owner_id = excluded.owner_id
+		returning id, owner_id, name, plan, created_at, updated_at
+	`, ownerID).Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+	return ws, err
+}
+
+func (s *PostgresStore) GetWorkspace(id string) (Workspace, error) {
+	var ws Workspace
+	err := s.pool.QueryRow(context.Background(),
+		`select id, owner_id, name, plan, created_at, updated_at from workspaces where id=$1`, id).
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Workspace{}, fmt.Errorf("workspace %q not found", id)
+	}
+	return ws, err
+}
+
+func (s *PostgresStore) UpdateWorkspace(ws Workspace) (Workspace, error) {
+	err := s.pool.QueryRow(context.Background(), `
+		update workspaces set name=$2, plan=$3
+		where id=$1
+		returning id, owner_id, name, plan, created_at, updated_at
+	`, ws.ID, ws.Name, ws.Plan).
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+	return ws, err
+}
+
+func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id, owner_id, name, plan, created_at, updated_at from workspaces order by created_at desc`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Workspace
+	for rows.Next() {
+		var ws Workspace
+		if err := rows.Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, ws)
+	}
+	return out, rows.Err()
+}
+
+// ── Workspace-scoped dashboard stats ─────────────────────────────────────────
+
+// AggregateStatsByWorkspace returns totals + recent activity scoped to one workspace.
+func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, error) {
+	ctx := context.Background()
+	var st DashboardStats
+
+	_ = s.pool.QueryRow(ctx,
+		`select count(*), count(*) filter (where not disabled) from bots where workspace_id=$1`, wsID).
+		Scan(&st.Bots, &st.ActiveBots)
+
+	_ = s.pool.QueryRow(ctx,
+		`select count(distinct (m.bot_id, m.wa_id))
+		 from messages m join bots b on b.id=m.bot_id
+		 where b.workspace_id=$1`, wsID).Scan(&st.Conversations)
+
+	_ = s.pool.QueryRow(ctx,
+		`select
+		   count(*) filter (where e.kind='order'),
+		   count(*) filter (where e.kind='enquiry'),
+		   count(*) filter (where e.status='new')
+		 from events e join bots b on b.id=e.bot_id
+		 where b.workspace_id=$1`, wsID).
+		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+
+	_ = s.pool.QueryRow(ctx,
+		`select coalesce(sum(bu.tokens),0)
+		 from bot_usage bu join bots b on b.id=bu.bot_id
+		 where b.workspace_id=$1`, wsID).Scan(&st.Tokens)
+
+	_ = s.pool.QueryRow(ctx,
+		`select count(*) from products p join bots b on b.id=p.bot_id
+		 where b.workspace_id=$1 and p.active`, wsID).Scan(&st.Products)
+
+	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
+
+	rows, err := s.pool.Query(ctx, `
+		select m.bot_id, m.wa_id, max(m.created_at) as last_at,
+		    (select body from messages m2 where m2.bot_id=m.bot_id and m2.wa_id=m.wa_id
+		     order by created_at desc, id desc limit 1) as last_body,
+		    exists(select 1 from events e where e.bot_id=m.bot_id and e.wa_id=m.wa_id and e.status='new') as needs_attention
+		 from messages m
+		 join bots b on b.id=m.bot_id
+		 where b.workspace_id=$1
+		 group by m.bot_id, m.wa_id
+		 order by needs_attention desc, last_at desc
+		 limit 10`, wsID)
+	if err != nil {
+		return st, nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rc RecentConversation
+		var at time.Time
+		if err := rows.Scan(&rc.BotID, &rc.WaID, &at, &rc.LastMessage, &rc.NeedsAttention); err != nil {
+			continue
+		}
+		rc.LastAt = at.Format(time.RFC3339)
+		st.Recent = append(st.Recent, rc)
+	}
+	return st, nil
 }
 
 // scanBot reads a row (from Query or QueryRow) into a BotConfig.
@@ -581,18 +807,22 @@ type AuthUser struct {
 	LastSignInAt *time.Time `json:"last_sign_in_at,omitempty"`
 	Plan         string     `json:"plan"`
 	Notes        string     `json:"notes"`
+	WorkspaceID  string     `json:"workspace_id,omitempty"` // set once 0006 migration has run
 }
 
-// ListAuthUsers returns all rows from auth.users (accessible via the Supabase
-// session-pooler connection which runs as the postgres superuser role).
+// ListAuthUsers returns all rows from auth.users joined with workspaces.
+// Plan is read from workspaces.plan when available (source of truth after 0006),
+// falling back to raw_user_meta_data for users without a workspace yet.
 func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id::text, email,
-		       created_at, last_sign_in_at,
-		       coalesce(raw_user_meta_data->>'plan',  '')  AS plan,
-		       coalesce(raw_user_meta_data->>'notes', '')  AS notes
-		FROM auth.users
-		ORDER BY created_at DESC
+		SELECT u.id::text, u.email,
+		       u.created_at, u.last_sign_in_at,
+		       coalesce(w.plan, u.raw_user_meta_data->>'plan', '')  AS plan,
+		       coalesce(u.raw_user_meta_data->>'notes', '')          AS notes,
+		       coalesce(w.id::text, '')                              AS workspace_id
+		FROM auth.users u
+		LEFT JOIN public.workspaces w ON w.owner_id = u.id::uuid
+		ORDER BY u.created_at DESC
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("list auth users: %w", err)
@@ -602,7 +832,7 @@ func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
 	var users []AuthUser
 	for rows.Next() {
 		var u AuthUser
-		if err := rows.Scan(&u.ID, &u.Email, &u.CreatedAt, &u.LastSignInAt, &u.Plan, &u.Notes); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.CreatedAt, &u.LastSignInAt, &u.Plan, &u.Notes, &u.WorkspaceID); err != nil {
 			return nil, err
 		}
 		if u.Plan == "" {
@@ -613,14 +843,22 @@ func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
 	return users, rows.Err()
 }
 
-// UpdateAuthUserPlan sets plan and notes in raw_user_meta_data for a user.
+// UpdateAuthUserPlan writes plan to workspaces.plan (source of truth after
+// migration 0006) and keeps raw_user_meta_data in sync as a fallback for the
+// 2-week transition period (per open question 3 in WORKSPACE_PLAN.md).
 func (s *PostgresStore) UpdateAuthUserPlan(ctx context.Context, uid, plan, notes string) error {
+	// Keep raw_user_meta_data in sync (fallback during transition).
 	meta, _ := json.Marshal(map[string]string{"plan": plan, "notes": notes})
-	_, err := s.pool.Exec(ctx, `
+	if _, err := s.pool.Exec(ctx, `
 		UPDATE auth.users
 		SET raw_user_meta_data = raw_user_meta_data || $1::jsonb
 		WHERE id = $2::uuid
-	`, string(meta), uid)
+	`, string(meta), uid); err != nil {
+		return err
+	}
+	// Update workspaces.plan (primary source of truth).
+	_, err := s.pool.Exec(ctx,
+		`UPDATE workspaces SET plan=$2 WHERE owner_id=$1::uuid`, uid, plan)
 	return err
 }
 

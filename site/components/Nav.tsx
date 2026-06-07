@@ -4,6 +4,8 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 
 const APP_URL = "https://wabot-sooty.vercel.app";
+const SIGNUP_URL = `${APP_URL}/signup`;
+const LOGIN_URL = `${APP_URL}/login`;
 
 const navLinks = [
   { label: "Features", href: "#features" },
@@ -67,7 +69,7 @@ export default function Nav() {
           {/* Desktop CTAs */}
           <div className="hidden md:flex items-center gap-3">
             <a
-              href={APP_URL}
+              href={LOGIN_URL}
               className={`text-sm font-medium transition-colors ${
                 scrolled
                   ? "text-slate-600 hover:text-slate-900"
@@ -77,7 +79,7 @@ export default function Nav() {
               Login
             </a>
             <a
-              href={APP_URL}
+              href={SIGNUP_URL}
               className="bg-orange-500 hover:bg-orange-600 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition-all hover:shadow-lg hover:shadow-orange-500/25"
             >
               Start Free →
@@ -119,11 +121,11 @@ export default function Nav() {
             </a>
           ))}
           <div className="pt-3 border-t border-slate-100 flex flex-col gap-3">
-            <a href={APP_URL} className="text-slate-600 font-medium">
+            <a href={LOGIN_URL} className="text-slate-600 font-medium">
               Login
             </a>
             <a
-              href={APP_URL}
+              href={SIGNUP_URL}
               className="bg-orange-500 hover:bg-orange-600 text-white font-semibold px-5 py-3 rounded-xl text-center transition-colors"
             >
               Start Free →

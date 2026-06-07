@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 const APP_URL = "https://wabot-sooty.vercel.app";
+const SIGNUP_URL = `${APP_URL}/signup`;
 
 const chatMessages = [
   { type: "in" as const, text: "Hi! 👋 Price for a hair spa?" },
@@ -153,7 +154,7 @@ export default function Hero() {
             {/* CTAs */}
             <div className="flex flex-col sm:flex-row gap-4 justify-center lg:justify-start mb-12">
               <a
-                href={APP_URL}
+                href={SIGNUP_URL}
                 className="bg-orange-500 hover:bg-orange-600 text-white font-semibold px-8 py-4 rounded-xl transition-all hover:shadow-xl hover:shadow-orange-500/30 text-center text-base"
               >
                 Start Free Trial →

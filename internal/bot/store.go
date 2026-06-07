@@ -40,9 +40,24 @@ type BotConfig struct {
 }
 
 // Store is the persistence contract the management API depends on. FileStore
-// implements it today; a Postgres-backed store (Phase 1, Supabase) will
-// implement the same interface, so handlers and wiring don't change.
+// implements it today; PostgresStore (Supabase) also implements the same
+// interface, so handlers and wiring don't change.
+//
+// Workspace-scoped methods (ListByWorkspace, GetInWorkspace, SaveInWorkspace,
+// DeleteInWorkspace) are used by regular user routes — every operation is
+// filtered to the caller's workspace. Unscoped variants (List, Get, Save,
+// Delete) are used by the platform admin panel which sees all data.
+//
+// FileStore delegates the workspace-scoped variants to the unscoped ones since
+// file mode is for local dev where workspace isolation is not enforced.
 type Store interface {
+	// Workspace-scoped (regular user routes).
+	ListByWorkspace(workspaceID string) ([]BotConfig, error)
+	GetInWorkspace(id, workspaceID string) (BotConfig, error)
+	SaveInWorkspace(cfg BotConfig, workspaceID string) (BotConfig, error)
+	DeleteInWorkspace(id, workspaceID string) error
+
+	// Unscoped (platform admin — sees all data).
 	List() ([]BotConfig, error)
 	Get(id string) (BotConfig, error)
 	Save(cfg BotConfig) (BotConfig, error)
@@ -227,3 +242,13 @@ func (s *FileStore) Delete(id string) error {
 	}
 	return os.RemoveAll(filepath.Join(s.dir, id))
 }
+
+// Workspace-scoped methods — FileStore is for local dev only; no real
+// workspace isolation is applied (just delegates to the unscoped variants).
+
+func (s *FileStore) ListByWorkspace(_ string) ([]BotConfig, error) { return s.List() }
+func (s *FileStore) GetInWorkspace(id, _ string) (BotConfig, error) { return s.Get(id) }
+func (s *FileStore) SaveInWorkspace(cfg BotConfig, _ string) (BotConfig, error) {
+	return s.Save(cfg)
+}
+func (s *FileStore) DeleteInWorkspace(id, _ string) error { return s.Delete(id) }

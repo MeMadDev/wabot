@@ -1,4 +1,5 @@
 const APP_URL = "https://wabot-sooty.vercel.app";
+const SIGNUP_URL = `${APP_URL}/signup`;
 
 type Plan = {
   name: string;
@@ -20,7 +21,7 @@ const plans: Plan[] = [
     description: "Perfect for getting started. WhatsApp AI that handles enquiries automatically.",
     highlight: false,
     cta: "Start Free Trial",
-    ctaHref: APP_URL,
+    ctaHref: SIGNUP_URL,
     included: [
       "WhatsApp AI chatbot",
       "Product catalog (up to 50 items)",
@@ -38,7 +39,7 @@ const plans: Plan[] = [
     description: "The full platform. WhatsApp + website + Instagram + CRM, all working together.",
     highlight: true,
     cta: "Start Free Trial",
-    ctaHref: APP_URL,
+    ctaHref: SIGNUP_URL,
     included: [
       "Everything in Starter",
       "2,000 AI conversations/month",

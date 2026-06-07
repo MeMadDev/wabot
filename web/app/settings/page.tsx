@@ -2,9 +2,18 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { api, type Workspace } from "@/lib/api";
+
+const PLAN_LABELS: Record<string, string> = {
+  free_trial: "Free Trial",
+  starter: "Starter",
+  growth: "Growth",
+  pro: "Pro",
+};
 
 export default function Settings() {
   const [email, setEmail] = useState<string | null>(null);
+  const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -13,7 +22,12 @@ export default function Settings() {
     supabase.auth.getSession().then(({ data }) => {
       setEmail(data.session?.user?.email ?? null);
     });
+    api.getWorkspace().then(setWorkspace).catch(() => {/* not logged in or file mode */});
   }, []);
+
+  const planLabel = workspace
+    ? (PLAN_LABELS[workspace.plan] ?? workspace.plan)
+    : "Free Trial";
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -118,7 +132,7 @@ export default function Settings() {
             className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
             style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
           >
-            Free Trial
+            {planLabel}
           </span>
         </div>
 

@@ -232,6 +232,13 @@ export const api = {
       body: JSON.stringify({ url }),
     }),
 
+  // ── Workspace ─────────────────────────────────────────────────────────────
+  // Returns the current user's workspace (auto-created on first call).
+  getWorkspace: () => req<Workspace>("/api/workspace"),
+  // Updates the workspace name.
+  updateWorkspace: (name: string) =>
+    req<Workspace>("/api/workspace", { method: "PUT", body: JSON.stringify({ name }) }),
+
   // ── Platform admin ────────────────────────────────────────────────────────
   // Returns the caller's email + whether they are a platform admin.
   adminMe: () => req<{ email: string; is_admin: boolean }>("/api/admin/me"),
@@ -251,6 +258,17 @@ export const api = {
   adminListBots: () => req<BotConfig[]>("/api/admin/bots"),
 };
 
+// ── Workspace ────────────────────────────────────────────────────────────────
+
+export interface Workspace {
+  id: string;
+  owner_id: string;
+  name: string;
+  plan: string; // free_trial | starter | growth | pro
+  created_at: string;
+  updated_at: string;
+}
+
 // ── Admin types ─────────────────────────────────────────────────────────────
 
 export interface AdminUser {
@@ -260,4 +278,5 @@ export interface AdminUser {
   last_sign_in_at?: string;
   plan: string;
   notes: string;
+  workspace_id?: string; // set after migration 0006
 }

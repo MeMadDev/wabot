@@ -17,35 +17,43 @@ import (
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
-// adminRoutes mounts the management API used by the configuration UI. Storage
-// is file-backed for now (bot.FileStore); after each mutation the live registry
-// is reloaded so the webhook picks up changes without a restart.
+// adminRoutes mounts the management API. Routes are split into two groups:
+//   - /admin/*  — platform admin panel (no workspace filter, admin-only)
+//   - everything else — workspace-scoped user routes (requireWorkspace applied)
 func (s *Server) adminRoutes(r chi.Router) {
 	r.Use(s.cors)
 	r.Use(s.requireAuth)
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
-	// Platform admin sub-routes (me = any auth, rest = admin only)
+	// Platform admin (me = any auth, rest = admin only; no workspace filter).
 	r.Route("/admin", s.platformAdminRoutes)
 
-	r.Get("/stats", s.dashboardStats)
-	r.Get("/bots", s.listBots)
-	r.Post("/bots", s.saveBot)
-	r.Post("/bots/generate", s.generateBot)
-	r.Get("/bots/{id}", s.getBot)
-	r.Put("/bots/{id}", s.saveBot)
-	r.Delete("/bots/{id}", s.deleteBot)
-	r.Post("/bots/{id}/message", s.testMessage)
-	r.Get("/bots/{id}/conversations", s.listConversations)
-	r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
-	r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
-	r.Get("/bots/{id}/stats", s.botStats)
-	r.Get("/bots/{id}/events", s.listEvents)
-	r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
-	r.Get("/bots/{id}/products", s.listProducts)
-	r.Post("/bots/{id}/products", s.saveProduct)
-	r.Put("/bots/{id}/products/{pid}", s.saveProduct)
-	r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
+	// User-facing routes — every request is filtered to the caller's workspace.
+	r.Group(func(r chi.Router) {
+		r.Use(s.requireWorkspace)
+
+		r.Get("/workspace", s.getWorkspace)
+		r.Put("/workspace", s.updateWorkspace)
+
+		r.Get("/stats", s.dashboardStats)
+		r.Get("/bots", s.listBots)
+		r.Post("/bots", s.saveBot)
+		r.Post("/bots/generate", s.generateBot)
+		r.Get("/bots/{id}", s.getBot)
+		r.Put("/bots/{id}", s.saveBot)
+		r.Delete("/bots/{id}", s.deleteBot)
+		r.Post("/bots/{id}/message", s.testMessage)
+		r.Get("/bots/{id}/conversations", s.listConversations)
+		r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
+		r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+		r.Get("/bots/{id}/stats", s.botStats)
+		r.Get("/bots/{id}/events", s.listEvents)
+		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
+		r.Get("/bots/{id}/products", s.listProducts)
+		r.Post("/bots/{id}/products", s.saveProduct)
+		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
+		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
+	})
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
@@ -109,9 +117,28 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// dashboardStats returns platform-wide totals + recent activity for the main
-// dashboard (file mode has none → zeroes).
-func (s *Server) dashboardStats(w http.ResponseWriter, _ *http.Request) {
+// dashboardStats returns totals + recent activity scoped to the caller's
+// workspace (or platform-wide in dev mode / when no workspace is in context).
+func (s *Server) dashboardStats(w http.ResponseWriter, r *http.Request) {
+	workspaceID := workspaceFromCtx(r.Context())
+
+	// Prefer workspace-scoped reader when a workspace is resolved.
+	if workspaceID != "" {
+		if wsReader, ok := s.store.(bot.WorkspaceDashboardReader); ok {
+			st, err := wsReader.AggregateStatsByWorkspace(workspaceID)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			if st.Recent == nil {
+				st.Recent = []bot.RecentConversation{}
+			}
+			writeJSON(w, http.StatusOK, st)
+			return
+		}
+	}
+
+	// Fallback: platform-wide (dev mode / FileStore).
 	reader, ok := s.store.(bot.DashboardReader)
 	if !ok {
 		writeJSON(w, http.StatusOK, bot.DashboardStats{})
@@ -240,9 +267,8 @@ func renderMessages(msgs []outbound.Message) []renderMsg {
 }
 
 // testMessage runs the bot's reply engine in-app: no WhatsApp send, nothing
-// persisted to the inbox. The client passes prior turns as history so the chat
-// is multi-turn yet stateless server-side. Lets a user try a bot before
-// connecting WhatsApp (works for disabled / number-less bots too).
+// persisted to the inbox. Verifies the bot belongs to the caller's workspace
+// before running the reply so the endpoint doesn't expose other users' bots.
 func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text        string `json:"text"`
@@ -256,6 +282,15 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
+	// Verify the bot belongs to the caller's workspace before dispatching.
+	botID := chi.URLParam(r, "id")
+	workspaceID := workspaceFromCtx(r.Context())
+	if workspaceID != "" {
+		if _, err := s.store.GetInWorkspace(botID, workspaceID); err != nil {
+			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+	}
 	prior := make([]llm.Message, 0, len(body.History))
 	for _, h := range body.History {
 		role := llm.RoleUser
@@ -266,7 +301,7 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	msgs, err := s.processor.TestReply(ctx, chi.URLParam(r, "id"), prior, body.Text, body.Interactive)
+	msgs, err := s.processor.TestReply(ctx, botID, prior, body.Text, body.Interactive)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -285,7 +320,14 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
-	cfg, err := s.store.Get(id)
+	workspaceID := workspaceFromCtx(r.Context())
+	var cfg bot.BotConfig
+	var err error
+	if workspaceID != "" {
+		cfg, err = s.store.GetInWorkspace(id, workspaceID)
+	} else {
+		cfg, err = s.store.Get(id)
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -333,8 +375,15 @@ func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, msgs)
 }
 
-func (s *Server) listBots(w http.ResponseWriter, _ *http.Request) {
-	bots, err := s.store.List()
+func (s *Server) listBots(w http.ResponseWriter, r *http.Request) {
+	workspaceID := workspaceFromCtx(r.Context())
+	var bots []bot.BotConfig
+	var err error
+	if workspaceID != "" {
+		bots, err = s.store.ListByWorkspace(workspaceID)
+	} else {
+		bots, err = s.store.List()
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -346,7 +395,14 @@ func (s *Server) listBots(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (s *Server) getBot(w http.ResponseWriter, r *http.Request) {
-	cfg, err := s.store.Get(chi.URLParam(r, "id"))
+	workspaceID := workspaceFromCtx(r.Context())
+	var cfg bot.BotConfig
+	var err error
+	if workspaceID != "" {
+		cfg, err = s.store.GetInWorkspace(chi.URLParam(r, "id"), workspaceID)
+	} else {
+		cfg, err = s.store.Get(chi.URLParam(r, "id"))
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			writeErr(w, http.StatusNotFound, err)
@@ -369,7 +425,14 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		cfg.ID = id
 	}
 
-	saved, err := s.store.Save(cfg)
+	workspaceID := workspaceFromCtx(r.Context())
+	var saved bot.BotConfig
+	var err error
+	if workspaceID != "" {
+		saved, err = s.store.SaveInWorkspace(cfg, workspaceID)
+	} else {
+		saved, err = s.store.Save(cfg)
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -393,7 +456,14 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteBot(w http.ResponseWriter, r *http.Request) {
-	if err := s.store.Delete(chi.URLParam(r, "id")); err != nil {
+	workspaceID := workspaceFromCtx(r.Context())
+	var err error
+	if workspaceID != "" {
+		err = s.store.DeleteInWorkspace(chi.URLParam(r, "id"), workspaceID)
+	} else {
+		err = s.store.Delete(chi.URLParam(r, "id"))
+	}
+	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -403,6 +473,59 @@ func (s *Server) deleteBot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getWorkspace returns the current user's workspace (auto-created on first call).
+func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
+	ownerID := ownerFromCtx(r.Context())
+	if ownerID == "" {
+		writeJSON(w, http.StatusOK, bot.Workspace{})
+		return
+	}
+	ws, ok := s.store.(bot.WorkspaceStore)
+	if !ok {
+		writeJSON(w, http.StatusOK, bot.Workspace{})
+		return
+	}
+	workspace, err := ws.GetOrCreateWorkspace(ownerID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, workspace)
+}
+
+// updateWorkspace saves name changes for the current user's workspace.
+func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.store.(bot.WorkspaceStore)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("workspace requires postgres"))
+		return
+	}
+	workspaceID := workspaceFromCtx(r.Context())
+	if workspaceID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace in context"))
+		return
+	}
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	workspace, err := ws.GetWorkspace(workspaceID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	workspace.Name = body.Name
+	updated, err := ws.UpdateWorkspace(workspace)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // cors allows the local Next.js dev server (and the configured origin) to call

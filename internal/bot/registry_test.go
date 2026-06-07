@@ -10,6 +10,12 @@ func (m *memStore) Get(id string) (BotConfig, error)    { return BotConfig{}, ni
 func (m *memStore) Save(c BotConfig) (BotConfig, error) { return c, nil }
 func (m *memStore) Delete(id string) error              { return nil }
 
+// Workspace-scoped variants — not needed in registry tests; delegate to unscoped.
+func (m *memStore) ListByWorkspace(_ string) ([]BotConfig, error)           { return m.List() }
+func (m *memStore) GetInWorkspace(id, _ string) (BotConfig, error)          { return m.Get(id) }
+func (m *memStore) SaveInWorkspace(c BotConfig, _ string) (BotConfig, error) { return m.Save(c) }
+func (m *memStore) DeleteInWorkspace(id, _ string) error                    { return m.Delete(id) }
+
 // The core safety guarantee of the pivot: creating a bot WITHOUT a WhatsApp
 // number must not break WhatsApp routing for the bots that have one (the live
 // looks-salon bot). buildRegistry must skip empty-phone bots, not error.

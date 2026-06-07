@@ -184,7 +184,19 @@ export default function AdminUserDetail() {
         </div>
       </section>
 
-      {/* Bots (platform-wide for now, until owner_id is implemented) */}
+      {/* Workspace info */}
+      {user.workspace_id && (
+        <section
+          className="rounded-2xl p-5 space-y-2"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Workspace</h2>
+          <p className="text-xs font-mono" style={{ color: "var(--text-muted)" }}>{user.workspace_id}</p>
+        </section>
+      )}
+
+      {/* All platform bots — the API doesn't return workspace_id in the list yet,
+          so per-user filtering is done in a future iteration. Admin sees all bots. */}
       <section
         className="rounded-2xl p-5 space-y-3"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
@@ -192,12 +204,9 @@ export default function AdminUserDetail() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Platform bots</h2>
           <span className="text-xs px-2.5 py-0.5 rounded-full" style={{ backgroundColor: "rgba(59,130,246,0.10)", color: "#60a5fa" }}>
-            Owner scoping coming in Phase F
+            {bots.length} total
           </span>
         </div>
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Per-user bot filtering is pending the owner_id migration. Showing all bots on the platform.
-        </p>
         <div className="space-y-2">
           {bots.length === 0 ? (
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>No bots yet.</p>

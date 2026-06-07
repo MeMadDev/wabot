@@ -1,4 +1,5 @@
 const APP_URL = "https://wabot-sooty.vercel.app";
+const SIGNUP_URL = `${APP_URL}/signup`;
 
 const channels = ["Website", "WhatsApp", "Instagram", "Facebook"];
 
@@ -44,7 +45,7 @@ export default function CtaBanner() {
 
             <div className="flex flex-col sm:flex-row gap-4 justify-center">
               <a
-                href={APP_URL}
+                href={SIGNUP_URL}
                 className="bg-orange-500 hover:bg-orange-600 text-white font-bold px-10 py-4 rounded-xl transition-all hover:shadow-xl hover:shadow-orange-500/25 text-center"
               >
                 Start Free Trial →
