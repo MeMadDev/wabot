@@ -1,61 +1,318 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useRef, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type BotEvent } from "@/lib/api";
 
-/* ── filter helpers ─────────────────────────────────────────────────────── */
+/* ── types ──────────────────────────────────────────────────────────────── */
 
 type StatusFilter = "all" | "new" | "handled";
 type TypeFilter = "all" | "order" | "enquiry";
-type DateFilter = "all" | "today" | "7d" | "30d";
+type DatePreset = "all" | "today" | "7d" | "month" | "custom";
 
-function FilterChip({
+interface ActiveDate {
+  preset: DatePreset;
+  from: string; // YYYY-MM-DD, only used when preset==="custom"
+  to: string;
+}
+
+/* ── date helpers ────────────────────────────────────────────────────────── */
+
+function startOfDay(d: Date): Date {
+  const out = new Date(d);
+  out.setHours(0, 0, 0, 0);
+  return out;
+}
+
+function inRange(event: BotEvent, date: ActiveDate): boolean {
+  if (date.preset === "all") return true;
+  const at = new Date(event.created_at).getTime();
+  const now = new Date();
+  if (date.preset === "today") {
+    return at >= startOfDay(now).getTime();
+  }
+  if (date.preset === "7d") {
+    const d = new Date(now);
+    d.setDate(d.getDate() - 7);
+    d.setHours(0, 0, 0, 0);
+    return at >= d.getTime();
+  }
+  if (date.preset === "month") {
+    const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const last = new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999);
+    return at >= first.getTime() && at <= last.getTime();
+  }
+  if (date.preset === "custom") {
+    if (date.from) {
+      const from = new Date(date.from + "T00:00:00");
+      if (at < from.getTime()) return false;
+    }
+    if (date.to) {
+      const to = new Date(date.to + "T23:59:59");
+      if (at > to.getTime()) return false;
+    }
+    return true;
+  }
+  return true;
+}
+
+function dateLabel(d: ActiveDate): string {
+  if (d.preset === "all") return "All time";
+  if (d.preset === "today") return "Today";
+  if (d.preset === "7d") return "Last 7 days";
+  if (d.preset === "month") return "Last month";
+  if (d.preset === "custom") {
+    if (d.from && d.to) return `${d.from} → ${d.to}`;
+    if (d.from) return `From ${d.from}`;
+    if (d.to) return `Until ${d.to}`;
+    return "Custom range";
+  }
+  return "All time";
+}
+
+/* ── generic filter dropdown ─────────────────────────────────────────────── */
+
+function FilterDropdown<T extends string>({
   label,
-  active,
-  count,
-  onClick,
+  value,
+  options,
+  onChange,
 }: {
   label: string;
-  active: boolean;
-  count?: number;
-  onClick: () => void;
+  value: T;
+  options: { value: T; label: string; count?: number }[];
+  onChange: (v: T) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = value !== "all";
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const selected = options.find((o) => o.value === value);
+
   return (
-    <button
-      onClick={onClick}
-      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all"
-      style={{
-        backgroundColor: active ? "var(--brand)" : "var(--bg-hover)",
-        color: active ? "#fff" : "var(--text-secondary)",
-        border: `1px solid ${active ? "transparent" : "var(--border)"}`,
-      }}
-    >
-      {label}
-      {count !== undefined && (
-        <span
-          className="rounded-full px-1.5 py-px text-[10px] font-bold leading-none"
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        style={{
+          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          color: isActive ? "var(--brand)" : "var(--text-secondary)",
+        }}
+      >
+        <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>{label}</span>
+        <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>
+          {isActive ? selected?.label : "All"}
+        </span>
+        <svg
+          className="w-3.5 h-3.5 shrink-0 transition-transform"
           style={{
-            backgroundColor: active ? "rgba(255,255,255,0.2)" : "var(--bg-card)",
-            color: active ? "#fff" : "var(--text-muted)",
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            color: isActive ? "var(--brand)" : "var(--text-muted)",
+          }}
+          fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full mt-2 z-50 min-w-[160px] rounded-xl overflow-hidden py-1"
+          style={{
+            backgroundColor: "var(--bg-card)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
           }}
         >
-          {count}
-        </span>
+          {options.map((o) => (
+            <button
+              key={o.value}
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left"
+              style={{
+                backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent",
+                color: value === o.value ? "var(--brand)" : "var(--text-secondary)",
+              }}
+            >
+              <span className="font-medium">{o.label}</span>
+              {o.count !== undefined && (
+                <span
+                  className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                  style={{
+                    backgroundColor: value === o.value ? "rgba(249,115,22,0.2)" : "var(--bg-hover)",
+                    color: value === o.value ? "var(--brand)" : "var(--text-muted)",
+                  }}
+                >
+                  {o.count}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
       )}
-    </button>
+    </div>
   );
 }
 
-function dayStart(daysAgo: number): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  d.setDate(d.getDate() - daysAgo);
-  return d;
+/* ── date filter dropdown ────────────────────────────────────────────────── */
+
+const DATE_PRESETS: { value: DatePreset; label: string }[] = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "month", label: "Last month" },
+  { value: "custom", label: "Custom range" },
+];
+
+function DateDropdown({
+  value,
+  onChange,
+}: {
+  value: ActiveDate;
+  onChange: (v: ActiveDate) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = value.preset !== "all";
+
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+
+  const inputStyle: React.CSSProperties = {
+    backgroundColor: "var(--bg-hover)",
+    border: "1px solid var(--border)",
+    borderRadius: 8,
+    padding: "6px 10px",
+    fontSize: 13,
+    color: "var(--text-primary)",
+    colorScheme: "dark",
+    outline: "none",
+    width: "100%",
+  };
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        style={{
+          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          color: isActive ? "var(--brand)" : "var(--text-secondary)",
+        }}
+      >
+        <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Date</span>
+        <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>
+          {isActive ? dateLabel(value) : "All time"}
+        </span>
+        <svg
+          className="w-3.5 h-3.5 shrink-0 transition-transform"
+          style={{
+            transform: open ? "rotate(180deg)" : "rotate(0deg)",
+            color: isActive ? "var(--brand)" : "var(--text-muted)",
+          }}
+          fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          className="absolute left-0 top-full mt-2 z-50 w-64 rounded-xl overflow-hidden"
+          style={{
+            backgroundColor: "var(--bg-card)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
+          }}
+        >
+          {/* Preset list */}
+          <div className="py-1">
+            {DATE_PRESETS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() =>
+                  onChange({
+                    preset: p.value,
+                    from: p.value === "custom" ? value.from : "",
+                    to: p.value === "custom" ? value.to : "",
+                  })
+                }
+                className="w-full flex items-center justify-between px-4 py-2.5 text-sm text-left transition-all"
+                style={{
+                  backgroundColor: value.preset === p.value ? "var(--brand-soft)" : "transparent",
+                  color: value.preset === p.value ? "var(--brand)" : "var(--text-secondary)",
+                }}
+              >
+                <span className="font-medium">{p.label}</span>
+                {value.preset === p.value && (
+                  <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+              </button>
+            ))}
+          </div>
+
+          {/* Custom range inputs */}
+          {value.preset === "custom" && (
+            <div
+              className="px-4 pb-4 pt-2 space-y-2 border-t"
+              style={{ borderColor: "var(--border)" }}
+            >
+              <p className="text-xs font-semibold pt-1" style={{ color: "var(--text-muted)" }}>
+                DATE RANGE
+              </p>
+              <div className="space-y-2">
+                <div>
+                  <label className="text-xs mb-1 block" style={{ color: "var(--text-muted)" }}>From</label>
+                  <input
+                    type="date"
+                    value={value.from}
+                    max={value.to || undefined}
+                    onChange={(e) => onChange({ ...value, from: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+                <div>
+                  <label className="text-xs mb-1 block" style={{ color: "var(--text-muted)" }}>To</label>
+                  <input
+                    type="date"
+                    value={value.to}
+                    min={value.from || undefined}
+                    onChange={(e) => onChange({ ...value, to: e.target.value })}
+                    style={inputStyle}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ── page ────────────────────────────────────────────────────────────────── */
+
+const DEFAULT_DATE: ActiveDate = { preset: "all", from: "", to: "" };
 
 export default function Orders() {
   const { id } = useParams<{ id: string }>();
@@ -64,7 +321,7 @@ export default function Orders() {
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
-  const [dateFilter, setDateFilter] = useState<DateFilter>("all");
+  const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
 
   const load = () =>
     api.listEvents(id).then(setEvents).catch((e) => setError(e.message));
@@ -83,67 +340,39 @@ export default function Orders() {
     }
   };
 
-  /* counts for status chips (unfiltered by status, respects type + date) */
-  const countsByStatus = useMemo(() => {
-    if (!events) return { all: 0, new: 0, handled: 0 };
-    const base = events.filter((e) => {
-      if (typeFilter !== "all" && e.kind !== typeFilter) return false;
-      if (dateFilter !== "all") {
-        const at = new Date(e.created_at);
-        if (dateFilter === "today" && at < dayStart(0)) return false;
-        if (dateFilter === "7d" && at < dayStart(7)) return false;
-        if (dateFilter === "30d" && at < dayStart(30)) return false;
-      }
-      return true;
-    });
-    return {
-      all: base.length,
-      new: base.filter((e) => e.status === "new").length,
-      handled: base.filter((e) => e.status === "handled").length,
-    };
-  }, [events, typeFilter, dateFilter]);
-
-  /* counts for type chips (unfiltered by type, respects status + date) */
-  const countsByType = useMemo(() => {
-    if (!events) return { all: 0, order: 0, enquiry: 0 };
-    const base = events.filter((e) => {
-      if (statusFilter !== "all" && e.status !== statusFilter) return false;
-      if (dateFilter !== "all") {
-        const at = new Date(e.created_at);
-        if (dateFilter === "today" && at < dayStart(0)) return false;
-        if (dateFilter === "7d" && at < dayStart(7)) return false;
-        if (dateFilter === "30d" && at < dayStart(30)) return false;
-      }
-      return true;
-    });
-    return {
-      all: base.length,
-      order: base.filter((e) => e.kind === "order").length,
-      enquiry: base.filter((e) => e.kind === "enquiry").length,
-    };
-  }, [events, statusFilter, dateFilter]);
-
-  /* final filtered list */
+  /* filtered list */
   const filtered = useMemo(() => {
     if (!events) return [];
     return events.filter((e) => {
       if (statusFilter !== "all" && e.status !== statusFilter) return false;
       if (typeFilter !== "all" && e.kind !== typeFilter) return false;
-      if (dateFilter !== "all") {
-        const at = new Date(e.created_at);
-        if (dateFilter === "today" && at < dayStart(0)) return false;
-        if (dateFilter === "7d" && at < dayStart(7)) return false;
-        if (dateFilter === "30d" && at < dayStart(30)) return false;
-      }
+      if (!inRange(e, dateFilter)) return false;
       return true;
     });
   }, [events, statusFilter, typeFilter, dateFilter]);
 
-  const hasActiveFilter =
-    statusFilter !== "all" || typeFilter !== "all" || dateFilter !== "all";
+  /* counts (on the full list, unaffected by other filters) */
+  const counts = useMemo(() => {
+    const all = events ?? [];
+    return {
+      newCount: all.filter((e) => e.status === "new").length,
+      handledCount: all.filter((e) => e.status === "handled").length,
+      orderCount: all.filter((e) => e.kind === "order").length,
+      enquiryCount: all.filter((e) => e.kind === "enquiry").length,
+    };
+  }, [events]);
+
+  const hasFilter =
+    statusFilter !== "all" || typeFilter !== "all" || dateFilter.preset !== "all";
+
+  const clearAll = () => {
+    setStatusFilter("all");
+    setTypeFilter("all");
+    setDateFilter(DEFAULT_DATE);
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {error && (
         <div
           className="rounded-xl px-4 py-3 text-sm text-red-300"
@@ -153,67 +382,73 @@ export default function Orders() {
         </div>
       )}
 
-      {/* ── filters ──────────────────────────────────────────────────── */}
+      {/* ── filter bar ─────────────────────────────────────────────── */}
       <div
-        className="rounded-2xl p-4 space-y-3"
+        className="rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
-        {/* Status */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Status</span>
-          <div className="flex gap-2 flex-wrap">
-            <FilterChip label="All" active={statusFilter === "all"} count={countsByStatus.all} onClick={() => setStatusFilter("all")} />
-            <FilterChip label="New" active={statusFilter === "new"} count={countsByStatus.new} onClick={() => setStatusFilter("new")} />
-            <FilterChip label="Handled" active={statusFilter === "handled"} count={countsByStatus.handled} onClick={() => setStatusFilter("handled")} />
-          </div>
-        </div>
+        <FilterDropdown<StatusFilter>
+          label="Status:"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "new", label: "New", count: counts.newCount },
+            { value: "handled", label: "Handled", count: counts.handledCount },
+          ]}
+        />
 
-        {/* Type */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Type</span>
-          <div className="flex gap-2 flex-wrap">
-            <FilterChip label="All" active={typeFilter === "all"} count={countsByType.all} onClick={() => setTypeFilter("all")} />
-            <FilterChip label="Orders" active={typeFilter === "order"} count={countsByType.order} onClick={() => setTypeFilter("order")} />
-            <FilterChip label="Enquiries" active={typeFilter === "enquiry"} count={countsByType.enquiry} onClick={() => setTypeFilter("enquiry")} />
-          </div>
-        </div>
+        <FilterDropdown<TypeFilter>
+          label="Type:"
+          value={typeFilter}
+          onChange={setTypeFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "order", label: "Orders", count: counts.orderCount },
+            { value: "enquiry", label: "Enquiries", count: counts.enquiryCount },
+          ]}
+        />
 
-        {/* Date */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-medium w-14 shrink-0" style={{ color: "var(--text-muted)" }}>Date</span>
-          <div className="flex gap-2 flex-wrap">
-            <FilterChip label="All time" active={dateFilter === "all"} onClick={() => setDateFilter("all")} />
-            <FilterChip label="Today" active={dateFilter === "today"} onClick={() => setDateFilter("today")} />
-            <FilterChip label="Last 7 days" active={dateFilter === "7d"} onClick={() => setDateFilter("7d")} />
-            <FilterChip label="Last 30 days" active={dateFilter === "30d"} onClick={() => setDateFilter("30d")} />
-          </div>
-        </div>
+        <DateDropdown value={dateFilter} onChange={setDateFilter} />
 
-        {/* Clear */}
-        {hasActiveFilter && (
-          <div className="flex items-center pt-1">
-            <button
-              onClick={() => { setStatusFilter("all"); setTypeFilter("all"); setDateFilter("all"); }}
-              className="text-xs font-medium transition-colors hover:underline"
-              style={{ color: "var(--text-muted)" }}
-            >
-              Clear filters
-            </button>
-            <span className="ml-3 text-xs" style={{ color: "var(--text-muted)" }}>
-              Showing {filtered.length} of {events?.length ?? 0}
-            </span>
-          </div>
+        {/* divider */}
+        {hasFilter && (
+          <div
+            className="h-5 w-px"
+            style={{ backgroundColor: "var(--border)" }}
+          />
+        )}
+
+        {hasFilter && (
+          <button
+            onClick={clearAll}
+            className="text-xs font-medium transition-colors hover:opacity-70"
+            style={{ color: "var(--text-muted)" }}
+          >
+            Clear all
+          </button>
+        )}
+
+        {/* result count — push to right */}
+        <div className="flex-1" />
+        {events !== null && (
+          <span className="text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
+            {hasFilter
+              ? `${filtered.length} of ${events.length} results`
+              : `${events.length} result${events.length !== 1 ? "s" : ""}`}
+          </span>
         )}
       </div>
 
-      {/* ── empty states ─────────────────────────────────────────────── */}
+      {/* ── empty states ───────────────────────────────────────────── */}
       {events && events.length === 0 && (
         <div
           className="rounded-2xl p-10 text-center"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No orders or enquiries yet. When the bot completes an order or flags an enquiry, it shows up here.
+          <p className="text-sm font-medium text-white mb-1">No orders or enquiries yet</p>
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            When the bot captures an order or flags an enquiry, it shows up here.
           </p>
         </div>
       )}
@@ -224,13 +459,20 @@ export default function Orders() {
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
           <p className="text-sm font-medium text-white mb-1">No results for this filter</p>
-          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Try changing the Status, Type, or Date filter above.
+          <p className="text-xs mb-3" style={{ color: "var(--text-muted)" }}>
+            Try a different date range or remove a filter.
           </p>
+          <button
+            onClick={clearAll}
+            className="text-xs font-semibold"
+            style={{ color: "var(--brand)" }}
+          >
+            Clear all filters
+          </button>
         </div>
       )}
 
-      {/* ── event list ───────────────────────────────────────────────── */}
+      {/* ── event list ─────────────────────────────────────────────── */}
       <div className="space-y-3">
         {filtered.map((e) => (
           <div
