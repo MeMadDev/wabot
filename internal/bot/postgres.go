@@ -14,7 +14,7 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 )
 
-// schemaSQL mirrors migrations/0001–0006. Kept here so the server can run it
+// schemaSQL mirrors migrations/0001–0007. Kept here so the server can run it
 // at startup (idempotent). The migrations/ files are the canonical copy for
 // manual/tooling runs.
 const schemaSQL = `
@@ -112,7 +112,7 @@ create table if not exists bot_usage (
 
 create table if not exists products (
     id          bigserial   primary key,
-    bot_id      text        not null,
+    bot_id      text,                              -- transition column; null for workspace-owned rows (migration 0007)
     name        text        not null,
     description text        not null default '',
     price       text        not null default '',  -- display string, e.g. "₹1,799"
@@ -124,6 +124,13 @@ create table if not exists products (
     created_at  timestamptz not null default now()
 );
 create index if not exists products_bot on products (bot_id, position, id);
+-- Phase F.5: products are re-parented to the workspace (shared catalogue across
+-- channels). Add workspace_id, relax bot_id, backfill from each product's bot.
+alter table products add column if not exists workspace_id uuid references workspaces(id) on delete cascade;
+alter table products alter column bot_id drop not null;
+create index if not exists products_workspace_idx on products (workspace_id, position, id);
+update products p set workspace_id = b.workspace_id
+  from bots b where p.bot_id = b.id and p.workspace_id is null;
 
 -- per-bot per-day counter for the PUBLIC channel — a durable circuit breaker so
 -- an unauthenticated link/widget can't run up unbounded LLM cost.
@@ -894,6 +901,78 @@ func (s *PostgresStore) SaveProduct(botID string, p Product) (Product, error) {
 func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
 	_, err := s.pool.Exec(context.Background(), `delete from products where bot_id=$1 and id=$2`, botID, id)
 	return err
+}
+
+// ── Workspace-scoped products (the shared catalogue, Phase F.5) ──────────────
+
+// ListProductsByWorkspace returns the workspace's shared catalogue. This is the
+// source every channel (WhatsApp, Website, …) reads from.
+func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id,name,description,price,image_url,buy_url,category,position,active
+		 from products where workspace_id=$1 order by position, id`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Product
+	for rows.Next() {
+		var p Product
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// SaveProductInWorkspace inserts/updates a product in the workspace catalogue.
+// Workspace-owned rows carry no bot_id (it stays NULL).
+func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product, error) {
+	ctx := context.Background()
+	if p.ID == 0 {
+		err := s.pool.QueryRow(ctx,
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active).Scan(&p.ID)
+		return p, err
+	}
+	// Scope the update to the workspace so user B can never edit user A's product.
+	_, err := s.pool.Exec(ctx,
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10
+		 where workspace_id=$1 and id=$2`,
+		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active)
+	return p, err
+}
+
+// DeleteProductInWorkspace removes a product only when it belongs to the workspace.
+func (s *PostgresStore) DeleteProductInWorkspace(wsID string, id int64) error {
+	_, err := s.pool.Exec(context.Background(),
+		`delete from products where workspace_id=$1 and id=$2`, wsID, id)
+	return err
+}
+
+// ReplaceProductsInWorkspace swaps the workspace's whole catalogue (used when
+// seeding from AI generation).
+func (s *PostgresStore) ReplaceProductsInWorkspace(wsID string, ps []Product) error {
+	ctx := context.Background()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	if _, err := tx.Exec(ctx, `delete from products where workspace_id=$1`, wsID); err != nil {
+		return err
+	}
+	for i, p := range ps {
+		if _, err := tx.Exec(ctx,
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true)`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
 }
 
 // ReplaceProducts swaps a bot's whole product set (used when seeding from AI generation).

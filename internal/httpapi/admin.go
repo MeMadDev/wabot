@@ -49,6 +49,14 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/stats", s.botStats)
 		r.Get("/bots/{id}/events", s.listEvents)
 		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
+		// Shared catalogue (Phase F.5): products are workspace-owned and power
+		// every channel. The top-level routes are canonical; the bot-scoped
+		// routes are kept as thin aliases during the transition — both operate on
+		// the caller's workspace catalogue.
+		r.Get("/products", s.listProducts)
+		r.Post("/products", s.saveProduct)
+		r.Put("/products/{pid}", s.saveProduct)
+		r.Delete("/products/{pid}", s.deleteProduct)
 		r.Get("/bots/{id}/products", s.listProducts)
 		r.Post("/bots/{id}/products", s.saveProduct)
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
@@ -56,13 +64,23 @@ func (s *Server) adminRoutes(r chi.Router) {
 	})
 }
 
+// Products are the shared, workspace-owned catalogue (Phase F.5). Handlers
+// prefer the workspace-scoped store methods; they fall back to the legacy
+// bot-scoped query only when no workspace is resolved (file/dev mode), using the
+// bot id from the path.
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.store.(bot.ProductStore)
 	if !ok {
 		writeJSON(w, http.StatusOK, []bot.Product{})
 		return
 	}
-	list, err := ps.ListProducts(chi.URLParam(r, "id"))
+	var list []bot.Product
+	var err error
+	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
+		list, err = ps.ListProductsByWorkspace(wsID)
+	} else {
+		list, err = ps.ListProducts(chi.URLParam(r, "id"))
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -91,7 +109,13 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
 		return
 	}
-	saved, err := ps.SaveProduct(chi.URLParam(r, "id"), p)
+	var saved bot.Product
+	var err error
+	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
+		saved, err = ps.SaveProductInWorkspace(wsID, p)
+	} else {
+		saved, err = ps.SaveProduct(chi.URLParam(r, "id"), p)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -110,7 +134,12 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("bad product id"))
 		return
 	}
-	if err := ps.DeleteProduct(chi.URLParam(r, "id"), pid); err != nil {
+	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
+		err = ps.DeleteProductInWorkspace(wsID, pid)
+	} else {
+		err = ps.DeleteProduct(chi.URLParam(r, "id"), pid)
+	}
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -437,10 +466,18 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// Seed products if provided (e.g. from AI generation) and supported.
+	// Seed products if provided (e.g. from AI generation) and supported. Phase
+	// F.5: products are workspace-owned, so seed the shared catalogue when a
+	// workspace is resolved; fall back to bot-scoped seeding in dev mode.
 	if len(cfg.Products) > 0 {
 		if ps, ok := s.store.(bot.ProductStore); ok {
-			if err := ps.ReplaceProducts(saved.ID, cfg.Products); err != nil {
+			var err error
+			if workspaceID != "" {
+				err = ps.ReplaceProductsInWorkspace(workspaceID, cfg.Products)
+			} else {
+				err = ps.ReplaceProducts(saved.ID, cfg.Products)
+			}
+			if err != nil {
 				s.log.Error("seed products failed", "id", saved.ID, "error", err)
 			}
 		}

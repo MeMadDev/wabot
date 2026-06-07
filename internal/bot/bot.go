@@ -154,6 +154,7 @@ type Bot struct {
 	SystemPrompt  string     // loaded from prompt.txt
 	Templates     []Template // loaded from templates.yaml
 	PublicEnabled bool       // bot answers the public link/widget when true
+	WorkspaceID   string     // owning workspace; the catalogue is read by this (Phase F.5)
 }
 
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
@@ -179,6 +180,7 @@ func (c BotConfig) toBot() *Bot {
 		SystemPrompt:  c.SystemPrompt,
 		Templates:     c.Templates,
 		PublicEnabled: c.PublicEnabled,
+		WorkspaceID:   c.WorkspaceID,
 	}
 }
 

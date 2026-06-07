@@ -34,7 +34,7 @@ self-serve signup, per-owner data scoping, and the onboarding tour.
 | Generation | **Generator → Validator → self-correct** loop | LLM returns JSON; code validates; retries on failure |
 | Template selection | **AI-judged**: templates have a `description`, AI emits `{"type":"template","name":...}`, server substitutes EXACT content | no regex/priority needed; prices never hallucinated |
 | Bot generation | **scrape a URL → AI drafts a full BotConfig + products** (`internal/scrape` + `bot.GenerateBotConfig` meta-prompt, structured "IBP" prompt skeleton, business-type playbook) | `POST /api/bots/generate`; wizard "Generate with AI from a link" |
-| Products | **products table is the catalogue source**; AI emits `{"type":"catalogue"}` / `{"type":"product","name":...}` → server substitutes exact list/cards (no hallucinated prices) | CRUD `/api/bots/{id}/products`; generation auto-fills it |
+| Products | **workspace-owned shared catalogue** (Phase F.5) — one product list powers WhatsApp + Website + Instagram; AI emits `{"type":"catalogue"}` / `{"type":"product","name":...}` → server substitutes exact list/cards (no hallucinated prices) | top-level CRUD `/api/products` (workspace-scoped); `/api/bots/{id}/products` kept as alias; generation auto-fills it; processor reads via `Processor.loadCatalogue` by `workspace_id` |
 | Staff inbox | AI emits `{"type":"notify","kind":"order"|"enquiry"}` (hidden) → `events` table; conversation flagged + Orders/Enquiries list; staff reply from panel | delivery/read ✓✓ status per outbound message |
 | Analytics | per-bot stats: conversations, orders, enquiries, needs-reply, tokens(0 till Phase 3) | `GET /api/bots/{id}/stats` |
 | Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette matching site); left-sidebar nav: Dashboard · Website · WhatsApp (6 sub-tabs) · Instagram (locked) · Marketing (locked) · Settings · Help; login page branded; Supabase-Auth |
@@ -138,6 +138,13 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
 
+- ✅ **Phase F.5 — shared product catalogue** (code complete 2026-06-07; deploy gated on migration
+  `0007`): products re-parented from bot to **workspace** (migration `0007`, `schemaSQL` mirrored).
+  Workspace-scoped product CRUD + `ProductWorkspaceLister`; `Processor.loadCatalogue` reads by
+  `workspace_id` (bot-scoped fallback in dev). Top-level `/api/products` + `/products` page +
+  sidebar **Products** item; WhatsApp Products tab → pointer. Go + web builds green. **Before deploy:
+  run 0007 on Supabase, backfill, verify 0 orphans, SET NOT NULL; live-bot gate on
+  `indian-blocks-print`.** Next: Phase G1 (Website Builder MVP) — see [WEBSITE_PLAN.md](WEBSITE_PLAN.md).
 - ✅ **Phase 3 — token usage** (done): providers return tokens → `bot_usage` → Tokens stat.
 - ✅ **Phase 4 — tabbed workspace** (done): `web/app/bots/[id]/layout.tsx` renders a bot-name
   header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved to

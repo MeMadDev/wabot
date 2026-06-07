@@ -172,6 +172,22 @@ func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessag
 	return msgs, source
 }
 
+// loadCatalogue returns the products the bot should reference. Phase F.5:
+// products are workspace-owned (one shared catalogue across WhatsApp, Website,
+// Instagram), so it reads by the bot's workspace when one is set; it falls back
+// to the legacy bot-scoped query for bots without a workspace (file/dev mode).
+func (p *Processor) loadCatalogue(b *Bot) []Product {
+	if p.products == nil {
+		return nil
+	}
+	if wl, ok := p.products.(ProductWorkspaceLister); ok && b.WorkspaceID != "" {
+		prods, _ := wl.ListProductsByWorkspace(b.WorkspaceID)
+		return prods
+	}
+	prods, _ := p.products.ListProducts(b.ID)
+	return prods
+}
+
 // Reply produces the typed replies for one user message WITHOUT sending or
 // persisting anything. It is channel-agnostic — both the WhatsApp path and the
 // in-app test chat call it. `prior` is the conversation context (oldest first),
@@ -194,12 +210,9 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 		}
 	}
 
-	// Load the bot's products (Postgres only) — the AI references them and the
-	// server substitutes the exact catalogue/cards (no hallucinated prices).
-	var prods []Product
-	if p.products != nil {
-		prods, _ = p.products.ListProducts(b.ID)
-	}
+	// Load the catalogue (Postgres only) — the AI references it and the server
+	// substitutes the exact catalogue/cards (no hallucinated prices).
+	prods := p.loadCatalogue(b)
 
 	// Give the AI the template catalog + product catalogue so it can reference
 	// them by name; the server substitutes exact content.

@@ -358,7 +358,7 @@ export default function Dashboard() {
                   }
                 />
                 <QuickAction
-                  href={`/bots/${botId}/products`}
+                  href="/products"
                   label="Manage Products"
                   icon={
                     <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

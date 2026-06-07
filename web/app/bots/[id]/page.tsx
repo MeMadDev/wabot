@@ -91,7 +91,7 @@ export default function Overview() {
   useEffect(() => {
     load();
     api.botStats(id).then(setStats).catch(() => {});
-    api.listProducts(id).then(setProducts).catch(() => {});
+    api.listCatalogue().then(setProducts).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -210,7 +210,7 @@ export default function Overview() {
           </svg>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
             Add your products so the bot can show real prices and photos.{" "}
-            <Link href={`/bots/${id}/products`} className="text-blue-400 underline">Add products →</Link>
+            <Link href="/products" className="text-blue-400 underline">Add products →</Link>
           </p>
         </div>
       ) : (
@@ -262,9 +262,9 @@ export default function Overview() {
             badge={(stats?.orders || stats?.enquiries) ? `${(stats?.orders ?? 0) + (stats?.enquiries ?? 0)} total` : undefined}
           />
           <ActionCard
-            href={`/bots/${id}/products`}
+            href="/products"
             title="Products & Services"
-            desc="The catalogue the bot quotes — exact prices & photos."
+            desc="Your shared catalogue — exact prices & photos, used by every channel."
             badge={productCount ? `${productCount} items` : "add some"}
           />
           <ActionCard

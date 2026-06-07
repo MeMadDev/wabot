@@ -129,6 +129,65 @@ Phase F is fully shipped. All items below are complete:
 
 ## 🔜 REMAINING (do next, in order)
 
+### ⭐ NEXT MAJOR WORK — Shared Catalogue + Website Builder + Orders/Payments
+
+**Full plan: [WEBSITE_PLAN.md](WEBSITE_PLAN.md)** (drafted 2026-06-07, core scope LOCKED). A new
+session continuing this work should start here. Two coupled initiatives, in order:
+
+**Phase F.5 — Shared Product Catalogue — ✅ BUILT 2026-06-07 (code complete; deploy gated on migration).**
+Products were bot-owned (`products.bot_id`). Re-parented to the **workspace** so one catalogue feeds
+WhatsApp + Website + Instagram ("add once, sell everywhere"). What shipped:
+- Migration `0007_products_workspace.sql`: `products.workspace_id` (nullable → backfill from
+  `bots.workspace_id` → enforce NOT NULL manually after verify); `bot_id` relaxed to nullable
+  (workspace rows carry no bot). Mirrored in `schemaSQL`. Additive/idempotent.
+- Backend: `ProductWorkspaceLister` + workspace-scoped CRUD (`ListProductsByWorkspace`,
+  `SaveProductInWorkspace`, `DeleteProductInWorkspace`, `ReplaceProductsInWorkspace`) on
+  `PostgresStore`. `Processor.loadCatalogue(b)` reads by the bot's `workspace_id` (falls back to
+  bot-scoped in file/dev mode). Catalogue/substitution logic unchanged — only the source query.
+  Unit tests: `processor_test.go` (workspace preferred over bot-scoped, fallback, nil store).
+- API: top-level `/api/products` GET/POST/PUT/DELETE (workspace-scoped via `workspaceFromCtx`);
+  bot-scoped `/api/bots/{id}/products` kept as aliases (now also workspace-scoped); generation
+  product seeding writes the workspace catalogue.
+- Frontend: top-level **Products** sidebar item + `/products` page (shared-catalogue editor +
+  "add once, sell everywhere" callout); WhatsApp Products sub-tab → pointer page; dashboard/overview
+  product links → `/products`; `api.ts` `listCatalogue`/`saveCatalogueProduct`/`deleteCatalogueProduct`.
+- **⚠️ BEFORE DEPLOY:** run `migrations/0007` on Supabase, run the backfill, verify
+  `SELECT COUNT(*) FROM products WHERE workspace_id IS NULL` = 0, then `ALTER ... SET NOT NULL`.
+  **Live-bot gate:** confirm `indian-blocks-print` still answers AND lists its catalogue.
+
+**Phase G1 — Website Builder MVP.** AI-assisted, template-based, Shopify-style. Flow: pick template
+→ describe business (type **or 🎤 voice = browser Web Speech API, 0 backend tokens**) → pick colour
+theme → **ONE** AI generation → structured section editor (D2) → publish to `<slug>.onlinedukan.in`.
+- **TOKEN RULE (non-negotiable — the user's #1 ask):** the LLM emits **content JSON only, never
+  HTML/CSS**. Templates are static React components; render = pure server-side substitution =
+  **0 tokens per page view**. One generation call per site (bot-gen sized). Reuses the existing
+  Generator→Validator loop + `internal/scrape`. Editing the site = direct JSON edits, 0 tokens.
+- Migration `0008_website.sql` (`website_config`, one per workspace, D6); new `internal/website`
+  package; 3–4 hand-built templates (salon/boutique/food/generic, D7); public SSR storefront route +
+  Vercel wildcard subdomain (D5, same bypass treatment as `/chat/*` in `Chrome.tsx`).
+- Website sidebar dropdown: Overview · Design/Editor · Pages · Products(→shared) · Domain · SEO ·
+  Analytics · Settings.
+
+**Phase G1.5 — Orders & Payments (D8).** Website checkout → payment screen → order in the CRM →
+fulfilment status updates pushed to the customer on **WhatsApp**. (The user's "orders vendor, track
+from there, update on WhatsApp" system.)
+- **Pluggable `payment.Provider`** (mirrors swappable `llm.Provider`): **DummyProvider / sandbox
+  Paytm-style screen NOW** (test the whole loop with fake payments + a fail path), real
+  Paytm/Razorpay swapped in later with no rework. `PAYMENT_PROVIDER` env, default `dummy`.
+- Migration `0009_orders.sql` (`orders`: items jsonb, amount in **paise/integer**, status,
+  payment_status, payment_ref). Amount computed **server-side** from the catalogue; payment
+  **server-confirmed** via `provider.Verify` (never trust a client "paid"); idempotent on
+  payment_ref; gateway callbacks signature-verified.
+- CRM **Orders inbox** (web + whatsapp, source-tagged) + status stepper; status change sends a
+  WhatsApp update via existing `whatsapp.Client.SendAs`. **24h-window caveat** (DESIGN §3): free-form
+  only inside 24h; Meta-approved HSM templates needed for out-of-window updates at real go-live.
+- **Zero LLM tokens** in the entire order/payment/notification path (all deterministic code).
+
+Decisions locked: D1 (re-parent products), D2 (section editor), D7 (3–4 templates), D8 (orders +
+payments, dummy now). D3–D6 are sensible defaults; open questions OQ-1…10 in WEBSITE_PLAN §13.
+Build order: **F.5 → G1 → G1.5 → G2** (more templates + real gateway). Each phase ships independently;
+every schema change is additive/idempotent + mirrored in `schemaSQL` + carries the live-bot gate.
+
 ### Phase F — Still outstanding
 
 #### 1. Onboarding tour (5 steps, `react-joyride`)
@@ -141,9 +200,11 @@ Phase F is fully shipped. All items below are complete:
 - Allow users to set their workspace name (already backed by `PUT /api/workspace`)
 - Currently only shows email + password change + plan
 
-### After Phase F
-- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999) — Phase G.
-- **Website builder** — no-code storefront, pre-built templates, subdomain — Phase G.
+### After the website/orders work
+- **Website builder + orders/payments** — see the ⭐ section above + [WEBSITE_PLAN.md](WEBSITE_PLAN.md)
+  (this is now the next major build, not deferred).
+- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999) — Phase G. Note: the same
+  Razorpay integration could serve both billing AND order payments (WEBSITE_PLAN OQ-10).
 - **Instagram automation** — Meta Graph API, DM auto-replies, comment funnels — Phase H.
 - **Documents media type** + native Shadow-DOM widget — on demand.
 - **Rotate the Gemini key** before heavy public traffic.

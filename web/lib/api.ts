@@ -188,6 +188,17 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  // Shared catalogue (Phase F.5): products are workspace-owned and power every
+  // channel (WhatsApp, Website, …). These hit the top-level /api/products routes
+  // which are scoped to the caller's workspace by the backend.
+  listCatalogue: () => req<Product[]>(`/api/products`),
+  saveCatalogueProduct: (p: Product) =>
+    p.id
+      ? req<Product>(`/api/products/${p.id}`, { method: "PUT", body: JSON.stringify(p) })
+      : req<Product>(`/api/products`, { method: "POST", body: JSON.stringify(p) }),
+  deleteCatalogueProduct: (pid: number) =>
+    req<void>(`/api/products/${pid}`, { method: "DELETE" }),
+  // Legacy bot-scoped aliases (kept during the F.5 transition).
   listProducts: (botId: string) => req<Product[]>(`/api/bots/${botId}/products`),
   saveProduct: (botId: string, p: Product) =>
     p.id
