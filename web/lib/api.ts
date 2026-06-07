@@ -65,6 +65,7 @@ export interface BotConfig {
   access_token?: string; // write-only: per-bot WhatsApp token (never returned)
   whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
   public_enabled?: boolean; // expose the bot via the public link/widget
+  workspace_id?: string; // set on admin reads so bots can be grouped by workspace
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -256,6 +257,10 @@ export const api = {
 
   // Lists all bots on the platform (platform admin only).
   adminListBots: () => req<BotConfig[]>("/api/admin/bots"),
+
+  // Lists all workspaces with owner + bots + channel statuses (platform admin only).
+  adminListWorkspaces: () =>
+    req<{ workspaces: AdminWorkspaceDetail[]; total: number }>("/api/admin/workspaces"),
 };
 
 // ── Workspace ────────────────────────────────────────────────────────────────
@@ -267,6 +272,28 @@ export interface Workspace {
   plan: string; // free_trial | starter | growth | pro
   created_at: string;
   updated_at: string;
+}
+
+// AdminWorkspaceDetail is the rich workspace view returned by GET /api/admin/workspaces.
+// Includes owner identity, all bots, and computed channel connection statuses.
+export interface AdminWorkspaceDetail {
+  id: string;
+  owner_id: string;
+  owner_email: string;
+  name: string;
+  plan: string;
+  created_at: string;
+  bots: BotConfig[];
+  bot_count: number;
+  active_bot_count: number;
+  // "active" | "inactive" | "not_connected"
+  whatsapp_status: string;
+  // always "coming_soon"
+  website_status: string;
+  // always "coming_soon"
+  instagram_status: string;
+  // always "premium"
+  marketing_status: string;
 }
 
 // ── Admin types ─────────────────────────────────────────────────────────────

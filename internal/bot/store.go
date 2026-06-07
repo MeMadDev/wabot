@@ -37,6 +37,11 @@ type BotConfig struct {
 	// PublicEnabled exposes the bot's chat over the public link/widget (default
 	// false — nothing is public until the owner turns it on).
 	PublicEnabled bool `json:"public_enabled"`
+
+	// WorkspaceID is the workspace this bot belongs to. Populated on reads so
+	// the admin panel can group bots by workspace/owner. Omitted for user-facing
+	// endpoints (the workspace is already known from the JWT context).
+	WorkspaceID string `json:"workspace_id,omitempty"`
 }
 
 // Store is the persistence contract the management API depends on. FileStore

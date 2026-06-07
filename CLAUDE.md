@@ -174,11 +174,17 @@ Working end-to-end in production (Render + Vercel + Supabase):
   (3 stat cards — no cost card; bot link + copy; quick actions; 4 channel status cards). WhatsApp
   chat in WhatsApp dark colors. New pages: /website, /instagram (locked), /marketing (locked).
   Branded dark login. Build clean. Deployed Vercel commit `ef0038f`. See [CRM_PLAN.md](CRM_PLAN.md).
-- **Phase F — remaining (next, see [HANDOFF.md](HANDOFF.md)):**
-  - Self-serve signup (email/password) + per-owner data scoping (atomic — must ship together)
-  - 5-step onboarding tour (`react-joyride`) — fires on first login
-  - "Start Free Trial" + "Login" on `site/` link to `/signup` and `/login`
-  - Settings page for account info + subscription placeholder
+- ✅ **Phase F — workspace isolation + signup** (done, 2026-06-07, commits `c916353` + follow-up):
+  - `workspaces` table (migration 0006, applied to Supabase); `workspace_id NOT NULL` on `bots`
+  - All 5 existing bots backfilled to admin workspace; `requireWorkspace` middleware
+  - All user `/api/*` routes workspace-scoped; `/admin/*` routes unscoped
+  - `/signup` page (Supabase email+password); site CTAs wired to `/signup` + `/login`
+  - Settings shows plan from `workspaces.plan`; `GET/PUT /api/workspace` endpoints
+  - `BotConfig` now carries `workspace_id` on reads (enables per-user filtering in admin)
+  - **Admin panel fully updated**: `/admin/workspaces` (new page — channel status per workspace),
+    `/admin/users` (WhatsApp column + bot count), `/admin/users/[userId]` (4-channel card + bots)
+  - `GET /api/admin/workspaces` returns `AdminWorkspaceDetail` (owner email, bots, WA/Web/IG/Mkt status)
+- **Phase F — still remaining**: 5-step onboarding tour (`react-joyride`); workspace name in Settings
 - Documents media type + native Shadow-DOM widget — on demand.
 - **Rotate the Gemini key before heavy public traffic.**
 - Later: billing (Razorpay), custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.

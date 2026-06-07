@@ -2,18 +2,34 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, type AdminUser } from "@/lib/api";
+import { api, type AdminUser, type AdminWorkspaceDetail } from "@/lib/api";
 
 const PLAN_COLORS: Record<string, { bg: string; text: string }> = {
+  free_trial:   { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
   "Free Trial": { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
-  Starter:     { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
-  Growth:      { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
-  Pro:         { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
+  starter:      { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
+  Starter:      { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
+  growth:       { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
+  Growth:       { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
+  pro:          { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
+  Pro:          { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
+};
+const PLAN_LABEL: Record<string, string> = {
+  free_trial: "Free Trial",
+  starter: "Starter",
+  growth: "Growth",
+  pro: "Pro",
 };
 
 function planStyle(plan: string) {
   return PLAN_COLORS[plan] ?? { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" };
 }
+
+const WA_STATUS: Record<string, { bg: string; text: string; dot: string; label: string }> = {
+  active:        { bg: "rgba(16,185,129,0.10)",  text: "#10b981", dot: "#10b981", label: "Active" },
+  inactive:      { bg: "rgba(234,179,8,0.10)",   text: "#eab308", dot: "#eab308", label: "Inactive" },
+  not_connected: { bg: "rgba(100,116,139,0.08)", text: "#64748b", dot: "#64748b", label: "Not connected" },
+};
 
 function fmtDate(iso: string) {
   return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -21,38 +37,59 @@ function fmtDate(iso: string) {
 
 export default function AdminUsers() {
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [workspaces, setWorkspaces] = useState<AdminWorkspaceDetail[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    api.adminListUsers()
-      .then((r) => { setUsers(r.users); setLoading(false); })
-      .catch((e) => { setError(e.message); setLoading(false); });
+    Promise.all([
+      api.adminListUsers().catch(() => ({ users: [] as AdminUser[], total: 0 })),
+      api.adminListWorkspaces().catch(() => ({ workspaces: [] as AdminWorkspaceDetail[], total: 0 })),
+    ]).then(([u, w]) => {
+      setUsers(u.users);
+      setWorkspaces(w.workspaces);
+      setLoading(false);
+    }).catch(() => setLoading(false));
   }, []);
 
+  // Build a lookup map: owner_id → workspace
+  const wsMap = Object.fromEntries(workspaces.map((w) => [w.owner_id, w]));
+
   const filtered = users.filter(
-    (u) => !search || u.email.toLowerCase().includes(search.toLowerCase())
+    (u) => !search || u.email.toLowerCase().includes(search.toLowerCase()),
   );
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6 animate-fade-up">
+    <div className="p-8 max-w-7xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Platform Admin</p>
+          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
+            Platform Admin
+          </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>All Users</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-            {loading ? "Loading…" : `${users.length} registered user${users.length !== 1 ? "s" : ""}`}
+            {loading ? "Loading…" : `${users.length} user${users.length !== 1 ? "s" : ""} · ${workspaces.length} workspace${workspaces.length !== 1 ? "s" : ""}`}
           </p>
         </div>
-        <input
-          className="rounded-xl px-3 py-2.5 text-sm w-64 focus:outline-none"
-          style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-          placeholder="Search by email…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+
+        <div className="flex items-center gap-2">
+          <input
+            className="rounded-xl px-3 py-2.5 text-sm w-64 focus:outline-none"
+            style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+            placeholder="Search by email…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <Link
+            href="/admin/workspaces"
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all hover:opacity-90"
+            style={{ backgroundColor: "rgba(249,115,22,0.10)", color: "var(--brand)", border: "1px solid rgba(249,115,22,0.2)" }}
+          >
+            Workspace view →
+          </Link>
+        </div>
       </div>
 
       {error && (
@@ -69,8 +106,12 @@ export default function AdminUsers() {
         <table className="w-full text-sm">
           <thead>
             <tr style={{ backgroundColor: "var(--bg-card-alt)", borderBottom: "1px solid var(--border)" }}>
-              {["Email", "Plan", "Signed up", "Last seen", "Notes", "Actions"].map((h) => (
-                <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+              {["Email", "Plan", "WhatsApp", "Bots", "Signed up", "Last seen", ""].map((h) => (
+                <th
+                  key={h}
+                  className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider"
+                  style={{ color: "var(--text-muted)" }}
+                >
                   {h}
                 </th>
               ))}
@@ -79,19 +120,24 @@ export default function AdminUsers() {
           <tbody>
             {loading ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+                <td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
                   Loading users…
                 </td>
               </tr>
             ) : filtered.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
+                <td colSpan={7} className="px-4 py-8 text-center text-sm" style={{ color: "var(--text-muted)" }}>
                   {search ? "No users match your search." : "No users yet."}
                 </td>
               </tr>
             ) : (
               filtered.map((u, i) => {
                 const ps = planStyle(u.plan);
+                const ws = wsMap[u.id];
+                const waStatus = ws?.whatsapp_status ?? "not_connected";
+                const waStyle = WA_STATUS[waStatus] ?? WA_STATUS.not_connected;
+                const planLabel = PLAN_LABEL[u.plan] ?? u.plan;
+
                 return (
                   <tr
                     key={u.id}
@@ -104,23 +150,45 @@ export default function AdminUsers() {
                     <td className="px-4 py-3 font-medium" style={{ color: "var(--text-primary)" }}>
                       {u.email}
                     </td>
+
                     <td className="px-4 py-3">
                       <span
                         className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
                         style={{ backgroundColor: ps.bg, color: ps.text }}
                       >
-                        {u.plan}
+                        {planLabel}
                       </span>
                     </td>
+
+                    <td className="px-4 py-3">
+                      <span
+                        className="inline-flex items-center gap-1.5 rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+                        style={{ backgroundColor: waStyle.bg, color: waStyle.text }}
+                      >
+                        <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: waStyle.dot }} />
+                        {waStyle.label}
+                      </span>
+                    </td>
+
+                    <td className="px-4 py-3 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      {ws ? (
+                        <span>
+                          <span className="font-semibold">{ws.bot_count}</span>
+                          {ws.active_bot_count > 0 && (
+                            <span style={{ color: "#10b981" }}> ({ws.active_bot_count} active)</span>
+                          )}
+                        </span>
+                      ) : "—"}
+                    </td>
+
                     <td className="px-4 py-3 text-xs" style={{ color: "var(--text-secondary)" }}>
                       {fmtDate(u.created_at)}
                     </td>
+
                     <td className="px-4 py-3 text-xs" style={{ color: "var(--text-secondary)" }}>
                       {u.last_sign_in_at ? fmtDate(u.last_sign_in_at) : "—"}
                     </td>
-                    <td className="px-4 py-3 text-xs max-w-[160px] truncate" style={{ color: "var(--text-muted)" }}>
-                      {u.notes || "—"}
-                    </td>
+
                     <td className="px-4 py-3">
                       <Link
                         href={`/admin/users/${u.id}`}

@@ -1,6 +1,9 @@
 package bot
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // Workspace is the top-level tenant boundary. Every Supabase user gets one
 // workspace (1:1 now; relaxed to 1:many for teams/agencies in a future phase).
@@ -37,4 +40,32 @@ type WorkspaceStore interface {
 // Complements DashboardReader (platform-wide) for the per-user dashboard.
 type WorkspaceDashboardReader interface {
 	AggregateStatsByWorkspace(workspaceID string) (DashboardStats, error)
+}
+
+// AdminWorkspaceDetail is a rich workspace view for the platform admin panel:
+// owner identity + all bots + computed channel connection statuses.
+type AdminWorkspaceDetail struct {
+	ID             string      `json:"id"`
+	OwnerID        string      `json:"owner_id"`
+	OwnerEmail     string      `json:"owner_email"`
+	Name           string      `json:"name"`
+	Plan           string      `json:"plan"`
+	CreatedAt      time.Time   `json:"created_at"`
+	Bots           []BotConfig `json:"bots"`
+	BotCount       int         `json:"bot_count"`
+	ActiveBotCount int         `json:"active_bot_count"`
+	// WhatsApp channel status for this workspace:
+	//   "active"        — at least one enabled bot with a WhatsApp number set
+	//   "inactive"      — has bots with a WhatsApp number but all are disabled
+	//   "not_connected" — no bots have a WhatsApp number at all
+	WhatsAppStatus string `json:"whatsapp_status"`
+	// Website / Instagram / Marketing are future pillars — not yet built.
+	WebsiteStatus   string `json:"website_status"`   // always "coming_soon"
+	InstagramStatus string `json:"instagram_status"` // always "coming_soon"
+	MarketingStatus string `json:"marketing_status"` // always "premium"
+}
+
+// AdminWorkspaceStore exposes the admin-only workspace listing.
+type AdminWorkspaceStore interface {
+	ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspaceDetail, error)
 }

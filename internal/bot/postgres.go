@@ -171,7 +171,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'') from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +193,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'') from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -274,7 +274,7 @@ func (s *PostgresStore) Delete(id string) error {
 func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
 		 from bots where workspace_id=$1 order by id`, wsID)
 	if err != nil {
 		return nil, err
@@ -297,7 +297,7 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
 		 from bots where id=$1 and workspace_id=$2`, id, wsID)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -410,6 +410,101 @@ func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 	return out, rows.Err()
 }
 
+// ── Admin workspace listing ───────────────────────────────────────────────────
+
+// ListAdminWorkspaces returns all workspaces with their owner email, bots,
+// and computed channel statuses. Used exclusively by the platform admin panel.
+func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspaceDetail, error) {
+	// 1. All workspaces + owner email.
+	wsRows, err := s.pool.Query(ctx, `
+		SELECT w.id, w.owner_id, u.email, w.name, w.plan, w.created_at
+		FROM workspaces w
+		JOIN auth.users u ON u.id = w.owner_id
+		ORDER BY w.created_at DESC
+	`)
+	if err != nil {
+		return nil, fmt.Errorf("list workspaces: %w", err)
+	}
+	defer wsRows.Close()
+
+	var details []AdminWorkspaceDetail
+	wsIndex := map[string]int{} // workspace id → slice index
+	for wsRows.Next() {
+		var d AdminWorkspaceDetail
+		if err := wsRows.Scan(&d.ID, &d.OwnerID, &d.OwnerEmail, &d.Name, &d.Plan, &d.CreatedAt); err != nil {
+			return nil, err
+		}
+		d.WebsiteStatus = "coming_soon"
+		d.InstagramStatus = "coming_soon"
+		d.MarketingStatus = "premium"
+		wsIndex[d.ID] = len(details)
+		details = append(details, d)
+	}
+	if err := wsRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// 2. All bots (workspace_id included via scanBot).
+	botRows, err := s.pool.Query(ctx,
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(workspace_id::text,'')
+		 from bots order by id`)
+	if err != nil {
+		return nil, fmt.Errorf("list bots for workspaces: %w", err)
+	}
+	defer botRows.Close()
+
+	for botRows.Next() {
+		b, err := scanBot(botRows)
+		if err != nil {
+			return nil, err
+		}
+		idx, ok := wsIndex[b.WorkspaceID]
+		if !ok {
+			continue // bot not yet assigned to a workspace (pre-migration)
+		}
+		details[idx].Bots = append(details[idx].Bots, b)
+	}
+	if err := botRows.Err(); err != nil {
+		return nil, err
+	}
+
+	// 3. Compute per-workspace counters + channel statuses.
+	for i := range details {
+		bots := details[i].Bots
+		details[i].BotCount = len(bots)
+		if details[i].Bots == nil {
+			details[i].Bots = []BotConfig{}
+		}
+
+		hasActiveWA := false  // phone set AND bot not disabled
+		hasConnectedWA := false // phone set (any state)
+		activeCount := 0
+		for _, b := range bots {
+			if !b.Disabled {
+				activeCount++
+			}
+			if b.PhoneNumberID != "" {
+				hasConnectedWA = true
+				if !b.Disabled {
+					hasActiveWA = true
+				}
+			}
+		}
+		details[i].ActiveBotCount = activeCount
+
+		switch {
+		case hasActiveWA:
+			details[i].WhatsAppStatus = "active"
+		case hasConnectedWA:
+			details[i].WhatsAppStatus = "inactive"
+		default:
+			details[i].WhatsAppStatus = "not_connected"
+		}
+	}
+
+	return details, nil
+}
+
 // ── Workspace-scoped dashboard stats ─────────────────────────────────────────
 
 // AggregateStatsByWorkspace returns totals + recent activity scoped to one workspace.
@@ -474,10 +569,15 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 }
 
 // scanBot reads a row (from Query or QueryRow) into a BotConfig.
+// The SELECT must produce columns in this exact order:
+//
+//	id, name, phone_number_id, model, disabled, system_prompt, templates,
+//	whatsapp_connected (bool expr), public_enabled, workspace_id
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
-	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled, &cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled); err != nil {
+	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
+		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WorkspaceID); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {

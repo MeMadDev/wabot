@@ -99,34 +99,47 @@ done / what's next" so a new session needs no re-explanation.
     onboarding tour 5-step spec, build order, definition of done).
   - Build: `npm run build` — zero errors, all 15 routes generated. Deployed Vercel auto-deploy.
 
+## ✅ Phase F — DONE (deployed 2026-06-07, commit `c916353` + follow-up)
+
+Phase F is fully shipped. All items below are complete:
+
+### Workspace isolation (migration 0006, in production)
+- `workspaces` table (id, owner_id, name, plan, timestamps) — live in Supabase
+- `workspace_id` FK on `bots` — NOT NULL, backfilled for all 5 existing bots
+- `requireWorkspace` middleware auto-creates workspace on first JWT request
+- All user-facing routes (`/api/bots`, `/api/stats`, etc.) are workspace-scoped
+- `/admin/*` routes bypass workspace filter (admin sees everything)
+- `GET/PUT /api/workspace` — user can read/rename their workspace
+- `GET /api/admin/workspaces` — admin sees all workspaces with channel status + bots
+
+### Self-serve signup
+- `/signup` page — email + password via Supabase, email confirmation flow
+- Site CTAs wired: "Start Free Trial" → `/signup`, "Login" → `/login`
+
+### Settings
+- Settings page shows plan from `workspaces.plan` (not hardcoded)
+
+### Admin panel — workspace visibility (latest addition)
+- **`/admin`** overview: Workspaces + WA-Active stat cards, Workspaces quick link
+- **`/admin/workspaces`** — new page: all workspaces with owner, plan, channel status
+  grid (WhatsApp active/inactive/not_connected, Website/Instagram/Marketing), bots chips
+- **`/admin/users`** — WhatsApp channel status column + bot count, "Workspace view →" button
+- **`/admin/users/[userId]`** — workspace card with 4-channel status grid, bots filtered
+  to that workspace (possible because `BotConfig` now carries `workspace_id`)
+
 ## 🔜 REMAINING (do next, in order)
 
-### Phase F — Remaining (CRM shell is done; auth + tour are next)
+### Phase F — Still outstanding
 
-The CRM sidebar shell is **deployed** (commit `ef0038f`, 2026-06-06). See [CRM_PLAN.md](CRM_PLAN.md)
-for the full team design agreement. What remains of Phase F:
-
-#### 1. Auth — self-serve signup (NEXT — must ship with scoping, atomically)
-- Email + password signup via Supabase Auth (OTP email confirmation)
-- On signup: scope all bot/message/product/event/bot_usage/public_usage rows to `owner_id` (Supabase user UUID)
-- Backend enforces owner scoping on every `/api/*` route (JWT sub = owner_id)
-- Schema migration `0006`: add `owner_id UUID` (nullable) to all tables; index on `bots(owner_id)`
-- **Never ship signup without scoping** — see PRD §0.2
-
-#### 2. Onboarding tour (5 steps, `react-joyride`)
+#### 1. Onboarding tour (5 steps, `react-joyride`)
 - Fires on first login (`localStorage` flag `onboarding_complete`)
 - Steps: Dashboard → WhatsApp sidebar → Conversations tab → Test Chat tab → Celebration card
 - Re-launchable from Help page ("Take the tour again")
 - See [CRM_PLAN.md](CRM_PLAN.md) §3 for full step content
 
-#### 3. Wire marketing site CTAs
-- "Start Free Trial" button on `site/` → `/signup` page (new)
-- "Login" link on `site/` → `/login` page (already done)
-
-#### 4. Settings page (account + subscription)
-- Account section: name, email, change password
-- Subscription section: current plan display + "Upgrade" CTA (Razorpay — Phase G)
-- WhatsApp section: already in `/bots/[id]/settings`
+#### 2. Settings page — account name field
+- Allow users to set their workspace name (already backed by `PUT /api/workspace`)
+- Currently only shows email + password change + plan
 
 ### After Phase F
 - **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999) — Phase G.

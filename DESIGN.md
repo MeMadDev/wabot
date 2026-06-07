@@ -46,12 +46,28 @@ horizontally, the queue absorbs spikes, Postgres scales up then out.
 ## 2. Entity model
 
 ```
-Tenant (business account)
-  └─ WhatsApp Number (Meta phone_number_id + access token)
-       └─ Bot (system prompt + model + settings)
-            ├─ Templates (canned replies, trigger-based)
-            └─ Conversations → Messages
+auth.users (Supabase)                   ← one per signup
+    │ 1:1 (1:many for teams — Phase H)
+    ▼
+Workspace (id, owner_id, name, plan)    ← tenant boundary; owns everything below
+    │
+    ├─ Bot (system prompt, model, disabled, workspace_id FK)
+    │    ├─ Templates (canned replies, trigger-based)
+    │    ├─ Products (catalogue source — never hallucinated)
+    │    ├─ Conversations → Messages (whatsapp | web channel)
+    │    ├─ Events (orders + enquiries for staff inbox)
+    │    ├─ bot_usage (token + call counters)
+    │    └─ public_usage (daily cap for unauthenticated widget)
+    │
+    ├─ (future Phase G) website_config
+    ├─ (future Phase H) instagram_config
+    └─ (future Phase I) marketing_config
 ```
+
+Key scoping rules:
+- **User routes** (`/api/*`) filter by `workspace_id` (set in context by `requireWorkspace` middleware).
+- **Admin routes** (`/api/admin/*`) bypass the filter — admin sees all workspaces.
+- Only `bots` carries `workspace_id` directly; every other table joins through `bot_id → bots.workspace_id`.
 
 ---
 

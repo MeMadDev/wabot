@@ -29,6 +29,7 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/users", s.platformListUsers)
 		r.Put("/users/{uid}/plan", s.platformUpdatePlan)
 		r.Get("/bots", s.platformListBots)
+		r.Get("/workspaces", s.platformListWorkspaces)
 	})
 }
 
@@ -100,6 +101,28 @@ func (s *Server) platformUpdatePlan(w http.ResponseWriter, r *http.Request) {
 // platformListBots returns all bots (admin view — no owner filtering).
 func (s *Server) platformListBots(w http.ResponseWriter, r *http.Request) {
 	s.listBots(w, r)
+}
+
+// platformListWorkspaces returns all workspaces with owner + bots + channel statuses.
+func (s *Server) platformListWorkspaces(w http.ResponseWriter, r *http.Request) {
+	aws, ok := s.store.(bot.AdminWorkspaceStore)
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable,
+			errorString("workspace listing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	details, err := aws.ListAdminWorkspaces(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if details == nil {
+		details = []bot.AdminWorkspaceDetail{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"workspaces": details,
+		"total":      len(details),
+	})
 }
 
 // errorString is a convenience so we can return plain errors inline.
