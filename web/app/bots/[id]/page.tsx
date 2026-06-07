@@ -236,7 +236,7 @@ export default function Overview() {
             label="Needs reply"
             value={stats?.needs_reply}
             accent={!!stats?.needs_reply}
-            href={`/bots/${id}/chats`}
+            href={`/bots/${id}/orders`}
           />
           <StatCard
             label="Tokens"

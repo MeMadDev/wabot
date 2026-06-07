@@ -118,7 +118,7 @@ export interface BotStats {
   needs_reply: number;
   tokens: number;
   calls: number;
-  cost: number; // estimated USD
+  cost: number; // estimated ₹
 }
 
 export interface RecentConversation {
