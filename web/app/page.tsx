@@ -135,6 +135,7 @@ export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [userName, setUserName] = useState<string>("there");
+  const [businessName, setBusinessName] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
   const { copy, copied } = useCopyToClipboard();
 
@@ -143,8 +144,19 @@ export default function Dashboard() {
     api.dashboardStats().then(setStats).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     supabase.auth.getSession().then(({ data }) => {
-      const email = data.session?.user?.email;
-      if (email) setUserName(email.split("@")[0]);
+      const user = data.session?.user;
+      if (user?.email) setUserName(user.email.split("@")[0]);
+      // Seed the workspace business name from signup metadata on first sign-in,
+      // then show it. The workspace value is the source of truth thereafter.
+      const metaName = (user?.user_metadata?.business_name as string | undefined)?.trim();
+      api.getWorkspace().then((ws) => {
+        if (ws.name) {
+          setBusinessName(ws.name);
+        } else if (metaName) {
+          setBusinessName(metaName);
+          api.updateWorkspace(metaName).catch(() => {});
+        }
+      }).catch(() => {});
     });
   }, []);
 
@@ -189,12 +201,23 @@ export default function Dashboard() {
       {/* Welcome */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold text-white">
-            Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span>!
-          </h1>
-          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-            Here&apos;s what&apos;s happening with your business today.
-          </p>
+          {businessName ? (
+            <>
+              <h1 className="text-2xl font-bold text-white">{businessName}</h1>
+              <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+                Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span> — here&apos;s what&apos;s happening today.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-bold text-white">
+                Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span>!
+              </h1>
+              <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+                Here&apos;s what&apos;s happening with your business today.
+              </p>
+            </>
+          )}
         </div>
         {!botId && (
           <Link

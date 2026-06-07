@@ -67,10 +67,11 @@ func (s *Server) getWebsite(w http.ResponseWriter, r *http.Request) {
 }
 
 type generateWebsiteReq struct {
-	Template    string        `json:"template"`
-	Theme       website.Theme `json:"theme"`
-	Description string        `json:"description"`
-	URL         string        `json:"url"`
+	BusinessName string        `json:"business_name"`
+	Template     string        `json:"template"`
+	Theme        website.Theme `json:"theme"`
+	Description  string        `json:"description"`
+	URL          string        `json:"url"`
 }
 
 // generateWebsite runs the ONE content-only LLM call → a draft Config. It does
@@ -104,10 +105,11 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := website.GenerateInput{
-		Template:    body.Template,
-		Theme:       body.Theme,
-		Description: body.Description,
-		Products:    s.workspaceProductRefs(wsID),
+		BusinessName: strings.TrimSpace(body.BusinessName),
+		Template:     body.Template,
+		Theme:        body.Theme,
+		Description:  body.Description,
+		Products:     s.workspaceProductRefs(wsID),
 	}
 
 	// Optional: read an existing site (reuses internal/scrape — no new code).

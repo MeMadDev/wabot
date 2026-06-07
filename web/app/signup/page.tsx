@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 
 export default function Signup() {
   const router = useRouter();
+  const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -21,7 +22,13 @@ export default function Signup() {
     }
     setBusy(true);
     setError(null);
-    const { error } = await supabase.auth.signUp({ email, password });
+    // Stash the business name in user metadata; the dashboard seeds the workspace
+    // name from it on first sign-in (shown on the dashboard + the website).
+    const { error } = await supabase.auth.signUp({
+      email,
+      password,
+      options: { data: { business_name: businessName.trim() } },
+    });
     setBusy(false);
     if (error) {
       setError(error.message);
@@ -100,6 +107,21 @@ export default function Signup() {
               )}
 
               <form onSubmit={submit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+                    Business name
+                  </label>
+                  <input
+                    type="text"
+                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                    value={businessName}
+                    onChange={(e) => setBusinessName(e.target.value)}
+                    placeholder="e.g. Glow Family Salon"
+                    autoComplete="organization"
+                    required
+                  />
+                </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
                     Email

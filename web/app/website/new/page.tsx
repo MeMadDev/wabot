@@ -28,6 +28,7 @@ export default function NewWebsite() {
 
   const [template, setTemplate] = useState<string>("");
   const [theme, setTheme] = useState<ThemePreset | null>(null);
+  const [businessName, setBusinessName] = useState("");
   const [description, setDescription] = useState("");
   const [url, setUrl] = useState("");
 
@@ -38,10 +39,14 @@ export default function NewWebsite() {
       setTemplates(d.templates);
       setThemes(d.themes);
     }).catch((e) => setError(e.message));
-    // Pre-fill the description from the user's bot, so step 2 is never blank.
+    // Pre-fill the business name from the workspace, falling back to the bot name,
+    // so the site feels personal from the first screen (never blank).
+    api.getWorkspace().then((ws) => {
+      if (ws.name) setBusinessName((n) => n || ws.name);
+    }).catch(() => {});
     api.listBots().then((bots) => {
       const b = bots.find((x) => !x.disabled) ?? bots[0];
-      if (b?.name) setDescription((d) => d || `${b.name}. `);
+      if (b?.name) setBusinessName((n) => n || b.name);
     }).catch(() => {});
   }, []);
 
@@ -53,8 +58,18 @@ export default function NewWebsite() {
     setStep(4);
     setError(null);
     const themePayload: WebsiteTheme = { preset: theme.id };
+    const name = businessName.trim();
     try {
-      const cfg = await api.generateWebsite({ template, theme: themePayload, description, url: url.trim() || undefined });
+      // Save the business name to the workspace so it shows on the dashboard and
+      // is the authoritative name everywhere (don't block generation if it fails).
+      if (name) api.updateWorkspace(name).catch(() => {});
+      const cfg = await api.generateWebsite({
+        business_name: name,
+        template,
+        theme: themePayload,
+        description,
+        url: url.trim() || undefined,
+      });
       // Persist the draft so the editor loads it, then go to the editor.
       await api.saveWebsite(template, cfg);
       router.replace("/website/editor");
@@ -156,9 +171,26 @@ export default function NewWebsite() {
           <div>
             <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Tell us about your business</h1>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              A sentence or two — what you do, your vibe, who you serve. Your products are added automatically.
+              We&apos;ll use this to make the site feel truly yours. Your products are added automatically.
             </p>
-            <div className="mt-5 flex items-start gap-3">
+
+            <div className="mt-5">
+              <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                Business name *
+              </label>
+              <input
+                value={businessName}
+                onChange={(e) => setBusinessName(e.target.value)}
+                placeholder="e.g. Glow Family Salon"
+                className="mt-2 w-full rounded-xl px-4 py-3 text-base font-semibold focus:outline-none"
+                style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+              />
+            </div>
+
+            <label className="mt-4 block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+              Describe your business
+            </label>
+            <div className="mt-2 flex items-start gap-3">
               <textarea
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -181,7 +213,7 @@ export default function NewWebsite() {
                 style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
               />
             </div>
-            <StepNav onBack={() => setStep(1)} onNext={() => setStep(3)} />
+            <StepNav onBack={() => setStep(1)} onNext={() => setStep(3)} nextDisabled={!businessName.trim()} />
           </div>
         )}
 

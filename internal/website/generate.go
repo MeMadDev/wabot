@@ -24,11 +24,12 @@ type ProductRef struct {
 // passed to (or emitted by) the LLM — products carry their own images, looked up
 // by id at render time.
 type GenerateInput struct {
-	Template    string
-	Theme       Theme
-	Description string         // the owner's description (typed or spoken)
-	Products    []ProductRef   // the shared catalogue (referenced by id)
-	Scraped     *scrape.Result // optional: an existing site to read (reuses internal/scrape)
+	BusinessName string         // the authoritative business name (from the owner)
+	Template     string
+	Theme        Theme
+	Description  string         // the owner's description (typed or spoken)
+	Products     []ProductRef   // the shared catalogue (referenced by id)
+	Scraped      *scrape.Result // optional: an existing site to read (reuses internal/scrape)
 }
 
 // maxDescription bounds the free-text the owner provides (anti-abuse + token
@@ -62,6 +63,18 @@ renders your content. Output ONLY a JSON object (no prose, no code fences):
   ],
   "seo": { "title": "<60-char page title>", "description": "<150-char meta description>", "keywords": ["...","..."] }
 }
+
+MAKE IT FEEL PERSONAL (most important):
+- This must read like a website made FOR THIS SPECIFIC BUSINESS — not a generic template. Mine the
+  owner's description for concrete details (their name, city/location, years in business, speciality,
+  who they serve, their personality/tone) and weave those specifics into the hero, about, and section
+  copy. Echo their own words and vibe.
+- Use the EXACT business name given below everywhere it belongs. Open the "about" with something only
+  this business could say (a real detail from the description), not a generic line.
+- Match their tone: a family salon sounds warm and personal; a premium boutique sounds refined; a
+  home chef sounds homely. Infer the tone from the description.
+- If the description is short, still personalise hard around whatever specifics you have (name,
+  category, location) — never fall back to filler like "Welcome to our business".
 
 RULES (follow exactly):
 - Use ONLY the section types shown above. Produce the sections that fit this business, in a sensible
@@ -107,7 +120,11 @@ func Generate(ctx context.Context, provider llm.Provider, in GenerateInput) (Con
 		if perr == nil {
 			cfg.Template = in.Template
 			cfg.Theme = resolveTheme(in.Theme)
-			if strings.TrimSpace(cfg.Business.Name) == "" {
+			// The owner's business name is authoritative — never let the model
+			// rename the business (this is core to it feeling personalised).
+			if strings.TrimSpace(in.BusinessName) != "" {
+				cfg.Business.Name = strings.TrimSpace(in.BusinessName)
+			} else if strings.TrimSpace(cfg.Business.Name) == "" {
 				cfg.Business.Name = businessNameFallback(in)
 			}
 			// Deterministic validation (drops unknown sections, trims copy, keeps
@@ -132,6 +149,9 @@ func Generate(ctx context.Context, provider llm.Provider, in GenerateInput) (Con
 // re-emitted), the owner's description, and any scraped existing-site content.
 func buildUserMessage(tmpl Template, in GenerateInput) string {
 	var b strings.Builder
+	if name := strings.TrimSpace(in.BusinessName); name != "" {
+		fmt.Fprintf(&b, "BUSINESS NAME (use this exact name everywhere): %s\n", name)
+	}
 	fmt.Fprintf(&b, "TEMPLATE: %s — %s\n", tmpl.Name, tmpl.Description)
 	fmt.Fprintf(&b, "SUGGESTED SECTION ORDER: %s\n\n", strings.Join(tmpl.Sections, ", "))
 

@@ -351,7 +351,7 @@ export const api = {
   websiteTemplates: () =>
     req<{ templates: WebsiteTemplate[]; themes: ThemePreset[] }>("/api/website/templates"),
   // ONE content-only AI generation → a draft config (not saved). Long timeout.
-  generateWebsite: (body: { template: string; theme: WebsiteTheme; description: string; url?: string }) =>
+  generateWebsite: (body: { business_name: string; template: string; theme: WebsiteTheme; description: string; url?: string }) =>
     req<WebsiteConfig>("/api/website/generate", { method: "POST", body: JSON.stringify(body) }),
   // Save the (edited) config — a 0-token write.
   saveWebsite: (template: string, config: WebsiteConfig) =>
