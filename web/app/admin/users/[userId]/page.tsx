@@ -48,6 +48,7 @@ function ChannelCard({
 }) {
   const statusColors: Record<string, { bg: string; text: string }> = {
     active:        { bg: "rgba(16,185,129,0.12)",  text: "#10b981" },
+    draft:         { bg: "rgba(234,179,8,0.12)",   text: "#eab308" },
     inactive:      { bg: "rgba(234,179,8,0.12)",   text: "#eab308" },
     not_connected: { bg: "rgba(100,116,139,0.10)", text: "#94a3b8" },
     coming_soon:   { bg: "rgba(59,130,246,0.10)",  text: "#60a5fa" },
@@ -246,8 +247,8 @@ export default function AdminUserDetail() {
             <ChannelCard
               icon={<WebIcon />}
               label="Website"
-              status="coming_soon"
-              statusLabel="Coming soon"
+              status={workspace.website_status}
+              statusLabel={{ active: "Live", draft: "Draft", not_connected: "Not set up" }[workspace.website_status] ?? "Not set up"}
             />
             <ChannelCard
               icon={<InstaIcon />}

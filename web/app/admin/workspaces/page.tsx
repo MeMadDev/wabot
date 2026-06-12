@@ -34,6 +34,7 @@ function ChannelPill({
 }) {
   const styles: Record<string, { bg: string; dot: string; text: string; label: string }> = {
     active:        { bg: "rgba(16,185,129,0.12)",   dot: "#10b981", text: "#10b981", label: "Active" },
+    draft:         { bg: "rgba(234,179,8,0.12)",    dot: "#eab308", text: "#eab308", label: "Draft" },
     inactive:      { bg: "rgba(234,179,8,0.12)",    dot: "#eab308", text: "#eab308", label: "Inactive" },
     not_connected: { bg: "rgba(100,116,139,0.10)",  dot: "#64748b", text: "#64748b", label: "Not connected" },
     coming_soon:   { bg: "rgba(59,130,246,0.10)",   dot: "#3b82f6", text: "#60a5fa", label: "Coming soon" },

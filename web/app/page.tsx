@@ -513,10 +513,9 @@ export default function Dashboard() {
           />
           <ChannelCard
             label="Website"
-            status="Coming soon"
-            statusColor="#3b82f6"
+            status={site?.published ? "Live" : site?.exists ? "Draft" : "Not set up"}
+            statusColor={site?.published ? "#10b981" : site?.exists ? "#f97316" : "#64748b"}
             href="/website"
-            locked
             icon={
               <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(59,130,246,0.12)" }}>
                 <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

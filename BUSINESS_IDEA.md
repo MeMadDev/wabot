@@ -292,10 +292,14 @@ This is a production-deployed, fully working WhatsApp AI bot platform. Not a pro
 **Database** — Supabase Postgres:
 - Bots, messages (with dedup + delivery status), products, events (orders/enquiries), bot_usage (tokens/cost), public_usage (rate limiting)
 
-**What's not yet built (the SaaS shell):**
-- Self-serve signup + per-owner scoping (Phase F in the PRD — next up)
+**What's not yet built:**
 - Billing / subscription management (Razorpay / Stripe)
-- This is the only thing between the current state and a real paying product
+- Instagram automation + Digital marketing (the two remaining pillars)
+
+> **STATUS UPDATE (2026-06-12):** the SaaS shell described above is now BUILT & LIVE on
+> **smartseller.in** — self-serve signup + workspace isolation, the shared product catalogue, and the
+> full **AI Website Builder with e-commerce** (cart → checkout → sandbox payments → orders → WhatsApp)
+> + SEO. WhatsApp AI + Website are both live; Instagram + Marketing are next.
 
 **The core AI engine is the hardest part. It's done and deployed. You have a serious head start.**
 

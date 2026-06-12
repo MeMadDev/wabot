@@ -496,7 +496,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 		if err := wsRows.Scan(&d.ID, &d.OwnerID, &d.OwnerEmail, &d.Name, &d.Plan, &d.CreatedAt); err != nil {
 			return nil, err
 		}
-		d.WebsiteStatus = "coming_soon"
+		d.WebsiteStatus = "not_connected" // updated below from website_config
 		d.InstagramStatus = "coming_soon"
 		d.MarketingStatus = "premium"
 		wsIndex[d.ID] = len(details)
@@ -504,6 +504,25 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 	}
 	if err := wsRows.Err(); err != nil {
 		return nil, err
+	}
+
+	// Website status per workspace (Website pillar is live): a published site →
+	// "active", an unpublished draft → "draft", none → "not_connected".
+	if siteRows, err := s.pool.Query(ctx, `select workspace_id::text, published from website_config`); err == nil {
+		for siteRows.Next() {
+			var wsid string
+			var published bool
+			if siteRows.Scan(&wsid, &published) == nil {
+				if idx, ok := wsIndex[wsid]; ok {
+					if published {
+						details[idx].WebsiteStatus = "active"
+					} else {
+						details[idx].WebsiteStatus = "draft"
+					}
+				}
+			}
+		}
+		siteRows.Close()
 	}
 
 	// 2. All bots (workspace_id included via scanBot).

@@ -59,8 +59,9 @@ type AdminWorkspaceDetail struct {
 	//   "inactive"      — has bots with a WhatsApp number but all are disabled
 	//   "not_connected" — no bots have a WhatsApp number at all
 	WhatsAppStatus string `json:"whatsapp_status"`
-	// Website / Instagram / Marketing are future pillars — not yet built.
-	WebsiteStatus   string `json:"website_status"`   // always "coming_soon"
+	// Website is live (not_connected | draft | active); Instagram/Marketing are
+	// future pillars.
+	WebsiteStatus   string `json:"website_status"`   // not_connected | draft | active
 	InstagramStatus string `json:"instagram_status"` // always "coming_soon"
 	MarketingStatus string `json:"marketing_status"` // always "premium"
 }

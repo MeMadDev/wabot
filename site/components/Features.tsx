@@ -14,19 +14,19 @@ type Feature = {
 const features: Feature[] = [
   {
     id: "website",
-    badge: "Coming Q4 2026",
-    badgeColor: "bg-blue-100 text-blue-700",
+    badge: "Live Now",
+    badgeColor: "bg-emerald-100 text-emerald-700",
     iconBg: "bg-blue-500",
-    title: "Website Builder",
+    title: "AI Website Builder",
     description:
-      "A no-code storefront live in minutes. Pick a pre-built template, add your products and services — we handle the design, hosting, and SEO. Your website ranks on Google for your city from day one.",
+      "A real online store, live in minutes. Describe your business (or speak it) and AI builds a beautiful, SEO-ready storefront with your products — on your own address, with cart, checkout, and payments built in.",
     points: [
-      "Pre-built templates — no coding, ever",
-      "Add products, services, and prices in minutes",
-      "Live on your subdomain instantly",
+      "AI builds your whole site — pick a style, describe, done",
+      "Add products & services with prices in minutes",
+      "Live on yourshop.smartseller.in instantly",
       "SEO-optimised — ranks on Google for your business + city",
-      "'Order on WhatsApp' button on every product page",
-      "Lead capture → WhatsApp AI handoff, automatically",
+      "Real cart, checkout & payments — not just a brochure",
+      "Orders flow into your CRM + WhatsApp updates to customers",
     ],
     icon: (
       <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
