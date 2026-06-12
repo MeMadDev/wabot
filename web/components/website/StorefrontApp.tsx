@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, formatINR, type Product, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
+import QtyStepper from "@/components/website/QtyStepper";
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
@@ -186,7 +187,7 @@ export default function StorefrontApp({
             <>
               <div className="space-y-3">
                 {cart.map((l) => (
-                  <div key={l.product.id} className="flex items-center gap-3">
+                  <div key={l.product.id} className="flex items-start gap-3">
                     {l.product.image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={l.product.image_url} alt={l.product.name} className="h-14 w-14 rounded-lg object-cover" />
@@ -195,12 +196,13 @@ export default function StorefrontApp({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-gray-900">{l.product.name}</div>
-                      <div className="text-xs text-gray-500">{l.product.price}</div>
-                      <div className="mt-1 flex items-center gap-2">
-                        <button onClick={() => setQty(l.product.id, l.qty - 1)} className="h-6 w-6 rounded border text-gray-600">−</button>
-                        <span className="text-sm tabular-nums">{l.qty}</span>
-                        <button onClick={() => setQty(l.product.id, l.qty + 1)} className="h-6 w-6 rounded border text-gray-600">+</button>
+                      <div className="text-xs text-gray-500">{l.product.price} each</div>
+                      <div className="mt-2">
+                        <QtyStepper value={l.qty} onChange={(n) => setQty(l.product.id, n)} primary={primary} min={0} size="sm" />
                       </div>
+                    </div>
+                    <div className="shrink-0 text-sm font-bold tabular-nums text-gray-900">
+                      {formatINR(priceToPaise(l.product.price) * l.qty)}
                     </div>
                   </div>
                 ))}

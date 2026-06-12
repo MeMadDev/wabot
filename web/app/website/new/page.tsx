@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   api,
@@ -114,7 +114,8 @@ export default function NewWebsite() {
           <div>
             <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Choose a style</h1>
             <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-              Every style is a full online store — pick the look you like, you can change everything later.
+              Every style is a full online store and works for any business — the tags show what each one
+              is especially good for. You can change everything later.
             </p>
             <div className="mt-6 grid gap-4 sm:grid-cols-2">
               {templates.map((t) => (
@@ -135,6 +136,24 @@ export default function NewWebsite() {
                     )}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>{t.description}</p>
+                  {t.best_for?.length > 0 && (
+                    <div className="mt-3">
+                      <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                        Great for
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {t.best_for.map((b) => (
+                          <span
+                            key={b}
+                            className="rounded-full px-2 py-0.5 text-[11px] font-medium"
+                            style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
                 </button>
               ))}
             </div>
@@ -275,8 +294,11 @@ function StepNav({
   );
 }
 
-// TemplateThumb is a tiny abstract preview so the gallery feels visual without
-// shipping screenshots. Each template id gets a distinct mini-layout.
+// TemplateThumb is an abstract preview so the gallery feels visual without shipping
+// screenshots. Each template renders a DISTINCT mini-layout (header height, grid
+// density, spacing) so the owner can see the difference at a glance — not just a
+// recoloured copy of the same sketch. (W-B replaces these with the real, distinct
+// template layouts; the sketches hint at that character today.)
 function TemplateThumb({ id }: { id: string }) {
   const palettes: Record<string, [string, string]> = {
     "classic-store": ["#b45309", "#f59e0b"],
@@ -285,17 +307,57 @@ function TemplateThumb({ id }: { id: string }) {
     "minimal": ["#4338ca", "#818cf8"],
   };
   const [p, a] = palettes[id] || ["#64748b", "#94a3b8"];
+  const tile = (h = "h-8") => <div className={`${h} rounded-md`} style={{ backgroundColor: "#f1f5f9" }} />;
+  const line = (w: string, op: number, color = p) => (
+    <div className="h-1.5 rounded-full" style={{ width: w, backgroundColor: color, opacity: op }} />
+  );
+
+  const headerH = id === "elegant" ? "h-16" : id === "minimal" ? "h-7" : "h-12";
+  let body: ReactNode;
+  switch (id) {
+    case "modern-grid": // product-forward: dense image grid
+      body = (
+        <div className="space-y-1.5 p-3">
+          {line("40%", 0.7)}
+          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="h-6 rounded-md" style={{ backgroundColor: i % 2 ? `${a}33` : "#f1f5f9" }} />
+            ))}
+          </div>
+        </div>
+      );
+      break;
+    case "elegant": // editorial: centred, airy, 2 spaced cards
+      body = (
+        <div className="space-y-2 px-4 py-3">
+          <div className="mx-auto">{line("55%", 0.6)}</div>
+          <div className="mx-auto">{line("70%", 0.3)}</div>
+          <div className="grid grid-cols-2 gap-3 pt-1">{tile("h-9")}{tile("h-9")}</div>
+        </div>
+      );
+      break;
+    case "minimal": // one-pager: lots of whitespace, single row
+      body = (
+        <div className="space-y-2 px-5 py-4">
+          <div className="mx-auto">{line("40%", 0.7)}</div>
+          <div className="mx-auto">{line("60%", 1, "#e2e8f0")}</div>
+          <div className="pt-2">{tile("h-6")}</div>
+        </div>
+      );
+      break;
+    default: // classic-store: balanced hero + 3-col grid
+      body = (
+        <div className="space-y-1.5 p-3">
+          {line("66%", 0.7)}
+          <div className="grid grid-cols-3 gap-1.5 pt-1">{tile()}{tile()}{tile()}</div>
+        </div>
+      );
+  }
+
   return (
     <div className="overflow-hidden rounded-xl" style={{ border: "1px solid var(--border)" }}>
-      <div className="h-12" style={{ background: `linear-gradient(135deg, ${p}, ${a})` }} />
-      <div className="space-y-1.5 p-3" style={{ backgroundColor: "#fff" }}>
-        <div className="h-2 w-2/3 rounded-full" style={{ backgroundColor: p, opacity: 0.7 }} />
-        <div className="grid grid-cols-3 gap-1.5 pt-1">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="h-8 rounded-md" style={{ backgroundColor: "#f1f5f9" }} />
-          ))}
-        </div>
-      </div>
+      <div className={headerH} style={{ background: `linear-gradient(135deg, ${p}, ${a})` }} />
+      <div style={{ backgroundColor: "#fff" }}>{body}</div>
     </div>
   );
 }

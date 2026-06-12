@@ -14,6 +14,20 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website v2 — Phase W-A quick wins (2026-06-13, frontend-only, needs Vercel redeploy)** — first slice
+  of [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
+  - **W2 cart quantity made visible:** new reusable `web/components/website/QtyStepper.tsx` (premium
+    Shopify-style pill — framed track, theme-`primary` glyphs, bold count, hover/press + a11y) replaces
+    the tiny grey inline steppers in the cart drawer (`StorefrontApp.tsx`) and product page
+    (`ProductDetail.tsx`); cart rows now show a per-line total so qty's effect is obvious (count also
+    stays visible via the sticky header cart badge).
+  - **W1a template clarity:** added `best_for []string` (+ populated `business_type`) to the Go template
+    registry (`internal/website/templates.go`) → flows through `/api/website/templates` (no handler
+    change) → shown as "Great for…" chips in the `/website/new` picker; `WebsiteTemplate` TS type gains
+    `best_for`; `TemplateThumb` now renders a **distinct** mini-layout per template (header height/grid
+    density/spacing) instead of a recoloured copy.
+  - **Deferred to W-B** (next): business-type filter chips, AI `recommended_template`, and truly distinct
+    template **layouts** (templates still render via one `SiteRenderer` today). Go + web builds green.
 - **Responsive CRM shell (2026-06-12)** — the console is now mobile/tablet/laptop friendly:
   - New `components/SidebarContext.tsx` holds `collapsed` (desktop icon-rail, persisted in
     `localStorage` as `od-sidebar-collapsed`) + `mobileOpen` (off-canvas drawer); drawer auto-closes

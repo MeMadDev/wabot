@@ -227,6 +227,7 @@ export interface WebsiteTemplate {
   id: string;
   name: string;
   business_type: string;
+  best_for: string[];
   description: string;
   sections: WebsiteSectionType[];
 }

@@ -13,7 +13,8 @@ import (
 type Template struct {
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
-	BusinessType string   `json:"business_type"` // salon | boutique | food | generic
+	BusinessType string   `json:"business_type"` // primary fit — GUIDANCE, not a lock (every style works for any business)
+	BestFor      []string `json:"best_for"`      // short "great for…" tags shown in the picker so the owner can choose with clarity
 	Description  string   `json:"description"`   // shown in the gallery + steers AI template choice
 	Sections     []string `json:"sections"`      // default section order for generation
 }
@@ -25,28 +26,36 @@ type Template struct {
 // starting layout (the owner can reorder/add/remove later — all 0-token edits).
 var Templates = []Template{
 	{
-		ID:          "classic-store",
-		Name:        "Classic Store",
-		Description: "A clean, classic storefront — bold hero, product grid, story and contact. A safe, professional look for any business.",
-		Sections:    []string{"hero", "services", "about", "testimonials", "contact"},
+		ID:           "classic-store",
+		Name:         "Classic Store",
+		BusinessType: "general",
+		BestFor:      []string{"New or general stores", "Products & services together", "A safe first website"},
+		Description:  "A clean, classic storefront — bold hero, product grid, story and contact. A safe, professional look for any business.",
+		Sections:     []string{"hero", "services", "about", "testimonials", "contact"},
 	},
 	{
-		ID:          "modern-grid",
-		Name:        "Modern Grid",
-		Description: "Image-forward and modern — puts your products front and centre in a tidy grid, with a gallery.",
-		Sections:    []string{"hero", "services", "gallery", "about", "contact"},
+		ID:           "modern-grid",
+		Name:         "Modern Grid",
+		BusinessType: "retail",
+		BestFor:      []string{"Product-led shops", "Boutiques & retail", "Lots of photos"},
+		Description:  "Image-forward and modern — puts your products front and centre in a tidy grid, with a gallery.",
+		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
 	},
 	{
-		ID:          "elegant",
-		Name:        "Elegant",
-		Description: "Refined and editorial, with generous spacing — great for premium brands and services.",
-		Sections:    []string{"hero", "about", "services", "testimonials", "contact"},
+		ID:           "elegant",
+		Name:         "Elegant",
+		BusinessType: "services",
+		BestFor:      []string{"Salons & spas", "Clinics & premium services", "A refined, editorial look"},
+		Description:  "Refined and editorial, with generous spacing — great for premium brands and services.",
+		Sections:     []string{"hero", "about", "services", "testimonials", "contact"},
 	},
 	{
-		ID:          "minimal",
-		Name:        "Minimal",
-		Description: "A simple, fast one-page site — your story, what you offer, and how to reach you.",
-		Sections:    []string{"hero", "services", "about", "contact"},
+		ID:           "minimal",
+		Name:         "Minimal",
+		BusinessType: "personal",
+		BestFor:      []string{"Simple one-page sites", "Personal brands & freelancers", "Cafés & home chefs"},
+		Description:  "A simple, fast one-page site — your story, what you offer, and how to reach you.",
+		Sections:     []string{"hero", "services", "about", "contact"},
 	},
 }
 

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { formatINR, type Product } from "@/lib/api";
+import QtyStepper from "@/components/website/QtyStepper";
 
 // ProductDetail is a full, page-like product view (not a tiny modal): gallery +
 // info + a details section + buy/book actions — like a real e-commerce product
@@ -145,10 +146,8 @@ export default function ProductDetail({
                 {/* Actions */}
                 {!isService && (
                   <div className="mt-6 flex items-center gap-3">
-                    <span className="text-sm text-gray-500">Quantity</span>
-                    <button onClick={() => setQty(Math.max(1, qty - 1))} className="h-9 w-9 rounded-lg border text-gray-600">−</button>
-                    <span className="w-8 text-center tabular-nums">{qty}</span>
-                    <button onClick={() => setQty(qty + 1)} className="h-9 w-9 rounded-lg border text-gray-600">+</button>
+                    <span className="text-sm font-medium text-gray-500">Quantity</span>
+                    <QtyStepper value={qty} onChange={setQty} primary={primary} min={1} />
                   </div>
                 )}
                 <div className="mt-5 flex flex-wrap gap-3">
