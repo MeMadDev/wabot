@@ -1,4 +1,4 @@
-const APP_URL = "https://wabot-sooty.vercel.app";
+const APP_URL = "https://app.smartseller.in";
 
 type Step = { step: string; title: string; detail: string };
 type Stage = {

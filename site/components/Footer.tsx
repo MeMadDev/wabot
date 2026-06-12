@@ -1,4 +1,4 @@
-const APP_URL = "https://wabot-sooty.vercel.app";
+const APP_URL = "https://app.smartseller.in";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
   Product: [
