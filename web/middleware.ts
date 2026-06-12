@@ -11,10 +11,11 @@ import { storefrontSlug } from "@/lib/host";
 
 export function middleware(req: NextRequest) {
   const slug = storefrontSlug(req.headers.get("host") ?? "");
-  if (slug) {
+  if (slug && !req.nextUrl.pathname.startsWith("/storefront/")) {
+    // Map the store's pages to its storefront route. Requests already under
+    // /storefront/* (e.g. the generated opengraph-image asset) pass through so
+    // they resolve directly.
     const url = req.nextUrl.clone();
-    // Always render the storefront home for this slug (the store is a client
-    // SPA, so sub-paths are handled in-app — map them all to the store).
     url.pathname = `/storefront/${slug}`;
     return NextResponse.rewrite(url);
   }

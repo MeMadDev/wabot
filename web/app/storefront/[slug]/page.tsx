@@ -50,7 +50,6 @@ export async function generateMetadata({
   const url = storeURL(slug);
   const title = seo.title || biz.name;
   const description = seo.description || biz.about || biz.tagline || `${biz.name} — shop online.`;
-  const img = firstImage(site.products || []);
 
   return {
     metadataBase: new URL(url),
@@ -66,13 +65,12 @@ export async function generateMetadata({
       title,
       description,
       locale: "en_IN",
-      ...(img ? { images: [{ url: img }] } : {}),
+      // og:image is provided by the generated opengraph-image.tsx (branded card).
     },
     twitter: {
-      card: img ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title,
       description,
-      ...(img ? { images: [img] } : {}),
     },
   };
 }
