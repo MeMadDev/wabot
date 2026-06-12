@@ -308,6 +308,19 @@ function Hero({
     );
   }
 
+  if (style.hero === "banner") {
+    return (
+      <section className="relative px-6 py-28 text-center text-white sm:py-36" style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }}>
+        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 30%, #fff 0, transparent 35%), radial-gradient(circle at 80% 70%, #fff 0, transparent 30%)" }} />
+        <div className="relative">
+          <h1 className={`mx-auto max-w-4xl ${style.heroTitle}`}>{heading}</h1>
+          {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{section.subheading}</p>}
+          <a href="#shop" className="mt-8 inline-block rounded-xl bg-white px-8 py-3.5 text-base font-bold shadow-lg transition-transform hover:scale-105" style={{ color: primary }}>{cta}</a>
+        </div>
+      </section>
+    );
+  }
+
   if (style.hero === "editorial") {
     return (
       <section className="px-6 py-28 text-center" style={{ backgroundColor: "#ffffff" }}>

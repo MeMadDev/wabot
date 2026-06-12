@@ -53,9 +53,25 @@ var Templates = []Template{
 		ID:           "minimal",
 		Name:         "Minimal",
 		BusinessType: "personal",
-		BestFor:      []string{"Simple one-page sites", "Personal brands & freelancers", "Cafés & home chefs"},
+		BestFor:      []string{"Simple one-page sites", "Personal brands & freelancers", "Portfolios"},
 		Description:  "A simple, fast one-page site — your story, what you offer, and how to reach you.",
 		Sections:     []string{"hero", "services", "about", "contact"},
+	},
+	{
+		ID:           "bold-shop",
+		Name:         "Bold Shop",
+		BusinessType: "food",
+		BestFor:      []string{"Restaurants & cafés", "Food, bakery & sweets", "Bold, vibrant brands"},
+		Description:  "Vibrant and appetising — a full-width banner hero, image-led tiles and a gallery. Built to make food and products look irresistible.",
+		Sections:     []string{"hero", "services", "gallery", "about", "testimonials", "contact"},
+	},
+	{
+		ID:           "warm-craft",
+		Name:         "Warm Craft",
+		BusinessType: "homemade",
+		BestFor:      []string{"Home chefs & tiffin", "Handmade & artisan", "Cosy, personal brands"},
+		Description:  "Warm and homely, with soft rounded cards and generous spacing — perfect for home chefs, handmade goods and small personal brands.",
+		Sections:     []string{"hero", "about", "services", "testimonials", "contact"},
 	},
 }
 

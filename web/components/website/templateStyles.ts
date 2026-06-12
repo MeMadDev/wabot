@@ -11,7 +11,7 @@
 // (the classic look the live storefront renders today), so legacy published sites and
 // the editor preview never break.
 
-export type HeroVariant = "centered" | "split" | "editorial" | "compact";
+export type HeroVariant = "centered" | "split" | "editorial" | "compact" | "banner";
 export type CardVariant = "elevated" | "flat" | "overlay";
 
 export interface TemplateStyle {
@@ -85,6 +85,32 @@ const styles: Record<string, TemplateStyle> = {
     rule: false,
     uppercaseNav: false,
   },
+
+  // Food / restaurant / bold: full-bleed banner hero, image-led tiles, vibrant.
+  "bold-shop": {
+    id: "bold-shop",
+    hero: "banner",
+    card: "overlay",
+    cols: 3,
+    radius: "rounded-xl",
+    heading: "text-3xl font-extrabold tracking-tight",
+    heroTitle: "text-5xl font-black leading-[1.05] sm:text-6xl",
+    rule: false,
+    uppercaseNav: true,
+  },
+
+  // Home chef / handmade / craft: warm, cosy, soft corners, roomy 2-col cards.
+  "warm-craft": {
+    id: "warm-craft",
+    hero: "centered",
+    card: "elevated",
+    cols: 2,
+    radius: "rounded-3xl",
+    heading: "text-2xl font-bold",
+    heroTitle: "text-4xl font-bold leading-tight sm:text-5xl",
+    rule: true,
+    uppercaseNav: false,
+  },
 };
 
 export function templateStyle(id?: string): TemplateStyle {
@@ -97,9 +123,11 @@ export function templateStyle(id?: string): TemplateStyle {
 // owner always decides. Falls back to classic-store. (A smarter LLM recommendation
 // can fold into the generate call later — OQ-D — but this is free and reliable.)
 const RECO: { id: string; kw: RegExp }[] = [
-  { id: "elegant", kw: /(salon|spa|beauty|makeup|hair|nail|clinic|dental|doctor|wellness|aesthetic|skincare|massage|therapy|boutique\s+spa|premium|luxury)/i },
+  { id: "elegant", kw: /(salon|spa|beauty|makeup|hair|nail|clinic|dental|doctor|wellness|aesthetic|skincare|massage|therapy|premium|luxury)/i },
+  { id: "warm-craft", kw: /(home\s*chef|homemade|tiffin|handmade|handcraft|craft|artisan|home\s*baker)/i },
+  { id: "bold-shop", kw: /(restaurant|cafe|café|dhaba|bistro|bar|food|kitchen|bakery|bakehouse|sweets|mithai|cloud\s*kitchen|catering|pizza|biryani)/i },
   { id: "modern-grid", kw: /(shop|store|boutique|retail|fashion|clothing|apparel|saree|jewel|electronics|grocery|mart|kirana|product)/i },
-  { id: "minimal", kw: /(cafe|café|restaurant|food|kitchen|chef|bakery|sweets|tiffin|catering|portfolio|photographer|freelanc|artist|personal|coach|consultant)/i },
+  { id: "minimal", kw: /(portfolio|photographer|freelanc|artist|personal|coach|consultant|studio)/i },
 ];
 export function recommendTemplateId(text: string): string {
   const t = (text || "").toLowerCase();

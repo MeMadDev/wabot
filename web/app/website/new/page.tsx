@@ -305,6 +305,8 @@ function TemplateThumb({ id }: { id: string }) {
     "modern-grid": ["#e11d48", "#fb7185"],
     "elegant": ["#1e293b", "#eab308"],
     "minimal": ["#4338ca", "#818cf8"],
+    "bold-shop": ["#ea580c", "#f59e0b"],
+    "warm-craft": ["#9a3412", "#fbbf24"],
   };
   const [p, a] = palettes[id] || ["#64748b", "#94a3b8"];
   const tile = (h = "h-8") => <div className={`${h} rounded-md`} style={{ backgroundColor: "#f1f5f9" }} />;
@@ -312,9 +314,29 @@ function TemplateThumb({ id }: { id: string }) {
     <div className="h-1.5 rounded-full" style={{ width: w, backgroundColor: color, opacity: op }} />
   );
 
-  const headerH = id === "elegant" ? "h-16" : id === "minimal" ? "h-7" : "h-12";
+  const headerH = id === "bold-shop" ? "h-20" : id === "elegant" ? "h-16" : id === "minimal" ? "h-7" : "h-12";
   let body: ReactNode;
   switch (id) {
+    case "bold-shop": // food/bold: big banner + image tiles
+      body = (
+        <div className="space-y-1.5 p-3">
+          <div className="grid grid-cols-3 gap-1.5">
+            {[0, 1, 2].map((i) => <div key={i} className="h-7 rounded-md" style={{ backgroundColor: `${a}40` }} />)}
+          </div>
+        </div>
+      );
+      break;
+    case "warm-craft": // homely: centred title + 2 soft cards
+      body = (
+        <div className="space-y-2 px-4 py-3">
+          <div className="mx-auto">{line("50%", 0.6)}</div>
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <div className="h-9 rounded-xl" style={{ backgroundColor: "#f1f5f9" }} />
+            <div className="h-9 rounded-xl" style={{ backgroundColor: "#f1f5f9" }} />
+          </div>
+        </div>
+      );
+      break;
     case "modern-grid": // product-forward: dense image grid
       body = (
         <div className="space-y-1.5 p-3">
