@@ -2,25 +2,17 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import "./globals.css";
 import Chrome from "@/components/Chrome";
+import { isStorefrontHost } from "@/lib/host";
 
 export const metadata: Metadata = {
   title: "SmartSeller — CRM Dashboard",
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
 
-const RESERVED = new Set(["app", "www", "api", "admin", "mail", "static", "assets"]);
-
 // A customer storefront is served from <slug>.smartseller.in. On those hosts we
 // render the page WITHOUT the CRM chrome/auth-guard (the middleware has rewritten
 // the path to /storefront/<slug>, but usePathname() still reads "/", so the
 // layout must decide by HOST, server-side — no flash of the dashboard).
-function isStorefrontHost(host: string): boolean {
-  const h = host.split(":")[0].toLowerCase();
-  if (!h.endsWith(".smartseller.in")) return false;
-  const sub = h.slice(0, h.length - ".smartseller.in".length);
-  return !!sub && !sub.includes(".") && !RESERVED.has(sub);
-}
-
 export default async function RootLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {

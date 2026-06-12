@@ -38,7 +38,7 @@ export default function WebsiteEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPublish, setShowPublish] = useState(false);
-  const [tab, setTab] = useState<"section" | "business" | "theme">("section");
+  const [tab, setTab] = useState<"section" | "business" | "theme" | "seo">("section");
 
   useEffect(() => {
     api.getWebsite().then((s) => {
@@ -205,6 +205,7 @@ export default function WebsiteEditor() {
           <div className="mt-4 space-y-1 border-t pt-3" style={{ borderColor: "var(--border)" }}>
             <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
             <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Theme & colours</button>
+            <button onClick={() => setTab("seo")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "seo" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>SEO (Google)</button>
           </div>
 
           <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
@@ -258,6 +259,9 @@ export default function WebsiteEditor() {
           )}
           {tab === "theme" && (
             <ThemeEditor config={config} themes={themes} onChange={update} />
+          )}
+          {tab === "seo" && (
+            <SeoEditor config={config} slug={site?.slug} onChange={update} />
           )}
         </aside>
       </div>
@@ -506,6 +510,58 @@ function PublishModal({
             </button>
           </div>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/* ── SEO editor ───────────────────────────────────────────────────────────── */
+function SeoEditor({ config, slug, onChange }: { config: WebsiteConfig; slug?: string; onChange: (c: WebsiteConfig) => void }) {
+  const seo = config.seo || {};
+  const setSeo = (patch: Partial<typeof seo>) => onChange({ ...config, seo: { ...seo, ...patch } });
+  const liveUrl = slug ? `${slug}.smartseller.in` : "yourshop.smartseller.in";
+  const title = seo.title || config.business.name;
+  const desc = seo.description || config.business.tagline || config.business.about?.slice(0, 150) || "";
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>SEO — get found on Google</h3>
+      <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        This controls how your store appears in Google search. A clear title + description helps customers find you.
+      </p>
+
+      <Labeled label="Page title">
+        <input className={field} style={fieldStyle} maxLength={60} placeholder={config.business.name} value={seo.title ?? ""} onChange={(e) => setSeo({ title: e.target.value })} />
+        <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>{(seo.title ?? "").length}/60 — include your business + what you sell (e.g. “Glow Salon — Bridal Makeup in Jaipur”).</p>
+      </Labeled>
+
+      <Labeled label="Meta description">
+        <textarea rows={3} className={field} style={fieldStyle} maxLength={160} placeholder="A short, inviting line about your business (shown under the title on Google)." value={seo.description ?? ""} onChange={(e) => setSeo({ description: e.target.value })} />
+        <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>{(seo.description ?? "").length}/160</p>
+      </Labeled>
+
+      <Labeled label="Keywords (comma separated)">
+        <input className={field} style={fieldStyle} placeholder="bridal makeup, hair salon, jaipur" value={(seo.keywords ?? []).join(", ")} onChange={(e) => setSeo({ keywords: e.target.value.split(",").map((k) => k.trim()).filter(Boolean) })} />
+      </Labeled>
+
+      {/* Google result preview */}
+      <div>
+        <p className="mb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Google preview</p>
+        <div className="rounded-xl bg-white p-3" style={{ border: "1px solid var(--border)" }}>
+          <div className="text-xs text-[#202124]">{liveUrl}</div>
+          <div className="mt-0.5 truncate text-[15px] leading-tight text-[#1a0dab]">{title || "Your store title"}</div>
+          <div className="mt-0.5 line-clamp-2 text-xs text-[#4d5156]">{desc || "Your store description will appear here…"}</div>
+        </div>
+      </div>
+
+      {/* Search Console tip */}
+      <div className="rounded-xl p-3" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}>
+        <p className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>📈 Get listed on Google faster</p>
+        <p className="mt-1 text-[11px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+          After you publish, add your store to{" "}
+          <a href="https://search.google.com/search-console" target="_blank" rel="noreferrer" style={{ color: "var(--brand)" }}>Google Search Console</a>{" "}
+          and submit your sitemap: <span className="font-mono" style={{ color: "var(--text-primary)" }}>https://{liveUrl}/sitemap.xml</span>. Your store is already indexable with rich product data built in.
+        </p>
       </div>
     </div>
   );

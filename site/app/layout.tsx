@@ -7,11 +7,56 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
+const SITE_URL = "https://smartseller.in";
+const TITLE = "SmartSeller — Grow Your Business. Automatically.";
+const DESCRIPTION =
+  "All-in-one growth platform for Indian small businesses: an AI website builder, WhatsApp AI automation, online store with payments, Instagram automation, and digital marketing — managed from one dashboard.";
+
 export const metadata: Metadata = {
-  title: "SmartSeller — Grow Your Business. Automatically.",
-  description:
-    "WhatsApp AI automation, smart website, Instagram automation, and digital marketing — all in one platform for Indian salons, boutiques, clinics, and small businesses.",
-  keywords: "WhatsApp bot India, WhatsApp AI chatbot, small business India, salon WhatsApp automation, boutique website India",
+  metadataBase: new URL(SITE_URL),
+  title: TITLE,
+  description: DESCRIPTION,
+  keywords: [
+    "WhatsApp AI chatbot India", "AI website builder", "online store builder India",
+    "small business website", "salon WhatsApp automation", "boutique online store",
+    "Instagram automation", "ecommerce for small business India", "SmartSeller",
+  ],
+  alternates: { canonical: "/" },
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: "website",
+    url: SITE_URL,
+    siteName: "SmartSeller",
+    title: TITLE,
+    description: DESCRIPTION,
+    locale: "en_IN",
+  },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+};
+
+const orgJsonLd = {
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "Organization",
+      name: "SmartSeller",
+      url: SITE_URL,
+      description: DESCRIPTION,
+    },
+    {
+      "@type": "WebSite",
+      name: "SmartSeller",
+      url: SITE_URL,
+    },
+    {
+      "@type": "SoftwareApplication",
+      name: "SmartSeller",
+      applicationCategory: "BusinessApplication",
+      operatingSystem: "Web",
+      url: SITE_URL,
+      offers: { "@type": "Offer", price: "999", priceCurrency: "INR" },
+    },
+  ],
 };
 
 export default function RootLayout({
@@ -22,6 +67,10 @@ export default function RootLayout({
   return (
     <html lang="en" className={inter.variable}>
       <body className="font-[var(--font-inter)] antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
+        />
         {children}
       </body>
     </html>

@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import type { PublicSite } from "@/lib/api";
+import type { Product, PublicSite } from "@/lib/api";
 import StorefrontApp from "@/components/website/StorefrontApp";
 
-// Public storefront — server-rendered (SSR), SEO-correct, and 0 tokens per view:
-// it fetches the published WebsiteConfig + resolved product cards and renders the
-// SAME SiteRenderer the editor preview uses. No LLM anywhere on this path.
+// Public storefront — server-rendered (SSR), SEO-rich, and 0 tokens per view.
+// We emit full metadata (canonical, Open Graph, Twitter, robots) + JSON-LD
+// structured data (Store + Products) so Google can index and show rich results.
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
 
@@ -21,6 +21,21 @@ async function loadSite(slug: string): Promise<PublicSite | null> {
   }
 }
 
+function storeURL(slug: string): string {
+  return `https://${slug}.smartseller.in`;
+}
+
+// priceNumber pulls a numeric value out of a display price ("Rs. 1,799.00" → 1799).
+function priceNumber(p?: string): number | null {
+  if (!p) return null;
+  const m = p.replace(/,/g, "").match(/[0-9]+(\.[0-9]{1,2})?/);
+  return m ? parseFloat(m[0]) : null;
+}
+
+function firstImage(products: Product[]): string | undefined {
+  return products.find((p) => p.image_url)?.image_url;
+}
+
 export async function generateMetadata({
   params,
 }: {
@@ -28,19 +43,79 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const site = await loadSite(slug);
-  if (!site) return { title: "Not found" };
+  if (!site) return { title: "Not found", robots: { index: false, follow: false } };
+
   const seo = site.config.seo || {};
-  const name = site.config.business?.name || "";
+  const biz = site.config.business || { name: "" };
+  const url = storeURL(slug);
+  const title = seo.title || biz.name;
+  const description = seo.description || biz.about || biz.tagline || `${biz.name} — shop online.`;
+  const img = firstImage(site.products || []);
+
   return {
-    title: seo.title || name,
-    description: seo.description || site.config.business?.tagline,
+    metadataBase: new URL(url),
+    title,
+    description,
     keywords: seo.keywords,
+    alternates: { canonical: url },
+    robots: { index: true, follow: true },
     openGraph: {
-      title: seo.title || name,
-      description: seo.description || site.config.business?.tagline,
       type: "website",
+      url,
+      siteName: biz.name,
+      title,
+      description,
+      locale: "en_IN",
+      ...(img ? { images: [{ url: img }] } : {}),
+    },
+    twitter: {
+      card: img ? "summary_large_image" : "summary",
+      title,
+      description,
+      ...(img ? { images: [img] } : {}),
     },
   };
+}
+
+// jsonLd builds Store + Product structured data for Google rich results.
+function jsonLd(site: PublicSite, slug: string): object[] {
+  const biz = site.config.business || { name: "" };
+  const url = storeURL(slug);
+  const img = firstImage(site.products || []);
+
+  const store: Record<string, unknown> = {
+    "@context": "https://schema.org",
+    "@type": "Store",
+    name: biz.name,
+    url,
+    description: biz.about || biz.tagline || site.config.seo?.description,
+  };
+  if (biz.phone) store.telephone = biz.phone;
+  if (img) store.image = img;
+  if (biz.address) store.address = { "@type": "PostalAddress", streetAddress: biz.address };
+
+  const products = (site.products || []).slice(0, 50).map((p) => {
+    const price = priceNumber(p.price);
+    const prod: Record<string, unknown> = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: p.name,
+    };
+    if (p.image_url) prod.image = p.image_url;
+    if (p.description) prod.description = p.description;
+    if (price != null) {
+      prod.offers = {
+        "@type": "Offer",
+        price,
+        priceCurrency: "INR",
+        availability: "https://schema.org/InStock",
+        url,
+      };
+    }
+    return prod;
+  });
+
+  return [store, ...products];
 }
 
 export default async function Storefront({
@@ -52,5 +127,13 @@ export default async function Storefront({
   const site = await loadSite(slug);
   if (!site) notFound();
 
-  return <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} />;
+  return (
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(site, slug)) }}
+      />
+      <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} />
+    </>
+  );
 }
