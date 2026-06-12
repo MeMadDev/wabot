@@ -40,7 +40,7 @@ self-serve signup, per-owner data scoping, and the onboarding tour.
 | Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette matching site); left-sidebar nav: Dashboard · Website · WhatsApp (6 sub-tabs) · Instagram (locked) · Marketing (locked) · Settings · Help; login page branded; Supabase-Auth |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
-| Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`), **web → Vercel** (`wabot-sooty.vercel.app`), DB → Supabase | DEPLOYED. `render.yaml` + `Dockerfile`; `fly.toml` also present (unused) |
+| Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`, no custom domain — internal only), **CRM → Vercel** (`app.smartseller.in`), **marketing → Vercel** (`smartseller.in`/`www`), **storefronts → `*.smartseller.in`** (Vercel wildcard via `web/middleware.ts`), DB → Supabase. Domain on **GoDaddy → Vercel nameservers**. | DEPLOYED on **smartseller.in** (migrated 2026-06-12). `render.yaml` + `Dockerfile`; `fly.toml` unused |
 | WhatsApp | official Meta Cloud API, test number (`+1 555-168-9777`, id `909170012289535`) | end-to-end live: text, interactive taps, AI flow, delivery/read status |
 
 ## Repo map

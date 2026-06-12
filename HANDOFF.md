@@ -6,7 +6,7 @@ done / what's next" so a new session needs no re-explanation.
 ## Where everything runs
 - Backend → **Render** `https://wabot-2v0w.onrender.com` (auto-deploys on push to `main`,
   GitHub `MeMadDev/wabot`). Webhook = `<url>/webhook`.
-- Frontend → **Vercel** `https://wabot-sooty.vercel.app` (auto-deploys on push; root dir `web/`).
+- Frontend (CRM) → **Vercel** at **`https://app.smartseller.in`** (root dir `web/`; old `wabot-sooty.vercel.app` still works). Marketing → **`https://smartseller.in`** (root `site/`). Storefronts → **`<slug>.smartseller.in`** (Vercel wildcard, routed by `web/middleware.ts`). Domain on GoDaddy with **Vercel nameservers** (ns1/ns2.vercel-dns.com). Backend kept on the Render URL (never user-facing; CORS `*` so the new origin works). Supabase auth Site URL/redirects = app.smartseller.in. Migrated 2026-06-12.
 - DB → **Supabase** Postgres (session-pooler in `DATABASE_URL`). Auth via Supabase (JWKS/ES256).
 - WhatsApp test number `+1 555-168-9777` (phone_number_id `909170012289535`), Meta app in Live mode.
 - Local dev: `export PATH="/opt/homebrew/bin:$PATH"`, `set -a; source .env; set +a`, then

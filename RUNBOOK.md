@@ -54,7 +54,7 @@ npm run dev          # http://localhost:3001 (no backend needed — static)
 npm run build        # typecheck + prod build
 ```
 The marketing site has no backend dependency. All CTA buttons link to the deployed
-`web/` app (`https://wabot-sooty.vercel.app`). To point to local dev instead,
+`web/` app (`https://app.smartseller.in`). To point to local dev instead,
 edit `APP_URL` in each component.
 
 ---
@@ -142,7 +142,7 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
 - Framework auto-detects as Next.js.
 - Assign the custom domain `smartseller.in` (or `smartseller.co`) in Vercel project settings.
 - "Start Free Trial" + "Login" buttons in `site/components/Nav.tsx` and other components
-  point to `APP_URL = "https://wabot-sooty.vercel.app"` — update to the final domain once
+  point to `APP_URL = "https://app.smartseller.in"` — update to the final domain once
   the CRM panel is deployed to its own domain.
 
 ### 4.3 Custom domain (next)
