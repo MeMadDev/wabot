@@ -51,7 +51,7 @@ export default function CtaBanner() {
                 Start Free Trial →
               </a>
               <a
-                href="mailto:hello@onlinedukan.in"
+                href="mailto:hello@smartseller.in"
                 className="border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white font-semibold px-10 py-4 rounded-xl transition-all text-center"
               >
                 Talk to us first

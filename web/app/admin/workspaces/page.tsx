@@ -101,9 +101,6 @@ export default function AdminWorkspaces() {
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            Platform Admin
-          </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>
             Workspaces
           </h1>
@@ -115,9 +112,9 @@ export default function AdminWorkspaces() {
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex w-full items-center gap-2 flex-wrap sm:w-auto">
           <input
-            className="rounded-xl px-3 py-2.5 text-sm w-52 focus:outline-none"
+            className="rounded-xl px-3 py-2.5 text-sm flex-1 min-w-[160px] sm:flex-none sm:w-52 focus:outline-none"
             style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
             placeholder="Search by email…"
             value={search}

@@ -81,7 +81,7 @@ export default function Problem() {
 
         <div className="text-center mt-12">
           <p className="text-slate-500 text-lg">
-            OnlineDukan solves all three.{" "}
+            SmartSeller solves all three.{" "}
             <a href="#features" className="text-orange-500 font-semibold hover:underline">
               See how →
             </a>

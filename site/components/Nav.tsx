@@ -45,7 +45,7 @@ export default function Nav() {
                 scrolled ? "text-slate-900" : "text-white"
               }`}
             >
-              Online<span className="text-orange-500">Dukan</span>
+              Smart<span className="text-orange-500">Seller</span>
             </span>
           </Link>
 

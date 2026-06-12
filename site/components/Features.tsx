@@ -87,7 +87,7 @@ const features: Feature[] = [
       "Google local search ads (salon near me)",
       "Meta Ads targeted to your ideal customer",
       "WhatsApp broadcast campaigns to your list",
-      "All reporting inside your OnlineDukan dashboard",
+      "All reporting inside your SmartSeller dashboard",
     ],
     icon: (
       <svg className="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

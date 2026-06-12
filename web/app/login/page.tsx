@@ -39,7 +39,7 @@ export default function Login() {
             </svg>
           </div>
           <span className="text-2xl font-bold text-white">
-            Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+            Smart<span style={{ color: "var(--brand)" }}>Seller</span>
           </span>
         </div>
 
@@ -104,7 +104,7 @@ export default function Login() {
 
         <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
           New here? Contact us at{" "}
-          <a href="mailto:hello@onlinedukan.in" style={{ color: "var(--brand)" }}>hello@onlinedukan.in</a>
+          <a href="mailto:hello@smartseller.in" style={{ color: "var(--brand)" }}>hello@smartseller.in</a>
           {" "}to get started.
         </p>
       </div>

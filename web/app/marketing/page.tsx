@@ -41,7 +41,7 @@ export default function Marketing() {
             { icon: "🔍", label: "Google local search ads — 'salon near me', 'boutique in [city]'" },
             { icon: "📣", label: "Meta Ads targeted to your ideal customer profile" },
             { icon: "📲", label: "WhatsApp broadcast campaigns to your customer list" },
-            { icon: "📊", label: "All campaign reporting inside your OnlineDukan dashboard" },
+            { icon: "📊", label: "All campaign reporting inside your SmartSeller dashboard" },
           ].map((f) => (
             <div key={f.label} className="flex items-start gap-3">
               <span className="text-lg shrink-0">{f.icon}</span>
@@ -62,7 +62,7 @@ export default function Marketing() {
         </div>
 
         <a
-          href="mailto:hello@onlinedukan.in"
+          href="mailto:hello@smartseller.in"
           className="inline-flex items-center gap-2 px-6 py-3 rounded-xl text-sm font-semibold text-white transition-all hover:opacity-90"
           style={{ backgroundColor: "var(--brand)" }}
         >

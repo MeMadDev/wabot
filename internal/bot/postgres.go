@@ -156,7 +156,7 @@ create table if not exists public_usage (
 create table if not exists website_config (
     id           uuid        primary key default gen_random_uuid(),
     workspace_id uuid        not null unique references workspaces(id) on delete cascade,
-    slug         text        unique,                 -- <slug>.onlinedukan.in (null until first publish)
+    slug         text        unique,                 -- <slug>.smartseller.in (null until first publish)
     template     text        not null default '',
     config       jsonb       not null default '{}',
     published    boolean     not null default false,

@@ -486,7 +486,7 @@ function PublishModal({
             className="flex-1 bg-transparent text-sm focus:outline-none"
             style={{ color: "var(--text-primary)" }}
           />
-          <span className="text-sm" style={{ color: "var(--text-muted)" }}>.onlinedukan.in</span>
+          <span className="text-sm" style={{ color: "var(--text-muted)" }}>.smartseller.in</span>
         </div>
         {err && <p className="text-sm text-red-400">{err}</p>}
         {site.published && site.slug && (

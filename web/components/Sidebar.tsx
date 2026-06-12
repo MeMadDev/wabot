@@ -374,7 +374,7 @@ export default function Sidebar() {
         <div className={`flex items-center gap-2.5 min-w-0 ${collapsed ? "lg:hidden" : ""}`}>
           {Mark}
           <span className="text-base font-bold text-white truncate">
-            Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+            Smart<span style={{ color: "var(--brand)" }}>Seller</span>
           </span>
         </div>
         {/* desktop collapse toggle (only when expanded) */}

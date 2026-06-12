@@ -35,7 +35,7 @@ const stages: Stage[] = [
       {
         step: "3",
         title: "Go live on your subdomain",
-        detail: "Your website is instantly live at yourbusiness.onlinedukan.in — SEO-optimised and ready for Google.",
+        detail: "Your website is instantly live at yourbusiness.smartseller.in — SEO-optimised and ready for Google.",
       },
     ],
   },
@@ -77,7 +77,7 @@ const stages: Stage[] = [
       {
         step: "1",
         title: "Connect your Instagram account",
-        detail: "One-click connection via Meta. Your product catalog syncs from your OnlineDukan dashboard automatically.",
+        detail: "One-click connection via Meta. Your product catalog syncs from your SmartSeller dashboard automatically.",
       },
       {
         step: "2",
@@ -109,7 +109,7 @@ export default function HowItWorks() {
             <span className="text-orange-500">three stages</span>
           </h2>
           <p className="text-lg text-slate-400 max-w-2xl mx-auto">
-            Each stage takes minutes, not days. No tech skills needed — if you can use WhatsApp, you can set up OnlineDukan.
+            Each stage takes minutes, not days. No tech skills needed — if you can use WhatsApp, you can set up SmartSeller.
           </p>
         </div>
 

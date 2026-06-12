@@ -126,7 +126,7 @@ export default function SiteRenderer({
         <div className="font-semibold text-white">{biz.name}</div>
         {biz.address && <div className="mt-1">{biz.address}</div>}
         {biz.phone && <div className="mt-1">{biz.phone}</div>}
-        <div className="mt-4 text-xs opacity-70">Powered by OnlineDukan</div>
+        <div className="mt-4 text-xs opacity-70">Powered by SmartSeller</div>
       </footer>
     </div>
   );

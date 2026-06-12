@@ -12,7 +12,7 @@ const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: "About us", href: "#" },
     { label: "Blog", href: "#" },
     { label: "Careers", href: "#" },
-    { label: "Contact", href: "mailto:hello@onlinedukan.in" },
+    { label: "Contact", href: "mailto:hello@smartseller.in" },
   ],
   Legal: [
     { label: "Privacy Policy", href: "#" },
@@ -35,7 +35,7 @@ export default function Footer() {
                 </svg>
               </div>
               <p className="text-xl font-bold text-white">
-                Online<span className="text-orange-500">Dukan</span>
+                Smart<span className="text-orange-500">Seller</span>
               </p>
             </div>
             <p className="text-sm leading-relaxed mb-4">
@@ -66,10 +66,10 @@ export default function Footer() {
         </div>
 
         <div className="border-t border-slate-800 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
-          <p className="text-sm text-slate-500">© 2026 OnlineDukan. All rights reserved.</p>
+          <p className="text-sm text-slate-500">© 2026 SmartSeller. All rights reserved.</p>
           <div className="flex items-center gap-6 text-sm text-slate-500 flex-wrap justify-center">
-            <a href="mailto:hello@onlinedukan.in" className="hover:text-orange-400 transition-colors">
-              hello@onlinedukan.in
+            <a href="mailto:hello@smartseller.in" className="hover:text-orange-400 transition-colors">
+              hello@smartseller.in
             </a>
             <span className="text-slate-700">·</span>
             <a href={APP_URL} className="hover:text-orange-400 transition-colors">

@@ -3,7 +3,7 @@ import "./globals.css";
 import Chrome from "@/components/Chrome";
 
 export const metadata: Metadata = {
-  title: "OnlineDukan — CRM Dashboard",
+  title: "SmartSeller — CRM Dashboard",
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
 

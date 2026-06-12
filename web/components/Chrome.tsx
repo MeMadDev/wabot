@@ -82,7 +82,7 @@ function MobileTopBar() {
           </svg>
         </div>
         <span className="text-sm font-bold text-white">
-          Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+          Smart<span style={{ color: "var(--brand)" }}>Seller</span>
         </span>
       </div>
     </header>

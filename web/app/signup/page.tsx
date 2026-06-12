@@ -56,7 +56,7 @@ export default function Signup() {
             </svg>
           </div>
           <span className="text-2xl font-bold text-white">
-            Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+            Smart<span style={{ color: "var(--brand)" }}>Seller</span>
           </span>
         </div>
 
@@ -93,7 +93,7 @@ export default function Signup() {
               <div className="text-center">
                 <h1 className="text-xl font-bold text-white">Start your free trial</h1>
                 <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-                  Create your OnlineDukan account — no credit card needed.
+                  Create your SmartSeller account — no credit card needed.
                 </p>
               </div>
 

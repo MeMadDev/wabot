@@ -163,8 +163,8 @@ export default function Settings() {
           <p className="font-semibold mb-1" style={{ color: "var(--brand)" }}>Billing coming soon</p>
           <p style={{ color: "var(--text-secondary)" }}>
             Paid plans with Razorpay billing are launching soon. Write to us at{" "}
-            <a href="mailto:hello@onlinedukan.in" style={{ color: "var(--brand)" }}>
-              hello@onlinedukan.in
+            <a href="mailto:hello@smartseller.in" style={{ color: "var(--brand)" }}>
+              hello@smartseller.in
             </a>{" "}
             to discuss your plan.
           </p>

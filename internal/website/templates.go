@@ -139,7 +139,7 @@ func Slugify(name string) string {
 }
 
 // ValidSlug reports whether a slug is well-formed and not reserved. Slugs map to
-// <slug>.onlinedukan.in, so reserved infra names are blocked (no path traversal,
+// <slug>.smartseller.in, so reserved infra names are blocked (no path traversal,
 // no clashing with app subdomains).
 func ValidSlug(s string) bool {
 	return slugValidRe.MatchString(s) && !reservedSlug[s]

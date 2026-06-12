@@ -31,7 +31,7 @@ export default function WebsiteOverview() {
       .finally(() => setLoading(false));
   }, []);
 
-  const liveUrl = site?.slug ? `https://${site.slug}.onlinedukan.in` : "";
+  const liveUrl = site?.slug ? `https://${site.slug}.smartseller.in` : "";
   const previewPath = site?.slug ? `/storefront/${site.slug}` : "";
 
   const copy = () => {

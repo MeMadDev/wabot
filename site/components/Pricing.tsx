@@ -58,7 +58,7 @@ const plans: Plan[] = [
     description: "Unlimited conversations, multi-staff, and marketing — for serious growth.",
     highlight: false,
     cta: "Contact Us",
-    ctaHref: "mailto:hello@onlinedukan.in",
+    ctaHref: "mailto:hello@smartseller.in",
     included: [
       "Everything in Growth",
       "Unlimited AI conversations",
@@ -188,7 +188,7 @@ export default function Pricing() {
 
         <p className="text-center text-slate-500 text-sm mt-10">
           Need a custom plan or marketing managed service?{" "}
-          <a href="mailto:hello@onlinedukan.in" className="text-orange-500 hover:underline font-medium">
+          <a href="mailto:hello@smartseller.in" className="text-orange-500 hover:underline font-medium">
             Talk to us →
           </a>
         </p>

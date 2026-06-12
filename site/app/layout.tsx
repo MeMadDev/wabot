@@ -8,7 +8,7 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "OnlineDukan — Grow Your Business. Automatically.",
+  title: "SmartSeller — Grow Your Business. Automatically.",
   description:
     "WhatsApp AI automation, smart website, Instagram automation, and digital marketing — all in one platform for Indian salons, boutiques, clinics, and small businesses.",
   keywords: "WhatsApp bot India, WhatsApp AI chatbot, small business India, salon WhatsApp automation, boutique website India",

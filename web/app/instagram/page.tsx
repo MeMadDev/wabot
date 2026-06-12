@@ -40,7 +40,7 @@ export default function Instagram() {
             { icon: "💬", label: "Comment 'PRICE' → auto DM with your catalogue link" },
             { icon: "📩", label: "Instagram DM → WhatsApp purchase flow automatically" },
             { icon: "⚡", label: "Auto-reply to every new DM — instantly, 24/7" },
-            { icon: "🔄", label: "Catalogue synced from your OnlineDukan dashboard" },
+            { icon: "🔄", label: "Catalogue synced from your SmartSeller dashboard" },
           ].map((f) => (
             <div key={f.label} className="flex items-start gap-3">
               <span className="text-lg shrink-0">{f.icon}</span>
