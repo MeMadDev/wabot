@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/storage"
@@ -22,17 +23,18 @@ import (
 
 // Server holds dependencies for the HTTP handlers.
 type Server struct {
-	verifyToken string
-	appSecret   string
-	processor   *bot.Processor
-	store       bot.Store
-	registry    *bot.Registry
-	provider    llm.Provider     // for one-shot generations (website builder); nil-safe handlers guard
-	payments    payment.Provider // storefront payments (dummy now, Razorpay later)
-	uploads     storage.Uploader // owner image uploads (Supabase Storage); Disabled when unconfigured
-	allowOrigin string           // CORS origin for the management UI ("" => "*")
-	keyFunc     jwt.Keyfunc      // verifies Supabase JWTs; nil => API unauthenticated (dev)
-	log         *slog.Logger
+	verifyToken      string
+	appSecret        string
+	processor        *bot.Processor
+	store            bot.Store
+	registry         *bot.Registry
+	provider         llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
+	payments         payment.Provider   // storefront payments (dummy now, Razorpay later)
+	uploads          storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
+	customerSessions *customer.Sessions // signs storefront customer bearer tokens (W-E)
+	allowOrigin      string             // CORS origin for the management UI ("" => "*")
+	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	log              *slog.Logger
 }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
@@ -45,22 +47,24 @@ func NewServer(
 	provider llm.Provider,
 	payments payment.Provider,
 	uploads storage.Uploader,
+	customerSessionSecret string,
 	allowOrigin string,
 	keyFunc jwt.Keyfunc,
 	log *slog.Logger,
 ) *Server {
 	return &Server{
-		verifyToken: verifyToken,
-		appSecret:   appSecret,
-		processor:   processor,
-		store:       store,
-		registry:    registry,
-		provider:    provider,
-		payments:    payments,
-		uploads:     uploads,
-		allowOrigin: allowOrigin,
-		keyFunc:     keyFunc,
-		log:         log,
+		verifyToken:      verifyToken,
+		appSecret:        appSecret,
+		processor:        processor,
+		store:            store,
+		registry:         registry,
+		provider:         provider,
+		payments:         payments,
+		uploads:          uploads,
+		customerSessions: customer.NewSessions(customerSessionSecret),
+		allowOrigin:      allowOrigin,
+		keyFunc:          keyFunc,
+		log:              log,
 	}
 }
 

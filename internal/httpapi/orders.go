@@ -131,6 +131,12 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
 		return
 	}
+	// Link the order to the buyer's account if they're logged in to THIS store
+	// (so it shows in their order history). Guests have no customer id.
+	var customerID string
+	if c, ok := s.customerFromRequest(r, site.WorkspaceID); ok {
+		customerID = c.ID
+	}
 	order, err := os.CreateOrder(bot.Order{
 		WorkspaceID:     site.WorkspaceID,
 		Source:          "web",
@@ -138,6 +144,7 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		CustomerName:    strings.TrimSpace(body.Customer.Name),
 		CustomerPhone:   strings.TrimSpace(body.Customer.Phone),
 		CustomerAddr:    strings.TrimSpace(body.Customer.Address),
+		CustomerID:      customerID,
 		Note:            strings.TrimSpace(body.Note),
 		Items:           items,
 		Amount:          amount,

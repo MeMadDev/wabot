@@ -121,7 +121,7 @@ func main() {
 	uploader := storage.NewSupabase(cfg.SupabaseURL, cfg.StorageBucket, cfg.SupabaseServiceKey)
 	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
 
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, uploader, cfg.AdminOrigin, keyFunc, log)
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, uploader, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

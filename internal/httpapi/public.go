@@ -46,6 +46,13 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Post("/site/{slug}/pay/{ref}", s.publicStartPayment)
 	r.Post("/site/{slug}/pay/{ref}/confirm", s.publicConfirmPayment)
 	r.Get("/site/{slug}/order/{ref}", s.publicOrderStatus)
+	// Per-store customer accounts (Phase W-E) — bearer-token (X-Customer-Token) auth.
+	r.Post("/site/{slug}/account/signup", s.customerSignup)
+	r.Post("/site/{slug}/account/login", s.customerLogin)
+	r.Get("/site/{slug}/account", s.customerMe)
+	r.Put("/site/{slug}/account/profile", s.customerUpdateProfile)
+	r.Post("/site/{slug}/account/addresses", s.customerAddAddress)
+	r.Delete("/site/{slug}/account/addresses/{addressID}", s.customerDeleteAddress)
 }
 
 // publicCORS allows any origin (so the widget works on customer sites) but never
@@ -53,8 +60,8 @@ func (s *Server) publicRoutes(r chi.Router) {
 func (s *Server) publicCORS(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, X-Customer-Token")
 		w.Header().Set("Access-Control-Max-Age", "86400")
 		next.ServeHTTP(w, r)
 	})

@@ -194,6 +194,37 @@ create unique index if not exists orders_payment_ref_uniq on orders (payment_pro
 drop trigger if exists orders_set_updated_at on orders;
 create trigger orders_set_updated_at before update on orders
     for each row execute function set_updated_at();
+
+-- Phase W-E: per-store customer accounts (migration 0015). A buyer belongs to ONE
+-- workspace; the same email on different stores is independent (unique per workspace).
+create table if not exists customers (
+    id            uuid        primary key default gen_random_uuid(),
+    workspace_id  uuid        not null references workspaces(id) on delete cascade,
+    email         text        not null,
+    password_hash text        not null,
+    name          text        not null default '',
+    phone         text        not null default '',
+    created_at    timestamptz not null default now(),
+    updated_at    timestamptz not null default now()
+);
+create unique index if not exists customers_workspace_email_uniq on customers (workspace_id, lower(email));
+drop trigger if exists customers_set_updated_at on customers;
+create trigger customers_set_updated_at before update on customers
+    for each row execute function set_updated_at();
+
+create table if not exists customer_addresses (
+    id           uuid        primary key default gen_random_uuid(),
+    customer_id  uuid        not null references customers(id) on delete cascade,
+    workspace_id uuid        not null references workspaces(id) on delete cascade,
+    label        text        not null default '',
+    address      text        not null default '',
+    is_default   boolean     not null default false,
+    created_at   timestamptz not null default now()
+);
+create index if not exists customer_addresses_customer_idx on customer_addresses (customer_id);
+
+alter table orders add column if not exists customer_id uuid references customers(id) on delete set null;
+create index if not exists orders_customer_idx on orders (workspace_id, customer_id);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
@@ -557,7 +588,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 			details[i].Bots = []BotConfig{}
 		}
 
-		hasActiveWA := false  // phone set AND bot not disabled
+		hasActiveWA := false    // phone set AND bot not disabled
 		hasConnectedWA := false // phone set (any state)
 		activeCount := 0
 		for _, b := range bots {

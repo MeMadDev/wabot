@@ -32,6 +32,7 @@ type Order struct {
 	CustomerName    string      `json:"customer_name"`
 	CustomerPhone   string      `json:"customer_phone"`
 	CustomerAddr    string      `json:"customer_addr"`
+	CustomerID      string      `json:"customer_id,omitempty"` // set when a logged-in store customer placed the order
 	Note            string      `json:"note,omitempty"`
 	Items           []OrderItem `json:"items"`
 	Amount          int64       `json:"amount"` // paise
@@ -51,6 +52,7 @@ type OrderStore interface {
 	MarkOrderPaid(id, provider, paymentRef string) (bool, error)
 	MarkOrderPaymentFailed(id string) error
 	ListOrdersByWorkspace(wsID string) ([]Order, error)
+	ListOrdersByCustomer(wsID, customerID string) ([]Order, error)
 	GetOrderInWorkspace(wsID, id string) (Order, error)
 	UpdateOrderStatus(wsID, id, status string) (Order, error)
 }
@@ -101,11 +103,11 @@ func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	var at time.Time
 	err = s.pool.QueryRow(context.Background(),
 		`insert into orders
-		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,note,items,amount,currency,status,payment_status,payment_provider)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'pending','unpaid',$11)
+		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,customer_id,note,items,amount,currency,status,payment_status,payment_provider)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending','unpaid',$12)
 		 returning id, created_at`,
 		o.WorkspaceID, nz(o.Source, "web"), nz(o.Kind, "order"), o.CustomerName, o.CustomerPhone, o.CustomerAddr,
-		o.Note, items, o.Amount, o.Currency, nz(o.PaymentProvider, "dummy")).Scan(&o.ID, &at)
+		nullUUID(o.CustomerID), o.Note, items, o.Amount, o.Currency, nz(o.PaymentProvider, "dummy")).Scan(&o.ID, &at)
 	if err != nil {
 		return Order{}, err
 	}
@@ -189,7 +191,7 @@ func (s *PostgresStore) UpdateOrderStatus(wsID, id, status string) (Order, error
 }
 
 const orderSelect = `select id::text, workspace_id::text, source, kind, customer_name, customer_phone,
-	customer_addr, note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
+	customer_addr, coalesce(customer_id::text,''), note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
 	created_at, updated_at from orders`
 
 func scanOrder(row pgx.Row) (Order, error) {
@@ -197,7 +199,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 	var items []byte
 	var created, updated time.Time
 	if err := row.Scan(&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
-		&o.CustomerAddr, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
+		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &created, &updated); err != nil {
 		return Order{}, err
 	}
@@ -213,6 +215,15 @@ func scanOrder(row pgx.Row) (Order, error) {
 func nz(s, def string) string {
 	if strings.TrimSpace(s) == "" {
 		return def
+	}
+	return s
+}
+
+// nullUUID returns nil for an empty id (so it inserts SQL NULL into a uuid column),
+// otherwise the id string (pgx casts it to uuid).
+func nullUUID(s string) any {
+	if strings.TrimSpace(s) == "" {
+		return nil
 	}
 	return s
 }
