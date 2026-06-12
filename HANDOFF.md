@@ -14,6 +14,15 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website v2 — Phase W-B1: templates actually look different (2026-06-13, frontend-only)** — new
+  `web/components/website/templateStyles.ts` registry maps each template id → hero/card/layout/typography
+  **variants**; `SiteRenderer` now reads `config.template` and renders the shared section primitives with
+  those variants (classic = centered hero + elevated cards; modern-grid = split hero + image-overlay
+  cards + denser grid; elegant = editorial hero + flat cards + uppercase tracked headings; minimal =
+  compact hero + flat cards + roomy 2-col). **Colour still comes from the theme** (orthogonal); render is
+  still **0 tokens/view**; unknown/empty template → classic **fallback** (behaviour-preserving, live
+  storefront safe). Web build green. Pending in W-B: AI `recommended_template` (W-B2) + new business-type
+  templates (W-B3). Visual check on the Vercel preview (local storefront render needs Postgres+auth).
 - **Website v2 — Phase W-A quick wins (2026-06-13, frontend-only, needs Vercel redeploy)** — first slice
   of [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
   - **W2 cart quantity made visible:** new reusable `web/components/website/QtyStepper.tsx` (premium

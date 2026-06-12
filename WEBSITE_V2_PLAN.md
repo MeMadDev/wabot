@@ -303,9 +303,13 @@ Phase W-A — Quick wins (no migration, low risk) — ✅ BUILT 2026-06-13 (Go +
   → Web build green; storefront smoke test pending deploy. Immediate clarity + polish.
 
 Phase W-B — Templates v2
-  • W1b: template-aware SiteRenderer (layout variants + shared primitives); real preview thumbnails;
-    2–3 new business-type templates; AI recommended_template folded into the generate call.
-  → 0 tokens/view preserved; live storefront unaffected (additive renderer prop with a default).
+  • W-B1 ✅ BUILT 2026-06-13: template-aware SiteRenderer — `templateStyles.ts` registry (hero/card/
+    layout/typography variants) + SiteRenderer reads `config.template` and renders shared primitives
+    with variant flags. 4 distinct looks (classic=centered+elevated, modern-grid=split+overlay,
+    elegant=editorial+flat, minimal=compact+flat). Colour stays from the theme; 0 tokens/view;
+    unknown/empty template → classic fallback (behaviour-preserving). Web build green.
+  • W-B2 (pending): AI `recommended_template` folded into the generate call + surfaced in the wizard.
+  • W-B3 (pending): 2–3 new business-type templates (restaurant/food etc.) + real preview thumbnails.
 
 Phase W-C — Uploads + Shopify-style customization
   • W4: Supabase Storage upload endpoint (workspace-scoped) + section image picker + customization knobs.
