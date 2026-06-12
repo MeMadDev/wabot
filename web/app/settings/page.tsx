@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, type Workspace } from "@/lib/api";
+import { SUPPORT_EMAIL } from "@/lib/config";
+import { PLANS } from "@/lib/plans";
 
 const PLAN_LABELS: Record<string, string> = {
   free_trial: "Free Trial",
@@ -137,11 +139,7 @@ export default function Settings() {
         </div>
 
         <div className="space-y-3">
-          {[
-            { plan: "Starter", price: "₹999/mo", features: "1 WhatsApp bot, 500 messages/day, Basic AI" },
-            { plan: "Growth", price: "₹2,499/mo", features: "3 bots, 2,000 messages/day, Instagram automation" },
-            { plan: "Pro", price: "₹4,999/mo", features: "Unlimited bots, Digital marketing suite, Priority support" },
-          ].map((p) => (
+          {PLANS.map((p) => (
             <div
               key={p.plan}
               className="flex items-center justify-between rounded-xl px-4 py-3"
@@ -163,8 +161,8 @@ export default function Settings() {
           <p className="font-semibold mb-1" style={{ color: "var(--brand)" }}>Billing coming soon</p>
           <p style={{ color: "var(--text-secondary)" }}>
             Paid plans with Razorpay billing are launching soon. Write to us at{" "}
-            <a href="mailto:hello@smartseller.in" style={{ color: "var(--brand)" }}>
-              hello@smartseller.in
+            <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>
+              {SUPPORT_EMAIL}
             </a>{" "}
             to discuss your plan.
           </p>

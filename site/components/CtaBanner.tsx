@@ -1,5 +1,4 @@
-const APP_URL = "https://app.smartseller.in";
-const SIGNUP_URL = `${APP_URL}/signup`;
+import { SIGNUP_URL, SUPPORT_MAILTO } from "@/lib/config";
 
 const channels = ["Website", "WhatsApp", "Instagram", "Facebook"];
 
@@ -51,7 +50,7 @@ export default function CtaBanner() {
                 Start Free Trial →
               </a>
               <a
-                href="mailto:hello@smartseller.in"
+                href={SUPPORT_MAILTO}
                 className="border border-slate-700 hover:border-slate-500 text-slate-300 hover:text-white font-semibold px-10 py-4 rounded-xl transition-all text-center"
               >
                 Talk to us first

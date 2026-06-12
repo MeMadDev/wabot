@@ -1,8 +1,9 @@
-// Typed client for the wabot Go management API.
+// Typed client for the SmartSeller Go management API.
 import { supabase } from "./supabase";
+import { API_BASE, ROOT_DOMAIN, storefrontUrl } from "./config";
 
-export const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
+// Re-exported so existing imports of API_BASE from "@/lib/api" keep working.
+export { API_BASE };
 
 export type Trigger = "exact" | "keyword" | "regex";
 export type TemplateType = "text" | "image" | "buttons" | "list";
@@ -294,10 +295,10 @@ export function formatINR(paise: number): string {
 export function storeUrl(slug: string): string {
   if (typeof window !== "undefined") {
     const host = window.location.hostname;
-    if (host.endsWith("smartseller.in")) return `https://${slug}.smartseller.in`;
+    if (host.endsWith(ROOT_DOMAIN)) return storefrontUrl(slug);
     return `${window.location.origin}/storefront/${slug}`;
   }
-  return `https://${slug}.smartseller.in`;
+  return storefrontUrl(slug);
 }
 
 export const api = {

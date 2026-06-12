@@ -1,13 +1,14 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
+import { SITE_URL } from "@/lib/config";
+import { PLANS } from "@/lib/plans";
 
 const inter = Inter({
   subsets: ["latin"],
   variable: "--font-inter",
 });
 
-const SITE_URL = "https://smartseller.in";
 const TITLE = "SmartSeller — Grow Your Business. Automatically.";
 const DESCRIPTION =
   "All-in-one growth platform for Indian small businesses: an AI website builder, WhatsApp AI automation, online store with payments, Instagram automation, and digital marketing — managed from one dashboard.";
@@ -54,7 +55,7 @@ const orgJsonLd = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       url: SITE_URL,
-      offers: { "@type": "Offer", price: "999", priceCurrency: "INR" },
+      offers: { "@type": "Offer", price: PLANS[0].price.replace(/[^\d]/g, ""), priceCurrency: "INR" },
     },
   ],
 };

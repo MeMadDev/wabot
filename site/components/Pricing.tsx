@@ -1,76 +1,5 @@
-const APP_URL = "https://app.smartseller.in";
-const SIGNUP_URL = `${APP_URL}/signup`;
-
-type Plan = {
-  name: string;
-  price: string;
-  period: string;
-  description: string;
-  highlight: boolean;
-  cta: string;
-  ctaHref: string;
-  included: string[];
-  notIncluded: string[];
-};
-
-const plans: Plan[] = [
-  {
-    name: "Starter",
-    price: "₹999",
-    period: "/month",
-    description: "Perfect for getting started. WhatsApp AI that handles enquiries automatically.",
-    highlight: false,
-    cta: "Start Free Trial",
-    ctaHref: SIGNUP_URL,
-    included: [
-      "WhatsApp AI chatbot",
-      "Product catalog (up to 50 items)",
-      "500 AI conversations/month",
-      "Staff inbox + manual reply",
-      "Basic website storefront",
-      "Email support",
-    ],
-    notIncluded: ["Instagram automation", "Digital marketing", "Multi-staff access"],
-  },
-  {
-    name: "Growth",
-    price: "₹2,499",
-    period: "/month",
-    description: "The full platform. WhatsApp + website + Instagram + CRM, all working together.",
-    highlight: true,
-    cta: "Start Free Trial",
-    ctaHref: SIGNUP_URL,
-    included: [
-      "Everything in Starter",
-      "2,000 AI conversations/month",
-      "Instagram DM automation",
-      "Comment-to-DM funnels",
-      "Full CRM (customer history)",
-      "Broadcast campaigns",
-      "Priority support",
-    ],
-    notIncluded: ["Digital marketing management"],
-  },
-  {
-    name: "Pro",
-    price: "₹4,999",
-    period: "/month",
-    description: "Unlimited conversations, multi-staff, and marketing — for serious growth.",
-    highlight: false,
-    cta: "Contact Us",
-    ctaHref: "mailto:hello@smartseller.in",
-    included: [
-      "Everything in Growth",
-      "Unlimited AI conversations",
-      "Multi-staff access",
-      "Digital marketing dashboard",
-      "WhatsApp broadcast campaigns",
-      "Dedicated account manager",
-      "Custom domain support",
-    ],
-    notIncluded: [],
-  },
-];
+import { SUPPORT_MAILTO } from "@/lib/config";
+import { PLANS as plans } from "@/lib/plans";
 
 function IncludedIcon({ highlighted }: { highlighted: boolean }) {
   return (
@@ -188,7 +117,7 @@ export default function Pricing() {
 
         <p className="text-center text-slate-500 text-sm mt-10">
           Need a custom plan or marketing managed service?{" "}
-          <a href="mailto:hello@smartseller.in" className="text-orange-500 hover:underline font-medium">
+          <a href={SUPPORT_MAILTO} className="text-orange-500 hover:underline font-medium">
             Talk to us →
           </a>
         </p>

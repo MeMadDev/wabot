@@ -139,21 +139,12 @@ All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABAS
    the **messages** field.
 4. Message the test number "Hello" from a whitelisted phone → expect a reply.
 
-## Deploy (Fly.io)
+## Deploy
 
-```bash
-fly launch --no-deploy           # edit app name in fly.toml first
-fly secrets set WHATSAPP_VERIFY_TOKEN=... WHATSAPP_GRAPH_TOKEN=... \
-                WHATSAPP_APP_SECRET=... GEMINI_API_KEY=...
-fly deploy
-```
-
-Point `api.<yourdomain>` at the Fly app and use `https://api.<yourdomain>/webhook`
-as the Meta webhook URL.
-
-> Note: `fly.toml` scales to zero (free-friendly). Fly auto-starts on the first
-> webhook request; if cold-start latency ever risks Meta's webhook timeout, set
-> `min_machines_running = 1`.
+Production runs on **Render** (backend, `render.yaml` + `Dockerfile`) + **Vercel** (`web/` CRM and
+`site/` marketing) + **Supabase** (Postgres + Auth). Both Render and Vercel auto-deploy on push to
+`main`. See **[RUNBOOK.md](RUNBOOK.md)** for the full setup/deploy/ops procedure (env vars, secrets,
+the Meta webhook URL, the smartseller.in domain layout).
 
 ## AI-judged template selection
 

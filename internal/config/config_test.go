@@ -1,0 +1,129 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// setValidEnv sets the minimum environment for a successful gemini Load() and
+// clears the optional/overridable vars so we can assert the documented defaults
+// regardless of the host environment.
+func setValidEnv(t *testing.T) {
+	t.Helper()
+	t.Setenv("WHATSAPP_VERIFY_TOKEN", "verify")
+	t.Setenv("WHATSAPP_GRAPH_TOKEN", "graph")
+	t.Setenv("WHATSAPP_APP_SECRET", "secret")
+	t.Setenv("LLM_PROVIDER", "gemini")
+	t.Setenv("GEMINI_API_KEY", "gkey")
+	for _, k := range []string{
+		"PORT", "GEMINI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY",
+		"BOTS_DIR", "DATABASE_URL", "SUPABASE_URL", "ADMIN_CORS_ORIGIN",
+	} {
+		t.Setenv(k, "")
+	}
+}
+
+func TestLoadDefaults(t *testing.T) {
+	setValidEnv(t)
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if c.Port != "8080" {
+		t.Errorf("Port = %q, want 8080", c.Port)
+	}
+	if c.Provider != ProviderGemini {
+		t.Errorf("Provider = %q, want %q", c.Provider, ProviderGemini)
+	}
+	if c.GeminiModel != "gemini-2.5-flash" {
+		t.Errorf("GeminiModel = %q, want gemini-2.5-flash", c.GeminiModel)
+	}
+	if c.OpenAIModel != "gpt-4o-mini" {
+		t.Errorf("OpenAIModel = %q, want gpt-4o-mini", c.OpenAIModel)
+	}
+	if c.BotsDir != "bots" {
+		t.Errorf("BotsDir = %q, want bots", c.BotsDir)
+	}
+}
+
+func TestLoadPortOverride(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("PORT", "9090")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if c.Port != "9090" {
+		t.Errorf("Port = %q, want 9090", c.Port)
+	}
+}
+
+func TestLoadMissingRequired(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("WHATSAPP_VERIFY_TOKEN", "")
+	t.Setenv("WHATSAPP_GRAPH_TOKEN", "")
+	_, err := Load()
+	if err == nil {
+		t.Fatal("expected error for missing required vars, got nil")
+	}
+	if !strings.Contains(err.Error(), "WHATSAPP_VERIFY_TOKEN") ||
+		!strings.Contains(err.Error(), "WHATSAPP_GRAPH_TOKEN") {
+		t.Errorf("error %q should name both missing vars", err)
+	}
+}
+
+func TestLoadInvalidProvider(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("LLM_PROVIDER", "llama")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "invalid LLM_PROVIDER") {
+		t.Fatalf("expected invalid provider error, got %v", err)
+	}
+}
+
+func TestLoadProviderCaseInsensitive(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("LLM_PROVIDER", "GEMINI")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if c.Provider != ProviderGemini {
+		t.Errorf("Provider = %q, want gemini (case-insensitive)", c.Provider)
+	}
+}
+
+func TestLoadOpenAI(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("LLM_PROVIDER", "openai")
+	t.Setenv("GEMINI_API_KEY", "") // not required when provider is openai
+	t.Setenv("OPENAI_API_KEY", "okey")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if c.Provider != ProviderOpenAI {
+		t.Errorf("Provider = %q, want openai", c.Provider)
+	}
+}
+
+func TestLoadOpenAIMissingKey(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("LLM_PROVIDER", "openai")
+	t.Setenv("GEMINI_API_KEY", "")
+	t.Setenv("OPENAI_API_KEY", "")
+	if _, err := Load(); err == nil || !strings.Contains(err.Error(), "OPENAI_API_KEY") {
+		t.Fatalf("expected missing OPENAI_API_KEY error, got %v", err)
+	}
+}
+
+func TestLoadSupabaseURLTrailingSlashTrimmed(t *testing.T) {
+	setValidEnv(t)
+	t.Setenv("SUPABASE_URL", "https://ref.supabase.co/")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load() error = %v", err)
+	}
+	if c.SupabaseURL != "https://ref.supabase.co" {
+		t.Errorf("SupabaseURL = %q, want trailing slash trimmed", c.SupabaseURL)
+	}
+}

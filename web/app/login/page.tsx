@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { SUPPORT_EMAIL } from "@/lib/config";
 
 export default function Login() {
   const router = useRouter();
@@ -104,7 +105,7 @@ export default function Login() {
 
         <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
           New here? Contact us at{" "}
-          <a href="mailto:hello@smartseller.in" style={{ color: "var(--brand)" }}>hello@smartseller.in</a>
+          <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>{SUPPORT_EMAIL}</a>
           {" "}to get started.
         </p>
       </div>

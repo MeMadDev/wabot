@@ -2,10 +2,7 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-
-const APP_URL = "https://app.smartseller.in";
-const SIGNUP_URL = `${APP_URL}/signup`;
-const LOGIN_URL = `${APP_URL}/login`;
+import { SIGNUP_URL, LOGIN_URL } from "@/lib/config";
 
 const navLinks = [
   { label: "Features", href: "#features" },

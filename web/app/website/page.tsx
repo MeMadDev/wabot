@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api, storeUrl, type Site } from "@/lib/api";
+import { storefrontUrl } from "@/lib/config";
 
 export default function WebsiteOverview() {
   const router = useRouter();
@@ -31,7 +32,7 @@ export default function WebsiteOverview() {
       .finally(() => setLoading(false));
   }, []);
 
-  const liveUrl = site?.slug ? `https://${site.slug}.smartseller.in` : "";
+  const liveUrl = site?.slug ? storefrontUrl(site.slug) : "";
   const visitUrl = site?.slug ? storeUrl(site.slug) : "";
 
   const copy = () => {

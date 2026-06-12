@@ -1,4 +1,4 @@
-const APP_URL = "https://app.smartseller.in";
+import { APP_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/config";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
   Product: [
@@ -12,7 +12,7 @@ const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: "About us", href: "#" },
     { label: "Blog", href: "#" },
     { label: "Careers", href: "#" },
-    { label: "Contact", href: "mailto:hello@smartseller.in" },
+    { label: "Contact", href: SUPPORT_MAILTO },
   ],
   Legal: [
     { label: "Privacy Policy", href: "#" },
@@ -68,8 +68,8 @@ export default function Footer() {
         <div className="border-t border-slate-800 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <p className="text-sm text-slate-500">© 2026 SmartSeller. All rights reserved.</p>
           <div className="flex items-center gap-6 text-sm text-slate-500 flex-wrap justify-center">
-            <a href="mailto:hello@smartseller.in" className="hover:text-orange-400 transition-colors">
-              hello@smartseller.in
+            <a href={SUPPORT_MAILTO} className="hover:text-orange-400 transition-colors">
+              {SUPPORT_EMAIL}
             </a>
             <span className="text-slate-700">·</span>
             <a href={APP_URL} className="hover:text-orange-400 transition-colors">

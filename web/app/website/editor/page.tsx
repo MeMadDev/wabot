@@ -12,6 +12,7 @@ import {
   type WebsiteSectionType,
   type ThemePreset,
 } from "@/lib/api";
+import { ROOT_DOMAIN, storefrontHost } from "@/lib/config";
 import SiteRenderer from "@/components/website/SiteRenderer";
 
 const ADD_TYPES: { type: WebsiteSectionType; label: string }[] = [
@@ -491,7 +492,7 @@ function PublishModal({
             className="flex-1 bg-transparent text-sm focus:outline-none"
             style={{ color: "var(--text-primary)" }}
           />
-          <span className="text-sm" style={{ color: "var(--text-muted)" }}>.smartseller.in</span>
+          <span className="text-sm" style={{ color: "var(--text-muted)" }}>.{ROOT_DOMAIN}</span>
         </div>
         {err && <p className="text-sm text-red-400">{err}</p>}
         {site.published && site.slug && (
@@ -519,7 +520,7 @@ function PublishModal({
 function SeoEditor({ config, slug, onChange }: { config: WebsiteConfig; slug?: string; onChange: (c: WebsiteConfig) => void }) {
   const seo = config.seo || {};
   const setSeo = (patch: Partial<typeof seo>) => onChange({ ...config, seo: { ...seo, ...patch } });
-  const liveUrl = slug ? `${slug}.smartseller.in` : "yourshop.smartseller.in";
+  const liveUrl = slug ? storefrontHost(slug) : `yourshop.${ROOT_DOMAIN}`;
   const title = seo.title || config.business.name;
   const desc = seo.description || config.business.tagline || config.business.about?.slice(0, 150) || "";
 

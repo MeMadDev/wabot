@@ -1,5 +1,6 @@
 import { ImageResponse } from "next/og";
 import type { PublicSite } from "@/lib/api";
+import { API_BASE, storefrontHost } from "@/lib/config";
 
 // Per-store share card — the image shown when a store link is pasted on WhatsApp,
 // Instagram, Facebook, X, etc. Rendered on the fly in the store's own theme
@@ -11,8 +12,6 @@ export const runtime = "nodejs";
 export const size = { width: 1200, height: 630 };
 export const contentType = "image/png";
 export const alt = "Online store";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
 
 async function loadSite(slug: string): Promise<PublicSite | null> {
   try {
@@ -114,7 +113,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
                 background: primary,
               }}
             >
-              🛍  {slug}.smartseller.in
+              🛍  {storefrontHost(slug)}
             </div>
           </div>
 

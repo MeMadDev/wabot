@@ -2,12 +2,11 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { Product, PublicSite } from "@/lib/api";
 import StorefrontApp from "@/components/website/StorefrontApp";
+import { API_BASE, storefrontUrl } from "@/lib/config";
 
 // Public storefront — server-rendered (SSR), SEO-rich, and 0 tokens per view.
 // We emit full metadata (canonical, Open Graph, Twitter, robots) + JSON-LD
 // structured data (Store + Products) so Google can index and show rich results.
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
 
 async function loadSite(slug: string): Promise<PublicSite | null> {
   try {
@@ -22,7 +21,7 @@ async function loadSite(slug: string): Promise<PublicSite | null> {
 }
 
 function storeURL(slug: string): string {
-  return `https://${slug}.smartseller.in`;
+  return storefrontUrl(slug);
 }
 
 // priceNumber pulls a numeric value out of a display price ("Rs. 1,799.00" → 1799).

@@ -1,4 +1,4 @@
-const APP_URL = "https://app.smartseller.in";
+import { APP_URL } from "@/lib/config";
 
 type Step = { step: string; title: string; detail: string };
 type Stage = {

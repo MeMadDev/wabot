@@ -1,7 +1,5 @@
 import Link from "next/link";
-
-const APP_URL = "https://app.smartseller.in";
-const SIGNUP_URL = `${APP_URL}/signup`;
+import { SIGNUP_URL } from "@/lib/config";
 
 const chatMessages = [
   { type: "in" as const, text: "Hi! 👋 Price for a hair spa?" },
