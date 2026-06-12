@@ -14,6 +14,20 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Responsive CRM shell (2026-06-12)** — the console is now mobile/tablet/laptop friendly:
+  - New `components/SidebarContext.tsx` holds `collapsed` (desktop icon-rail, persisted in
+    `localStorage` as `od-sidebar-collapsed`) + `mobileOpen` (off-canvas drawer); drawer auto-closes
+    on route change; `isDesktop` (matchMedia, behaviour-only) decides rail-click = expand vs toggle.
+  - `Chrome.tsx` wraps the shell in `<SidebarProvider>`, adds a `lg:hidden` mobile top bar
+    (hamburger + brand) and a tap-to-close backdrop.
+  - `Sidebar.tsx`: `fixed` drawer (`-translate-x-full`/`translate-x-0`) on mobile, `lg:sticky` rail
+    on desktop; collapse toggle in the logo row; collapsed rail = icon-only (`lg:` gated so the mobile
+    drawer always shows labels), badges become a dot, sections expand-on-click.
+  - Conversations page: fixed `260px+1fr` grid → master/detail on mobile (list → tap → thread with a
+    back button), two columns at `lg`.
+  - Responsive page padding (`p-8` → `p-4 sm:p-6 lg:p-8`) across all page roots; admin tables wrapped
+    in `overflow-x-auto` + `min-w`; search inputs `w-full sm:w-64`; stray `grid-cols-2` given a
+    `grid-cols-1` base. Web build green. **Frontend-only — needs a Vercel redeploy.**
 - **CRM UX polish (2026-06-07)** — 7 console tweaks:
   (1) dashboard **Products** stat card; (2) fixed invisible white Quick-Action text in light mode
   (the `.text-white[style*=background]` rule was keeping CTA-style buttons white — switched to

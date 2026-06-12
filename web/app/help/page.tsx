@@ -106,7 +106,7 @@ const FAQ: { q: string; a: React.ReactNode }[] = [
 
 export default function HelpPage() {
   return (
-    <div className="p-8 max-w-4xl mx-auto space-y-10 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-10 animate-fade-up">
       {/* Hero */}
       <section
         className="rounded-2xl px-6 py-10"

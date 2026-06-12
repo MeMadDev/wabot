@@ -228,7 +228,7 @@ export default function Dashboard() {
   const waLink = waNumber ? `https://wa.me/${waNumber}` : "";
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
 
       {/* Admin banner — only visible to platform admins */}
       {isAdmin && (

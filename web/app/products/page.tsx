@@ -58,7 +58,7 @@ export default function Products() {
   };
 
   return (
-    <div className="p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -202,7 +202,7 @@ export default function Products() {
               ))}
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input className={inputCls} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Price (e.g. ₹1,799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
               <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />

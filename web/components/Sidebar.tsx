@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, type BotConfig } from "@/lib/api";
+import { useSidebar } from "@/components/SidebarContext";
 
 /* ── Icons ───────────────────────────────────────────────────────────────── */
 function IconDashboard() {
@@ -113,6 +114,20 @@ function IconMoon() {
     </svg>
   );
 }
+function IconCollapse({ collapsed }: { collapsed: boolean }) {
+  return (
+    <svg className={`w-4 h-4 transition-transform duration-200 ${collapsed ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+    </svg>
+  );
+}
+function IconClose() {
+  return (
+    <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+    </svg>
+  );
+}
 function IconAdmin() {
   return (
     <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -138,12 +153,16 @@ function NavItem({
   exact?: boolean;
 }) {
   const pathname = usePathname();
+  const { collapsed } = useSidebar();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/") || pathname.startsWith(href);
 
   return (
     <Link
       href={locked ? "#" : href}
+      title={label}
       className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group ${
+        collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
+      } ${
         active
           ? "text-white"
           : locked
@@ -153,13 +172,17 @@ function NavItem({
       style={active ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : {}}
       onClick={locked ? (e) => e.preventDefault() : undefined}
     >
-      <span className={active ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500 group-hover:text-slate-300"}>
+      <span className={`relative ${active ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500 group-hover:text-slate-300"}`}>
         {icon}
+        {/* collapsed rail: badge becomes a dot on the icon */}
+        {badge && !locked && (
+          <span className={`absolute -right-1 -top-1 hidden h-2 w-2 rounded-full bg-orange-500 ${collapsed ? "lg:block" : ""}`} />
+        )}
       </span>
-      <span className="flex-1">{label}</span>
-      {locked && <IconLock />}
+      <span className={`flex-1 ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
+      {locked && <span className={collapsed ? "lg:hidden" : ""}><IconLock /></span>}
       {badge && !locked && (
-        <span className="rounded-full bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 min-w-[18px] text-center">
+        <span className={`rounded-full bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 min-w-[18px] text-center ${collapsed ? "lg:hidden" : ""}`}>
           {badge}
         </span>
       )}
@@ -223,14 +246,30 @@ function NavSection({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const { collapsed, isDesktop, expand } = useSidebar();
   const isActivePath = activePrefix ? pathname.startsWith(activePrefix) : false;
   const [open, setOpen] = useState(defaultOpen || isActivePath);
+
+  const onClick = () => {
+    if (locked) return;
+    // On the desktop rail there's no room for sub-items — a click expands the
+    // sidebar and opens the section instead of toggling in place.
+    if (collapsed && isDesktop) {
+      expand();
+      setOpen(true);
+      return;
+    }
+    setOpen((o) => !o);
+  };
 
   return (
     <div>
       <button
-        onClick={() => !locked && setOpen((o) => !o)}
+        onClick={onClick}
+        title={label}
         className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
+          collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
+        } ${
           isActivePath
             ? "text-orange-400"
             : locked
@@ -242,10 +281,12 @@ function NavSection({
         <span className={isActivePath ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500"}>
           {icon}
         </span>
-        <span className="flex-1 text-left">{label}</span>
-        {locked ? <IconLock /> : <IconChevron open={!!open} />}
+        <span className={`flex-1 text-left ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
+        <span className={collapsed ? "lg:hidden" : ""}>{locked ? <IconLock /> : <IconChevron open={!!open} />}</span>
       </button>
-      {open && !locked && <div className="mt-0.5 space-y-0.5">{children}</div>}
+      {open && !locked && (
+        <div className={`mt-0.5 space-y-0.5 ${collapsed ? "lg:hidden" : ""}`}>{children}</div>
+      )}
     </div>
   );
 }
@@ -253,6 +294,7 @@ function NavSection({
 /* ── Main Sidebar ─────────────────────────────────────────────────────────── */
 export default function Sidebar() {
   const router = useRouter();
+  const { collapsed, toggleCollapsed, expand, mobileOpen, setMobileOpen } = useSidebar();
   const [email, setEmail] = useState<string | null>(null);
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [needsReply, setNeedsReply] = useState(0);
@@ -302,24 +344,57 @@ export default function Sidebar() {
 
   const botId = bot?.id;
 
+  const Mark = (
+    <div
+      className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
+      style={{ backgroundColor: "var(--brand)" }}
+    >
+      <svg className="w-4.5 h-4.5 text-white" fill="currentColor" viewBox="0 0 24 24">
+        <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
+      </svg>
+    </div>
+  );
+
   return (
     <aside
-      className="flex flex-col w-60 shrink-0 h-screen sticky top-0 overflow-y-auto"
+      className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto flex h-screen shrink-0 flex-col overflow-y-auto transition-[transform,width] duration-200 ease-out w-72 ${
+        collapsed ? "lg:w-[76px]" : "lg:w-60"
+      } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
     >
-      {/* Logo */}
-      <div className="px-4 py-5 flex items-center gap-2.5 shrink-0">
-        <div
-          className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0"
-          style={{ backgroundColor: "var(--brand)" }}
-        >
-          <svg className="w-4.5 h-4.5 text-white" fill="currentColor" viewBox="0 0 24 24">
-            <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-          </svg>
+      {/* Logo + collapse / close controls */}
+      <div className={`px-3 py-5 flex items-center gap-2.5 shrink-0 ${collapsed ? "lg:flex-col lg:gap-3" : ""}`}>
+        {/* collapsed desktop rail: the mark itself expands the sidebar */}
+        {collapsed && (
+          <button onClick={expand} title="Expand sidebar" className="hidden lg:block">
+            {Mark}
+          </button>
+        )}
+        {/* mobile + expanded-desktop: full logo */}
+        <div className={`flex items-center gap-2.5 min-w-0 ${collapsed ? "lg:hidden" : ""}`}>
+          {Mark}
+          <span className="text-base font-bold text-white truncate">
+            Online<span style={{ color: "var(--brand)" }}>Dukan</span>
+          </span>
         </div>
-        <span className="text-base font-bold text-white">
-          Online<span style={{ color: "var(--brand)" }}>Dukan</span>
-        </span>
+        {/* desktop collapse toggle (only when expanded) */}
+        {!collapsed && (
+          <button
+            onClick={toggleCollapsed}
+            title="Collapse sidebar"
+            className="ml-auto hidden lg:grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 transition-colors"
+          >
+            <IconCollapse collapsed={collapsed} />
+          </button>
+        )}
+        {/* mobile close */}
+        <button
+          onClick={() => setMobileOpen(false)}
+          title="Close menu"
+          className="ml-auto lg:hidden grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:text-white hover:bg-white/5 transition-colors"
+        >
+          <IconClose />
+        </button>
       </div>
 
       {/* Nav */}
@@ -386,11 +461,14 @@ export default function Sidebar() {
         <div className="px-3 pb-3">
           <Link
             href="/setup"
-            className="flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-semibold text-white transition-all"
+            title="Set up your bot"
+            className={`flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-semibold text-white transition-all ${
+              collapsed ? "lg:px-0" : ""
+            }`}
             style={{ backgroundColor: "var(--brand)" }}
           >
             <IconPlus />
-            Set up your bot
+            <span className={collapsed ? "lg:hidden" : ""}>Set up your bot</span>
           </Link>
         </div>
       )}
@@ -404,23 +482,26 @@ export default function Sidebar() {
         <button
           onClick={toggleTheme}
           title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all"
+          className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all ${
+            collapsed ? "lg:justify-center lg:px-0" : ""
+          }`}
         >
           {theme === "dark" ? <IconSun /> : <IconMoon />}
-          <span>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
+          <span className={collapsed ? "lg:hidden" : ""}>{theme === "dark" ? "Light mode" : "Dark mode"}</span>
         </button>
 
         {/* Email + sign out */}
         {email && (
-          <div className="flex items-center justify-between gap-2">
+          <div className={`flex items-center justify-between gap-2 ${collapsed ? "lg:flex-col lg:gap-2" : ""}`}>
             <div className="flex items-center gap-2 min-w-0">
               <div
                 className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
                 style={{ backgroundColor: "var(--brand)" }}
+                title={email}
               >
                 {email[0].toUpperCase()}
               </div>
-              <span className="text-xs text-slate-400 truncate">{email}</span>
+              <span className={`text-xs text-slate-400 truncate ${collapsed ? "lg:hidden" : ""}`}>{email}</span>
             </div>
             <button
               onClick={signOut}

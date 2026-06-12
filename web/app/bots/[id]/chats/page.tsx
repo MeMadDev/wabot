@@ -153,10 +153,10 @@ export default function Conversations() {
       )}
 
       {convos && convos.length > 0 && (
-        <div className="grid grid-cols-[260px_1fr] gap-4">
-          {/* Contacts list */}
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
+          {/* Contacts list — full width on mobile; hidden once a chat is open */}
           <div
-            className="flex flex-col rounded-2xl overflow-hidden"
+            className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70vh" }}
           >
             {/* Search + sort */}
@@ -251,9 +251,27 @@ export default function Conversations() {
 
           {/* Thread — WhatsApp dark chat style (matching the site phone mockup) */}
           <div
-            className="flex flex-col rounded-2xl overflow-hidden"
+            className={`${active ? "flex" : "hidden lg:flex"} flex-col rounded-2xl overflow-hidden`}
             style={{ height: "70vh", border: "1px solid var(--border)" }}
           >
+            {/* Mobile thread header — back to the contacts list */}
+            {active && (
+              <div
+                className="flex items-center gap-2 px-3 py-2 lg:hidden"
+                style={{ backgroundColor: "#1F2C33", borderBottom: "1px solid #1e3052" }}
+              >
+                <button
+                  onClick={() => setActive(null)}
+                  className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
+                  aria-label="Back to chats"
+                >
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                  </svg>
+                </button>
+                <span className="truncate text-sm font-medium text-white">{active}</span>
+              </div>
+            )}
             {/* Messages */}
             <div
               className="flex-1 overflow-auto p-4 space-y-2"

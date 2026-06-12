@@ -25,7 +25,7 @@ export default function AdminBots() {
   const active = bots.filter((b) => !b.disabled).length;
 
   return (
-    <div className="p-8 max-w-6xl mx-auto space-y-6 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -36,7 +36,7 @@ export default function AdminBots() {
           </p>
         </div>
         <input
-          className="rounded-xl px-3 py-2.5 text-sm w-64 focus:outline-none"
+          className="rounded-xl px-3 py-2.5 text-sm w-full sm:w-64 focus:outline-none"
           style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
           placeholder="Search by name or phone ID…"
           value={search}
@@ -45,8 +45,8 @@ export default function AdminBots() {
       </div>
 
       {/* Table */}
-      <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-        <table className="w-full text-sm">
+      <div className="rounded-2xl overflow-x-auto" style={{ border: "1px solid var(--border)" }}>
+        <table className="w-full min-w-[560px] text-sm">
           <thead>
             <tr style={{ backgroundColor: "var(--bg-card-alt)", borderBottom: "1px solid var(--border)" }}>
               {["Bot name", "Status", "Phone number ID", "Connected", "Actions"].map((h) => (

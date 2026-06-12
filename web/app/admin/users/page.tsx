@@ -61,7 +61,7 @@ export default function AdminUsers() {
   );
 
   return (
-    <div className="p-8 max-w-7xl mx-auto space-y-6 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -74,9 +74,9 @@ export default function AdminUsers() {
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
           <input
-            className="rounded-xl px-3 py-2.5 text-sm w-64 focus:outline-none"
+            className="rounded-xl px-3 py-2.5 text-sm flex-1 sm:flex-none sm:w-64 focus:outline-none"
             style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
             placeholder="Search by email…"
             value={search}
@@ -102,8 +102,8 @@ export default function AdminUsers() {
       )}
 
       {/* Table */}
-      <div className="rounded-2xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
-        <table className="w-full text-sm">
+      <div className="rounded-2xl overflow-x-auto" style={{ border: "1px solid var(--border)" }}>
+        <table className="w-full min-w-[680px] text-sm">
           <thead>
             <tr style={{ backgroundColor: "var(--bg-card-alt)", borderBottom: "1px solid var(--border)" }}>
               {["Email", "Plan", "WhatsApp", "Bots", "Signed up", "Last seen", ""].map((h) => (

@@ -62,7 +62,7 @@ export default function Orders() {
   };
 
   return (
-    <div className="p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Commerce</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Orders</h1>

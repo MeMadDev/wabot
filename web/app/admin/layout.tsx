@@ -26,7 +26,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (!allowed) {
     return (
-      <div className="p-8 max-w-md mx-auto mt-16 text-center">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-md mx-auto mt-16 text-center">
         <div
           className="rounded-2xl p-8"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}

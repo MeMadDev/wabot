@@ -1,13 +1,13 @@
 export default function Instagram() {
   return (
-    <div className="p-8 max-w-5xl mx-auto animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up">
       <div className="mb-8">
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Instagram</p>
         <h1 className="text-2xl font-bold text-white">Instagram Automation</h1>
       </div>
 
       <div
-        className="rounded-2xl p-8 max-w-2xl"
+        className="rounded-2xl p-4 sm:p-6 lg:p-8 max-w-2xl"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
         {/* Icon */}

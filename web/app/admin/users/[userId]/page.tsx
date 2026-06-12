@@ -186,7 +186,7 @@ export default function AdminUserDetail() {
   }
 
   return (
-    <div className="p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
       <div>
         <Link href="/admin/users" className="text-xs font-medium mb-3 inline-flex items-center gap-1" style={{ color: "var(--text-muted)" }}>
@@ -236,7 +236,7 @@ export default function AdminUserDetail() {
             </span>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <ChannelCard
               icon={<WaIcon />}
               label="WhatsApp"

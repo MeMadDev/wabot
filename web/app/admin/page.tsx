@@ -63,7 +63,7 @@ export default function AdminOverview() {
   const waActiveCount = workspaces.filter((w) => w.whatsapp_status === "active").length;
 
   return (
-    <div className="p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
       {/* Header */}
       <div className="flex items-center gap-3">
         <div
@@ -190,7 +190,7 @@ export default function AdminOverview() {
           <Link href="/admin/bots" className="text-xs font-medium" style={{ color: "var(--brand)" }}>View all →</Link>
         </div>
         <div
-          className="rounded-2xl overflow-hidden"
+          className="rounded-2xl overflow-x-auto"
           style={{ border: "1px solid var(--border)" }}
         >
           {loading ? (
@@ -198,7 +198,7 @@ export default function AdminOverview() {
           ) : bots.length === 0 ? (
             <p className="p-5 text-sm" style={{ color: "var(--text-muted)" }}>No bots yet.</p>
           ) : (
-            <table className="w-full text-sm">
+            <table className="w-full min-w-[560px] text-sm">
               <thead>
                 <tr style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-card-alt)" }}>
                   {["Bot name", "Status", "Phone ID", "Actions"].map((h) => (
