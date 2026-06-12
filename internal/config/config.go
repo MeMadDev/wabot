@@ -28,9 +28,13 @@ type Config struct {
 	// LLM
 	Provider    LLMProvider
 	GeminiKey   string
-	GeminiModel string
+	GeminiModel string // high-volume reply model (WhatsApp bot) — default flash
 	OpenAIKey   string
 	OpenAIModel string
+	// WebsiteModel is the (stronger) Gemini model used ONLY for the low-volume
+	// website builder + chat-to-edit (rare calls, 0 tokens/view) — default Pro.
+	// The WhatsApp bot stays on GeminiModel (flash) for cost. (V-3.)
+	WebsiteModel string
 
 	// Where per-bot config folders live (file-based config / import source).
 	BotsDir string
@@ -47,26 +51,26 @@ type Config struct {
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
-
 }
 
 // Load reads configuration from the environment, applying defaults and
 // validating that required values are present.
 func Load() (Config, error) {
 	c := Config{
-		Port:        getenv("PORT", "8080"),
-		VerifyToken: os.Getenv("WHATSAPP_VERIFY_TOKEN"),
-		AppSecret:   os.Getenv("WHATSAPP_APP_SECRET"),
-		GraphToken:  os.Getenv("WHATSAPP_GRAPH_TOKEN"),
-		Provider:    LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
-		GeminiKey:   os.Getenv("GEMINI_API_KEY"),
-		GeminiModel: getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-		OpenAIKey:   os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel: getenv("OPENAI_MODEL", "gpt-4o-mini"),
-		BotsDir:     getenv("BOTS_DIR", "bots"),
-		DatabaseURL: os.Getenv("DATABASE_URL"),
-		SupabaseURL: strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
-		AdminOrigin: os.Getenv("ADMIN_CORS_ORIGIN"),
+		Port:         getenv("PORT", "8080"),
+		VerifyToken:  os.Getenv("WHATSAPP_VERIFY_TOKEN"),
+		AppSecret:    os.Getenv("WHATSAPP_APP_SECRET"),
+		GraphToken:   os.Getenv("WHATSAPP_GRAPH_TOKEN"),
+		Provider:     LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
+		GeminiKey:    os.Getenv("GEMINI_API_KEY"),
+		GeminiModel:  getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+		OpenAIKey:    os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel:  getenv("OPENAI_MODEL", "gpt-4o-mini"),
+		WebsiteModel: getenv("WEBSITE_LLM_MODEL", "gemini-2.5-pro"),
+		BotsDir:      getenv("BOTS_DIR", "bots"),
+		DatabaseURL:  os.Getenv("DATABASE_URL"),
+		SupabaseURL:  strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
+		AdminOrigin:  os.Getenv("ADMIN_CORS_ORIGIN"),
 	}
 
 	var missing []string

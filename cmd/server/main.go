@@ -56,13 +56,19 @@ func main() {
 	}
 
 	var provider llm.Provider
+	// websiteProvider powers the low-volume website builder + chat-to-edit. For
+	// Gemini we use the stronger model (Pro) for better copy/design judgment; the
+	// high-volume WhatsApp bot stays on `provider` (flash) for cost. (V-3.)
+	var websiteProvider llm.Provider
 	switch cfg.Provider {
 	case config.ProviderOpenAI:
 		provider = llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel)
+		websiteProvider = provider // same vendor for the builder
 		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
 	default: // gemini
 		provider = llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel)
-		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel)
+		websiteProvider = llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel)
+		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel)
 	}
 
 	sender := whatsapp.NewClient(cfg.GraphToken)
@@ -110,7 +116,7 @@ func main() {
 	payProvider := payment.New(os.Getenv("PAYMENT_PROVIDER"))
 	log.Info("payment provider", "provider", payProvider.Name())
 
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, provider, payProvider, cfg.AdminOrigin, keyFunc, log)
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, cfg.AdminOrigin, keyFunc, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

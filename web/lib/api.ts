@@ -418,6 +418,13 @@ export const api = {
   // Save the (edited) config — a 0-token write.
   saveWebsite: (template: string, config: WebsiteConfig) =>
     req<Site>("/api/website", { method: "PUT", body: JSON.stringify({ template, config }) }),
+  // AI "chat-to-edit": rewrite ONE section's content from a plain-language
+  // instruction (Gemini 2.5 Pro). Returns the revised section; the editor applies it.
+  editWebsiteSection: (sectionIndex: number, instruction: string, config: WebsiteConfig) =>
+    req<WebsiteSection>("/api/website/section/edit", {
+      method: "POST",
+      body: JSON.stringify({ section_index: sectionIndex, instruction, config }),
+    }),
   publishWebsite: (slug?: string) =>
     req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
   unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),

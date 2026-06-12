@@ -26,6 +26,7 @@ func (s *Server) websiteRoutes(r chi.Router) {
 	r.Get("/website", s.getWebsite)
 	r.Get("/website/templates", s.websiteTemplates)
 	r.Post("/website/generate", s.generateWebsite)
+	r.Post("/website/section/edit", s.editWebsiteSection)
 	r.Put("/website", s.saveWebsite)
 	r.Post("/website/publish", s.publishWebsite)
 	r.Post("/website/unpublish", s.unpublishWebsite)
@@ -132,6 +133,63 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("website generated", "workspace", wsID, "template", body.Template, "tokens", tokens,
 		"sections", len(cfg.Sections))
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+type editSectionReq struct {
+	SectionIndex int            `json:"section_index"`
+	Instruction  string         `json:"instruction"`
+	Config       website.Config `json:"config"`
+}
+
+// editWebsiteSection runs the AI "chat-to-edit" for ONE section: the owner's
+// instruction (typed or spoken) rewrites that section's CONTENT only, validated.
+// 0-token rule preserved (content JSON only); opt-in, rate-limited, workspace-scoped.
+func (s *Server) editWebsiteSection(w http.ResponseWriter, r *http.Request) {
+	if s.provider == nil {
+		writeErr(w, http.StatusNotImplemented, errors.New("AI editing unavailable"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	if !websiteGenRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many edits, please wait a moment"))
+		return
+	}
+	var body editSectionReq
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<17)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.SectionIndex < 0 || body.SectionIndex >= len(body.Config.Sections) {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid section index"))
+		return
+	}
+
+	products := s.workspaceProductRefs(wsID)
+	validIDs := make(map[int64]bool, len(products))
+	for _, p := range products {
+		validIDs[p.ID] = true
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	sec, tokens, err := website.EditSection(ctx, s.provider, website.EditSectionInput{
+		Section:         body.Config.Sections[body.SectionIndex],
+		Instruction:     body.Instruction,
+		BusinessName:    body.Config.Business.Name,
+		BusinessAbout:   body.Config.Business.About,
+		Products:        products,
+		ValidProductIDs: validIDs,
+	})
+	if err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err)
+		return
+	}
+	s.log.Info("website section edited", "workspace", wsID, "type", sec.Type, "tokens", tokens)
+	writeJSON(w, http.StatusOK, sec)
 }
 
 type saveWebsiteReq struct {
