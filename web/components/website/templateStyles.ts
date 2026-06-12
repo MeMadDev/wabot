@@ -90,3 +90,19 @@ const styles: Record<string, TemplateStyle> = {
 export function templateStyle(id?: string): TemplateStyle {
   return (id && styles[id]) || defaultStyle;
 }
+
+// recommendTemplateId picks the best-fit template from free text (business name +
+// description + product categories) using simple keyword signals — 0 tokens, instant,
+// deterministic. Used to badge a "✨ Suggested" template in the wizard/editor; the
+// owner always decides. Falls back to classic-store. (A smarter LLM recommendation
+// can fold into the generate call later — OQ-D — but this is free and reliable.)
+const RECO: { id: string; kw: RegExp }[] = [
+  { id: "elegant", kw: /(salon|spa|beauty|makeup|hair|nail|clinic|dental|doctor|wellness|aesthetic|skincare|massage|therapy|boutique\s+spa|premium|luxury)/i },
+  { id: "modern-grid", kw: /(shop|store|boutique|retail|fashion|clothing|apparel|saree|jewel|electronics|grocery|mart|kirana|product)/i },
+  { id: "minimal", kw: /(cafe|café|restaurant|food|kitchen|chef|bakery|sweets|tiffin|catering|portfolio|photographer|freelanc|artist|personal|coach|consultant)/i },
+];
+export function recommendTemplateId(text: string): string {
+  const t = (text || "").toLowerCase();
+  for (const r of RECO) if (r.kw.test(t)) return r.id;
+  return "classic-store";
+}

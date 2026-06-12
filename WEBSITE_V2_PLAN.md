@@ -308,7 +308,11 @@ Phase W-B — Templates v2
     with variant flags. 4 distinct looks (classic=centered+elevated, modern-grid=split+overlay,
     elegant=editorial+flat, minimal=compact+flat). Colour stays from the theme; 0 tokens/view;
     unknown/empty template → classic fallback (behaviour-preserving). Web build green.
-  • W-B2 (pending): AI `recommended_template` folded into the generate call + surfaced in the wizard.
+  • W-B2 ✅ BUILT 2026-06-13: in-editor **template switcher** under Style & colours — since W-B1 made
+    the template purely presentational, switching is an **instant 0-token re-skin** (try each look on
+    your own content, copy preserved) + a **deterministic "✨ Suggested" recommendation**
+    (`recommendTemplateId` keyword classifier over name/tagline/about — 0 tokens, instant, reliable;
+    "Use the suggested style" one-tap). LLM `recommended_template` fold-in (OQ-D) parked as optional.
   • W-B3 (pending): 2–3 new business-type templates (restaurant/food etc.) + real preview thumbnails.
 
 Phase W-C — Uploads + Shopify-style customization

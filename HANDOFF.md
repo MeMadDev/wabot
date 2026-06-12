@@ -14,6 +14,12 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website v2 — Phase W-B2: in-editor template switcher + suggestion (2026-06-13, frontend-only)** —
+  the editor's **Style & colours** tab now lets the owner switch template instantly (W-B1 made it a
+  **0-token re-skin** — same content, new look, live preview updates) and badges a **"✨ Suggested"**
+  template via `recommendTemplateId` (a deterministic keyword classifier over name/tagline/about — 0
+  tokens, instant) with a one-tap "Use the suggested style". (`templateStyles.ts` + `editor/page.tsx`.)
+  The LLM `recommended_template` fold-in is parked as optional. Web build green.
 - **Website v2 — Phase W-B1: templates actually look different (2026-06-13, frontend-only)** — new
   `web/components/website/templateStyles.ts` registry maps each template id → hero/card/layout/typography
   **variants**; `SiteRenderer` now reads `config.template` and renders the shared section primitives with

@@ -11,9 +11,11 @@ import {
   type WebsiteSection,
   type WebsiteSectionType,
   type ThemePreset,
+  type WebsiteTemplate,
 } from "@/lib/api";
 import { ROOT_DOMAIN, storefrontHost } from "@/lib/config";
 import SiteRenderer from "@/components/website/SiteRenderer";
+import { recommendTemplateId } from "@/components/website/templateStyles";
 
 const ADD_TYPES: { type: WebsiteSectionType; label: string }[] = [
   { type: "hero", label: "Hero" },
@@ -34,6 +36,7 @@ export default function WebsiteEditor() {
   const [config, setConfig] = useState<WebsiteConfig | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [themes, setThemes] = useState<ThemePreset[]>([]);
+  const [templates, setTemplates] = useState<WebsiteTemplate[]>([]);
   const [selected, setSelected] = useState<number | null>(0);
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -51,7 +54,7 @@ export default function WebsiteEditor() {
       setConfig(s.config);
     }).catch((e) => setError(e.message));
     api.listCatalogue().then(setProducts).catch(() => {});
-    api.websiteTemplates().then((d) => setThemes(d.themes)).catch(() => {});
+    api.websiteTemplates().then((d) => { setThemes(d.themes); setTemplates(d.templates); }).catch(() => {});
   }, [router]);
 
   const update = (next: WebsiteConfig) => {
@@ -205,7 +208,7 @@ export default function WebsiteEditor() {
 
           <div className="mt-4 space-y-1 border-t pt-3" style={{ borderColor: "var(--border)" }}>
             <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
-            <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Theme & colours</button>
+            <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Style & colours</button>
             <button onClick={() => setTab("seo")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "seo" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>SEO (Google)</button>
           </div>
 
@@ -259,7 +262,7 @@ export default function WebsiteEditor() {
             <BusinessEditor config={config} onChange={update} />
           )}
           {tab === "theme" && (
-            <ThemeEditor config={config} themes={themes} onChange={update} />
+            <ThemeEditor config={config} templates={templates} themes={themes} onChange={update} />
           )}
           {tab === "seo" && (
             <SeoEditor config={config} slug={site?.slug} onChange={update} />
@@ -401,11 +404,64 @@ function BusinessEditor({ config, onChange }: { config: WebsiteConfig; onChange:
 }
 
 /* ── Theme editor ─────────────────────────────────────────────────────────── */
-function ThemeEditor({ config, themes, onChange }: { config: WebsiteConfig; themes: ThemePreset[]; onChange: (c: WebsiteConfig) => void }) {
+function ThemeEditor({ config, templates, themes, onChange }: { config: WebsiteConfig; templates: WebsiteTemplate[]; themes: ThemePreset[]; onChange: (c: WebsiteConfig) => void }) {
+  const current = config.template || "classic-store";
+  const recommended = recommendTemplateId(
+    `${config.business.name} ${config.business.tagline ?? ""} ${config.business.about ?? ""}`,
+  );
   return (
-    <div className="space-y-4">
-      <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Theme & colours</h3>
-      <div className="grid grid-cols-2 gap-2">
+    <div className="space-y-5">
+      {/* Style / template — switching is an instant 0-token re-skin (W-B1 made the
+          template purely presentational), so the owner can try each look on their
+          own content and keep all their copy. */}
+      {templates.length > 0 && (
+        <div>
+          <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Style</h3>
+          <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
+            Switch the look instantly — your content stays the same.
+          </p>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {templates.map((t) => {
+              const active = current === t.id;
+              const isReco = t.id === recommended;
+              return (
+                <button
+                  key={t.id}
+                  onClick={() => onChange({ ...config, template: t.id })}
+                  className="relative rounded-lg p-3 text-left transition-all"
+                  style={{
+                    border: active ? "2px solid var(--brand)" : "1px solid var(--border)",
+                    backgroundColor: active ? "var(--brand-soft)" : "transparent",
+                  }}
+                >
+                  <div className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>{t.name}</div>
+                  {t.best_for?.[0] && (
+                    <div className="mt-0.5 text-[10px] leading-tight" style={{ color: "var(--text-muted)" }}>{t.best_for[0]}</div>
+                  )}
+                  {active ? (
+                    <span className="absolute right-1.5 top-1.5 text-[9px] font-bold" style={{ color: "var(--brand)" }}>Active</span>
+                  ) : isReco ? (
+                    <span className="absolute right-1.5 top-1.5 text-[9px] font-bold" style={{ color: "var(--brand)" }}>✨ Suggested</span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          {recommended !== current && (
+            <button
+              onClick={() => onChange({ ...config, template: recommended })}
+              className="mt-2 text-xs font-medium"
+              style={{ color: "var(--brand)" }}
+            >
+              ✨ Use the suggested style for your business
+            </button>
+          )}
+        </div>
+      )}
+
+      <div className="space-y-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Colours</h3>
+        <div className="grid grid-cols-2 gap-2">
         {themes.map((th) => (
           <button
             key={th.id}
@@ -424,9 +480,10 @@ function ThemeEditor({ config, themes, onChange }: { config: WebsiteConfig; them
       <Labeled label="Primary colour">
         <input type="color" value={config.theme.primary ?? "#b45309"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, primary: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
       </Labeled>
-      <Labeled label="Accent colour">
-        <input type="color" value={config.theme.accent ?? "#f59e0b"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, accent: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
-      </Labeled>
+        <Labeled label="Accent colour">
+          <input type="color" value={config.theme.accent ?? "#f59e0b"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, accent: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
+        </Labeled>
+      </div>
     </div>
   );
 }
