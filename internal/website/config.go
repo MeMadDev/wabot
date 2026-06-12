@@ -73,6 +73,7 @@ type Section struct {
 	Subheading string        `json:"subheading,omitempty"`
 	Body       string        `json:"body,omitempty"`
 	CTA        string        `json:"cta,omitempty"`
+	Image      string        `json:"image,omitempty"`       // optional uploaded image (hero background / about photo)
 	ProductIDs []int64       `json:"product_ids,omitempty"` // refs the shared catalogue
 	Items      []SectionItem `json:"items,omitempty"`       // testimonials / features
 	Visible    bool          `json:"visible"`
@@ -146,6 +147,7 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		s.Subheading = trim(s.Subheading, maxSubheading)
 		s.Body = trim(s.Body, maxBody)
 		s.CTA = trim(s.CTA, maxCTA)
+		s.Image = safeImageURL(s.Image) // only keep real http(s) image URLs (uploads/paste)
 		if len(s.ProductIDs) > maxProductIDs {
 			s.ProductIDs = s.ProductIDs[:maxProductIDs]
 		}
@@ -173,6 +175,17 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		return fmt.Errorf("no renderable sections")
 	}
 	return nil
+}
+
+// safeImageURL keeps only real http(s) image URLs (from our uploads or a pasted
+// link), dropping anything else so a section image field can't carry a
+// javascript:/data: payload into the renderer.
+func safeImageURL(u string) string {
+	u = strings.TrimSpace(u)
+	if strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		return u
+	}
+	return ""
 }
 
 // trim caps a string to n runes (whole words where easy) without splitting a

@@ -51,6 +51,17 @@ type Config struct {
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
+
+	// Supabase Storage (owner image uploads — product photos, section images).
+	// SupabaseServiceKey is the service-role key (server-only, never sent to the
+	// client). Empty => uploads disabled (the endpoint reports "not configured").
+	SupabaseServiceKey string
+	StorageBucket      string // public-read bucket name (default "uploads")
+
+	// CustomerSessionSecret signs storefront customer-account session cookies
+	// (HMAC). Empty => a process-random key is used (sessions reset on restart —
+	// fine for dev; set it in prod so logins survive deploys).
+	CustomerSessionSecret string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -71,6 +82,10 @@ func Load() (Config, error) {
 		DatabaseURL:  os.Getenv("DATABASE_URL"),
 		SupabaseURL:  strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
 		AdminOrigin:  os.Getenv("ADMIN_CORS_ORIGIN"),
+
+		SupabaseServiceKey:    os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
+		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),
+		CustomerSessionSecret: os.Getenv("CUSTOMER_SESSION_SECRET"),
 	}
 
 	var missing []string

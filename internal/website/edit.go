@@ -72,10 +72,12 @@ func EditSection(ctx context.Context, provider llm.Provider, in EditSectionInput
 	if err != nil {
 		return Section{}, tokens, fmt.Errorf("edit section: unusable output: %w", err)
 	}
-	// Force the original type + visibility, then validate/trim via a temp Config so
-	// the same deterministic caps + product-id filtering apply (no HTML, no overflow).
+	// Force the original type + visibility + image (the model edits COPY, not the
+	// photo), then validate/trim via a temp Config so the same deterministic caps +
+	// product-id filtering apply (no HTML, no overflow).
 	sec.Type = in.Section.Type
 	sec.Visible = in.Section.Visible
+	sec.Image = in.Section.Image
 	name := strings.TrimSpace(in.BusinessName)
 	if name == "" {
 		name = "Business"

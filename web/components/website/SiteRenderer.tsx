@@ -216,6 +216,21 @@ function SectionView({
       );
 
     case "about":
+      if (section.image) {
+        return (
+          <section id={anchor} className="px-6 py-16">
+            <div className="mx-auto grid max-w-5xl items-center gap-8 md:grid-cols-2">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={section.image} alt={section.heading || "About"} className={`aspect-[4/3] w-full object-cover ${style.radius}`} />
+              <div>
+                <h2 className={style.heading} style={{ color: "#111827" }}>{section.heading || "About us"}</h2>
+                {style.rule && <div className="mt-3 h-1 w-16 rounded-full" style={{ backgroundColor: accent }} />}
+                <p className="mt-5 whitespace-pre-line text-base leading-relaxed" style={{ color: "#4b5563" }}>{section.body || biz.about}</p>
+              </div>
+            </div>
+          </section>
+        );
+      }
       return (
         <section id={anchor} className="px-6 py-16">
           <div className="mx-auto max-w-3xl text-center">
@@ -302,7 +317,12 @@ function Hero({
           <a href="#shop" className="mt-7 inline-block rounded-lg px-7 py-3.5 text-base font-bold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: primary }}>{cta}</a>
         </div>
         <div className="hidden md:block">
-          <div className="aspect-[4/3] w-full rounded-2xl shadow-xl" style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }} />
+          {section.image ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={section.image} alt="" className="aspect-[4/3] w-full rounded-2xl object-cover shadow-xl" />
+          ) : (
+            <div className="aspect-[4/3] w-full rounded-2xl shadow-xl" style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }} />
+          )}
         </div>
       </section>
     );
@@ -310,8 +330,16 @@ function Hero({
 
   if (style.hero === "banner") {
     return (
-      <section className="relative px-6 py-28 text-center text-white sm:py-36" style={{ background: `linear-gradient(135deg, ${primary}, ${accent})` }}>
-        <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 30%, #fff 0, transparent 35%), radial-gradient(circle at 80% 70%, #fff 0, transparent 30%)" }} />
+      <section className="relative px-6 py-28 text-center text-white sm:py-36" style={section.image ? {} : { background: `linear-gradient(135deg, ${primary}, ${accent})` }}>
+        {section.image ? (
+          <>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={section.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+            <div className="absolute inset-0" style={{ backgroundColor: "rgba(0,0,0,0.5)" }} />
+          </>
+        ) : (
+          <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 30%, #fff 0, transparent 35%), radial-gradient(circle at 80% 70%, #fff 0, transparent 30%)" }} />
+        )}
         <div className="relative">
           <h1 className={`mx-auto max-w-4xl ${style.heroTitle}`}>{heading}</h1>
           {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{section.subheading}</p>}
@@ -344,6 +372,20 @@ function Hero({
   }
 
   // centered (classic default)
+  if (section.image) {
+    return (
+      <section className="relative px-6 py-24 text-center sm:py-28" style={{ overflow: "hidden" }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={section.image} alt="" className="absolute inset-0 h-full w-full object-cover" />
+        <div className="absolute inset-0" style={{ backgroundColor: "rgba(0,0,0,0.45)" }} />
+        <div className="relative">
+          <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: "#fff" }}>{heading}</h1>
+          {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: "rgba(255,255,255,0.9)" }}>{section.subheading}</p>}
+          <a href="#shop" className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: primary }}>{cta}</a>
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="px-6 py-20 text-center" style={{ background: `linear-gradient(135deg, ${primary}14, ${accent}22)` }}>
       <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: "#111827" }}>{heading}</h1>

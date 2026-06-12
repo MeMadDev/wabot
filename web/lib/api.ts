@@ -203,6 +203,7 @@ export interface WebsiteSection {
   subheading?: string;
   body?: string;
   cta?: string;
+  image?: string; // optional uploaded image (hero background / about photo)
   product_ids?: number[];
   items?: WebsiteSectionItem[];
   visible?: boolean;
@@ -425,6 +426,26 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ section_index: sectionIndex, instruction, config }),
     }),
+  // Upload an image (product photo / section image) to Supabase Storage → returns
+  // a public URL. Multipart, so it can't go through req() (which forces JSON).
+  uploadImage: async (file: File): Promise<string> => {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${API_BASE}/api/uploads`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { const b = await res.json(); if (b?.error) msg = b.error; } catch {}
+      throw new Error(msg);
+    }
+    const out = (await res.json()) as { url: string };
+    return out.url;
+  },
   publishWebsite: (slug?: string) =>
     req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
   unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),

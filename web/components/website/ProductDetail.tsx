@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { formatINR, type Product } from "@/lib/api";
+import { useRef, useState } from "react";
+import { api, formatINR, type Product } from "@/lib/api";
 import QtyStepper from "@/components/website/QtyStepper";
 
 // ProductDetail is a full, page-like product view (not a tiny modal): gallery +
@@ -35,6 +35,23 @@ export default function ProductDetail({
   const [saving, setSaving] = useState(false);
   const [draft, setDraft] = useState<Product>(product);
   const [active, setActive] = useState(0);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+
+  const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    setUploading(true);
+    try {
+      const url = await api.uploadImage(f);
+      setDraft((d) => ({ ...d, images: [...(d.images ?? []), url] }));
+    } catch (err) {
+      alert((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const p = editing ? draft : product;
   const isService = p.kind === "service";
@@ -98,7 +115,10 @@ export default function ProductDetail({
               <div className="mt-4 space-y-2 rounded-xl border border-gray-200 p-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wide text-gray-500">Photos</span>
-                  <button disabled title="Upload coming soon — paste image URLs for now" className="cursor-not-allowed rounded-md border px-2 py-1 text-xs text-gray-400">⬆ Upload (soon)</button>
+                  <button onClick={() => fileRef.current?.click()} disabled={uploading} className="rounded-md border px-2 py-1 text-xs text-gray-600 disabled:opacity-50">
+                    {uploading ? "Uploading…" : "⬆ Upload"}
+                  </button>
+                  <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={onUpload} className="hidden" />
                 </div>
                 {(draft.images ?? []).map((url, i) => (
                   <div key={i} className="flex items-center gap-2">

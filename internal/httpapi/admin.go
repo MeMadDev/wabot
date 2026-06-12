@@ -62,6 +62,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
+		// Owner image uploads (product photos, website section images) — Supabase Storage.
+		r.Post("/uploads", s.uploadImage)
+
 		// Website builder (Phase G1) — workspace-scoped.
 		s.websiteRoutes(r)
 

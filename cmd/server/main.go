@@ -19,6 +19,7 @@ import (
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/payment"
+	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/store"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -116,7 +117,11 @@ func main() {
 	payProvider := payment.New(os.Getenv("PAYMENT_PROVIDER"))
 	log.Info("payment provider", "provider", payProvider.Name())
 
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, cfg.AdminOrigin, keyFunc, log)
+	// Owner image uploads → Supabase Storage (Disabled if the service key is unset).
+	uploader := storage.NewSupabase(cfg.SupabaseURL, cfg.StorageBucket, cfg.SupabaseServiceKey)
+	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
+
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, uploader, cfg.AdminOrigin, keyFunc, log)
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

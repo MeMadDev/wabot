@@ -16,6 +16,7 @@ import {
 import { ROOT_DOMAIN, storefrontHost } from "@/lib/config";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import VoiceInput from "@/components/website/VoiceInput";
+import ImageUpload from "@/components/website/ImageUpload";
 import { recommendTemplateId } from "@/components/website/templateStyles";
 
 const ADD_TYPES: { type: WebsiteSectionType; label: string }[] = [
@@ -320,6 +321,7 @@ function SectionEditor({
   const usesBody = section.type === "about";
   const usesSub = section.type === "hero" || section.type === "services" || section.type === "contact";
   const usesCTA = section.type === "hero" || section.type === "cta";
+  const usesImage = section.type === "hero" || section.type === "about";
 
   // AI "chat-to-edit" state for this section.
   const [aiText, setAiText] = useState("");
@@ -376,6 +378,11 @@ function SectionEditor({
       {usesCTA && (
         <Labeled label="Button text">
           <input className={field} style={fieldStyle} value={section.cta ?? ""} onChange={(e) => onChange({ cta: e.target.value })} />
+        </Labeled>
+      )}
+      {usesImage && (
+        <Labeled label={section.type === "hero" ? "Background image (optional)" : "Photo (optional)"}>
+          <ImageUpload value={section.image} onChange={(url) => onChange({ image: url })} />
         </Labeled>
       )}
 
