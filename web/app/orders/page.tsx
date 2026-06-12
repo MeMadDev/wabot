@@ -112,12 +112,12 @@ export default function Orders() {
       {selected && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(0,0,0,0.7)" }} onClick={() => setSelected(null)}>
           <div
-            className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-2xl"
+            className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="flex items-start justify-between gap-4 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
+            <div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
@@ -135,7 +135,7 @@ export default function Orders() {
               <button onClick={() => setSelected(null)} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
             </div>
 
-            <div className="space-y-5 p-6">
+            <div className="flex-1 space-y-5 overflow-y-auto p-6">
               {/* Status + payment badges */}
               <div className="flex flex-wrap items-center gap-2">
                 <span className="rounded-full px-3 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: `${statusColor[selected.status]}22`, color: statusColor[selected.status] }}>
@@ -197,7 +197,7 @@ export default function Orders() {
             </div>
 
             {/* Footer actions */}
-            <div className="flex items-center justify-between gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
+            <div className="flex shrink-0 items-center justify-between gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
               {selected.status !== "cancelled" && selected.status !== "delivered" ? (
                 <button onClick={() => { if (confirm("Cancel this order? The customer will be notified.")) advance(selected, "cancelled"); }} disabled={updating} className="text-sm font-medium text-red-400 disabled:opacity-40">
                   Cancel order
