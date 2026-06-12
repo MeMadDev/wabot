@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, type BotConfig, type DashboardStats, type Site } from "@/lib/api";
+import { api, storeUrl, type BotConfig, type DashboardStats, type Site } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 
 /* ── stat card ──────────────────────────────────────────────────────────── */
@@ -223,7 +223,7 @@ export default function Dashboard() {
   // Shareable links
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const chatLink = botId ? `${origin}/chat/${botId}` : "";
-  const websiteLink = site?.published && site.slug ? `${origin}/storefront/${site.slug}` : "";
+  const websiteLink = site?.published && site.slug ? storeUrl(site.slug) : "";
   const waNumber = (bot?.whatsapp_number ?? "").replace(/\D/g, "");
   const waLink = waNumber ? `https://wa.me/${waNumber}` : "";
 

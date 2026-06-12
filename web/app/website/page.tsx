@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { api, type Site } from "@/lib/api";
+import { api, storeUrl, type Site } from "@/lib/api";
 
 export default function WebsiteOverview() {
   const router = useRouter();
@@ -32,7 +32,7 @@ export default function WebsiteOverview() {
   }, []);
 
   const liveUrl = site?.slug ? `https://${site.slug}.smartseller.in` : "";
-  const previewPath = site?.slug ? `/storefront/${site.slug}` : "";
+  const visitUrl = site?.slug ? storeUrl(site.slug) : "";
 
   const copy = () => {
     if (!liveUrl) return;
@@ -98,12 +98,12 @@ export default function WebsiteOverview() {
                   <button onClick={copy} className="rounded-xl px-4 py-2.5 text-sm font-medium" style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
                     {copied ? "Copied ✓" : "Copy"}
                   </button>
-                  <a href={previewPath} target="_blank" rel="noreferrer" className="rounded-xl px-4 py-2.5 text-sm font-medium text-white" style={{ backgroundColor: "var(--brand)" }}>
+                  <a href={visitUrl} target="_blank" rel="noreferrer" className="rounded-xl px-4 py-2.5 text-sm font-medium text-white" style={{ backgroundColor: "var(--brand)" }}>
                     Visit ↗
                   </a>
                 </div>
                 <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                  Subdomain hosting goes live with DNS; meanwhile preview the exact published page above.
+                  Your store is live at this address. Share it with customers.
                 </p>
               </div>
             ) : (

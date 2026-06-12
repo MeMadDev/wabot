@@ -288,6 +288,18 @@ export function formatINR(paise: number): string {
   return "₹" + rupees.toLocaleString("en-IN");
 }
 
+// storeUrl returns a published storefront's public URL: the real subdomain
+// <slug>.smartseller.in in production, or a path-based fallback in dev/preview
+// (where the wildcard subdomain doesn't resolve).
+export function storeUrl(slug: string): string {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname;
+    if (host.endsWith("smartseller.in")) return `https://${slug}.smartseller.in`;
+    return `${window.location.origin}/storefront/${slug}`;
+  }
+  return `https://${slug}.smartseller.in`;
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),

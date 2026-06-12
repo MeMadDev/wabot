@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   api,
+  storeUrl,
   type Product,
   type Site,
   type WebsiteConfig,
@@ -134,7 +135,7 @@ export default function WebsiteEditor() {
           </button>
           {site?.published && site.slug && (
             <a
-              href={`/storefront/${site.slug}`}
+              href={storeUrl(site.slug)}
               target="_blank"
               rel="noreferrer"
               className="rounded-lg px-3 py-2 text-sm font-medium"
@@ -490,7 +491,7 @@ function PublishModal({
         </div>
         {err && <p className="text-sm text-red-400">{err}</p>}
         {site.published && site.slug && (
-          <a href={`/storefront/${site.slug}`} target="_blank" rel="noreferrer" className="block text-sm" style={{ color: "var(--brand)" }}>
+          <a href={storeUrl(site.slug)} target="_blank" rel="noreferrer" className="block text-sm" style={{ color: "var(--brand)" }}>
             View live site ↗
           </a>
         )}
