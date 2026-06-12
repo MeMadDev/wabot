@@ -74,6 +74,27 @@ func (s *Server) adminRoutes(r chi.Router) {
 	})
 }
 
+// requireBotInWorkspace verifies the bot named in the {id} path param belongs to
+// the caller's workspace and returns its config. On a cross-workspace or unknown
+// id it writes 404 and returns ok=false (the handler must then return), so no
+// endpoint can read or mutate another workspace's bot by guessing its id. In dev
+// mode (no workspace resolved — file store) it does an unscoped existence check.
+func (s *Server) requireBotInWorkspace(w http.ResponseWriter, r *http.Request) (bot.BotConfig, bool) {
+	id := chi.URLParam(r, "id")
+	var cfg bot.BotConfig
+	var err error
+	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
+		cfg, err = s.store.GetInWorkspace(id, wsID)
+	} else {
+		cfg, err = s.store.Get(id)
+	}
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errors.New("bot not found"))
+		return bot.BotConfig{}, false
+	}
+	return cfg, true
+}
+
 // Products are the shared, workspace-owned catalogue (Phase F.5). Handlers
 // prefer the workspace-scoped store methods; they fall back to the legacy
 // bot-scoped query only when no workspace is resolved (file/dev mode), using the
@@ -126,6 +147,10 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	} else {
 		saved, err = ps.SaveProduct(chi.URLParam(r, "id"), p)
 	}
+	if errors.Is(err, bot.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, errors.New("product not found"))
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -148,6 +173,10 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		err = ps.DeleteProductInWorkspace(wsID, pid)
 	} else {
 		err = ps.DeleteProduct(chi.URLParam(r, "id"), pid)
+	}
+	if errors.Is(err, bot.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, errors.New("product not found"))
+		return
 	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -195,12 +224,16 @@ func (s *Server) dashboardStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
 		writeJSON(w, http.StatusOK, bot.BotStats{})
 		return
 	}
-	st, err := reader.Stats(chi.URLParam(r, "id"))
+	st, err := reader.Stats(cfg.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -209,12 +242,16 @@ func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
 		writeJSON(w, http.StatusOK, []bot.Event{})
 		return
 	}
-	evs, err := reader.Events(chi.URLParam(r, "id"))
+	evs, err := reader.Events(cfg.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -226,6 +263,10 @@ func (s *Server) listEvents(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, errors.New("events require postgres"))
@@ -236,7 +277,7 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("bad event id"))
 		return
 	}
-	if err := reader.HandleEvent(chi.URLParam(r, "id"), eid); err != nil {
+	if err := reader.HandleEvent(cfg.ID, eid); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -322,14 +363,11 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Verify the bot belongs to the caller's workspace before dispatching.
-	botID := chi.URLParam(r, "id")
-	workspaceID := workspaceFromCtx(r.Context())
-	if workspaceID != "" {
-		if _, err := s.store.GetInWorkspace(botID, workspaceID); err != nil {
-			writeErr(w, http.StatusNotFound, err)
-			return
-		}
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
 	}
+	botID := cfg.ID
 	prior := make([]llm.Message, 0, len(body.History))
 	for _, h := range body.History {
 		role := llm.RoleUser
@@ -350,7 +388,10 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 
 // replyConversation sends a staff-written message to a customer from the panel.
 func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	waID := chi.URLParam(r, "waId")
 	var body struct {
 		Text string `json:"text"`
@@ -359,21 +400,9 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
-	workspaceID := workspaceFromCtx(r.Context())
-	var cfg bot.BotConfig
-	var err error
-	if workspaceID != "" {
-		cfg, err = s.store.GetInWorkspace(id, workspaceID)
-	} else {
-		cfg, err = s.store.Get(id)
-	}
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
-		return
-	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := s.processor.ManualReply(ctx, id, cfg.PhoneNumberID, waID, body.Text); err != nil {
+	if err := s.processor.ManualReply(ctx, cfg.ID, cfg.PhoneNumberID, waID, body.Text); err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
@@ -381,12 +410,16 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
 		writeJSON(w, http.StatusOK, []bot.ConversationSummary{})
 		return
 	}
-	convos, err := reader.Conversations(chi.URLParam(r, "id"))
+	convos, err := reader.Conversations(cfg.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -398,12 +431,16 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
 		writeJSON(w, http.StatusOK, []bot.StoredMessage{})
 		return
 	}
-	msgs, err := reader.ConversationMessages(chi.URLParam(r, "id"), chi.URLParam(r, "waId"))
+	msgs, err := reader.ConversationMessages(cfg.ID, chi.URLParam(r, "waId"))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -459,9 +496,13 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// On PUT the id comes from the path.
+	// On PUT the id comes from the path. Verify the target bot already belongs to
+	// the caller's workspace so one workspace can't overwrite another's bot by id.
 	if id := chi.URLParam(r, "id"); id != "" {
 		cfg.ID = id
+		if _, ok := s.requireBotInWorkspace(w, r); !ok {
+			return
+		}
 	}
 
 	workspaceID := workspaceFromCtx(r.Context())

@@ -1026,18 +1026,30 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
-	_, err := s.pool.Exec(ctx,
+	tag, err := s.pool.Exec(ctx,
 		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13
 		 where workspace_id=$1 and id=$2`,
 		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details)
-	return p, err
+	if err != nil {
+		return Product{}, err
+	}
+	if tag.RowsAffected() == 0 {
+		return Product{}, ErrNotFound // not in this workspace → fail closed
+	}
+	return p, nil
 }
 
 // DeleteProductInWorkspace removes a product only when it belongs to the workspace.
 func (s *PostgresStore) DeleteProductInWorkspace(wsID string, id int64) error {
-	_, err := s.pool.Exec(context.Background(),
+	tag, err := s.pool.Exec(context.Background(),
 		`delete from products where workspace_id=$1 and id=$2`, wsID, id)
-	return err
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound // not in this workspace → fail closed
+	}
+	return nil
 }
 
 // ReplaceProductsInWorkspace swaps the workspace's whole catalogue (used when

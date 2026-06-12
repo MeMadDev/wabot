@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/url"
@@ -9,6 +10,11 @@ import (
 
 	"github.com/memaddev/wabot/internal/outbound"
 )
+
+// ErrNotFound is returned by workspace-scoped mutations when the target row isn't
+// in the caller's workspace, so the API fails closed with a 404 rather than
+// silently succeeding on a cross-workspace attempt.
+var ErrNotFound = errors.New("not found")
 
 // Product is a catalogue item / service. Prices are stored as display strings
 // (e.g. "₹1,799", "From ₹2500") so any format from a site works. The AI reads
