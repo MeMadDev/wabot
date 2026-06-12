@@ -92,7 +92,7 @@ done / what's next" so a new session needs no re-explanation.
   (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome); Settings
   "Share & embed". Migration `0005`. ⚠️ Rotate the Gemini key before heavy public traffic.
 
-- **Marketing website** (`site/`) — done & pushed. Full OnlineDukan landing page (Next.js 16,
+- **Marketing website** (`site/`) — done & pushed. Full SmartSeller landing page (Next.js 16,
   Tailwind v4, port 3001). Sections: Nav (scroll-aware, mobile drawer), Hero (dark bg + WhatsApp
   phone mockup), Problem (3 pain cards + advantage callout on "no website"), Features (4 pillars:
   Website Builder with SEO inside, WhatsApp AI, Instagram, Digital Marketing), How It Works
@@ -183,7 +183,7 @@ WhatsApp + Website + Instagram ("add once, sell everywhere"). What shipped:
 
 **Phase G1 — Website Builder MVP — ✅ BUILT 2026-06-07 (migration 0008 applied; deploying).**
 AI-assisted, template-based, Shopify-style. Flow shipped: pick template → describe (type **or 🎤
-voice**) → pick theme → **ONE** AI generation → section editor → publish to `<slug>.onlinedukan.in`.
+voice**) → pick theme → **ONE** AI generation → section editor → publish to `<slug>.smartseller.in`.
 - **TOKEN RULE honoured:** the LLM emits **content JSON only, never HTML/CSS** (`internal/website`
   meta-prompt). Templates are static React (`SiteRenderer`); render = pure substitution =
   **0 tokens/view**. **Live-verified: one site ≈ 1.9k tokens.** Editing = direct JSON edits, 0 tokens.

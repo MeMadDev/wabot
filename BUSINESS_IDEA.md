@@ -1,4 +1,4 @@
-# OnlineDukan — Business Idea Document
+# SmartSeller — Business Idea Document
 *Draft v1 — June 2026*
 
 ---
@@ -23,7 +23,7 @@ These business owners are exhausted. The owner is the website manager, customer 
 
 ---
 
-## The Solution — OnlineDukan
+## The Solution — SmartSeller
 
 A single platform. Sign up once. Get four things that actually make a business grow.
 
@@ -86,7 +86,7 @@ This is the high-margin service tier — leverages your brother's marketing expe
 - Meta Ads (Facebook + Instagram) — targeted to the right audience
 - WhatsApp broadcast campaigns to acquired customer lists
 - WhatsApp template messages (promotional, transactional)
-- All campaign reporting inside the same OnlineDukan dashboard
+- All campaign reporting inside the same SmartSeller dashboard
 
 **Why this is premium:** You can only deliver results here once the business has data — website traffic, WhatsApp conversations, Instagram engagement. The platform collects all that. So when they upgrade to marketing, you have an unfair advantage: you already know their customers and what's working.
 
@@ -217,11 +217,11 @@ Build 3 case studies with real numbers. This becomes the fuel for everything els
 
 ### Phase 2 — Build the Platform Around Proof (Months 6–18)
 
-Add website builder and Instagram automation around the WhatsApp core. Package it as OnlineDukan. Price it. Expand to boutiques and clinics with the case studies in hand.
+Add website builder and Instagram automation around the WhatsApp core. Package it as SmartSeller. Price it. Expand to boutiques and clinics with the case studies in hand.
 
 ### Phase 3 — BDM / Reseller Network (Months 12–24)
 
-Local freelancers and digital marketing guys in Tier 2/3 cities earn commission selling OnlineDukan. They know the local businesses. They speak the language. They handle onboarding.
+Local freelancers and digital marketing guys in Tier 2/3 cities earn commission selling SmartSeller. They know the local businesses. They speak the language. They handle onboarding.
 
 - 10% recurring commission on every customer they bring
 - 5% on customers their sub-resellers bring (if they build a team)
@@ -331,10 +331,10 @@ This is a production-deployed, fully working WhatsApp AI bot platform. Not a pro
 
 ## Naming
 
-**Recommended: OnlineDukan**
+**Recommended: SmartSeller**
 - Simple, Hindi-friendly, says exactly what it does
 - "Online" = modern, digital; "Dukan" = shop/business (every Indian understands)
-- Available as a domain (check: onlinedukan.in / onlinedukan.co)
+- Available as a domain (check: smartseller.in / smartseller.co)
 
 Other options worth considering:
 - **DukaanAI** — positions the AI front and center
@@ -392,7 +392,7 @@ A business using your website + WhatsApp bot + Instagram + CRM together has enor
 Your brother's expertise + the platform's data = better results than any generic agency. This is a high-margin revenue stream that gets better over time.
 
 **6. Network effects at city level.**
-When 10 salons in a city use OnlineDukan, other salon owners ask "which tool do you use?" Word of mouth in tight-knit business communities is powerful.
+When 10 salons in a city use SmartSeller, other salon owners ask "which tool do you use?" Word of mouth in tight-knit business communities is powerful.
 
 ---
 
@@ -401,7 +401,7 @@ When 10 salons in a city use OnlineDukan, other salon owners ask "which tool do 
 1. **Validate pricing** — show the ₹999 / ₹2,499 / ₹4,999 tiers to 10 real small business owners. Ask what they'd actually pay.
 2. **Get 5 beta users** — salons or boutiques. Give it free for 60 days. Get real feedback.
 3. **Build the CRM module first** — it ties the existing WhatsApp bot to everything else. It's the connective tissue.
-4. **Register the domain** — grab onlinedukan.in before someone else does.
+4. **Register the domain** — grab smartseller.in before someone else does.
 5. **Define the one-page pitch** — what do you say in 30 seconds to a salon owner? Write that before building anything else.
 
 ---

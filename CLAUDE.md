@@ -9,7 +9,7 @@ For the product spec & phased plan see [PRD.md](PRD.md); for how we build (roles
 
 ## What this is
 
-**OnlineDukan** — an all-in-one growth platform for Indian small businesses (salons, boutiques,
+**SmartSeller** — an all-in-one growth platform for Indian small businesses (salons, boutiques,
 clinics, home chefs, etc.). One subscription gives a business everything it needs to grow:
 a website, WhatsApp AI automation, Instagram automation, and digital marketing — all managed
 from one CRM dashboard.
@@ -67,7 +67,7 @@ bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/sou
 web/                    Next.js 16 CRM: dark sidebar shell (Sidebar.tsx, Chrome.tsx), dashboard,
                         /bots/[id]/{chats,orders,products,settings,test}, /website, /instagram,
                         /marketing, /login, /setup, /help — deployed on Vercel
-site/                   Next.js 16 marketing website (OnlineDukan.in): Nav, Hero, Problem,
+site/                   Next.js 16 marketing website (SmartSeller.in): Nav, Hero, Problem,
                         Features (4 pillars), How It Works (3 stages), Pricing, CTA, Footer.
                         Runs on :3001 locally. Deploy as a separate Vercel project (root=site/).
 ```
@@ -132,7 +132,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   Build: zero errors. Deployed to Vercel (commit `ef0038f`, 2026-06-06).
 - **CRM planning doc** (`CRM_PLAN.md`): full cross-functional team design agreement — sidebar map,
   dashboard layout, onboarding tour spec, build order, definition of done.
-- **Marketing website** (`site/`): full OnlineDukan landing page — Hero, Problem, 4 pillars,
+- **Marketing website** (`site/`): full SmartSeller landing page — Hero, Problem, 4 pillars,
   3-stage How It Works, Pricing (₹999/₹2,499/₹4,999), CTA. Pushed to GitHub; deploy as a
   second Vercel project with root dir `site/`.
 
@@ -195,7 +195,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   limits, atomic reserve-then-act daily cap (`public_usage`), input cap, notify filtered out.
   Web channel (`messages.channel`, `web:<uuid>`); public `/chat/[botId]` page (no chrome) +
   Settings "Share & embed" (link + iframe). Migration `0005`.
-- ✅ **Marketing site** (done): `site/` — full OnlineDukan landing page, pushed to GitHub.
+- ✅ **Marketing site** (done): `site/` — full SmartSeller landing page, pushed to GitHub.
 - ✅ **CRM sidebar shell** (done, 2026-06-06): dark left-sidebar CRM (orange/#080E1C palette matching
   `site/`). `Sidebar.tsx` + `Chrome.tsx` rewritten. All pages dark-themed. Dashboard redesigned
   (3 stat cards — no cost card; bot link + copy; quick actions; 4 channel status cards). WhatsApp

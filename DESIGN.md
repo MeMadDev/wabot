@@ -1,6 +1,6 @@
-# OnlineDukan — System Design
+# SmartSeller — System Design
 
-**OnlineDukan** is a multi-tenant SaaS platform for Indian small businesses. One subscription
+**SmartSeller** is a multi-tenant SaaS platform for Indian small businesses. One subscription
 gives a salon, boutique, clinic, or small brand everything it needs to grow: a website,
 WhatsApp AI automation, Instagram automation, and digital marketing — managed from one CRM
 dashboard.
@@ -10,7 +10,7 @@ number, configures a bot with (a) a behaviour **prompt** and (b) canned reply **
 and the bot answers inbound messages — using a matching template when one fits, otherwise an
 LLM reply that follows the prompt. Prices come from the **products table** (never hallucinated).
 
-The **marketing website** (`site/`) is live in the repo — a full OnlineDukan landing page.
+The **marketing website** (`site/`) is live in the repo — a full SmartSeller landing page.
 The **CRM admin panel** (`web/`) is now a full dark left-sidebar CRM (commit `ef0038f`, 2026-06-06):
 Dashboard · Website · WhatsApp (6 sub-tabs) · Instagram (locked) · Marketing (locked) · Settings · Help.
 Color palette matches the marketing site exactly: `#080E1C` navy + `#f97316` orange-500 accent.
@@ -279,7 +279,7 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   Inbox quality: failure reason on ⚠, quick replies + product chips, robust product images
   (no hallucinated URLs; media **upload-by-id**). Dashboard totals via `GET /api/stats`. Token/cost
   + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
-- **✅ Marketing site** (`site/`): OnlineDukan landing page — live in repo.
+- **✅ Marketing site** (`site/`): SmartSeller landing page — live in repo.
 - **✅ CRM sidebar shell (done):** dark left-sidebar CRM — Dashboard, WhatsApp (6 sub-tabs),
   Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](CRM_PLAN.md).
 - **Phase F (remaining):** self-serve signup + owner scoping (atomic) + onboarding tour (5-step

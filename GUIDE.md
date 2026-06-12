@@ -1,4 +1,4 @@
-# OnlineDukan — User Guide
+# SmartSeller — User Guide
 
 A step-by-step walkthrough of the CRM dashboard for business owners. For architecture and
 developer notes see [CLAUDE.md](CLAUDE.md); this guide is task-oriented and assumes no
@@ -146,7 +146,7 @@ These workspaces show what's coming:
 - **Instagram** (Growth plan, Q1 2027) — comment-to-DM funnels, auto-reply to DMs,
   Instagram → WhatsApp purchase flow.
 - **Marketing** (Premium add-on) — Google Ads, Meta Ads, WhatsApp broadcasts. Contact
-  hello@onlinedukan.in to get started.
+  hello@smartseller.in to get started.
 
 ---
 

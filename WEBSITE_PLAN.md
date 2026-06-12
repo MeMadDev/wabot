@@ -1,4 +1,4 @@
-# Website Builder + Shared Catalogue — OnlineDukan Plan
+# Website Builder + Shared Catalogue — SmartSeller Plan
 
 **Status**: 🟡 DRAFT — core scope LOCKED (D1/D2/D7/D8 decided 2026-06-07); remaining items for review
 **Author**: Cross-functional team (PM · UX · Frontend · Backend · DB · AI/Token · Security · QA)
@@ -28,7 +28,7 @@ Change any of them in this doc, then we lock and build.
 | D2 | Website editor depth in v1 | **Structured section editor** (edit text/images/colours/order per section), NOT free drag-and-drop | 🔒 LOCKED | Drag-and-drop canvas is XL effort + a worse experience for a non-technical salon owner. Sections are easier and still feel like Shopify's theme editor. |
 | D3 | How the AI builds the site | **One bounded "content-only" generation call** → fixed template renders it. LLM never emits HTML/CSS. | ✅ Recommended | Token budget. Matches the existing "AI emits reference → server substitutes" pattern. See §7. |
 | D4 | Voice ("mic") input | **Browser Web Speech API** (client-side, free) | ✅ Recommended | Zero backend tokens; works in Chrome/Edge/Android. Server STT (Whisper/Gemini audio) only if we later need iOS Safari parity. |
-| D5 | Hosting / rendering of the live site | **Dynamic SSR route on a wildcard subdomain** `<slug>.onlinedukan.in`, reading `website_config` from Postgres — same pattern as the public `/chat/[botId]` page | ✅ Recommended | Zero per-view tokens, SEO-friendly, reuses our stack (Next.js on Vercel + Supabase). No static build step. |
+| D5 | Hosting / rendering of the live site | **Dynamic SSR route on a wildcard subdomain** `<slug>.smartseller.in`, reading `website_config` from Postgres — same pattern as the public `/chat/[botId]` page | ✅ Recommended | Zero per-view tokens, SEO-friendly, reuses our stack (Next.js on Vercel + Supabase). No static build step. |
 | D6 | One site per workspace in v1? | **Yes** (1 workspace → 1 website, like 1 workspace → 1 bot today) | ✅ Recommended | Keeps routing + data model simple. Multi-site is Phase G+. |
 | D7 | Scope of v1 templates | **3–4 polished templates** covering salon/service, boutique/retail, food/home-chef, generic | 🔒 LOCKED | Quality over quantity. Each template is hand-built once (0 tokens forever). |
 | D8 | What "Buy / Book" does on the live site | **Full Orders + Payments system** (Part 2B): website checkout → payment screen → order created → owner tracks it in the CRM → status updates pushed to the customer on **WhatsApp**. Payment provider is **pluggable**: a **dummy/sandbox Paytm-style screen now** (so we can test the full flow), real gateways (Paytm/Razorpay/UPI) swapped in later. | 🔒 LOCKED | The user's vision: the website isn't a brochure — it takes real orders + payments and feeds them back to WhatsApp for fulfilment tracking. Pluggable provider = ship/test now, integrate real later with no rework (mirrors the swappable `llm.Provider` decision). |
@@ -233,7 +233,7 @@ phone, with zero design skill. She already added her products. The site must fee
 3. Pick a colour theme (swatches).
 4. AI generates a complete, populated site → lands in the editor.
 5. Edit any section (text, images, which products, order, colours).
-6. Preview → **Publish** → live at `<slug>.onlinedukan.in`.
+6. Preview → **Publish** → live at `<slug>.smartseller.in`.
 7. Visitors **place real orders + pay** on the site (Part 2B) → the order lands in the owner's CRM
    **Orders** inbox → owner updates status → the customer gets a **WhatsApp** update. The website,
    the catalogue, the payment, and the fulfilment chat are **one connected loop**.
@@ -245,7 +245,7 @@ behind a dummy/sandbox provider; see Part 2B + D8.)*
 **The differentiator** (vs Shopify/Wix/Durable): the site is *natively wired to WhatsApp AI, a
 shared catalogue, AND an order+payment pipeline that reports back to WhatsApp*. One product list →
 website + chat + (soon) Instagram; one order → paid on the site, fulfilled and tracked over WhatsApp.
-That closed loop is the OnlineDukan wedge.
+That closed loop is the SmartSeller wedge.
 
 ### 8.1 Competitive scan (what good builders provide → what we adopt)
 
@@ -331,7 +331,7 @@ Website ▼
   └─ Design / Editor   the visual editor (template, theme, sections)   ← the core
   └─ Pages             Home (v1).  About/Contact/Catalogue/Booking = later
   └─ Products          → points to the shared top-level Catalogue (Part 1)
-  └─ Domain            free <slug>.onlinedukan.in now; custom domain = Phase G
+  └─ Domain            free <slug>.smartseller.in now; custom domain = Phase G
   └─ SEO               title, description, keywords, social preview image, Google verify
   └─ Analytics         visitors / top sections (basic; "coming soon" acceptable for v1)
   └─ Settings          slug, publish/unpublish, connect-WhatsApp CTA, delete site
@@ -368,7 +368,7 @@ web/components/website/templates/*        → the static template components (sh
 web/app/storefront/[slug]/page.tsx        → SSR: fetch published WebsiteConfig by slug, render template
                                             (same "no chrome, bypass sidebar" treatment as /chat/* in Chrome.tsx)
 ```
-- Vercel **wildcard subdomain** `*.onlinedukan.in` → middleware rewrites `<slug>.onlinedukan.in`
+- Vercel **wildcard subdomain** `*.smartseller.in` → middleware rewrites `<slug>.smartseller.in`
   to `/storefront/<slug>`. (Decision D5: confirm whether this lives in `web/` or a new `storefront/`
   Vercel project — see §13 OQ-1.)
 - Server component → SEO-friendly (real `<title>`/meta from `seo`). **0 tokens.**
@@ -392,7 +392,7 @@ bypass mechanism (`/chat/*` → extend to `/storefront/*`), and the scrape→gen
 CREATE TABLE IF NOT EXISTS website_config (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id  UUID        NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE,
-    slug          TEXT        UNIQUE,          -- <slug>.onlinedukan.in (null until first publish)
+    slug          TEXT        UNIQUE,          -- <slug>.smartseller.in (null until first publish)
     template      TEXT        NOT NULL DEFAULT '',
     config        JSONB       NOT NULL DEFAULT '{}',   -- the WebsiteConfig
     published     BOOLEAN     NOT NULL DEFAULT false,
@@ -444,7 +444,7 @@ there). The "paste your existing site" option in wizard Step 2 reuses it — **n
 ## 11A. The order loop (PM + Architect)
 
 ```
-Visitor on <slug>.onlinedukan.in
+Visitor on <slug>.smartseller.in
    │ taps "Add to cart" on products (from the shared catalogue)
    ▼
 Cart → Checkout (name, phone, address)
@@ -661,7 +661,7 @@ Phase G2 — Website depth + real payments (fast-follow)
 - [ ] Products are a workspace-owned shared catalogue; one edit reflects in WhatsApp + Website.
 - [ ] Sidebar shows top-level **Products**; live bot unaffected (gate passed).
 - [ ] A new user can go: add products → Website → pick template → describe (type **or voice**) →
-      pick theme → **one** AI generation → edit sections → publish → live at `<slug>.onlinedukan.in`.
+      pick theme → **one** AI generation → edit sections → publish → live at `<slug>.smartseller.in`.
 - [ ] Generating a full website costs ≈ one bot-gen call; **page views cost zero tokens** (verified).
 - [ ] Editing the site uses **no** LLM tokens (direct JSON edits); rewrite-copy is opt-in only.
 - [ ] Storefront is SSR + SEO-correct; products show exact prices/images.

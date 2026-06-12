@@ -140,7 +140,7 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
 - **Root Directory = `site`** (not `web`, not `/`).
 - No env vars needed — the site is fully static.
 - Framework auto-detects as Next.js.
-- Assign the custom domain `onlinedukan.in` (or `onlinedukan.co`) in Vercel project settings.
+- Assign the custom domain `smartseller.in` (or `smartseller.co`) in Vercel project settings.
 - "Start Free Trial" + "Login" buttons in `site/components/Nav.tsx` and other components
   point to `APP_URL = "https://wabot-sooty.vercel.app"` — update to the final domain once
   the CRM panel is deployed to its own domain.

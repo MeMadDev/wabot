@@ -44,7 +44,7 @@ CREATE INDEX IF NOT EXISTS bots_workspace_idx ON bots (workspace_id);
 --
 -- Step 1: Create a workspace for the existing admin user.
 INSERT INTO workspaces (owner_id, name, plan)
-SELECT id, 'OnlineDukan Admin', 'pro'
+SELECT id, 'SmartSeller Admin', 'pro'
 FROM auth.users
 WHERE email = 'devanshkhandelwal930@gmail.com'
 ON CONFLICT (owner_id) DO NOTHING;

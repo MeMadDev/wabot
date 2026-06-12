@@ -2,7 +2,7 @@
 --
 -- One website per workspace (D6). The site is stored as data (a WebsiteConfig
 -- JSONB) — never HTML — so rendering is pure server-side substitution (0 tokens
--- per page view). slug maps to <slug>.onlinedukan.in and is set on first publish.
+-- per page view). slug maps to <slug>.smartseller.in and is set on first publish.
 --
 -- Additive, idempotent. Run on Supabase via the SQL editor BEFORE deploying the
 -- matching Go + frontend code.
@@ -10,7 +10,7 @@
 CREATE TABLE IF NOT EXISTS website_config (
     id            UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id  UUID        NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE,
-    slug          TEXT        UNIQUE,                 -- <slug>.onlinedukan.in (null until first publish)
+    slug          TEXT        UNIQUE,                 -- <slug>.smartseller.in (null until first publish)
     template      TEXT        NOT NULL DEFAULT '',
     config        JSONB       NOT NULL DEFAULT '{}',  -- the WebsiteConfig
     published     BOOLEAN     NOT NULL DEFAULT false,

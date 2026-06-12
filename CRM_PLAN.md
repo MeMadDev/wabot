@@ -1,4 +1,4 @@
-# OnlineDukan — CRM Planning Document
+# SmartSeller — CRM Planning Document
 *Cross-functional team discussion — June 2026*
 *Present: Product Manager · UX Designer · Frontend Engineer · Backend Engineer · AI Engineer*
 
@@ -129,7 +129,7 @@ Help                               → In-app guide + video links
 ```
 ┌───────────────────────────────────────┐ ┌────────────────────────────┐
 │ 🛒 Your WhatsApp Bot Link             │ │ Quick Actions              │
-│ https://app.onlinedukan.in/chat/[id]  │ │ [+ Add Product]            │
+│ https://app.smartseller.in/chat/[id]  │ │ [+ Add Product]            │
 │ [Copy Link]  [Generate QR]            │ │ [View Conversations]       │
 └───────────────────────────────────────┘ │ [Edit Bot Prompt]          │
                                           │ [Connect WhatsApp]         │
@@ -179,7 +179,7 @@ For Phase F: a simple "Getting started" state.
 ┌─────────────────────────────────────────────────────────────────────┐
 │ 🌐 Your Online Store                                                 │
 │                                                                       │
-│ Your store URL:  https://[slug].onlinedukan.in                       │
+│ Your store URL:  https://[slug].smartseller.in                       │
 │ [Copy Link]  [Generate QR]  [Preview]                                │
 │                                                                       │
 │ ┌─────────────────────────────────────────────────────┐              │
