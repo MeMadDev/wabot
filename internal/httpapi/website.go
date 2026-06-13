@@ -333,7 +333,7 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"slug":     site.Slug,
 		"template": site.Template,
-		"config":   site.Config,
+		"config":   site.Config.PublicView(), // strips private coupon codes
 		"products": products,
 	})
 }

@@ -13,6 +13,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/payment"
+	"github.com/memaddev/wabot/internal/website"
 )
 
 // Public storefront commerce endpoints are rate-limited per slug (spoof-proof —
@@ -41,7 +42,27 @@ type createOrderReq struct {
 		Phone   string `json:"phone"`
 		Address string `json:"address"`
 	} `json:"customer"`
-	Note string `json:"note"`
+	Note   string `json:"note"`
+	Coupon string `json:"coupon"`
+}
+
+// quoteReq is the body for the (read-only) total-preview endpoints: a cart + an
+// optional coupon code. The server computes the authoritative breakdown.
+type quoteReq struct {
+	Items  []orderItemReq `json:"items"`
+	Coupon string         `json:"coupon"`
+}
+
+// applyBreakdown copies a server-computed breakdown onto an order (Amount becomes
+// the grand total the customer pays).
+func applyBreakdown(o *bot.Order, b website.Breakdown) {
+	o.Subtotal = b.Subtotal
+	o.Discount = b.Discount
+	o.DeliveryFee = b.DeliveryFee
+	o.Tax = b.Tax
+	o.TaxLabel = b.TaxLabel
+	o.CouponCode = b.CouponCode
+	o.Amount = b.Total
 }
 
 // buildOrderItems resolves requested {product_id, qty} against the workspace
@@ -126,9 +147,16 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, amount, kind, ok4 := s.buildOrderItems(ps, site.WorkspaceID, body.Items)
+	items, subtotal, kind, ok4 := s.buildOrderItems(ps, site.WorkspaceID, body.Items)
 	if !ok4 {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
+		return
+	}
+	// Compute the authoritative total (delivery/tax/coupon) from the store's
+	// commerce settings — never trust a client-sent amount. Block below-minimum.
+	bd := site.Config.Commerce.Quote(subtotal, kind, body.Coupon)
+	if bd.BelowMin {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("minimum order is %s", formatINR(site.Config.Commerce.MinOrder)))
 		return
 	}
 	// Link the order to the buyer's account if they're logged in to THIS store
@@ -137,7 +165,7 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 	if c, ok := s.customerFromRequest(r, site.WorkspaceID); ok {
 		customerID = c.ID
 	}
-	order, err := os.CreateOrder(bot.Order{
+	order := bot.Order{
 		WorkspaceID:     site.WorkspaceID,
 		Source:          "web",
 		Kind:            kind,
@@ -147,15 +175,73 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		CustomerID:      customerID,
 		Note:            strings.TrimSpace(body.Note),
 		Items:           items,
-		Amount:          amount,
 		Currency:        "INR",
 		PaymentProvider: s.payments.Name(),
-	})
+	}
+	applyBreakdown(&order, bd)
+	saved, err := os.CreateOrder(order)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ref": order.ID, "amount": order.Amount, "currency": order.Currency})
+	writeJSON(w, http.StatusOK, map[string]any{"ref": saved.ID, "amount": saved.Amount, "currency": saved.Currency})
+}
+
+// publicQuote returns the live order total (delivery/tax/coupon) for a cart,
+// computed server-side. The storefront calls it to show the breakdown + validate
+// a coupon before checkout; placing the order recomputes it (never trusts this).
+func (s *Server) publicQuote(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	ps, ok2 := s.store.(bot.ProductStore)
+	if !ok || !ok2 {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	slug := strings.ToLower(chi.URLParam(r, "slug"))
+	if !publicOrderRL.allow(slug) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	site, err := ws.GetPublishedBySlug(slug)
+	if err != nil || !site.Exists {
+		writeErr(w, http.StatusNotFound, errors.New("store not found"))
+		return
+	}
+	var body quoteReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	bd, ok3 := s.quoteFor(ps, site.WorkspaceID, site.Config.Commerce, body.Items, body.Coupon)
+	if !ok3 {
+		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
+		return
+	}
+	writeJSON(w, http.StatusOK, bd)
+}
+
+// quoteFor resolves a cart to its server-computed breakdown using a store's
+// commerce settings (shared by the public + preview quote endpoints).
+func (s *Server) quoteFor(ps bot.ProductStore, wsID string, cm website.Commerce, reqItems []orderItemReq, coupon string) (website.Breakdown, bool) {
+	_, subtotal, kind, ok := s.buildOrderItems(ps, wsID, reqItems)
+	if !ok {
+		return website.Breakdown{}, false
+	}
+	return cm.Quote(subtotal, kind, coupon), true
+}
+
+// commerceForWorkspace loads a workspace's commerce settings from its site config
+// (empty Commerce when there's no site yet) — used by the preview endpoints.
+func (s *Server) commerceForWorkspace(wsID string) website.Commerce {
+	ws, ok := s.websiteStore()
+	if !ok {
+		return website.Commerce{}
+	}
+	site, err := ws.GetByWorkspace(wsID)
+	if err != nil || !site.Exists {
+		return website.Commerce{}
+	}
+	return site.Config.Commerce
 }
 
 // publicStartPayment creates a payment intent for an order (the pay screen).
@@ -232,6 +318,8 @@ func (s *Server) publicOrderStatus(w http.ResponseWriter, r *http.Request) {
 		"ref": order.ID, "status": order.Status, "payment_status": order.PaymentStatus,
 		"amount": order.Amount, "currency": order.Currency, "kind": order.Kind,
 		"customer_name": order.CustomerName, "items": order.Items,
+		"subtotal": order.Subtotal, "discount": order.Discount, "delivery_fee": order.DeliveryFee,
+		"tax": order.Tax, "tax_label": order.TaxLabel, "coupon_code": order.CouponCode,
 	})
 }
 
@@ -274,26 +362,54 @@ func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	items, amount, kind, valid := s.buildOrderItems(ps, wsID, body.Items)
+	items, subtotal, kind, valid := s.buildOrderItems(ps, wsID, body.Items)
 	if !valid {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
+		return
+	}
+	bd := s.commerceForWorkspace(wsID).Quote(subtotal, kind, body.Coupon)
+	if bd.BelowMin {
+		writeErr(w, http.StatusBadRequest, errors.New("below the store minimum order"))
 		return
 	}
 	note := "🧪 Preview test order"
 	if strings.TrimSpace(body.Note) != "" {
 		note += " — " + strings.TrimSpace(body.Note)
 	}
-	order, err := os.CreateOrder(bot.Order{
+	order := bot.Order{
 		WorkspaceID: wsID, Source: "web", Kind: kind,
 		CustomerName: strings.TrimSpace(body.Customer.Name), CustomerPhone: strings.TrimSpace(body.Customer.Phone),
 		CustomerAddr: strings.TrimSpace(body.Customer.Address), Note: note,
-		Items: items, Amount: amount, Currency: "INR", PaymentProvider: "preview",
-	})
+		Items: items, Currency: "INR", PaymentProvider: "preview",
+	}
+	applyBreakdown(&order, bd)
+	saved, err := os.CreateOrder(order)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"ref": order.ID, "amount": order.Amount, "currency": order.Currency})
+	writeJSON(w, http.StatusOK, map[string]any{"ref": saved.ID, "amount": saved.Amount, "currency": saved.Currency})
+}
+
+// previewQuote mirrors publicQuote for the owner's authed Preview checkout.
+func (s *Server) previewQuote(w http.ResponseWriter, r *http.Request) {
+	ps, ok := s.store.(bot.ProductStore)
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	var body quoteReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	bd, ok2 := s.quoteFor(ps, wsID, s.commerceForWorkspace(wsID), body.Items, body.Coupon)
+	if !ok2 {
+		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
+		return
+	}
+	writeJSON(w, http.StatusOK, bd)
 }
 
 func (s *Server) confirmPreviewOrder(w http.ResponseWriter, r *http.Request) {

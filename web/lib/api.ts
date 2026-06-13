@@ -210,6 +210,34 @@ export interface WebsiteSection {
   items?: WebsiteSectionItem[];
   visible?: boolean;
 }
+export interface Coupon {
+  code: string;
+  percent?: number; // % off subtotal
+  amount?: number; // flat paise off
+  min_order?: number; // min subtotal (paise) for the code to apply
+  active: boolean;
+}
+export interface Commerce {
+  delivery_fee?: number; // paise
+  free_delivery_over?: number; // paise; subtotal-after-discount ≥ this ⇒ free delivery
+  min_order?: number; // paise; block checkout below this
+  tax_percent?: number; // GST/tax %
+  tax_label?: string; // e.g. "GST"
+  coupons?: Coupon[]; // stripped from the public storefront payload
+}
+// Breakdown is the server-computed order total (the storefront only displays it).
+export interface Breakdown {
+  subtotal: number;
+  discount: number;
+  delivery_fee: number;
+  tax: number;
+  tax_label?: string;
+  total: number;
+  coupon_code?: string;
+  coupon_error?: string;
+  below_min: boolean;
+  min_order?: number;
+}
 export interface WebsiteConfig {
   template: string;
   theme: WebsiteTheme;
@@ -217,6 +245,7 @@ export interface WebsiteConfig {
   sections: WebsiteSection[];
   seo: { title?: string; description?: string; keywords?: string[] };
   announcement?: string; // optional store-wide banner at the top of the storefront
+  commerce?: Commerce; // delivery / tax / coupons / min-order
 }
 export interface Site {
   workspace_id: string;
@@ -270,7 +299,13 @@ export interface Order {
   customer_addr: string;
   note?: string;
   items: OrderItem[];
-  amount: number; // paise
+  subtotal?: number; // paise breakdown (Tier 2)
+  discount?: number;
+  delivery_fee?: number;
+  tax?: number;
+  tax_label?: string;
+  coupon_code?: string;
+  amount: number; // grand total, paise
   currency: string;
   status: OrderStatus;
   payment_status: "unpaid" | "paid" | "failed" | "refunded";
@@ -461,7 +496,11 @@ export const api = {
     items: { product_id: number; qty: number }[];
     customer: { name: string; phone: string; address: string };
     note?: string;
+    coupon?: string;
   }) => req<{ ref: string; amount: number; currency: string }>("/api/orders/preview", { method: "POST", body: JSON.stringify(body) }),
+  // Preview-tab live total (delivery/tax/coupon), computed server-side.
+  previewQuote: (body: { items: { product_id: number; qty: number }[]; coupon?: string }) =>
+    req<Breakdown>("/api/orders/preview/quote", { method: "POST", body: JSON.stringify(body) }),
   previewConfirm: (id: string, outcome: "success" | "fail") =>
     req<{ paid: boolean }>(`/api/orders/preview/${id}/confirm`, { method: "POST", body: JSON.stringify({ outcome }) }),
   getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
@@ -469,12 +508,24 @@ export const api = {
     req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
 
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
+  // Live total for a cart + optional coupon, computed server-side (the storefront
+  // only displays it). Placing the order recomputes it — this is never trusted.
+  quote: (slug: string, body: { items: { product_id: number; qty: number }[]; coupon?: string }) =>
+    fetch(`${API_BASE}/public/site/${slug}/quote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<Breakdown>;
+    }),
   createOrder: (
     slug: string,
     body: {
       items: { product_id: number; qty: number }[];
       customer: { name: string; phone: string; address: string };
       note?: string;
+      coupon?: string;
     },
     token?: string, // X-Customer-Token: links the order to the logged-in buyer
   ) =>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Order, type Product, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
+import { api, formatINR, type Breakdown, type Order, type Product, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
@@ -72,6 +72,12 @@ export default function StorefrontApp({
   const [error, setError] = useState<string | null>(null);
   const [payFailed, setPayFailed] = useState(false);
 
+  // commerce: coupon entry + the server-computed total breakdown (Tier 2).
+  const [couponInput, setCouponInput] = useState("");
+  const [coupon, setCoupon] = useState(""); // the applied code (sent to the server)
+  const [quote, setQuote] = useState<Breakdown | null>(null);
+  const cartHasItems = cart.length > 0;
+
   // customer account state (per-store; only on the live store, not the preview).
   const [custToken, setCustToken] = useState<string | null>(null);
   const [customer, setCustomer] = useState<StoreCustomer | null>(null);
@@ -141,6 +147,20 @@ export default function StorefrontApp({
   const subtotal = useMemo(() => cart.reduce((s, l) => s + priceToPaise(l.product.price) * l.qty, 0), [cart]);
   const hasBooking = cart.some((l) => l.product.kind === "service");
 
+  // Fetch the authoritative total (delivery/tax/coupon) whenever the checkout is
+  // open and the cart or applied coupon changes. The server is the source of truth;
+  // we only display this. Clears when the cart empties or we leave checkout.
+  useEffect(() => {
+    if (view !== "checkout" || !cartHasItems) { setQuote(null); return; }
+    let cancelled = false;
+    const items = cart.map((l) => ({ product_id: l.product.id!, qty: l.qty }));
+    const p = preview ? api.previewQuote({ items, coupon }) : api.quote(slug, { items, coupon });
+    p.then((b) => { if (!cancelled) setQuote(b); }).catch(() => { if (!cancelled) setQuote(null); });
+    return () => { cancelled = true; };
+  }, [view, cart, coupon, preview, slug, cartHasItems]);
+
+  const total = quote ? quote.total : subtotal; // what the customer pays
+
   const addToCart = (p: Product, qty = 1) => {
     const st = stockInfo(p);
     if (st.soldOut) return; // defensive: the buy UI is hidden, but never add a sold-out item
@@ -170,6 +190,7 @@ export default function StorefrontApp({
           items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
           customer: { name: form.name, phone: form.phone, address: form.address },
           note: form.note,
+          coupon,
         });
         setOrderRef(res.ref);
         setOrderAmount(res.amount);
@@ -181,6 +202,7 @@ export default function StorefrontApp({
         items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
         customer: { name: form.name, phone: form.phone, address: form.address },
         note: form.note,
+        coupon,
       }, custToken ?? undefined);
       setOrderRef(res.ref);
       setOrderAmount(res.amount);
@@ -328,14 +350,47 @@ export default function StorefrontApp({
               {hasBooking && (
                 <Field label="Preferred date / time & notes"><textarea rows={2} className={inp} placeholder="e.g. Sat 5pm, bridal trial" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
               )}
-              <div className="flex items-center justify-between border-t pt-4 text-sm font-semibold text-gray-900">
-                <span>Total</span><span>{formatINR(subtotal)}</span>
+              {/* Coupon code */}
+              <div className="border-t pt-4">
+                <div className="flex gap-2">
+                  <input
+                    className={inp}
+                    placeholder="Discount code"
+                    value={couponInput}
+                    onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => { if (e.key === "Enter") setCoupon(couponInput.trim()); }}
+                  />
+                  {coupon && quote?.coupon_code ? (
+                    <button onClick={() => { setCoupon(""); setCouponInput(""); }} className="shrink-0 rounded-xl border px-4 text-sm font-medium text-gray-600">Remove</button>
+                  ) : (
+                    <button onClick={() => setCoupon(couponInput.trim())} disabled={!couponInput.trim()} className="shrink-0 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: primary }}>Apply</button>
+                  )}
+                </div>
+                {quote?.coupon_error && <p className="mt-1.5 text-xs text-red-500">{quote.coupon_error}</p>}
+                {quote?.coupon_code && <p className="mt-1.5 text-xs font-medium text-emerald-600">Code {quote.coupon_code} applied ✓</p>}
               </div>
+
+              {/* Order summary (server-computed) */}
+              <div className="space-y-1.5 border-t pt-4 text-sm text-gray-600">
+                <Row label="Subtotal" value={formatINR(quote ? quote.subtotal : subtotal)} />
+                {!!quote?.discount && <Row label="Discount" value={`− ${formatINR(quote.discount)}`} accent="#059669" />}
+                {!!quote?.delivery_fee && <Row label="Delivery" value={formatINR(quote.delivery_fee)} />}
+                {!!quote && quote.delivery_fee === 0 && !hasBooking && !!config.commerce?.delivery_fee && <Row label="Delivery" value="FREE" accent="#059669" />}
+                {!!quote?.tax && <Row label={quote.tax_label || "Tax"} value={formatINR(quote.tax)} />}
+                <div className="flex items-center justify-between border-t pt-2 text-base font-bold text-gray-900">
+                  <span>Total</span><span>{formatINR(total)}</span>
+                </div>
+              </div>
+              {quote?.below_min && (
+                <p className="text-xs font-medium text-red-500">
+                  Minimum order is {formatINR(quote.min_order || 0)}. Add more items to continue.
+                </p>
+              )}
               <div className="flex gap-2">
                 <button onClick={() => setView("store")} className="rounded-xl border px-4 py-3 text-sm font-medium text-gray-600">Back</button>
                 <button
                   onClick={placeOrder}
-                  disabled={busy || !form.name.trim() || !form.phone.trim()}
+                  disabled={busy || !form.name.trim() || !form.phone.trim() || quote?.below_min}
                   className="flex-1 rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-40"
                   style={{ backgroundColor: primary }}
                 >
@@ -397,6 +452,16 @@ export default function StorefrontApp({
 }
 
 const inp = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
+
+// Row is one line of the checkout order summary (label … value).
+function Row({ label, value, accent }: { label: string; value: string; accent?: string }) {
+  return (
+    <div className="flex items-center justify-between">
+      <span>{label}</span>
+      <span className="font-medium tabular-nums" style={accent ? { color: accent } : undefined}>{value}</span>
+    </div>
+  );
+}
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (

@@ -42,6 +42,7 @@ func (s *Server) publicRoutes(r chi.Router) {
 	// Published storefront for the public SSR renderer (read-only, rate-limited).
 	r.Get("/site/{slug}", s.publicSite)
 	// Storefront commerce (Phase G1.5): order → pay → confirm → status.
+	r.Post("/site/{slug}/quote", s.publicQuote)
 	r.Post("/site/{slug}/order", s.publicCreateOrder)
 	r.Post("/site/{slug}/pay/{ref}", s.publicStartPayment)
 	r.Post("/site/{slug}/pay/{ref}/confirm", s.publicConfirmPayment)

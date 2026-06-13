@@ -229,6 +229,15 @@ create index if not exists customer_addresses_customer_idx on customer_addresses
 
 alter table orders add column if not exists customer_id uuid references customers(id) on delete set null;
 create index if not exists orders_customer_idx on orders (workspace_id, customer_id);
+
+-- Tier 2 commerce: per-order charge breakdown (coupons/delivery/GST). All paise;
+-- amount stays the grand total. Older orders keep a zero breakdown (migration 0018).
+alter table orders add column if not exists subtotal     bigint not null default 0;
+alter table orders add column if not exists discount     bigint not null default 0;
+alter table orders add column if not exists delivery_fee bigint not null default 0;
+alter table orders add column if not exists tax          bigint not null default 0;
+alter table orders add column if not exists tax_label    text   not null default '';
+alter table orders add column if not exists coupon_code  text   not null default '';
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
