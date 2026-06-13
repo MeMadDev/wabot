@@ -1,57 +1,117 @@
-import Reveal from "@/components/Reveal";
+"use client";
 
-// FAQS is exported so the layout can also emit FAQPage JSON-LD (SEO) from the same
-// source — one source of truth for the on-page FAQ and the structured data.
-export const FAQS: { q: string; a: string }[] = [
-  {
-    q: "Is it really free to start?",
-    a: "Yes — every plan starts with a free 30-day trial and no credit card. You only pay once you're set up and ready to go live.",
-  },
-  {
-    q: "What's the one-time setup fee?",
-    a: "A one-time ₹2,000–5,000 covers catalogue setup, training your AI bot on your business, and launching your website. After that it's just your monthly plan.",
-  },
-  {
-    q: "Do I need any tech skills?",
-    a: "No. If you can use WhatsApp, you can use SmartSeller. You describe your business and we build the website and the bot for you — no code, no designers.",
-  },
-  {
-    q: "Does the AI reply in Hindi and Hinglish?",
-    a: "Yes. Your bot answers customers in Hindi, Hinglish or English — whatever language they message you in.",
-  },
-  {
-    q: "Will my website show up on Google?",
-    a: "Yes. Every storefront is SEO-ready and gets its own address (yourshop.smartseller.in), built to rank for your business name and your city.",
-  },
-  {
-    q: "What happens after the free trial?",
-    a: "Choose a plan that fits — ₹999, ₹2,499 or ₹4,999 a month. Nothing is charged automatically during the trial; you decide when to continue.",
-  },
-  {
-    q: "Can my staff reply too?",
-    a: "Yes. The AI handles enquiries automatically, and you or your staff can step into any conversation from the dashboard whenever you like.",
-  },
-];
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import Reveal from "@/components/Reveal";
+import { FAQS } from "@/lib/faqs";
+
+// How many questions to show before the "View more" toggle.
+const INITIAL_COUNT = 5;
+
+function FaqItem({
+  faq,
+  isOpen,
+  onToggle,
+}: {
+  faq: { q: string; a: string };
+  isOpen: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <div className="border-b border-slate-200">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={isOpen}
+        className="flex w-full items-center justify-between gap-4 py-5 text-left"
+      >
+        <span className="font-semibold text-slate-900 text-base">{faq.q}</span>
+        <svg
+          className={`h-5 w-5 flex-shrink-0 text-orange-500 transition-transform duration-300 ${
+            isOpen ? "rotate-180" : ""
+          }`}
+          fill="none"
+          viewBox="0 0 24 24"
+          strokeWidth={2}
+          stroke="currentColor"
+          aria-hidden="true"
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+        </svg>
+      </button>
+      <AnimatePresence initial={false}>
+        {isOpen && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+            className="overflow-hidden"
+          >
+            <p className="pb-5 pr-9 text-slate-600 text-sm leading-relaxed">{faq.a}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 export default function Faq() {
+  const [openIndex, setOpenIndex] = useState<number | null>(0);
+  const [showAll, setShowAll] = useState(false);
+
+  const visible = showAll ? FAQS : FAQS.slice(0, INITIAL_COUNT);
+  const hasMore = FAQS.length > INITIAL_COUNT;
+
   return (
     <section id="faq" className="py-20 bg-white">
-      <div className="max-w-5xl mx-auto px-6 lg:px-8">
+      <div className="max-w-3xl mx-auto px-6 lg:px-8">
         <Reveal className="text-center mb-10">
           <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">FAQ</p>
           <h2 className="text-3xl lg:text-4xl font-bold text-slate-900">Questions, answered</h2>
         </Reveal>
-        {/* Compact 2-column grid so the section stays tight. */}
-        <div className="grid md:grid-cols-2 gap-x-8 gap-y-5">
-          {FAQS.map((f, i) => (
-            <Reveal key={f.q} delay={(i % 2) * 0.05}>
-              <div>
-                <h3 className="font-semibold text-slate-900 text-sm">{f.q}</h3>
-                <p className="mt-1.5 text-slate-600 text-sm leading-relaxed">{f.a}</p>
-              </div>
-            </Reveal>
-          ))}
-        </div>
+
+        <Reveal>
+          <div className="border-t border-slate-200">
+            {visible.map((f, i) => (
+              <FaqItem
+                key={f.q}
+                faq={f}
+                isOpen={openIndex === i}
+                onToggle={() => setOpenIndex(openIndex === i ? null : i)}
+              />
+            ))}
+          </div>
+
+          {hasMore && (
+            <div className="mt-8 text-center">
+              <button
+                type="button"
+                onClick={() => {
+                  // Collapsing back to the short list: if an item beyond the fold is
+                  // open, close it so we don't hide an expanded answer.
+                  if (showAll && openIndex !== null && openIndex >= INITIAL_COUNT) {
+                    setOpenIndex(null);
+                  }
+                  setShowAll(!showAll);
+                }}
+                className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-6 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:border-orange-500 hover:text-orange-600"
+              >
+                {showAll ? "Show less" : `View all ${FAQS.length} questions`}
+                <svg
+                  className={`h-4 w-4 transition-transform duration-300 ${showAll ? "rotate-180" : ""}`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  strokeWidth={2}
+                  stroke="currentColor"
+                  aria-hidden="true"
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
+                </svg>
+              </button>
+            </div>
+          )}
+        </Reveal>
       </div>
     </section>
   );
