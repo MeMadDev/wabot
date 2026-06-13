@@ -12,6 +12,7 @@ export default function QtyStepper({
   onChange,
   primary,
   min = 0,
+  max,
   size = "md",
   ariaLabel = "Quantity",
 }: {
@@ -19,11 +20,13 @@ export default function QtyStepper({
   onChange: (next: number) => void;
   primary: string;
   min?: number;
+  max?: number;
   size?: "sm" | "md";
   ariaLabel?: string;
 }) {
   const dim = size === "sm" ? "h-8 w-8 text-xl" : "h-10 w-10 text-2xl";
   const canDec = value > min;
+  const canInc = max === undefined || value < max;
   const btn =
     "grid place-items-center rounded-full font-semibold leading-none transition-transform " +
     "hover:bg-black/[0.06] active:scale-90 disabled:opacity-30 disabled:hover:bg-transparent " +
@@ -50,7 +53,8 @@ export default function QtyStepper({
       </span>
       <button
         type="button"
-        onClick={() => onChange(value + 1)}
+        onClick={() => canInc && onChange(value + 1)}
+        disabled={!canInc}
         aria-label="Increase quantity"
         className={`${btn} ${dim}`}
         style={{ color: primary }}

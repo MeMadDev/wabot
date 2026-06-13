@@ -142,6 +142,8 @@ alter table products add column if not exists images jsonb not null default '[]'
 alter table products add column if not exists details text not null default '';
 -- Tier 1 offers: optional MRP (original price) → strikethrough + % off (migration 0016).
 alter table products add column if not exists mrp text not null default '';
+-- Tier 2 inventory: optional stock count (text; '' = untracked, '0' = sold out) (migration 0017).
+alter table products add column if not exists stock text not null default '';
 
 -- per-bot per-day counter for the PUBLIC channel — a durable circuit breaker so
 -- an unauthenticated link/widget can't run up unbounded LLM cost.
@@ -972,7 +974,7 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 
 func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock
 		 from products where bot_id=$1 order by position, id`, botID)
 	if err != nil {
 		return nil, err
@@ -985,26 +987,26 @@ func (s *PostgresStore) SaveProduct(botID string, p Product) (Product, error) {
 	ctx := context.Background()
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP).Scan(&p.ID)
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock).Scan(&p.ID)
 		return p, err
 	}
 	_, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15
 		 where bot_id=$1 and id=$2`,
-		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP)
+		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock)
 	return p, err
 }
 
 // scanProducts reads product rows in the column order:
-// id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp
+// id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock
 func scanProducts(rows pgx.Rows) ([]Product, error) {
 	var out []Product
 	for rows.Next() {
 		var p Product
 		var imgs []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs, &p.Details, &p.MRP); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs, &p.Details, &p.MRP, &p.Stock); err != nil {
 			return nil, err
 		}
 		if len(imgs) > 0 {
@@ -1038,7 +1040,7 @@ func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
 // source every channel (WhatsApp, Website, …) reads from.
 func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock
 		 from products where workspace_id=$1 order by position, id`, wsID)
 	if err != nil {
 		return nil, err
@@ -1053,16 +1055,16 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 	ctx := context.Background()
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP).Scan(&p.ID)
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) returning id`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock).Scan(&p.ID)
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
 	tag, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15
 		 where workspace_id=$1 and id=$2`,
-		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP)
+		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock)
 	if err != nil {
 		return Product{}, err
 	}
@@ -1099,9 +1101,9 @@ func (s *PostgresStore) ReplaceProductsInWorkspace(wsID string, ps []Product) er
 	}
 	for i, p := range ps {
 		if _, err := tx.Exec(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12)`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP); err != nil {
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13)`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock); err != nil {
 			return err
 		}
 	}
@@ -1186,9 +1188,9 @@ func (s *PostgresStore) ReplaceProducts(botID string, ps []Product) error {
 	}
 	for i, p := range ps {
 		if _, err := tx.Exec(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12)`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP); err != nil {
+			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13)`,
+			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock); err != nil {
 			return err
 		}
 	}

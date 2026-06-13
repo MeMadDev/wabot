@@ -42,6 +42,11 @@ type Product struct {
 	// Details is the longer product-page copy (highlights / specs / what's
 	// included), shown on the storefront product detail page.
 	Details string `json:"details,omitempty"`
+	// Stock is optional inventory tracking, stored as a display string for
+	// consistency with Price/MRP: "" = untracked (always buyable, no badge);
+	// "0" = sold out (storefront hides the buy action); a small number → the
+	// storefront shows an "Only N left" urgency badge.
+	Stock string `json:"stock,omitempty"`
 }
 
 // NormalizeKind returns a valid product kind, defaulting to "product".

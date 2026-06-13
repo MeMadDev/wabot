@@ -6,6 +6,7 @@ import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
 import CustomerAccount from "@/components/website/CustomerAccount";
+import { stockInfo } from "@/components/website/stock";
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
@@ -141,14 +142,18 @@ export default function StorefrontApp({
   const hasBooking = cart.some((l) => l.product.kind === "service");
 
   const addToCart = (p: Product, qty = 1) => {
+    const st = stockInfo(p);
+    if (st.soldOut) return; // defensive: the buy UI is hidden, but never add a sold-out item
     setCart((c) => {
       const i = c.findIndex((l) => l.product.id === p.id);
+      // Cap the line quantity at available stock when inventory is tracked.
+      const clamp = (n: number) => (st.tracked ? Math.min(n, st.count) : n);
       if (i >= 0) {
         const next = [...c];
-        next[i] = { ...next[i], qty: next[i].qty + qty };
+        next[i] = { ...next[i], qty: clamp(next[i].qty + qty) };
         return next;
       }
-      return [...c, { product: p, qty }];
+      return [...c, { product: p, qty: clamp(qty) }];
     });
   };
   const setQty = (id: number | undefined, qty: number) =>
@@ -266,7 +271,7 @@ export default function StorefrontApp({
                       <div className="truncate text-sm font-semibold text-gray-900">{l.product.name}</div>
                       <div className="text-xs text-gray-500">{l.product.price} each</div>
                       <div className="mt-2">
-                        <QtyStepper value={l.qty} onChange={(n) => setQty(l.product.id, n)} primary={primary} min={0} size="sm" />
+                        <QtyStepper value={l.qty} onChange={(n) => setQty(l.product.id, n)} primary={primary} min={0} max={stockInfo(l.product).tracked ? stockInfo(l.product).count : undefined} size="sm" />
                       </div>
                     </div>
                     <div className="shrink-0 text-sm font-bold tabular-nums text-gray-900">

@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { api, formatINR, type Product } from "@/lib/api";
 import QtyStepper from "@/components/website/QtyStepper";
+import { stockInfo } from "@/components/website/stock";
 
 // ProductDetail is a full, page-like product view (not a tiny modal): gallery +
 // info + a details section + buy/book actions — like a real e-commerce product
@@ -59,6 +60,7 @@ export default function ProductDetail({
 
   const p = editing ? draft : product;
   const isService = p.kind === "service";
+  const st = stockInfo(p);
   const gallery = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
 
   const save = async () => {
@@ -163,19 +165,26 @@ export default function ProductDetail({
                 {p.category && <div className="text-sm font-medium uppercase tracking-wide text-gray-400">{p.category}</div>}
                 <h1 className="mt-1 text-3xl font-extrabold text-gray-900">{p.name}</h1>
                 {p.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{p.price}</div>}
+                {st.soldOut ? (
+                  <div className="mt-3 inline-block rounded-md bg-gray-100 px-2.5 py-1 text-sm font-bold uppercase tracking-wide text-gray-500">Sold out</div>
+                ) : st.low ? (
+                  <div className="mt-3 text-sm font-bold text-amber-600">Only {st.count} left — order soon</div>
+                ) : null}
                 <p className="mt-4 text-base leading-relaxed text-gray-600">
                   {p.description || (editable ? <span className="italic text-gray-400">Add a short description so customers know what this is — tap “Edit details”.</span> : "")}
                 </p>
 
                 {/* Actions */}
-                {!isService && (
+                {!isService && !st.soldOut && (
                   <div className="mt-6 flex items-center gap-3">
                     <span className="text-sm font-medium text-gray-500">Quantity</span>
-                    <QtyStepper value={qty} onChange={setQty} primary={primary} min={1} />
+                    <QtyStepper value={qty} onChange={setQty} primary={primary} min={1} max={st.tracked ? st.count : undefined} />
                   </div>
                 )}
                 <div className="mt-5 flex flex-wrap gap-3">
-                  {isService ? (
+                  {st.soldOut ? (
+                    <button disabled className="cursor-not-allowed rounded-xl bg-gray-200 px-8 py-3.5 text-sm font-semibold text-gray-500">Sold out</button>
+                  ) : isService ? (
                     <button onClick={() => onBuyNow(1)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Book now</button>
                   ) : (
                     <>
@@ -227,13 +236,17 @@ export default function ProductDetail({
             <div className="truncate text-xs text-gray-500">{p.name}</div>
             {p.price && <div className="text-base font-bold" style={{ color: primary }}>{p.price}</div>}
           </div>
-          <button
-            onClick={() => (isService ? onBuyNow(1) : onBuyNow(qty))}
-            className="shrink-0 rounded-xl px-6 py-3 text-sm font-semibold text-white"
-            style={{ backgroundColor: primary }}
-          >
-            {isService ? "Book now" : "Order now"}
-          </button>
+          {st.soldOut ? (
+            <button disabled className="shrink-0 cursor-not-allowed rounded-xl bg-gray-200 px-6 py-3 text-sm font-semibold text-gray-500">Sold out</button>
+          ) : (
+            <button
+              onClick={() => (isService ? onBuyNow(1) : onBuyNow(qty))}
+              className="shrink-0 rounded-xl px-6 py-3 text-sm font-semibold text-white"
+              style={{ backgroundColor: primary }}
+            >
+              {isService ? "Book now" : "Order now"}
+            </button>
+          )}
         </div>
       )}
     </div>

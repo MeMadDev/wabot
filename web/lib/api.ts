@@ -56,6 +56,7 @@ export interface Product {
   kind?: "product" | "service";
   images?: string[];
   details?: string;
+  stock?: string; // optional inventory: "" = untracked, "0" = sold out, "N" = "Only N left"
 }
 
 export interface BotConfig {
