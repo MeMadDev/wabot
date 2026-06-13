@@ -35,9 +35,17 @@ done / what's next" so a new session needs no re-explanation.
       editable in **Style & colours**.
     - ✅ **C-d richer Website sidebar (`1889c44`):** Website dropdown now Overview · Design/Editor · Preview ·
       Products · Orders.
-    - **✅ TIER 1 COMPLETE.** Next = **Tier 2:** search/filter/sort · coupon codes · stock/inventory · reviews &
-      related · delivery+GST · product variants. **Tier 3:** wishlist · recently-viewed · abandoned-cart ·
-      analytics · blog. (See WEBSITE_V3_PLAN.md Part C.)
+    - **✅ TIER 1 COMPLETE.** **Tier 2 (in progress):**
+      - ✅ **search · category filter · sort (`ProductGrid` browse toolbar, frontend-only, 0 migration)** —
+        toolbar appears once a catalogue is >8 products or multi-category; no active control = layout
+        byte-for-byte unchanged (grouped or flat+load-more). (Pushed with the Discounts-manager commit.)
+      - ✅ **"You may also like" related products** (`ProductDetail` + `StorefrontApp.relatedTo`,
+        same-category-first, frontend-only).
+      - ✅ **Discounts manager page** (`/website/discounts`) + sidebar entry (set sale/MRP per product).
+      - **Remaining Tier 2:** coupon codes (+free-delivery-over-₹X/min order) · stock/inventory ·
+        **reviews & ratings** · delivery charges/zones + GST · product variants — each needs a migration +
+        backend, build slice-by-slice. **Tier 3:** wishlist · recently-viewed · abandoned-cart · analytics ·
+        blog. (See WEBSITE_V3_PLAN.md Part C.)
     - **Marketing B3 copy polish:** owner said "polish + compact FAQ" — FAQ compacted + hero done; deeper copy
       pass still optional.
 - **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
