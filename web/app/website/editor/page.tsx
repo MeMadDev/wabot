@@ -43,7 +43,9 @@ export default function WebsiteEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPublish, setShowPublish] = useState(false);
-  const [tab, setTab] = useState<"section" | "business" | "theme" | "seo">("section");
+  // Open on "Style & colours" first — owners refine the look (template + colours)
+  // right after generation; sections/content are one click away.
+  const [tab, setTab] = useState<"section" | "business" | "theme" | "seo">("theme");
 
   useEffect(() => {
     api.getWebsite().then((s) => {
@@ -208,8 +210,8 @@ export default function WebsiteEditor() {
           </div>
 
           <div className="mt-4 space-y-1 border-t pt-3" style={{ borderColor: "var(--border)" }}>
-            <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
             <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Style & colours</button>
+            <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
             <button onClick={() => setTab("seo")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "seo" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>SEO (Google)</button>
           </div>
 
@@ -429,7 +431,7 @@ function ThemeEditor({ config, templates, themes, onChange }: { config: WebsiteC
             Switch the look instantly — your content stays the same.
           </p>
           <div className="mt-3 grid grid-cols-2 gap-2">
-            {templates.map((t) => {
+            {[...templates].sort((a, b) => (a.id === recommended ? -1 : b.id === recommended ? 1 : 0)).map((t) => {
               const active = current === t.id;
               const isReco = t.id === recommended;
               return (
