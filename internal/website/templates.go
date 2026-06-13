@@ -73,6 +73,38 @@ var Templates = []Template{
 		Description:  "Warm and homely, with soft rounded cards and generous spacing — perfect for home chefs, handmade goods and small personal brands.",
 		Sections:     []string{"hero", "about", "services", "testimonials", "contact"},
 	},
+	{
+		ID:           "fresh-market",
+		Name:         "Fresh Market",
+		BusinessType: "grocery",
+		BestFor:      []string{"Grocery & kirana", "Organic & produce", "Dairy & daily needs"},
+		Description:  "Bright and fresh, with a dense category grid — built for groceries, organic stores and daily-needs shops where people scan lots of items fast.",
+		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+	},
+	{
+		ID:           "studio-folio",
+		Name:         "Studio Folio",
+		BusinessType: "portfolio",
+		BestFor:      []string{"Photographers & artists", "Portfolios & lookbooks", "Creators & designers"},
+		Description:  "A gallery-first lookbook — large imagery, editorial type and lots of breathing room. Ideal for photographers, artists and visual portfolios.",
+		Sections:     []string{"hero", "gallery", "services", "about", "contact"},
+	},
+	{
+		ID:           "care-clinic",
+		Name:         "Care Clinic",
+		BusinessType: "clinic",
+		BestFor:      []string{"Clinics & dental", "Wellness & physio", "Trust-first services"},
+		Description:  "Calm and trustworthy — services, hours and credentials up front. Made for clinics, dentists, wellness and healthcare practices.",
+		Sections:     []string{"hero", "services", "about", "testimonials", "contact"},
+	},
+	{
+		ID:           "boutique-luxe",
+		Name:         "Boutique Luxe",
+		BusinessType: "luxe",
+		BestFor:      []string{"Jewellery & premium", "Designer fashion", "Editorial brands"},
+		Description:  "A premium editorial look — full-bleed imagery, refined uppercase type and sharp lines. For jewellery, designer fashion and luxury brands.",
+		Sections:     []string{"hero", "gallery", "services", "testimonials", "contact"},
+	},
 }
 
 // TemplateByID returns the template and whether it exists.

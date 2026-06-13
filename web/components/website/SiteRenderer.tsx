@@ -53,6 +53,15 @@ function gridCols(cols: 2 | 3 | 4): string {
   return "sm:grid-cols-2 lg:grid-cols-3";
 }
 
+// bandBg gives "banded" sections (gallery, testimonials) a background that matches
+// the template's personality: warm tint for food/handmade, all-white for editorial
+// templates, light grey otherwise. A simple, visible differentiator across templates.
+function bandBg(style: TemplateStyle): string {
+  if (style.tint === "warm") return "#fff7ed";
+  if (style.tint === "none") return "#ffffff";
+  return "#f9fafb";
+}
+
 export default function SiteRenderer({
   config,
   products,
@@ -211,7 +220,7 @@ function SectionView({
 
     case "gallery":
       return (
-        <section id={anchor} className="px-6 py-16" style={{ backgroundColor: "#f9fafb" }}>
+        <section id={anchor} className="px-6 py-16" style={{ backgroundColor: bandBg(style) }}>
           <SectionHeading heading={section.heading} subheading={section.subheading} accent={accent} style={style} />
           <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {products.filter((p) => p.image_url).map((p) => (
@@ -255,7 +264,7 @@ function SectionView({
 
     case "testimonials":
       return (
-        <section className="px-6 py-16" style={{ backgroundColor: "#f9fafb" }}>
+        <section className="px-6 py-16" style={{ backgroundColor: bandBg(style) }}>
           <SectionHeading heading={section.heading || "What our customers say"} accent={accent} style={style} />
           <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {(section.items || []).map((it, i) => (
