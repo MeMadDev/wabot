@@ -139,8 +139,9 @@ export default function Hero() {
 
             {/* Sub-headline */}
             <p className="text-lg lg:text-xl text-slate-400 max-w-xl mb-10 leading-relaxed">
-              WhatsApp AI that handles enquiries, takes orders, and books appointments —
-              even at 2AM. Built for Indian salons, boutiques, clinics, and small businesses.
+              One platform for your <span className="text-slate-200">website, online store and WhatsApp AI</span> —
+              it takes orders, books appointments and answers customers in Hindi, Hinglish or English, 24/7.
+              Built for India&apos;s salons, boutiques, clinics and small shops.
             </p>
 
             {/* CTAs */}

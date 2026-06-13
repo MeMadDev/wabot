@@ -35,18 +35,19 @@ export const FAQS: { q: string; a: string }[] = [
 
 export default function Faq() {
   return (
-    <section id="faq" className="py-24 bg-white">
-      <div className="max-w-3xl mx-auto px-6 lg:px-8">
-        <Reveal className="text-center mb-12">
+    <section id="faq" className="py-20 bg-white">
+      <div className="max-w-5xl mx-auto px-6 lg:px-8">
+        <Reveal className="text-center mb-10">
           <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">FAQ</p>
           <h2 className="text-3xl lg:text-4xl font-bold text-slate-900">Questions, answered</h2>
         </Reveal>
-        <div className="space-y-4">
+        {/* Compact 2-column grid so the section stays tight. */}
+        <div className="grid md:grid-cols-2 gap-x-8 gap-y-5">
           {FAQS.map((f, i) => (
-            <Reveal key={f.q} delay={i * 0.05}>
-              <div className="border border-slate-200 rounded-2xl p-6">
-                <h3 className="font-semibold text-slate-900">{f.q}</h3>
-                <p className="mt-2 text-slate-600 text-sm leading-relaxed">{f.a}</p>
+            <Reveal key={f.q} delay={(i % 2) * 0.05}>
+              <div>
+                <h3 className="font-semibold text-slate-900 text-sm">{f.q}</h3>
+                <p className="mt-1.5 text-slate-600 text-sm leading-relaxed">{f.a}</p>
               </div>
             </Reveal>
           ))}
