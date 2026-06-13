@@ -215,6 +215,7 @@ export interface WebsiteConfig {
   business: WebsiteBusiness;
   sections: WebsiteSection[];
   seo: { title?: string; description?: string; keywords?: string[] };
+  announcement?: string; // optional store-wide banner at the top of the storefront
 }
 export interface Site {
   workspace_id: string;

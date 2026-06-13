@@ -42,6 +42,9 @@ type Config struct {
 	Business Business  `json:"business"`
 	Sections []Section `json:"sections"`
 	SEO      SEO       `json:"seo"`
+	// Announcement is an optional store-wide banner shown at the very top of the
+	// storefront (e.g. "Festive sale — 20% off!"). Empty = no bar.
+	Announcement string `json:"announcement,omitempty"`
 }
 
 // Theme is a hand-designed colour/font preset (0 tokens — picked from swatches).
@@ -126,6 +129,7 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 	}
 
 	// Trim identity/SEO copy.
+	c.Announcement = trim(c.Announcement, maxSubheading)
 	c.Business.Tagline = trim(c.Business.Tagline, maxTagline)
 	c.Business.About = trim(c.Business.About, maxAbout)
 	c.SEO.Title = trim(c.SEO.Title, maxSEOTitle)

@@ -494,6 +494,12 @@ function ThemeEditor({ config, templates, themes, onChange }: { config: WebsiteC
           <input type="color" value={config.theme.accent ?? "#f59e0b"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, accent: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
         </Labeled>
       </div>
+
+      <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Announcement bar</h3>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>A banner across the top of your store — great for offers. Leave blank to hide it.</p>
+        <input className={field} style={fieldStyle} placeholder="e.g. Festive sale — 20% off everything!" value={config.announcement ?? ""} onChange={(e) => onChange({ ...config, announcement: e.target.value })} />
+      </div>
     </div>
   );
 }

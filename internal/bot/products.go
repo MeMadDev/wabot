@@ -25,11 +25,14 @@ type Product struct {
 	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 	Price       string `json:"price,omitempty"`
-	ImageURL    string `json:"image_url,omitempty"`
-	BuyURL      string `json:"buy_url,omitempty"`
-	Category    string `json:"category,omitempty"`
-	Position    int    `json:"position"`
-	Active      bool   `json:"active"`
+	// MRP is the optional original price; when higher than Price (the sale price) the
+	// storefront shows it struck through with an "X% off" badge.
+	MRP      string `json:"mrp,omitempty"`
+	ImageURL string `json:"image_url,omitempty"`
+	BuyURL   string `json:"buy_url,omitempty"`
+	Category string `json:"category,omitempty"`
+	Position int    `json:"position"`
+	Active   bool   `json:"active"`
 	// Kind is "product" (buyable: cart/checkout/pay) or "service" (bookable:
 	// book now). Defaults to "product". Drives the storefront call-to-action.
 	Kind string `json:"kind,omitempty"`

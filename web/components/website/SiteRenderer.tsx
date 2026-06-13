@@ -96,6 +96,12 @@ export default function SiteRenderer({
 
   return (
     <div style={rootStyle} className="min-h-full w-full">
+      {/* Store-wide announcement / offer bar (optional). */}
+      {config.announcement && (
+        <div className="px-4 py-2 text-center text-xs font-semibold text-white" style={{ backgroundColor: primary }}>
+          {config.announcement}
+        </div>
+      )}
       {/* Header with nav + cart */}
       <header
         className="sticky top-0 z-20 flex items-center justify-between gap-4 px-5 py-3.5 backdrop-blur"
