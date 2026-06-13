@@ -47,6 +47,9 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Post("/site/{slug}/pay/{ref}", s.publicStartPayment)
 	r.Post("/site/{slug}/pay/{ref}/confirm", s.publicConfirmPayment)
 	r.Get("/site/{slug}/order/{ref}", s.publicOrderStatus)
+	// Reviews & ratings (Tier 2).
+	r.Get("/site/{slug}/reviews", s.publicListReviews)
+	r.Post("/site/{slug}/reviews", s.publicCreateReview)
 	// Per-store customer accounts (Phase W-E) — bearer-token (X-Customer-Token) auth.
 	r.Post("/site/{slug}/account/signup", s.customerSignup)
 	r.Post("/site/{slug}/account/login", s.customerLogin)

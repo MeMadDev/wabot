@@ -271,12 +271,26 @@ export interface ThemePreset {
   accent: string;
   font: string;
 }
+// Reviews & ratings (Tier 2).
+export interface Review {
+  id: string;
+  product_id: number;
+  author: string;
+  rating: number; // 1–5
+  body?: string;
+  created_at: string;
+}
+export interface ProductRating {
+  avg: number;
+  count: number;
+}
 // PublicSite is what the storefront SSR route fetches (no auth).
 export interface PublicSite {
   slug: string;
   template: string;
   config: WebsiteConfig;
   products: Product[];
+  ratings?: Record<string, ProductRating>; // product_id (string key) → aggregate
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
@@ -487,6 +501,20 @@ export const api = {
     fetch(`${API_BASE}/public/site/${slug}`).then((r) =>
       r.ok ? (r.json() as Promise<PublicSite>) : null,
     ),
+  // Reviews & ratings (UNAUTHENTICATED).
+  listReviews: (slug: string, productId: number) =>
+    fetch(`${API_BASE}/public/site/${slug}/reviews?product_id=${productId}`).then((r) =>
+      r.ok ? (r.json() as Promise<{ reviews: Review[]; rating: ProductRating }>) : { reviews: [], rating: { avg: 0, count: 0 } },
+    ),
+  createReview: (slug: string, body: { product_id: number; author: string; rating: number; body: string }) =>
+    fetch(`${API_BASE}/public/site/${slug}/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<Review>;
+    }),
 
   // ── Orders inbox (authed, workspace-scoped) ─────────────────────────────────
   listOrders: () => req<Order[]>("/api/orders"),

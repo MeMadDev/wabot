@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { type Product, type WebsiteConfig, type WebsiteSection } from "@/lib/api";
+import { type Product, type ProductRating, type WebsiteConfig, type WebsiteSection } from "@/lib/api";
 import { templateStyle, type TemplateStyle } from "@/components/website/templateStyles";
 import ProductGrid from "@/components/website/ProductGrid";
 
@@ -22,6 +22,7 @@ export interface StoreHandlers {
   interactive?: boolean; // true on the live storefront; false in the editor preview
   onAccountClick?: () => void; // storefront only (not the editor preview) — opens the account panel
   accountName?: string; // first name when logged in, else empty (shows "Log in")
+  ratings?: Record<string, ProductRating>; // product_id → aggregate (stars on cards)
 }
 
 function waLink(number?: string, text?: string): string | null {
@@ -66,6 +67,7 @@ export default function SiteRenderer({
   interactive = false,
   onAccountClick,
   accountName,
+  ratings,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#f59e0b";
@@ -164,6 +166,7 @@ export default function SiteRenderer({
           style={style}
           onProductClick={onProductClick}
           interactive={interactive}
+          ratings={ratings}
         />
       ))}
 
@@ -188,6 +191,7 @@ function SectionView({
   style,
   onProductClick,
   interactive,
+  ratings,
 }: {
   section: WebsiteSection;
   products: Product[];
@@ -198,6 +202,7 @@ function SectionView({
   style: TemplateStyle;
   onProductClick?: (p: Product) => void;
   interactive: boolean;
+  ratings?: Record<string, ProductRating>;
 }) {
   const anchor = sectionAnchor(section.type);
   switch (section.type) {
@@ -208,7 +213,7 @@ function SectionView({
       return (
         <section id={anchor} className="px-6 py-16">
           <SectionHeading heading={section.heading} subheading={section.subheading} accent={accent} style={style} />
-          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} />
+          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} ratings={ratings} />
         </section>
       );
 

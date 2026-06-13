@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Breakdown, type Order, type Product, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
+import { api, formatINR, type Breakdown, type Order, type Product, type ProductRating, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
@@ -37,11 +37,13 @@ export default function StorefrontApp({
   slug,
   config,
   products,
+  ratings,
   preview = false,
 }: {
   slug: string;
   config: WebsiteConfig;
   products: Product[];
+  ratings?: Record<string, ProductRating>;
   // preview = true on the in-app Preview tab: the full shopping experience works
   // (modal, cart, checkout, pay) but is SIMULATED — no real order is placed (the
   // site may be an unpublished draft with no slug). The published store uses the
@@ -256,6 +258,7 @@ export default function StorefrontApp({
         onProductClick={(p) => setModal(p)}
         onAccountClick={preview ? undefined : () => setAccountOpen(true)}
         accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
+        ratings={ratings}
       />
 
       {/* Product detail page */}
@@ -266,6 +269,9 @@ export default function StorefrontApp({
           editable={preview}
           related={relatedTo(modal, prods)}
           onSelect={(p) => setModal(p)}
+          slug={slug}
+          canReview={!preview}
+          initialRating={ratings?.[String(modal.id)]}
           onClose={() => setModal(null)}
           onAdd={(qty) => { addToCart(modal, qty); setModal(null); setCartOpen(true); }}
           onBuyNow={(qty) => { addToCart(modal, qty); setModal(null); setView("checkout"); }}

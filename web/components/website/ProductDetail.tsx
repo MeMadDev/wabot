@@ -1,9 +1,10 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { api, formatINR, type Product } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, formatINR, type Product, type ProductRating, type Review } from "@/lib/api";
 import QtyStepper from "@/components/website/QtyStepper";
 import { stockInfo } from "@/components/website/stock";
+import Stars from "@/components/website/Stars";
 
 // ProductDetail is a full, page-like product view (not a tiny modal): gallery +
 // info + a details section + buy/book actions — like a real e-commerce product
@@ -20,6 +21,9 @@ export default function ProductDetail({
   editable,
   related = [],
   onSelect,
+  slug,
+  canReview = false,
+  initialRating,
   onClose,
   onAdd,
   onBuyNow,
@@ -30,6 +34,9 @@ export default function ProductDetail({
   editable: boolean;
   related?: Product[];
   onSelect?: (p: Product) => void;
+  slug?: string; // published store slug — enables loading/posting reviews
+  canReview?: boolean; // false in editor preview (unpublished store)
+  initialRating?: ProductRating; // aggregate from the grid, for an instant header
   onClose: () => void;
   onAdd: (qty: number) => void;
   onBuyNow: (qty: number) => void;
@@ -42,6 +49,42 @@ export default function ProductDetail({
   const [active, setActive] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+
+  // Reviews (live store only — a published slug). Loaded on open.
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [rating, setRating] = useState<ProductRating>(initialRating ?? { avg: 0, count: 0 });
+  const [showForm, setShowForm] = useState(false);
+  const [rv, setRv] = useState({ author: "", rating: 5, body: "" });
+  const [rvBusy, setRvBusy] = useState(false);
+  const [rvErr, setRvErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!slug || !product.id) return;
+    let cancel = false;
+    api.listReviews(slug, product.id).then((res) => {
+      if (cancel) return;
+      setReviews(res.reviews || []);
+      setRating(res.rating || { avg: 0, count: 0 });
+    });
+    return () => { cancel = true; };
+  }, [slug, product.id]);
+
+  const submitReview = async () => {
+    if (!slug || !product.id) return;
+    setRvBusy(true);
+    setRvErr(null);
+    try {
+      const saved = await api.createReview(slug, { product_id: product.id, author: rv.author, rating: rv.rating, body: rv.body });
+      const next = [saved, ...reviews];
+      setReviews(next);
+      setRating({ count: next.length, avg: next.reduce((s, r) => s + r.rating, 0) / next.length });
+      setRv({ author: "", rating: 5, body: "" });
+      setShowForm(false);
+    } catch (e) {
+      setRvErr((e as Error).message);
+    } finally {
+      setRvBusy(false);
+    }
+  };
 
   const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -164,6 +207,12 @@ export default function ProductDetail({
               <>
                 {p.category && <div className="text-sm font-medium uppercase tracking-wide text-gray-400">{p.category}</div>}
                 <h1 className="mt-1 text-3xl font-extrabold text-gray-900">{p.name}</h1>
+                {rating.count > 0 && (
+                  <a href="#reviews" className="mt-1.5 inline-flex items-center gap-1.5">
+                    <Stars value={rating.avg} size={16} />
+                    <span className="text-sm text-gray-500">{rating.avg.toFixed(1)} ({rating.count})</span>
+                  </a>
+                )}
                 {p.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{p.price}</div>}
                 {st.soldOut ? (
                   <div className="mt-3 inline-block rounded-md bg-gray-100 px-2.5 py-1 text-sm font-bold uppercase tracking-wide text-gray-500">Sold out</div>
@@ -213,6 +262,60 @@ export default function ProductDetail({
                 ? <span className="italic text-gray-400">No details yet — tap “Edit details” to add highlights, sizes, materials, or how your service works.</span>
                 : "More details coming soon.")}
             </p>
+          </div>
+        )}
+
+        {/* Reviews & ratings (live store only). */}
+        {!editing && slug && (
+          <div id="reviews" className="mt-12 border-t border-gray-100 pt-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Reviews</h2>
+                {rating.count > 0 ? (
+                  <div className="mt-1 flex items-center gap-2">
+                    <Stars value={rating.avg} size={16} />
+                    <span className="text-sm text-gray-500">{rating.avg.toFixed(1)} out of 5 · {rating.count} review{rating.count > 1 ? "s" : ""}</span>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-sm text-gray-500">No reviews yet{canReview ? " — be the first." : "."}</p>
+                )}
+              </div>
+              {canReview && !showForm && (
+                <button onClick={() => setShowForm(true)} className="rounded-xl border px-4 py-2 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>Write a review</button>
+              )}
+            </div>
+
+            {canReview && showForm && (
+              <div className="mt-5 space-y-3 rounded-2xl border border-gray-200 p-4">
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-medium text-gray-600">Your rating</span>
+                  <Stars value={rv.rating} size={22} onSelect={(n) => setRv({ ...rv, rating: n })} />
+                </div>
+                <input className={inp} placeholder="Your name" value={rv.author} onChange={(e) => setRv({ ...rv, author: e.target.value })} />
+                <textarea rows={3} className={inp} placeholder="Share what you liked (optional)" value={rv.body} onChange={(e) => setRv({ ...rv, body: e.target.value })} />
+                {rvErr && <p className="text-sm text-red-500">{rvErr}</p>}
+                <div className="flex gap-2">
+                  <button onClick={() => setShowForm(false)} className="rounded-xl border px-4 py-2 text-sm font-medium text-gray-600">Cancel</button>
+                  <button onClick={submitReview} disabled={rvBusy} className="rounded-xl px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: primary }}>
+                    {rvBusy ? "Posting…" : "Post review"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {reviews.length > 0 && (
+              <div className="mt-6 space-y-5">
+                {reviews.map((r) => (
+                  <div key={r.id} className="border-b border-gray-100 pb-4 last:border-0">
+                    <div className="flex items-center gap-2">
+                      <Stars value={r.rating} size={13} />
+                      <span className="text-sm font-semibold text-gray-900">{r.author || "Anonymous"}</span>
+                    </div>
+                    {r.body && <p className="mt-1.5 text-sm leading-relaxed text-gray-600">{r.body}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 

@@ -238,6 +238,19 @@ alter table orders add column if not exists delivery_fee bigint not null default
 alter table orders add column if not exists tax          bigint not null default 0;
 alter table orders add column if not exists tax_label    text   not null default '';
 alter table orders add column if not exists coupon_code  text   not null default '';
+
+-- Tier 2 reviews & ratings: customer product reviews (migration 0019). Scoped to a
+-- workspace + product; deleted with either. 1–5 stars + optional text.
+create table if not exists reviews (
+    id           uuid        primary key default gen_random_uuid(),
+    workspace_id uuid        not null references workspaces(id) on delete cascade,
+    product_id   bigint      not null references products(id) on delete cascade,
+    author       text        not null default '',
+    rating       int         not null check (rating between 1 and 5),
+    body         text        not null default '',
+    created_at   timestamptz not null default now()
+);
+create index if not exists reviews_product_idx on reviews (workspace_id, product_id, created_at desc);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
