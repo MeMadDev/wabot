@@ -6,7 +6,7 @@ import Sidebar from "@/components/Sidebar";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 
 // Chrome renders the CRM shell. Public /chat/* pages bypass it entirely.
-// /login renders full-screen without the sidebar.
+// /login and /signup render full-screen without the sidebar.
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
@@ -14,8 +14,8 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   if (pathname?.startsWith("/chat/")) return <>{children}</>;
   if (pathname?.startsWith("/storefront/")) return <>{children}</>;
 
-  // Login page — centered full-screen, no sidebar
-  if (pathname === "/login") {
+  // Auth pages — centered full-screen, no sidebar, no auth-guard
+  if (pathname === "/login" || pathname === "/signup") {
     return <>{children}</>;
   }
 
