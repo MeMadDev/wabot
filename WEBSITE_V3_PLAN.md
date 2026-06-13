@@ -158,3 +158,53 @@ decide — it must build trust and convert.
 
 *Confirm F1–F4 (or adjust), then we implement Part B first, then Part A — TEAM.md way: small slices, reuse,
 tokens-not-hex, never break the live site.*
+
+---
+
+## Part C — Storefront commerce depth (market research → proposal, 2026-06-13)
+
+> Owner: "support categories + products under them; 'load more' to show the whole catalogue; offers/
+> discounts and the other things people do on real stores; and the Website sidebar (just Overview +
+> Design/Editor today) isn't enough. Research other builders, propose, then we implement."
+> **Research + a prioritised proposal — nothing built until you pick.**
+
+### C0. Market scan — what leading builders offer
+Scanned the storefront/catalogue feature sets of **Shopify, Dukaan, Wix, Square Online, BigCommerce,
+Instamojo** (the builders Indian SMBs compare us to):
+
+| Area | What they offer | SmartSeller today |
+|---|---|---|
+| **Catalogue / merchandising** | categories & collections, product **variants** (size/colour), tags, featured/new badges, manual ordering | flat product grid; `category` exists but storefront shows it **flat**; no variants/badges |
+| **Browse UX** | **category nav**, **search**, **filter** (price/category), **sort**, **pagination / "load more"** | none on the storefront |
+| **Pricing & offers** | **sale price** (MRP strikethrough + % off), **coupon codes**, deals/combos, free delivery over ₹X, min order | single display price only — **no discounts/offers/coupons** |
+| **Product page** | gallery+zoom, variants, **reviews & ratings**, **related products**, delivery/returns, share | gallery ✓, qty ✓, details ✓, trust row ✓; no reviews/related/variants |
+| **Stock / ops** | inventory ("only 3 left", hide out-of-stock), shipping zones/charges, **GST/tax**, invoices | none (orders → CRM → WhatsApp ✓) |
+| **Trust / conversion** | reviews, **announcement/offer bar**, wishlist, recently-viewed, stock urgency | trust row ✓; rest missing |
+| **Builder nav** | Pages, Products, Categories, Orders, Discounts, Domain, SEO, Analytics, Settings, Themes | **only Overview + Design/Editor** |
+
+### C1. Gap → prioritised proposal
+
+**Tier 1 — your explicit asks + quick high-impact wins**
+- **C-a Categories on the storefront** — group the products section by `category` (already on Product):
+  category sub-headings/chips; **one category → renders exactly as now** (your ask). Frontend (SiteRenderer)
+  + a per-section "group by category" toggle.
+- **C-b "Load more"** — product grid shows the first N (8/12) + a **Load more** button (client-side, 0
+  tokens) so the whole catalogue is reachable.
+- **C-c Offers / discounts** — optional **MRP + sale price** → strikethrough + **"X% off" badge** on cards
+  & product page; plus a per-store **announcement/offer bar** ("Festive sale — 20% off!"). Migration:
+  `products.mrp`; website config: `announcement`.
+- **C-d Richer Website sidebar** — expand beyond Overview + Editor to mirror real builders + our WhatsApp
+  tabs: **Overview · Design/Editor · Products · Orders · Pages (About/Contact/Policies) · Domain · SEO ·
+  Settings**. Mostly pointers to existing pages — low effort, big clarity.
+
+**Tier 2 — real commerce depth**
+- Search + filter + sort · **coupon codes** (+ free-delivery-over-₹X, min order) · **stock/inventory** ·
+  **reviews & ratings** + **"You may also like"** · delivery charges/zones + **GST** · product **variants**.
+
+**Tier 3 — later / premium**
+- Wishlist · recently-viewed · abandoned-cart WhatsApp nudges · storefront analytics · policy pages · blog (SEO).
+
+### C2. Recommendation
+Do **Tier 1 first** (C-a…C-d): covers your three asks (categories, load-more, offers) **plus** the sidebar
+gap, mostly frontend + one small migration (`products.mrp`), biggest jump toward "a real store builder".
+Then Tier 2 as a fast-follow. **Confirm the set (or adjust) and we implement slice by slice.**
