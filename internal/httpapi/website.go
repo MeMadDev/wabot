@@ -97,7 +97,8 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if _, ok := website.TemplateByID(body.Template); !ok {
+	tmpl, ok := website.TemplateByID(body.Template)
+	if !ok {
 		writeErr(w, http.StatusBadRequest, errors.New("unknown template"))
 		return
 	}
@@ -105,12 +106,33 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 		body.Description = body.Description[:maxWebsiteDescription]
 	}
 
+	// Use the owner's real catalogue if they have one; otherwise seed theme-matched
+	// sample products (web images) so the generated site never looks empty (A5). We
+	// only seed when the catalogue is TRULY empty (all products, not just active) so
+	// we never delete the owner's inactive items.
+	refs := s.workspaceProductRefs(wsID)
+	if len(refs) == 0 {
+		if ps, ok := s.store.(bot.ProductStore); ok {
+			if all, err := ps.ListProductsByWorkspace(wsID); err == nil && len(all) == 0 {
+				samples := bot.SampleProductsFor(tmpl.BusinessType)
+				if len(samples) > 0 {
+					if err := ps.ReplaceProductsInWorkspace(wsID, samples); err == nil {
+						refs = s.workspaceProductRefs(wsID) // reload — samples now have ids
+						s.log.Info("seeded sample products", "workspace", wsID, "type", tmpl.BusinessType, "count", len(samples))
+					} else {
+						s.log.Warn("seed sample products failed", "workspace", wsID, "error", err)
+					}
+				}
+			}
+		}
+	}
+
 	in := website.GenerateInput{
 		BusinessName: strings.TrimSpace(body.BusinessName),
 		Template:     body.Template,
 		Theme:        body.Theme,
 		Description:  body.Description,
-		Products:     s.workspaceProductRefs(wsID),
+		Products:     refs,
 	}
 
 	// Optional: read an existing site (reuses internal/scrape — no new code).
