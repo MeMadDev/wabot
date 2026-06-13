@@ -33,8 +33,9 @@ done / what's next" so a new session needs no re-explanation.
       Products editor has an **MRP** field; storefront shows **MRP strikethrough + "X% OFF"**. Per-store
       **announcement bar** (`website.Config.Announcement`, JSONB — no migration) renders atop `SiteRenderer`,
       editable in **Style & colours**.
-    - ✅ **C-d richer Website sidebar (`1889c44`):** Website dropdown now Overview · Design/Editor · Preview ·
-      Products · Orders.
+    - ✅ **C-d Website sidebar (refined):** Website dropdown = **Overview · Design/Editor · Discounts**.
+      (Products + Orders stay top-level/centralised; Preview lives inside the editor — removed from the Website
+      dropdown to avoid duplicate/unnecessary entries, per owner.)
     - **✅ TIER 1 COMPLETE.** **Tier 2 (in progress):**
       - ✅ **search · category filter · sort (`ProductGrid` browse toolbar, frontend-only, 0 migration)** —
         toolbar appears once a catalogue is >8 products or multi-category; no active control = layout

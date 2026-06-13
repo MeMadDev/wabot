@@ -411,10 +411,7 @@ export default function Sidebar() {
         <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website">
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
-          <SubNavItem href="/website/preview" label="Preview" />
-          <SubNavItem href="/products" label="Products" />
           <SubNavItem href="/website/discounts" label="Discounts" />
-          <SubNavItem href="/orders" label="Orders" />
         </NavSection>
 
         {/* WhatsApp */}
