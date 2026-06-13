@@ -22,6 +22,16 @@ function priceToPaise(s?: string): number {
   return m ? Math.round(parseFloat(m[0]) * 100) : 0;
 }
 
+// relatedTo picks up to 4 "you may also like" products for the open product:
+// same category first, then any others to fill the row (never the product itself).
+function relatedTo(p: Product, all: Product[]): Product[] {
+  const others = all.filter((x) => x.id !== p.id);
+  const cat = (p.category || "").trim();
+  const sameCat = cat ? others.filter((x) => (x.category || "").trim() === cat) : [];
+  const rest = others.filter((x) => !sameCat.includes(x));
+  return [...sameCat, ...rest].slice(0, 4);
+}
+
 export default function StorefrontApp({
   slug,
   config,
@@ -227,6 +237,8 @@ export default function StorefrontApp({
           product={modal}
           primary={primary}
           editable={preview}
+          related={relatedTo(modal, prods)}
+          onSelect={(p) => setModal(p)}
           onClose={() => setModal(null)}
           onAdd={(qty) => { addToCart(modal, qty); setModal(null); setCartOpen(true); }}
           onBuyNow={(qty) => { addToCart(modal, qty); setModal(null); setView("checkout"); }}

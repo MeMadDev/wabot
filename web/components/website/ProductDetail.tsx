@@ -17,6 +17,8 @@ export default function ProductDetail({
   product,
   primary,
   editable,
+  related = [],
+  onSelect,
   onClose,
   onAdd,
   onBuyNow,
@@ -25,6 +27,8 @@ export default function ProductDetail({
   product: Product;
   primary: string;
   editable: boolean;
+  related?: Product[];
+  onSelect?: (p: Product) => void;
   onClose: () => void;
   onAdd: (qty: number) => void;
   onBuyNow: (qty: number) => void;
@@ -202,6 +206,18 @@ export default function ProductDetail({
             </p>
           </div>
         )}
+
+        {/* You may also like — related products (same category first). */}
+        {!editing && related.length > 0 && onSelect && (
+          <div className="mt-12 border-t border-gray-100 pt-8">
+            <h2 className="text-lg font-bold text-gray-900">You may also like</h2>
+            <div className="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-4">
+              {related.map((r) => (
+                <RelatedCard key={r.id} p={r} primary={primary} onClick={() => onSelect(r)} />
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Sticky buy bar on mobile — the CTA stays reachable on long product pages. */}
@@ -218,6 +234,41 @@ export default function ProductDetail({
           >
             {isService ? "Book now" : "Order now"}
           </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// RelatedCard — a compact, clickable product tile for the "You may also like" row.
+// Self-contained (no template style needed) so it stays consistent across templates,
+// while still surfacing the sale/MRP discount like the main grid cards do.
+function RelatedCard({ p, primary, onClick }: { p: Product; primary: string; onClick: () => void }) {
+  const num = (s?: string) => {
+    const m = (s || "").replace(/,/g, "").match(/[\d.]+/);
+    return m ? parseFloat(m[0]) : 0;
+  };
+  const price = num(p.price);
+  const mrp = num(p.mrp);
+  const pct = mrp > price && price > 0 ? Math.round((1 - price / mrp) * 100) : 0;
+  return (
+    <div onClick={onClick} className="group cursor-pointer">
+      <div className="relative overflow-hidden rounded-xl border border-gray-100">
+        {p.image_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={p.image_url} alt={p.name} className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+        ) : (
+          <div className="grid aspect-square w-full place-items-center bg-gray-100 text-xs text-gray-400">{p.name}</div>
+        )}
+        {pct > 0 && (
+          <span className="absolute left-2 top-2 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm">{pct}% OFF</span>
+        )}
+      </div>
+      <h3 className="mt-2 truncate text-sm font-semibold text-gray-900">{p.name}</h3>
+      {p.price && (
+        <div className="text-sm">
+          <span className="font-bold" style={{ color: primary }}>{p.price}</span>
+          {pct > 0 && <span className="ml-1.5 text-xs text-gray-400 line-through">{p.mrp}</span>}
         </div>
       )}
     </div>
