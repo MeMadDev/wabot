@@ -28,7 +28,10 @@
 
 ---
 
-# PART A — Website Builder v3
+# PART A — Website Builder v3 — ✅ BUILT & PUSHED 2026-06-13
+
+> A1+A4 (`b41f999`), A5 (`0a1e1d7`), A2 (`6cee65b`), A3 (`fbd114b`). Frontend + additive Go; no migration.
+> Builds green. Remaining: Part B (marketing site).
 
 ## A1. Simpler creation flow + editor opens on "Style" (PM · Frontend · UX)
 

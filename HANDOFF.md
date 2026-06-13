@@ -14,6 +14,22 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
+  - **A1+A4 (`b41f999`):** the creation wizard is now a **single screen** (business name + description +
+    🎤 + website link → Generate). Template/colour pickers removed — we auto-recommend the best-fit
+    template (`recommendTemplateId`) + a fitting starter colour; the owner refines in the editor. A
+    **personalised "magic" build animation** (shimmer skeleton + ticking step checklist). The **editor
+    opens on "Style & colours"** (moved above Business info; default tab) with the **suggested template
+    sorted first**.
+  - **A5 (`0a1e1d7`):** if the catalogue is **truly empty** at generation, seed **theme-matched sample
+    products** (real, editable; web images via loremflickr keyword+lock) so a site never looks empty —
+    `internal/bot/samples.go` `SampleProductsFor(businessType)`. Real products always take precedence.
+  - **A2 (`6cee65b`):** **10 templates** now (+fresh-market, +studio-folio, +care-clinic, +boutique-luxe),
+    each a **distinct combo** (hero/card/cols/radius/heading/nav) + a section-**tint** personality
+    (warm / all-white editorial / grey bands) via `bandBg()` in `SiteRenderer`. Recommender expanded.
+  - **A3 (`fbd114b`):** product page trust row + sticky mobile buy bar.
+  - **Next (Part B):** marketing site (smartseller.in) overhaul — framer-motion + mockups, trust/FAQ,
+    copy, SEO. **F1=framer-motion, F2=builder-first (done), F3=seed samples when empty, F4=+4 templates.**
 - **Website v2 — stabilization (2026-06-13)** — after testing feedback:
   - **AI chat-to-edit (W-D) REMOVED** at the owner's request (it was failing only because of the
     gemini-2.5-pro thinking bug, now fixed — but removed as asked). Deleted `internal/website/edit.go`,
