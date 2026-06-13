@@ -28,15 +28,16 @@ done / what's next" so a new session needs no re-explanation.
       new client **`ProductGrid.tsx`** groups products by `category` (>1 cat → category sub-headings; one/none
       → flat grid, unchanged look) and shows first 8 + **"Load more"**. `ProductCard` already renders **offers**
       (MRP strikethrough + "X% OFF" badge) when `p.mrp` is set; `api.ts` Product gained optional `mrp`.
-    - 🔜 **C-c offers (NEXT, partly done):** frontend renders offers already — REMAINING backend: migration
-      `products.mrp` (mirror in `schemaSQL`; add to the 4 product INSERTs + 2 SELECT column lists + `scanProducts`
-      + Product struct + `web` Products editor input) + a per-store **announcement/offer bar** (add `announcement`
-      to `website.Config`/Business, render at top of `SiteRenderer`, add an editor field). ⚠️ the products SQL is
-      lockstep — test with a live `ListProductsByWorkspace` after applying the migration (see migration 0015 method).
-    - 🔜 **C-d richer Website sidebar (NEXT):** `web/components/Sidebar.tsx` Website dropdown is only
-      Overview + Design/Editor → add Products (→/products), Orders (→/orders), + (later) Pages/Domain/SEO/Settings.
-    - **Tier 2 backlog (after Tier 1):** search/filter/sort · coupon codes · stock/inventory · reviews & related
-      · delivery+GST · product variants. **Tier 3:** wishlist · recently-viewed · abandoned-cart · analytics · blog.
+    - ✅ **C-c offers (`59a7a1a`):** migration **0016** (`products.mrp`) — **applied to Supabase + lockstep-
+      verified** (mirrored in `schemaSQL`; threaded through all 6 product SQL sites + `scanProducts` + struct).
+      Products editor has an **MRP** field; storefront shows **MRP strikethrough + "X% OFF"**. Per-store
+      **announcement bar** (`website.Config.Announcement`, JSONB — no migration) renders atop `SiteRenderer`,
+      editable in **Style & colours**.
+    - ✅ **C-d richer Website sidebar (`1889c44`):** Website dropdown now Overview · Design/Editor · Preview ·
+      Products · Orders.
+    - **✅ TIER 1 COMPLETE.** Next = **Tier 2:** search/filter/sort · coupon codes · stock/inventory · reviews &
+      related · delivery+GST · product variants. **Tier 3:** wishlist · recently-viewed · abandoned-cart ·
+      analytics · blog. (See WEBSITE_V3_PLAN.md Part C.)
     - **Marketing B3 copy polish:** owner said "polish + compact FAQ" — FAQ compacted + hero done; deeper copy
       pass still optional.
 - **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
