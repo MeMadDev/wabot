@@ -8,8 +8,8 @@ export const ROOT_DOMAIN = "smartseller.in";
 /** Product brand name (wordmark text). */
 export const BRAND = "SmartSeller";
 
-/** Customer-facing support email. */
-export const SUPPORT_EMAIL = `hello@${ROOT_DOMAIN}`;
+/** Customer-facing support email (dedicated product inbox). */
+export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 
 /** Base URL of the Go management API. NEXT_PUBLIC_* bakes in at build time. */
 export const API_BASE =

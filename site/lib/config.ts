@@ -16,6 +16,6 @@ export const APP_URL = `https://app.${ROOT_DOMAIN}`;
 export const SIGNUP_URL = `${APP_URL}/signup`;
 export const LOGIN_URL = `${APP_URL}/login`;
 
-/** Customer-facing support email + ready-to-use mailto link. */
-export const SUPPORT_EMAIL = `hello@${ROOT_DOMAIN}`;
+/** Customer-facing support email + ready-to-use mailto link (dedicated product inbox). */
+export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;

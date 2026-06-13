@@ -128,12 +128,6 @@ export default function Hero() {
 
           {/* Left: copy */}
           <div className="flex-1 text-center lg:text-left">
-            {/* Badge */}
-            <div className="inline-flex items-center gap-2 bg-orange-500/10 border border-orange-500/20 text-orange-400 text-sm px-4 py-2 rounded-full mb-8">
-              <span className="w-2 h-2 bg-orange-500 rounded-full animate-pulse" />
-              WhatsApp AI — live and deployed
-            </div>
-
             {/* Headline */}
             <h1 className="text-5xl lg:text-6xl xl:text-7xl font-bold text-white leading-[1.1] tracking-tight mb-6">
               Grow your<br />
