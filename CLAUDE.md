@@ -53,7 +53,7 @@ Marketing are the two remaining pillars.** Next build: real payments (Razorpay) 
 cmd/server/main.go      entrypoint: config, registry, provider, HTTP server
 internal/config/        env loading + provider selection
 internal/whatsapp/      Cloud API typed Send, webhook parse, signature verify
-internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; Gemini thinking off, temp 0.4)
+internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; temp 0.4; Gemini thinking off for flash, ON/dynamic for pro — pro rejects budget 0)
 internal/scrape/        fetch a site (+ a few internal pages) → text + image URLs (for AI generation)
 internal/outbound/      typed messages (text/image/buttons/list/template/notify/catalogue/product), payloads, Validate(), JSON schema/parse
 internal/bot/           config load, template match, processor (products+templates→expand,

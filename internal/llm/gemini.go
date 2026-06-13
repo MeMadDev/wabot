@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -27,8 +28,21 @@ func NewGemini(apiKey, model string) *Gemini {
 	return &Gemini{
 		apiKey: apiKey,
 		model:  model,
-		http:   &http.Client{Timeout: 60 * time.Second},
+		// 90s upper bound: flash replies return in seconds; Pro (website builder) may
+		// take longer because it thinks (see thinkingConfigFor).
+		http: &http.Client{Timeout: 90 * time.Second},
 	}
+}
+
+// thinkingConfigFor decides the model's "thinking" setting. Flash models support
+// DISABLING thinking (budget 0) — we do that on the high-volume reply path for
+// speed/cost. Pro REQUIRES thinking (the API rejects budget 0: "this model only
+// works in thinking mode"), so we omit the config and let it use dynamic thinking.
+func thinkingConfigFor(model string) *geminiThinking {
+	if strings.Contains(strings.ToLower(model), "flash") {
+		return &geminiThinking{ThinkingBudget: 0}
+	}
+	return nil
 }
 
 type geminiPart struct {
@@ -95,11 +109,11 @@ func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Me
 	if systemPrompt != "" {
 		reqBody.SystemInstruction = &geminiContent{Parts: []geminiPart{{Text: systemPrompt}}}
 	}
-	// Disable "thinking" — our tasks are structured and benefit from speed/cost
-	// over deliberation, and it avoids slow first-token latency.
+	// Thinking is disabled for flash (structured tasks, speed/cost) but left on
+	// (dynamic) for Pro, which requires it — see thinkingConfigFor.
 	reqBody.GenerationConfig = &geminiGenConfig{
 		Temperature:    lowTemp(),
-		ThinkingConfig: &geminiThinking{ThinkingBudget: 0},
+		ThinkingConfig: thinkingConfigFor(g.model),
 	}
 	if jsonMode {
 		reqBody.GenerationConfig.ResponseMIMEType = "application/json"
