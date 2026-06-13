@@ -31,9 +31,9 @@ type Config struct {
 	GeminiModel string // high-volume reply model (WhatsApp bot) — default flash
 	OpenAIKey   string
 	OpenAIModel string
-	// WebsiteModel is the (stronger) Gemini model used ONLY for the low-volume
-	// website builder + chat-to-edit (rare calls, 0 tokens/view) — default Pro.
-	// The WhatsApp bot stays on GeminiModel (flash) for cost. (V-3.)
+	// WebsiteModel is the Gemini model for the website builder. Default flash
+	// (fast, verified, picks products well); set WEBSITE_LLM_MODEL=gemini-2.5-pro
+	// to opt into Pro's stronger copy (slower — it thinks). (V-3.)
 	WebsiteModel string
 
 	// Where per-bot config folders live (file-based config / import source).
@@ -77,7 +77,7 @@ func Load() (Config, error) {
 		GeminiModel:  getenv("GEMINI_MODEL", "gemini-2.5-flash"),
 		OpenAIKey:    os.Getenv("OPENAI_API_KEY"),
 		OpenAIModel:  getenv("OPENAI_MODEL", "gpt-4o-mini"),
-		WebsiteModel: getenv("WEBSITE_LLM_MODEL", "gemini-2.5-pro"),
+		WebsiteModel: getenv("WEBSITE_LLM_MODEL", "gemini-2.5-flash"),
 		BotsDir:      getenv("BOTS_DIR", "bots"),
 		DatabaseURL:  os.Getenv("DATABASE_URL"),
 		SupabaseURL:  strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),

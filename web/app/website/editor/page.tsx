@@ -15,7 +15,6 @@ import {
 } from "@/lib/api";
 import { ROOT_DOMAIN, storefrontHost } from "@/lib/config";
 import SiteRenderer from "@/components/website/SiteRenderer";
-import VoiceInput from "@/components/website/VoiceInput";
 import ImageUpload from "@/components/website/ImageUpload";
 import { recommendTemplateId } from "@/components/website/templateStyles";
 
@@ -81,11 +80,6 @@ export default function WebsiteEditor() {
     if (!config) return;
     update({ ...config, sections: config.sections.filter((_, idx) => idx !== i) });
     setSelected(null);
-  };
-  // Replace a whole section (used by AI chat-to-edit + its undo).
-  const replaceSection = (i: number, s: WebsiteSection) => {
-    if (!config) return;
-    update({ ...config, sections: config.sections.map((sec, idx) => (idx === i ? s : sec)) });
   };
   const addSection = (type: WebsiteSectionType) => {
     if (!config) return;
@@ -258,10 +252,7 @@ export default function WebsiteEditor() {
             <SectionEditor
               section={config.sections[selected]}
               products={products}
-              index={selected}
-              config={config}
               onChange={(patch) => updateSection(selected, patch)}
-              onReplace={(s) => replaceSection(selected, s)}
               onDelete={() => removeSection(selected)}
             />
           )}
@@ -302,18 +293,12 @@ function defaultHeading(t: WebsiteSectionType): string {
 function SectionEditor({
   section,
   products,
-  index,
-  config,
   onChange,
-  onReplace,
   onDelete,
 }: {
   section: WebsiteSection;
   products: Product[];
-  index: number;
-  config: WebsiteConfig;
   onChange: (patch: Partial<WebsiteSection>) => void;
-  onReplace: (s: WebsiteSection) => void;
   onDelete: () => void;
 }) {
   const usesProducts = section.type === "services" || section.type === "gallery";
@@ -322,28 +307,6 @@ function SectionEditor({
   const usesSub = section.type === "hero" || section.type === "services" || section.type === "contact";
   const usesCTA = section.type === "hero" || section.type === "cta";
   const usesImage = section.type === "hero" || section.type === "about";
-
-  // AI "chat-to-edit" state for this section.
-  const [aiText, setAiText] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiErr, setAiErr] = useState<string | null>(null);
-  const [undo, setUndo] = useState<WebsiteSection | null>(null);
-  const runAi = async () => {
-    const instruction = aiText.trim();
-    if (!instruction) return;
-    setAiBusy(true);
-    setAiErr(null);
-    try {
-      const revised = await api.editWebsiteSection(index, instruction, config);
-      setUndo(section); // snapshot for one-tap undo
-      onReplace(revised);
-      setAiText("");
-    } catch (e) {
-      setAiErr((e as Error).message);
-    } finally {
-      setAiBusy(false);
-    }
-  };
 
   const toggleProduct = (id?: number) => {
     if (!id) return;
@@ -423,41 +386,6 @@ function SectionEditor({
         </Labeled>
       )}
 
-      {/* AI chat-to-edit — rewrite this section from a plain-language instruction
-          (typed or spoken). Content-only (0 tokens/view); opt-in; one-tap undo. */}
-      <div className="rounded-lg p-3" style={{ border: "1px solid var(--border)", backgroundColor: "var(--bg-card)" }}>
-        <div className="text-xs font-bold" style={{ color: "var(--text-primary)" }}>✨ Edit with AI</div>
-        <p className="mt-0.5 text-[11px] leading-snug" style={{ color: "var(--text-muted)" }}>
-          Tell the AI how to change this section — type or speak.
-        </p>
-        <div className="mt-2 flex items-start gap-2">
-          <textarea
-            rows={2}
-            className={field}
-            style={fieldStyle}
-            placeholder={'e.g. "make the headline shorter and punchier"'}
-            value={aiText}
-            onChange={(e) => setAiText(e.target.value)}
-          />
-          <VoiceInput onResult={(t) => setAiText((d) => (d ? d.trim() + " " + t : t))} />
-        </div>
-        {aiErr && <p className="mt-1 text-[11px] text-red-400">{aiErr}</p>}
-        <div className="mt-2 flex items-center gap-3">
-          <button
-            onClick={runAi}
-            disabled={aiBusy || !aiText.trim()}
-            className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all disabled:opacity-40"
-            style={{ backgroundColor: "var(--brand)" }}
-          >
-            {aiBusy ? "Improving…" : "✨ Improve section"}
-          </button>
-          {undo && (
-            <button onClick={() => { onReplace(undo); setUndo(null); }} className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>
-              ↩ Undo
-            </button>
-          )}
-        </div>
-      </div>
 
       <button onClick={onDelete} className="mt-2 text-xs font-medium text-red-400">Delete this section</button>
     </div>

@@ -321,10 +321,11 @@ Phase W-C — Uploads + Shopify-style customization — ✅ BUILT 2026-06-13
     background / split-hero panel / About photo. ImageUpload (editor) + product-photo upload enabled.
     Env: SUPABASE_SERVICE_ROLE_KEY + SUPABASE_STORAGE_BUCKET. (Defer: logo, more knobs.)
 
-Phase W-D — AI chat-to-edit + Gemini 2.5 Pro — ✅ BUILT 2026-06-13
-  • WEBSITE_LLM_MODEL=gemini-2.5-pro seam (websiteProvider in main.go; WhatsApp stays on flash).
-    POST /api/website/section/edit (instruction-driven, content-only, validated, type/image preserved)
-    + editor "✨ Edit with AI" panel (type or 🎤 voice) + one-tap undo. (Defer: whole-site chat OQ-F(b).)
+Phase W-D — AI chat-to-edit + Gemini 2.5 Pro — ⚠️ REVERTED 2026-06-13 (owner request)
+  • The chat-to-edit was removed (it failed only due to the gemini-2.5-pro "thinking mode" bug, since
+    fixed) — edit.go, the /section/edit route+handler, api fn, and editor panel are gone.
+  • The WEBSITE_LLM_MODEL seam stays but now DEFAULTS to gemini-2.5-flash (fast, verified, picks
+    products well); set WEBSITE_LLM_MODEL=gemini-2.5-pro to opt into Pro. WhatsApp stays on flash.
 
 Phase W-E — Customer accounts — ✅ BUILT 2026-06-13 (backend f35dcc3 + frontend)
   • Migration 0015 (customers, customer_addresses, orders.customer_id) + schemaSQL mirror.

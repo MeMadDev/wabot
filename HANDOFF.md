@@ -14,6 +14,19 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website v2 — stabilization (2026-06-13)** — after testing feedback:
+  - **AI chat-to-edit (W-D) REMOVED** at the owner's request (it was failing only because of the
+    gemini-2.5-pro thinking bug, now fixed — but removed as asked). Deleted `internal/website/edit.go`,
+    the `/api/website/section/edit` route+handler, `api.editWebsiteSection`, and the editor's "Edit with
+    AI" panel. Easy to re-add later.
+  - **Website builder reverted to `gemini-2.5-flash` by default** (`WEBSITE_LLM_MODEL`) — faster +
+    the v1-verified path; Pro is opt-in via the env var. (The pro thinking-mode fix stays in the client.)
+  - **"Products not picked" diagnosed = workspace/account scoping, NOT a codegen bug.** Verified live:
+    generation picks catalogue products fine (flash 12 / pro 14 product refs) for a workspace that has
+    them. DB check: the 11 products live only in the **Indian Blocks Print** workspace (which has no
+    website yet); the other workspace has 0 products. → generating on an empty/other account yields no
+    products. Fix: generate while logged into the account that owns the catalogue, or add products there.
+  - Go `build/vet/test` + web build green. The new builder wizard redesign (W-F) is **shelved/unstarted**.
 - **Website v2 — Phases W-C/W-D/W-E (2026-06-13)** — three big builds from [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
   - **W-C image uploads + section images:** `internal/storage` Supabase Storage `Uploader` (Disabled
     fallback) + authed `POST /api/uploads` (5MB, content-type sniffed, workspace-scoped path). Sections
