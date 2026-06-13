@@ -1,4 +1,5 @@
 import React from "react";
+import Reveal from "@/components/Reveal";
 
 type Feature = {
   id: string;
@@ -113,7 +114,7 @@ export default function Features() {
   return (
     <section id="features" className="py-24 bg-white">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
-        <div className="text-center mb-16">
+        <Reveal className="text-center mb-16">
           <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">
             The Platform
           </p>
@@ -126,13 +127,13 @@ export default function Features() {
             Every feature works together. Your website feeds the bot. The bot closes Instagram
             leads. Marketing brings customers back. One platform, not four tools.
           </p>
-        </div>
+        </Reveal>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-          {features.map((f) => (
+          {features.map((f, i) => (
+            <Reveal key={f.id} delay={i * 0.08}>
             <div
-              key={f.id}
-              className={`border rounded-2xl p-8 hover:shadow-xl transition-all ${
+              className={`h-full border rounded-2xl p-8 hover:shadow-xl transition-all ${
                 f.id === "marketing"
                   ? "border-orange-200 bg-orange-50/50 hover:shadow-orange-500/5"
                   : "border-slate-200 hover:border-orange-200 hover:shadow-orange-500/5"
@@ -162,6 +163,7 @@ export default function Features() {
                 ))}
               </ul>
             </div>
+            </Reveal>
           ))}
         </div>
       </div>

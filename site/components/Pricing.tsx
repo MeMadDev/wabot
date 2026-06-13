@@ -1,5 +1,6 @@
 import { SUPPORT_MAILTO } from "@/lib/config";
 import { PLANS as plans } from "@/lib/plans";
+import Reveal from "@/components/Reveal";
 
 function IncludedIcon({ highlighted }: { highlighted: boolean }) {
   return (
@@ -38,7 +39,7 @@ export default function Pricing() {
     <section id="pricing" className="py-24 bg-slate-50">
       <div className="max-w-7xl mx-auto px-6 lg:px-8">
 
-        <div className="text-center mb-16">
+        <Reveal className="text-center mb-16">
           <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">
             Pricing
           </p>
@@ -51,13 +52,13 @@ export default function Pricing() {
           <p className="text-sm text-slate-400 mt-2">
             + ₹2,000–5,000 one-time setup fee (catalog setup, bot training, website launch)
           </p>
-        </div>
+        </Reveal>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-8 items-start">
-          {plans.map((plan) => (
+          {plans.map((plan, i) => (
+            <Reveal key={plan.name} delay={i * 0.1} className="h-full">
             <div
-              key={plan.name}
-              className={`rounded-2xl p-8 flex flex-col relative ${
+              className={`h-full rounded-2xl p-8 flex flex-col relative ${
                 plan.highlight
                   ? "bg-orange-500 shadow-2xl shadow-orange-500/30"
                   : "bg-white border border-slate-200"
@@ -112,6 +113,7 @@ export default function Pricing() {
                 {plan.cta}
               </a>
             </div>
+            </Reveal>
           ))}
         </div>
 
