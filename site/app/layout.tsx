@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
-import { SITE_URL } from "@/lib/config";
+import { SITE_URL, SUPPORT_EMAIL } from "@/lib/config";
 import { PLANS } from "@/lib/plans";
+import { FAQS } from "@/components/Faq";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -18,9 +19,11 @@ export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   keywords: [
-    "WhatsApp AI chatbot India", "AI website builder", "online store builder India",
-    "small business website", "salon WhatsApp automation", "boutique online store",
-    "Instagram automation", "ecommerce for small business India", "SmartSeller",
+    "WhatsApp AI chatbot India", "WhatsApp business automation", "AI website builder",
+    "create online store free India", "online store builder India", "small business website India",
+    "salon website and booking", "boutique online store", "restaurant menu website WhatsApp ordering",
+    "clinic appointment WhatsApp bot", "Instagram automation India", "ecommerce for small business India",
+    "Hindi WhatsApp chatbot", "SmartSeller",
   ],
   alternates: { canonical: "/" },
   robots: { index: true, follow: true },
@@ -42,7 +45,9 @@ const orgJsonLd = {
       "@type": "Organization",
       name: "SmartSeller",
       url: SITE_URL,
+      email: SUPPORT_EMAIL,
       description: DESCRIPTION,
+      areaServed: "IN",
     },
     {
       "@type": "WebSite",
@@ -55,7 +60,22 @@ const orgJsonLd = {
       applicationCategory: "BusinessApplication",
       operatingSystem: "Web",
       url: SITE_URL,
-      offers: { "@type": "Offer", price: PLANS[0].price.replace(/[^\d]/g, ""), priceCurrency: "INR" },
+      description: DESCRIPTION,
+      offers: {
+        "@type": "AggregateOffer",
+        lowPrice: PLANS[0].price.replace(/[^\d]/g, ""),
+        highPrice: PLANS[PLANS.length - 1].price.replace(/[^\d]/g, ""),
+        priceCurrency: "INR",
+        offerCount: PLANS.length,
+      },
+    },
+    {
+      "@type": "FAQPage",
+      mainEntity: FAQS.map((f) => ({
+        "@type": "Question",
+        name: f.q,
+        acceptedAnswer: { "@type": "Answer", text: f.a },
+      })),
     },
   ],
 };
