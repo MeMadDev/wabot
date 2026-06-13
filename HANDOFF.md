@@ -43,10 +43,17 @@ done / what's next" so a new session needs no re-explanation.
       - ✅ **"You may also like" related products** (`ProductDetail` + `StorefrontApp.relatedTo`,
         same-category-first, frontend-only).
       - ✅ **Discounts manager page** (`/website/discounts`) + sidebar entry (set sale/MRP per product).
-      - **Remaining Tier 2:** coupon codes (+free-delivery-over-₹X/min order) · stock/inventory ·
-        **reviews & ratings** · delivery charges/zones + GST · product variants — each needs a migration +
-        backend, build slice-by-slice. **Tier 3:** wishlist · recently-viewed · abandoned-cart · analytics ·
-        blog. (See WEBSITE_V3_PLAN.md Part C.)
+      - ✅ **Stock / inventory (`34b9bf6`):** migration **0017** (`products.stock` text; additive/idempotent,
+        mirrored in `schemaSQL`, threaded through all product SQL sites + `scanProducts` + struct + `api.ts`).
+        Semantics: `''`=untracked (default, unchanged) · `'0'`=sold out (storefront hides buy, shows "Sold
+        out") · small N → "Only N left" badge. `ProductCard` (all 3 variants) + `ProductDetail` + cart honour
+        it; `QtyStepper` gained optional `max`; `addToCart` refuses sold-out & clamps to stock; Products
+        editor has a **Stock** field. ⚠️ **Run 0017 on Supabase** (Render also self-migrates on boot).
+        **Deferred:** server-side decrement-on-confirmed-order (needs idempotent update in the order path).
+      - **Remaining Tier 2:** coupon codes (+free-delivery-over-₹X/min order) · **reviews & ratings** ·
+        delivery charges/zones + GST · product variants — each needs a migration + backend, build
+        slice-by-slice. **Tier 3:** wishlist · recently-viewed · abandoned-cart · analytics · blog.
+        (See WEBSITE_V3_PLAN.md Part C.)
     - **Marketing B3 copy polish:** owner said "polish + compact FAQ" — FAQ compacted + hero done; deeper copy
       pass still optional.
 - **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
