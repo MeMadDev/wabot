@@ -47,6 +47,7 @@ export interface Product {
   name: string;
   description?: string;
   price?: string;
+  mrp?: string; // optional original price; when higher than price, shows a strikethrough + "% off"
   image_url?: string;
   buy_url?: string;
   category?: string;

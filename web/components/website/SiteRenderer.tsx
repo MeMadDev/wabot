@@ -1,6 +1,7 @@
 import type { CSSProperties } from "react";
 import { type Product, type WebsiteConfig, type WebsiteSection } from "@/lib/api";
 import { templateStyle, type TemplateStyle } from "@/components/website/templateStyles";
+import ProductGrid from "@/components/website/ProductGrid";
 
 // SiteRenderer renders a WebsiteConfig into a themed e-commerce storefront. It is
 // PURELY presentational — the SAME code renders the editor's live preview AND the
@@ -47,12 +48,6 @@ function sectionAnchor(type: string): string | undefined {
 }
 
 // gridCols maps the style's max columns to responsive grid classes.
-function gridCols(cols: 2 | 3 | 4): string {
-  if (cols === 2) return "sm:grid-cols-2";
-  if (cols === 4) return "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4";
-  return "sm:grid-cols-2 lg:grid-cols-3";
-}
-
 // bandBg gives "banded" sections (gallery, testimonials) a background that matches
 // the template's personality: warm tint for food/handmade, all-white for editorial
 // templates, light grey otherwise. A simple, visible differentiator across templates.
@@ -207,14 +202,7 @@ function SectionView({
       return (
         <section id={anchor} className="px-6 py-16">
           <SectionHeading heading={section.heading} subheading={section.subheading} accent={accent} style={style} />
-          <div className={`mx-auto mt-10 grid max-w-6xl gap-5 ${gridCols(style.cols)}`}>
-            {products.length === 0 && (
-              <p className="col-span-full text-center text-sm" style={{ color: "#9ca3af" }}>Add products to your catalogue to feature them here.</p>
-            )}
-            {products.map((p) => (
-              <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} />
-            ))}
-          </div>
+          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} />
         </section>
       );
 
@@ -428,86 +416,3 @@ function SectionHeading({ heading, subheading, accent, style }: { heading?: stri
   );
 }
 
-// ProductCard renders one of the template card variants. `interactive` makes the
-// whole card clickable (storefront); the editor preview leaves it inert.
-function ProductCard({ p, primary, style, onClick, interactive }: { p: Product; primary: string; style: TemplateStyle; onClick: () => void; interactive: boolean }) {
-  const isService = p.kind === "service";
-  const clickable = interactive ? "cursor-pointer" : "";
-
-  // Overlay: image-led tile with a floating price badge, name beneath (retail look).
-  if (style.card === "overlay") {
-    return (
-      <div onClick={() => interactive && onClick()} className={`group ${clickable}`}>
-        <div className={`relative overflow-hidden ${style.radius}`} style={{ border: "1px solid #eee" }}>
-          {p.image_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.image_url} alt={p.name} className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
-          ) : (
-            <div className="grid aspect-square w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
-          )}
-          {p.price && (
-            <span className="absolute right-2 top-2 rounded-md bg-white/95 px-2 py-1 text-xs font-bold shadow-sm" style={{ color: primary }}>{p.price}</span>
-          )}
-        </div>
-        <div className="mt-2 flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          <span className="shrink-0 text-xs font-semibold opacity-70 transition-opacity group-hover:opacity-100" style={{ color: primary }}>
-            {isService ? "Book →" : "Buy →"}
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  // Flat: borderless / fine-border, no shadow (editorial + minimal looks).
-  if (style.card === "flat") {
-    return (
-      <div
-        onClick={() => interactive && onClick()}
-        className={`group overflow-hidden bg-white ${style.radius} ${clickable} ${interactive ? "transition-colors" : ""}`}
-        style={{ border: "1px solid #ececec" }}
-      >
-        {p.image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.image_url} alt={p.name} className="aspect-[4/3] w-full object-cover" />
-        ) : (
-          <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f7f7f7", color: "#9ca3af" }}>{p.name}</div>
-        )}
-        <div className="p-5 text-center">
-          <h3 className="text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          {p.price && <div className="mt-1 text-sm font-bold" style={{ color: primary }}>{p.price}</div>}
-          {p.description && <p className="mt-2 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
-          <div className="mt-4 inline-block text-xs font-semibold uppercase tracking-wider" style={{ color: primary }}>
-            {isService ? "Book now" : "View & buy"}
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  // Elevated: white card with shadow + CTA bar (classic default).
-  return (
-    <div
-      onClick={() => interactive && onClick()}
-      className={`group overflow-hidden bg-white shadow-sm transition-all ${style.radius} ${interactive ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-md" : ""}`}
-      style={{ border: "1px solid #eee" }}
-    >
-      {p.image_url ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.image_url} alt={p.name} className="aspect-[4/3] w-full object-cover" />
-      ) : (
-        <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
-      )}
-      <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          {p.price && <span className="shrink-0 text-sm font-bold" style={{ color: primary }}>{p.price}</span>}
-        </div>
-        {p.description && <p className="mt-1 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
-        <div className="mt-3 rounded-lg py-2 text-center text-xs font-semibold text-white" style={{ backgroundColor: primary }}>
-          {isService ? "Book now" : "View & buy"}
-        </div>
-      </div>
-    </div>
-  );
-}
