@@ -187,7 +187,7 @@ export default function Signup() {
         {!done && (
           <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
             Already have an account?{" "}
-            <Link href="/login" style={{ color: "var(--brand)" }}>Sign in</Link>
+            <Link href="/login" style={{ color: "var(--brand)" }}>Login</Link>
           </p>
         )}
       </div>
