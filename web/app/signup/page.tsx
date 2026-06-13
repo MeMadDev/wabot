@@ -10,6 +10,7 @@ export default function Signup() {
   const [businessName, setBusinessName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
@@ -18,6 +19,10 @@ export default function Signup() {
     e.preventDefault();
     if (password.length < 8) {
       setError("Password must be at least 8 characters.");
+      return;
+    }
+    if (password !== confirmPassword) {
+      setError("Passwords do not match.");
       return;
     }
     setBusy(true);
@@ -148,6 +153,21 @@ export default function Signup() {
                     onChange={(e) => setPassword(e.target.value)}
                     autoComplete="new-password"
                     placeholder="At least 8 characters"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+                    Confirm password
+                  </label>
+                  <input
+                    type="password"
+                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    autoComplete="new-password"
+                    placeholder="Re-enter your password"
                     required
                   />
                 </div>
