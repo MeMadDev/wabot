@@ -156,6 +156,23 @@ webhook to `https://api.<domain>/webhook` once (stable). Optionally tighten CORS
 
 These are the planned migrations. Each is written so a future agent can execute it.
 
+### 5.0 Website v2 (W-C/W-D/W-E) deploy steps — 2026-06-13
+
+Backend self-migrates on boot (schemaSQL mirrors every migration), but do these once in prod:
+
+1. **Migration 0015** (`migrations/0015_customers.sql`) — `customers`, `customer_addresses`,
+   `orders.customer_id`. Additive/idempotent; the server also applies it via schemaSQL on start.
+2. **Image uploads (W-C)** — in Supabase → Storage, create a **public** bucket named `uploads`
+   (or set `SUPABASE_STORAGE_BUCKET`). Uploads use the existing `SUPABASE_SERVICE_ROLE_KEY`. If unset,
+   uploads return 501 (graceful) and URL-paste still works.
+3. **Builder model (W-D)** — set `WEBSITE_LLM_MODEL=gemini-2.5-pro` (default). The WhatsApp bot stays on
+   `GEMINI_MODEL` (flash). One Gemini key powers both.
+4. **Customer sessions (W-E)** — set `CUSTOMER_SESSION_SECRET` (`openssl rand -hex 32`) in prod so buyer
+   logins survive deploys (empty = random per-process key, dev-only).
+5. **Verify**: publish a site, switch templates (0-token re-skin), "✨ Edit with AI" a section, upload a
+   product/section image, sign up + log in on the storefront, place an order, confirm it appears under
+   the buyer's order history AND that a second store's login can't see it (cross-store isolation).
+
 ### 5.1 File-backed storage → Supabase Postgres (Phase 1) — IMPLEMENTED
 
 The store abstraction and Postgres backend are built. To switch a deployment to Postgres:

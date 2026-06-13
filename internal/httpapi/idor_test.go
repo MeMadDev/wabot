@@ -40,10 +40,13 @@ func (f *fakeStore) SaveInWorkspace(cfg bot.BotConfig, _ string) (bot.BotConfig,
 	f.saveCalled = true
 	return cfg, nil
 }
-func (f *fakeStore) DeleteInWorkspace(string, string) error      { return nil }
-func (f *fakeStore) List() ([]bot.BotConfig, error)              { return nil, nil }
-func (f *fakeStore) Save(cfg bot.BotConfig) (bot.BotConfig, error) { f.saveCalled = true; return cfg, nil }
-func (f *fakeStore) Delete(string) error                         { return nil }
+func (f *fakeStore) DeleteInWorkspace(string, string) error { return nil }
+func (f *fakeStore) List() ([]bot.BotConfig, error)         { return nil, nil }
+func (f *fakeStore) Save(cfg bot.BotConfig) (bot.BotConfig, error) {
+	f.saveCalled = true
+	return cfg, nil
+}
+func (f *fakeStore) Delete(string) error { return nil }
 
 // bot.ConversationReader
 func (f *fakeStore) Conversations(string) ([]bot.ConversationSummary, error) {
@@ -56,7 +59,10 @@ func (f *fakeStore) ConversationMessages(string, string) ([]bot.StoredMessage, e
 }
 func (f *fakeStore) Events(string) ([]bot.Event, error) { f.eventsCalled = true; return nil, nil }
 func (f *fakeStore) HandleEvent(string, int64) error    { f.handleCalled = true; return nil }
-func (f *fakeStore) Stats(string) (bot.BotStats, error) { f.statsCalled = true; return bot.BotStats{}, nil }
+func (f *fakeStore) Stats(string) (bot.BotStats, error) {
+	f.statsCalled = true
+	return bot.BotStats{}, nil
+}
 
 // bot.ProductStore — product id 7 belongs to workspace "wsA".
 func (f *fakeStore) ListProducts(string) ([]bot.Product, error)             { return nil, nil }

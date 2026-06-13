@@ -19,6 +19,8 @@ export interface StoreHandlers {
   onCartClick?: () => void;
   cartCount?: number;
   interactive?: boolean; // true on the live storefront; false in the editor preview
+  onAccountClick?: () => void; // storefront only (not the editor preview) — opens the account panel
+  accountName?: string; // first name when logged in, else empty (shows "Log in")
 }
 
 function waLink(number?: string, text?: string): string | null {
@@ -58,6 +60,8 @@ export default function SiteRenderer({
   onCartClick,
   cartCount = 0,
   interactive = false,
+  onAccountClick,
+  accountName,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#f59e0b";
@@ -110,6 +114,15 @@ export default function SiteRenderer({
             <a href={wa} target="_blank" rel="noreferrer" className="hidden rounded-full px-3.5 py-2 text-sm font-semibold sm:inline-block" style={{ color: primary, border: `1px solid ${primary}` }}>
               WhatsApp
             </a>
+          )}
+          {onAccountClick && (
+            <button
+              onClick={onAccountClick}
+              className="rounded-full px-3.5 py-2 text-sm font-semibold"
+              style={{ color: primary, border: `1px solid ${primary}` }}
+            >
+              {accountName ? `👤 ${accountName}` : "Log in"}
+            </button>
           )}
           {interactive && (
             <button

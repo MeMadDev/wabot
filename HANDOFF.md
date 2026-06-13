@@ -14,6 +14,28 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Website v2 — Phases W-C/W-D/W-E (2026-06-13)** — three big builds from [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
+  - **W-C image uploads + section images:** `internal/storage` Supabase Storage `Uploader` (Disabled
+    fallback) + authed `POST /api/uploads` (5MB, content-type sniffed, workspace-scoped path). Sections
+    gain an optional `image` (sanitised http(s)) rendered as a hero background / split-hero panel / About
+    photo; `ImageUpload` component in the editor; product-photo Upload button now works. **Needs a
+    public-read Supabase Storage bucket + `SUPABASE_SERVICE_ROLE_KEY`** (reused) + `SUPABASE_STORAGE_BUCKET`.
+  - **W-D AI chat-to-edit + Gemini 2.5 Pro:** `WEBSITE_LLM_MODEL` (default `gemini-2.5-pro`) builds a
+    separate `websiteProvider` in `main.go` (WhatsApp bot stays on flash). `POST /api/website/section/edit`
+    rewrites ONE section's content from a plain-language instruction (validated, type/image preserved,
+    0 tokens/view). Editor "✨ Edit with AI" panel (type or 🎤 voice) + one-tap undo.
+  - **W-E per-store customer accounts:** migration **0015** (`customers`, `customer_addresses`,
+    `orders.customer_id`) + schemaSQL mirror. New `internal/customer` pkg (PBKDF2-HMAC-SHA256 hashing via
+    **stdlib `crypto/pbkdf2`** — no new dep; HMAC bearer sessions; Store iface + unit tests). Public
+    endpoints (own CORS + **`X-Customer-Token`**, rate-limited, generic errors): signup/login/account/
+    profile/addresses. Storefront account modal (login/signup), saved addresses, order history, checkout
+    auto-fill + saved-address select; orders link to the buyer; **optional login** (guests still check out).
+    **Cross-store isolation** enforced by schema (unique per workspace) + workspace-scoped store calls +
+    workspace-bound token. ⚠️ **run migration 0015 on Supabase; set `CUSTOMER_SESSION_SECRET` in prod.**
+  - Go `build/vet/test` + `npm run build` green. Frontend needs a Vercel redeploy; backend self-migrates.
+- **Website v2 — Phase W-B3 (2026-06-13):** two new templates — **Bold Shop** (food/restaurant; full-bleed
+  banner hero + image-overlay tiles) and **Warm Craft** (home chef/handmade; warm hero + soft cards) — in
+  the registry + `templateStyles.ts` + picker thumbnails + keyword recommender. 6 templates total.
 - **Website v2 — Phase W-B2: in-editor template switcher + suggestion (2026-06-13, frontend-only)** —
   the editor's **Style & colours** tab now lets the owner switch template instantly (W-B1 made it a
   **0-token re-skin** — same content, new look, live preview updates) and badges a **"✨ Suggested"**

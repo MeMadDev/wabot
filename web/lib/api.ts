@@ -480,10 +480,11 @@ export const api = {
       customer: { name: string; phone: string; address: string };
       note?: string;
     },
+    token?: string, // X-Customer-Token: links the order to the logged-in buyer
   ) =>
     fetch(`${API_BASE}/public/site/${slug}/order`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", ...(token ? { "X-Customer-Token": token } : {}) },
       body: JSON.stringify(body),
     }).then(async (r) => {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
@@ -503,7 +504,43 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json() as Promise<{ paid: boolean; ref?: string; message?: string }>;
     }),
+
+  // ── Storefront customer accounts (per-store, UNAUTHENTICATED + bearer token) ──
+  storefrontSignup: (slug: string, body: { email: string; password: string; name: string; phone: string }) =>
+    pubJSON<{ token: string; customer: StoreCustomer }>(`/public/site/${slug}/account/signup`, "POST", body),
+  storefrontLogin: (slug: string, body: { email: string; password: string }) =>
+    pubJSON<{ token: string; customer: StoreCustomer }>(`/public/site/${slug}/account/login`, "POST", body),
+  storefrontAccount: (slug: string, token: string) =>
+    pubJSON<{ customer: StoreCustomer; addresses: StoreAddress[]; orders: Order[] }>(`/public/site/${slug}/account`, "GET", undefined, token),
+  storefrontUpdateProfile: (slug: string, token: string, body: { name: string; phone: string }) =>
+    pubJSON<StoreCustomer>(`/public/site/${slug}/account/profile`, "PUT", body, token),
+  storefrontAddAddress: (slug: string, token: string, body: { label: string; address: string }) =>
+    pubJSON<StoreAddress>(`/public/site/${slug}/account/addresses`, "POST", body, token),
+  storefrontDeleteAddress: (slug: string, token: string, id: string) =>
+    pubJSON<void>(`/public/site/${slug}/account/addresses/${id}`, "DELETE", undefined, token),
 };
+
+export interface StoreCustomer { id: string; email: string; name: string; phone: string }
+export interface StoreAddress { id: string; label: string; address: string; is_default: boolean }
+
+// pubJSON calls a public storefront endpoint with optional customer bearer token.
+async function pubJSON<T>(path: string, method: string, body?: unknown, token?: string): Promise<T> {
+  const res = await fetch(`${API_BASE}${path}`, {
+    method,
+    headers: {
+      ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+      ...(token ? { "X-Customer-Token": token } : {}),
+    },
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try { const b = await res.json(); if (b?.error) msg = b.error; } catch {}
+    throw new Error(msg);
+  }
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
 
 // ── Workspace ────────────────────────────────────────────────────────────────
 

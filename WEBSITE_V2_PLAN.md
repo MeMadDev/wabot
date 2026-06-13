@@ -315,20 +315,31 @@ Phase W-B — Templates v2
     "Use the suggested style" one-tap). LLM `recommended_template` fold-in (OQ-D) parked as optional.
   • W-B3 (pending): 2–3 new business-type templates (restaurant/food etc.) + real preview thumbnails.
 
-Phase W-C — Uploads + Shopify-style customization
-  • W4: Supabase Storage upload endpoint (workspace-scoped) + section image picker + customization knobs.
-  → enables the disabled Upload button; product + section photos; logo.
+Phase W-C — Uploads + Shopify-style customization — ✅ BUILT 2026-06-13
+  • internal/storage (Supabase Storage Uploader, Disabled fallback) + authed POST /api/uploads
+    (5MB, type-sniffed, workspace-scoped path). Section.Image (sanitised http(s)) rendered as hero
+    background / split-hero panel / About photo. ImageUpload (editor) + product-photo upload enabled.
+    Env: SUPABASE_SERVICE_ROLE_KEY + SUPABASE_STORAGE_BUCKET. (Defer: logo, more knobs.)
 
-Phase W-D — AI chat-to-edit + Gemini 2.5 Pro
-  • W5: WEBSITE_LLM_MODEL=gemini-2.5-pro seam; /api/website/section/edit (instruction-driven, validated)
-    + voice + undo/redo in the editor.
-  → opt-in token spend; content-only; preview/accept guardrail.
+Phase W-D — AI chat-to-edit + Gemini 2.5 Pro — ✅ BUILT 2026-06-13
+  • WEBSITE_LLM_MODEL=gemini-2.5-pro seam (websiteProvider in main.go; WhatsApp stays on flash).
+    POST /api/website/section/edit (instruction-driven, content-only, validated, type/image preserved)
+    + editor "✨ Edit with AI" panel (type or 🎤 voice) + one-tap undo. (Defer: whole-site chat OQ-F(b).)
 
-Phase W-E — Customer accounts (largest; independent of W-A..D)
-  • W3: migration 00NN (customers + customer_addresses + orders.customer_id) mirrored in schemaSQL;
-    internal/customer package + bcrypt + signed-cookie sessions; public account/order endpoints;
-    storefront login/signup/account + checkout auto-fill; CRM order→customer link.
-  → IDOR/cross-store isolation test is the gate; optional login keeps guest checkout intact.
+Phase W-E — Customer accounts — ✅ BUILT 2026-06-13 (backend f35dcc3 + frontend)
+  • Migration 0015 (customers, customer_addresses, orders.customer_id) + schemaSQL mirror.
+  • internal/customer (domain + PBKDF2-HMAC-SHA256 hashing [stdlib, no dep] + HMAC bearer sessions +
+    Store iface + unit tests). bot.PostgresStore implements it (workspace-scoped) + ListOrdersByCustomer.
+  • Public endpoints (own CORS + X-Customer-Token, rate-limited, generic auth errors): signup / login /
+    account(me) / profile / addresses. CUSTOMER_SESSION_SECRET config.
+  • Storefront: account modal (login/signup), profile, saved addresses, order history; checkout
+    auto-fill + saved-address select; orders link to the buyer. Optional login (guests still check out).
+  • V-1 email+password, V-2 optional. OQ-A: sessions are a signed BEARER token (not a cookie) — the
+    storefront + API are on different origins, so a workspace-bound bearer token avoids cross-site
+    cookie pain and gives the same isolation. OQ-B: email verification deferred.
+  → Cross-store isolation: enforced by schema (unique per workspace) + every store call workspace-scoped
+    + token bound to a workspace (store-A token fails store-B's check). ⚠️ run migration 0015 on Supabase;
+    create the Storage bucket; set CUSTOMER_SESSION_SECRET in prod.
 ```
 
 Sequencing rationale (PM): W-A/W-B deliver visible value fast and are low-risk; W-E is the heaviest and

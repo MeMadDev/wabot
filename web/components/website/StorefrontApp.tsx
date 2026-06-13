@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Product, type WebsiteConfig } from "@/lib/api";
+import { api, formatINR, type Order, type Product, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
+import CustomerAccount from "@/components/website/CustomerAccount";
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
@@ -60,6 +61,59 @@ export default function StorefrontApp({
   const [error, setError] = useState<string | null>(null);
   const [payFailed, setPayFailed] = useState(false);
 
+  // customer account state (per-store; only on the live store, not the preview).
+  const [custToken, setCustToken] = useState<string | null>(null);
+  const [customer, setCustomer] = useState<StoreCustomer | null>(null);
+  const [addresses, setAddresses] = useState<StoreAddress[]>([]);
+  const [myOrders, setMyOrders] = useState<Order[]>([]);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const tokenKey = `od-cust-${slug}`;
+
+  const refreshAccount = async (tok: string) => {
+    try {
+      const acc = await api.storefrontAccount(slug, tok);
+      setCustomer(acc.customer);
+      setAddresses(acc.addresses ?? []);
+      setMyOrders(acc.orders ?? []);
+      // Prefill checkout from the saved profile + default address.
+      setForm((f) => ({
+        ...f,
+        name: f.name || acc.customer.name || "",
+        phone: f.phone || acc.customer.phone || "",
+        address: f.address || acc.addresses?.[0]?.address || "",
+      }));
+    } catch {
+      // token invalid/expired → clear it.
+      setCustToken(null);
+      setCustomer(null);
+      try { localStorage.removeItem(tokenKey); } catch {}
+    }
+  };
+
+  useEffect(() => {
+    if (preview) return;
+    let tok: string | null = null;
+    try { tok = localStorage.getItem(tokenKey); } catch {}
+    if (tok) { setCustToken(tok); refreshAccount(tok); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const onAuthed = (tok: string, c: StoreCustomer) => {
+    setCustToken(tok);
+    setCustomer(c);
+    try { localStorage.setItem(tokenKey, tok); } catch {}
+    setForm((f) => ({ ...f, name: f.name || c.name || "", phone: f.phone || c.phone || "" }));
+    refreshAccount(tok);
+  };
+  const onLogout = () => {
+    setCustToken(null);
+    setCustomer(null);
+    setAddresses([]);
+    setMyOrders([]);
+    try { localStorage.removeItem(tokenKey); } catch {}
+    setAccountOpen(false);
+  };
+
   const cartKey = preview ? "od-cart-preview" : `od-cart-${slug}`;
   useEffect(() => {
     try {
@@ -112,7 +166,7 @@ export default function StorefrontApp({
         items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
         customer: { name: form.name, phone: form.phone, address: form.address },
         note: form.note,
-      });
+      }, custToken ?? undefined);
       setOrderRef(res.ref);
       setOrderAmount(res.amount);
       setView("pay");
@@ -163,6 +217,8 @@ export default function StorefrontApp({
         cartCount={cartCount}
         onCartClick={() => setCartOpen(true)}
         onProductClick={(p) => setModal(p)}
+        onAccountClick={preview ? undefined : () => setAccountOpen(true)}
+        accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
       />
 
       {/* Product detail page */}
@@ -229,6 +285,25 @@ export default function StorefrontApp({
           {view === "checkout" && (
             <div className="space-y-4">
               <h2 className="text-lg font-bold text-gray-900">{hasBooking ? "Your booking details" : "Delivery details"}</h2>
+              {!preview && !customer && (
+                <button
+                  onClick={() => { setView("store"); setAccountOpen(true); }}
+                  className="w-full rounded-lg border py-2 text-xs font-medium"
+                  style={{ borderColor: primary, color: primary }}
+                >
+                  Log in for faster checkout — or continue as guest
+                </button>
+              )}
+              {!preview && customer && addresses.length > 0 && (
+                <select
+                  className={inp}
+                  onChange={(e) => e.target.value && setForm({ ...form, address: e.target.value })}
+                  defaultValue=""
+                >
+                  <option value="">Use a saved address…</option>
+                  {addresses.map((a) => <option key={a.id} value={a.address}>{a.address}</option>)}
+                </select>
+              )}
               {error && <p className="text-sm text-red-500">{error}</p>}
               <Field label="Full name *"><input className={inp} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
               <Field label="WhatsApp number *"><input className={inp} placeholder="+91…" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
@@ -283,6 +358,22 @@ export default function StorefrontApp({
             </div>
           )}
         </Overlay>
+      )}
+
+      {/* Customer account (per-store): login / signup / profile / addresses / orders. */}
+      {accountOpen && (
+        <CustomerAccount
+          slug={slug}
+          primary={primary}
+          token={custToken}
+          customer={customer}
+          addresses={addresses}
+          orders={myOrders}
+          onAuthed={onAuthed}
+          onLogout={onLogout}
+          onChanged={() => custToken && refreshAccount(custToken)}
+          onClose={() => setAccountOpen(false)}
+        />
       )}
     </div>
   );
