@@ -180,6 +180,12 @@ export default function ProductDetail({
                     </>
                   )}
                 </div>
+                {/* Trust row — reassurance under the buy action. */}
+                <div className="mt-6 flex flex-wrap gap-x-5 gap-y-2 border-t border-gray-100 pt-5 text-xs text-gray-500">
+                  <span>🔒 Secure checkout</span>
+                  <span>💬 WhatsApp support</span>
+                  <span>{isService ? "📅 Easy booking" : "🚚 Fast delivery"}</span>
+                </div>
               </>
             )}
           </div>
@@ -197,6 +203,23 @@ export default function ProductDetail({
           </div>
         )}
       </div>
+
+      {/* Sticky buy bar on mobile — the CTA stays reachable on long product pages. */}
+      {!editing && (
+        <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-gray-100 bg-white/95 px-5 py-3 backdrop-blur sm:hidden">
+          <div className="min-w-0">
+            <div className="truncate text-xs text-gray-500">{p.name}</div>
+            {p.price && <div className="text-base font-bold" style={{ color: primary }}>{p.price}</div>}
+          </div>
+          <button
+            onClick={() => (isService ? onBuyNow(1) : onBuyNow(qty))}
+            className="shrink-0 rounded-xl px-6 py-3 text-sm font-semibold text-white"
+            style={{ backgroundColor: primary }}
+          >
+            {isService ? "Book now" : "Order now"}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
