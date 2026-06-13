@@ -2,6 +2,7 @@ import Nav from "@/components/Nav";
 import Hero from "@/components/Hero";
 import Problem from "@/components/Problem";
 import Features from "@/components/Features";
+import Showcase from "@/components/Showcase";
 import HowItWorks from "@/components/HowItWorks";
 import UseCases from "@/components/UseCases";
 import Pricing from "@/components/Pricing";
@@ -17,6 +18,7 @@ export default function Home() {
         <Hero />
         <Problem />
         <Features />
+        <Showcase />
         <HowItWorks />
         <UseCases />
         <Pricing />
