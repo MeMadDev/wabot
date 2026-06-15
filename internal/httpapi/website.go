@@ -335,13 +335,23 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	if rs, ok := s.reviewStore(); ok {
 		ratings, _ = rs.RatingsByWorkspace(site.WorkspaceID)
 	}
+	// Ordered category names so the storefront groups/filters in the owner's order.
+	var categories []string
+	if cs, ok := s.categoryStore(); ok {
+		if cats, err := cs.ListCategories(site.WorkspaceID); err == nil {
+			for _, c := range cats {
+				categories = append(categories, c.Name)
+			}
+		}
+	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"slug":     site.Slug,
-		"template": site.Template,
-		"config":   site.Config.PublicView(), // strips private coupon codes
-		"products": products,
-		"ratings":  ratings,
+		"slug":       site.Slug,
+		"template":   site.Template,
+		"config":     site.Config.PublicView(), // strips private coupon codes
+		"products":   products,
+		"ratings":    ratings,
+		"categories": categories,
 	})
 }
 

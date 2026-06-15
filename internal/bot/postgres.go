@@ -253,6 +253,20 @@ create table if not exists reviews (
     created_at   timestamptz not null default now()
 );
 create index if not exists reviews_product_idx on reviews (workspace_id, product_id, created_at desc);
+
+-- Categories: the optional top organizing layer for products (migration 0021).
+-- Products still carry the category NAME (products.category); this table is the
+-- canonical, ORDERED list per workspace so owners can create empty categories,
+-- reorder them (storefront display order) and rename (propagates to products).
+create table if not exists categories (
+    id           uuid        primary key default gen_random_uuid(),
+    workspace_id uuid        not null references workspaces(id) on delete cascade,
+    name         text        not null,
+    position     int         not null default 0,
+    created_at   timestamptz not null default now()
+);
+create unique index if not exists categories_ws_name_uniq on categories (workspace_id, lower(name));
+create index if not exists categories_ws_pos on categories (workspace_id, position, name);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB

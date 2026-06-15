@@ -62,6 +62,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
+		// Categories — the optional, ordered top layer for products.
+		r.Get("/categories", s.listCategories)
+		r.Post("/categories", s.createCategory)
+		r.Put("/categories/reorder", s.reorderCategories)
+		r.Put("/categories/{id}", s.renameCategory)
+		r.Delete("/categories/{id}", s.deleteCategory)
+
 		// Owner image uploads (product photos, website section images) — Supabase Storage.
 		r.Post("/uploads", s.uploadImage)
 
