@@ -1,9 +1,74 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatINR, type Order, type OrderStatus } from "@/lib/api";
 
 const STATUS_FLOW: OrderStatus[] = ["pending", "confirmed", "packed", "shipped", "delivered"];
+
+/* ── filters ──────────────────────────────────────────────────────────────── */
+type DatePreset = "all" | "today" | "7d" | "month";
+
+function withinDate(iso: string, preset: DatePreset): boolean {
+  if (preset === "all") return true;
+  const at = new Date(iso).getTime();
+  const now = new Date();
+  if (preset === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return at >= d.getTime(); }
+  if (preset === "7d") { const d = new Date(now); d.setDate(d.getDate() - 7); d.setHours(0, 0, 0, 0); return at >= d.getTime(); }
+  if (preset === "month") { const d = new Date(now); d.setMonth(d.getMonth() - 1); return at >= d.getTime(); }
+  return true;
+}
+
+// Compact filter dropdown (matches the WhatsApp Orders & Enquiries look).
+function FilterDropdown<T extends string>({
+  label, value, options, onChange,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string; count?: number }[];
+  onChange: (v: T) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = value !== "all";
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+  const selected = options.find((o) => o.value === value);
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        style={{
+          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          color: isActive ? "var(--brand)" : "var(--text-secondary)",
+        }}
+      >
+        <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>{label}</span>
+        <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>{isActive ? selected?.label : "All"}</span>
+        <svg className="w-3.5 h-3.5 shrink-0 transition-transform" style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)", color: isActive ? "var(--brand)" : "var(--text-muted)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-2 z-50 min-w-[170px] rounded-xl overflow-hidden py-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+          {options.map((o) => (
+            <button key={o.value} onClick={() => { onChange(o.value); setOpen(false); }} className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left" style={{ backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent", color: value === o.value ? "var(--brand)" : "var(--text-secondary)" }}>
+              <span className="font-medium">{o.label}</span>
+              {o.count !== undefined && (
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: value === o.value ? "rgba(249,115,22,0.2)" : "var(--bg-hover)", color: value === o.value ? "var(--brand)" : "var(--text-muted)" }}>{o.count}</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const statusColor: Record<string, string> = {
   pending: "var(--text-muted)",
@@ -45,8 +110,34 @@ export default function Orders() {
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
 
+  // filters
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
+  const [payFilter, setPayFilter] = useState<"all" | "paid" | "unpaid" | "failed" | "refunded">("all");
+  const [typeFilter, setTypeFilter] = useState<"all" | "order" | "booking">("all");
+  const [dateFilter, setDateFilter] = useState<DatePreset>("all");
+
   const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
+
+  const all = orders ?? [];
+  const count = (pred: (o: Order) => boolean) => all.filter(pred).length;
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return all.filter((o) => {
+      if (statusFilter !== "all" && o.status !== statusFilter) return false;
+      if (payFilter !== "all" && o.payment_status !== payFilter) return false;
+      if (typeFilter !== "all" && o.kind !== typeFilter) return false;
+      if (!withinDate(o.created_at, dateFilter)) return false;
+      if (q) {
+        const hay = `${o.customer_name} ${o.customer_phone} ${o.id} ${o.coupon_code ?? ""} ${o.items.map((i) => i.name).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [all, query, statusFilter, payFilter, typeFilter, dateFilter]);
+  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || typeFilter !== "all" || dateFilter !== "all";
+  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setTypeFilter("all"); setDateFilter("all"); };
 
   const advance = async (o: Order, status: OrderStatus) => {
     setUpdating(true);
@@ -79,8 +170,72 @@ export default function Orders() {
         </div>
       )}
 
+      {/* Filter bar */}
+      {orders && orders.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="relative flex-1 min-w-[180px]">
+            <svg className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" fill="none" stroke="var(--text-muted)" strokeWidth="2" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" strokeLinecap="round" /></svg>
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, phone, item, order #…"
+              className="h-9 w-full rounded-xl pl-9 pr-3 text-sm outline-none"
+              style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+            />
+          </div>
+          <FilterDropdown
+            label="Status" value={statusFilter} onChange={setStatusFilter}
+            options={[
+              { value: "all", label: "All" },
+              ...STATUS_FLOW.map((s) => ({ value: s, label: statusLabel[s], count: count((o) => o.status === s) })),
+              { value: "cancelled" as OrderStatus, label: "Cancelled", count: count((o) => o.status === "cancelled") },
+            ]}
+          />
+          <FilterDropdown
+            label="Payment" value={payFilter} onChange={setPayFilter}
+            options={[
+              { value: "all", label: "All" },
+              { value: "paid", label: "Paid", count: count((o) => o.payment_status === "paid") },
+              { value: "unpaid", label: "Unpaid", count: count((o) => o.payment_status === "unpaid") },
+              { value: "failed", label: "Failed", count: count((o) => o.payment_status === "failed") },
+              { value: "refunded", label: "Refunded", count: count((o) => o.payment_status === "refunded") },
+            ]}
+          />
+          <FilterDropdown
+            label="Type" value={typeFilter} onChange={setTypeFilter}
+            options={[
+              { value: "all", label: "All" },
+              { value: "order", label: "Orders", count: count((o) => o.kind === "order") },
+              { value: "booking", label: "Bookings", count: count((o) => o.kind === "booking") },
+            ]}
+          />
+          <FilterDropdown
+            label="Date" value={dateFilter} onChange={setDateFilter}
+            options={[
+              { value: "all", label: "All time" },
+              { value: "today", label: "Today" },
+              { value: "7d", label: "Last 7 days" },
+              { value: "month", label: "Last month" },
+            ]}
+          />
+          <span className="ml-auto text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
+            {filtersOn ? `${filtered.length} of ${orders.length}` : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
+          </span>
+          {filtersOn && (
+            <button onClick={clearFilters} className="text-xs font-medium" style={{ color: "var(--brand)" }}>Clear</button>
+          )}
+        </div>
+      )}
+
+      {orders && orders.length > 0 && filtered.length === 0 && (
+        <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-primary)" }}>No orders match these filters</p>
+          <button onClick={clearFilters} className="text-xs font-medium" style={{ color: "var(--brand)" }}>Clear all filters</button>
+        </div>
+      )}
+
       <div className="space-y-2.5">
-        {orders?.map((o) => (
+        {filtered.map((o) => (
           <button
             key={o.id}
             onClick={() => setSelected(o)}
