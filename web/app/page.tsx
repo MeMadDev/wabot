@@ -336,7 +336,7 @@ export default function Dashboard() {
         />
         <StatCard
           label="Orders & Enquiries"
-          value={stats ? ((stats.commerce_orders ?? 0) + (stats.enquiries ?? 0)) : undefined}
+          value={stats ? ((stats.commerce_orders ?? stats.orders ?? 0) + (stats.enquiries ?? 0)) : undefined}
           href="/orders"
           sub="Web + WhatsApp orders & enquiries"
           icon={
