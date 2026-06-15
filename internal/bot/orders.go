@@ -69,6 +69,93 @@ type OrderStore interface {
 
 var _ OrderStore = (*PostgresStore)(nil)
 
+// StockStore decrements inventory when an order is confirmed. Optional — the API
+// type-asserts for it and skips silently when unsupported (file mode).
+type StockStore interface {
+	DecrementStockForOrder(wsID string, items []OrderItem) error
+}
+
+var _ StockStore = (*PostgresStore)(nil)
+
+// trackedStock reports whether a stock display string represents a tracked count.
+func trackedStock(s string) bool {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return false
+	}
+	_, err := strconv.Atoi(s)
+	return err == nil
+}
+
+// decStock subtracts qty from a tracked stock string, flooring at 0.
+func decStock(s string, qty int) string {
+	n, _ := strconv.Atoi(strings.TrimSpace(s))
+	n -= qty
+	if n < 0 {
+		n = 0
+	}
+	return strconv.Itoa(n)
+}
+
+// DecrementStockForOrder reduces inventory for a confirmed order's items inside a
+// single transaction (rows locked FOR UPDATE so concurrent orders don't race).
+// A variant line decrements that option's stock when the option tracks it, else
+// the product's; a plain line decrements the product's. Untracked stock is left
+// alone. Call this exactly once per order (gated on the paid transition).
+func (s *PostgresStore) DecrementStockForOrder(wsID string, items []OrderItem) error {
+	byProduct := map[int64][]OrderItem{}
+	for _, it := range items {
+		byProduct[it.ProductID] = append(byProduct[it.ProductID], it)
+	}
+	ctx := context.Background()
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+	for pid, its := range byProduct {
+		var stock string
+		var variantsRaw []byte
+		err := tx.QueryRow(ctx,
+			`select stock, variants from products where id=$1 and workspace_id=$2 for update`, pid, wsID).
+			Scan(&stock, &variantsRaw)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue // product was deleted — nothing to adjust
+			}
+			return err
+		}
+		var vg VariantGroup
+		if len(variantsRaw) > 0 {
+			_ = json.Unmarshal(variantsRaw, &vg)
+		}
+		for _, it := range its {
+			if it.Variant != "" {
+				idx := -1
+				for i := range vg.Options {
+					if strings.EqualFold(strings.TrimSpace(vg.Options[i].Label), strings.TrimSpace(it.Variant)) {
+						idx = i
+						break
+					}
+				}
+				if idx >= 0 && trackedStock(vg.Options[idx].Stock) {
+					vg.Options[idx].Stock = decStock(vg.Options[idx].Stock, it.Qty)
+					continue
+				}
+			}
+			if trackedStock(stock) {
+				stock = decStock(stock, it.Qty)
+			}
+		}
+		if _, err := tx.Exec(ctx,
+			`update products set stock=$1, variants=$2 where id=$3 and workspace_id=$4`,
+			stock, marshalVariants(vg), pid, wsID); err != nil {
+			return err
+		}
+	}
+	return tx.Commit(ctx)
+}
+
 // OrderStatuses is the canonical fulfilment progression (also validates updates).
 var OrderStatuses = []string{"pending", "confirmed", "packed", "shipped", "delivered", "cancelled"}
 

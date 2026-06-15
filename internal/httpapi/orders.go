@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -316,6 +317,12 @@ func (s *Server) publicConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if transitioned {
+		// Decrement inventory exactly once (the transition gate makes this idempotent).
+		if sd, ok := s.store.(bot.StockStore); ok {
+			if err := sd.DecrementStockForOrder(order.WorkspaceID, order.Items); err != nil {
+				slog.Error("stock decrement failed", "order", order.ID, "err", err)
+			}
+		}
 		// Notify the customer on WhatsApp (best-effort; 24h-window rules apply).
 		go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone,
 			orderPaidMessage(order))
