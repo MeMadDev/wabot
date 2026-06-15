@@ -272,45 +272,6 @@ export default function Products() {
               </div>
             </div>
 
-            {/* Options / variants — e.g. Size or Colour. Each option can override price + stock. */}
-            <div>
-              <div className="mb-1.5 flex items-center justify-between">
-                <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Options (size, colour…)</label>
-              </div>
-              {(editing.variants?.options?.length ?? 0) > 0 && (
-                <input
-                  className={`${inputCls} mb-2`}
-                  style={inputStyle}
-                  placeholder="Option group name (e.g. Size)"
-                  value={editing.variants?.name ?? ""}
-                  onChange={(e) => setEditing({ ...editing, variants: { ...(editing.variants ?? {}), name: e.target.value } })}
-                />
-              )}
-              <div className="space-y-2">
-                {(editing.variants?.options ?? []).map((o, i) => {
-                  const opts = editing.variants?.options ?? [];
-                  const set = (patch: Partial<typeof o>) => setEditing({ ...editing, variants: { ...(editing.variants ?? {}), options: opts.map((x, idx) => (idx === i ? { ...x, ...patch } : x)) } });
-                  return (
-                    <div key={i} className="flex items-center gap-2">
-                      <input className={inputCls} style={inputStyle} placeholder="Label (e.g. Large)" value={o.label} onChange={(e) => set({ label: e.target.value })} />
-                      <input className={`${inputCls} w-28 shrink-0`} style={inputStyle} placeholder="Price (opt)" value={o.price ?? ""} onChange={(e) => set({ price: e.target.value })} />
-                      <input className={`${inputCls} w-20 shrink-0`} style={inputStyle} inputMode="numeric" placeholder="Stock" value={o.stock ?? ""} onChange={(e) => set({ stock: e.target.value.replace(/[^\d]/g, "") })} />
-                      <button type="button" onClick={() => setEditing({ ...editing, variants: { ...(editing.variants ?? {}), options: (editing.variants?.options ?? []).filter((_, idx) => idx !== i) } })} className="shrink-0 text-sm text-red-400">✕</button>
-                    </div>
-                  );
-                })}
-                <button
-                  type="button"
-                  onClick={() => setEditing({ ...editing, variants: { name: editing.variants?.name || "Size", options: [...(editing.variants?.options ?? []), { label: "" }] } })}
-                  className="text-xs font-medium"
-                  style={{ color: "var(--brand)" }}
-                >
-                  + Add option
-                </button>
-                <p className="text-xs" style={{ color: "var(--text-muted)" }}>Leave empty for a simple product. Price/stock per option are optional — blank inherits the product&apos;s. The product price shows on cards as the “from” price.</p>
-              </div>
-            </div>
-
             <div className="flex justify-end gap-3">
               <button
                 onClick={() => setEditing(null)}
