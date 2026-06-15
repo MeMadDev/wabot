@@ -21,6 +21,17 @@ type View = "store" | "checkout" | "pay" | "done";
 // sizes is two lines.
 const lineKey = (l: { product: Product; variant?: string }) => `${l.product.id}::${l.variant ?? ""}`;
 
+// Structured delivery address. Stored/sent as one composed string (the backend
+// keeps a single address field), but collected as proper fields with a free
+// India-Post pincode lookup that fills city + state.
+type Addr = { line1: string; area: string; city: string; state: string; pincode: string };
+const emptyAddr: Addr = { line1: "", area: "", city: "", state: "", pincode: "" };
+function composeAddr(a: Addr): string {
+  const tail = [a.city, a.state].map((s) => s.trim()).filter(Boolean).join(", ");
+  const region = [tail, a.pincode.trim()].filter(Boolean).join(" - ");
+  return [a.line1, a.area, region].map((s) => s.trim()).filter(Boolean).join(", ");
+}
+
 // client-side paise for display previews only (server recomputes authoritatively).
 function priceToPaise(s?: string): number {
   if (!s) return 0;
@@ -73,6 +84,7 @@ export default function StorefrontApp({
 
   // checkout / order state
   const [form, setForm] = useState({ name: "", phone: "", address: "", note: "" });
+  const [addr, setAddr] = useState<Addr>(emptyAddr); // structured delivery address
   const [orderRef, setOrderRef] = useState("");
   const [orderAmount, setOrderAmount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -153,6 +165,9 @@ export default function StorefrontApp({
   const cartCount = cart.reduce((n, l) => n + l.qty, 0);
   const subtotal = useMemo(() => cart.reduce((s, l) => s + priceToPaise(effectivePrice(l.product, l.variant)) * l.qty, 0), [cart]);
   const hasBooking = cart.some((l) => l.product.kind === "service");
+  // The address actually submitted: structured (delivery) or the free-text field (booking).
+  const shippingAddress = hasBooking ? form.address : composeAddr(addr);
+  const deliveryReady = hasBooking || (!!addr.line1.trim() && /^\d{6}$/.test(addr.pincode) && !!addr.city.trim());
 
   // Fetch the authoritative total (delivery/tax/coupon) whenever the checkout is
   // open and the cart or applied coupon changes. The server is the source of truth;
@@ -196,7 +211,7 @@ export default function StorefrontApp({
         // the Orders inbox — no published slug needed.
         const res = await api.previewOrder({
           items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty, variant: l.variant })),
-          customer: { name: form.name, phone: form.phone, address: form.address },
+          customer: { name: form.name, phone: form.phone, address: shippingAddress },
           note: form.note,
           coupon,
         });
@@ -208,7 +223,7 @@ export default function StorefrontApp({
       }
       const res = await api.createOrder(slug, {
         items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty, variant: l.variant })),
-        customer: { name: form.name, phone: form.phone, address: form.address },
+        customer: { name: form.name, phone: form.phone, address: shippingAddress },
         note: form.note,
         coupon,
       }, custToken ?? undefined);
@@ -353,7 +368,7 @@ export default function StorefrontApp({
               {!preview && customer && addresses.length > 0 && (
                 <select
                   className={inp}
-                  onChange={(e) => e.target.value && setForm({ ...form, address: e.target.value })}
+                  onChange={(e) => { if (e.target.value) { hasBooking ? setForm({ ...form, address: e.target.value }) : setAddr({ ...emptyAddr, line1: e.target.value }); } }}
                   defaultValue=""
                 >
                   <option value="">Use a saved address…</option>
@@ -363,7 +378,11 @@ export default function StorefrontApp({
               {error && <p className="text-sm text-red-500">{error}</p>}
               <Field label="Full name *"><input className={inp} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></Field>
               <Field label="WhatsApp number *"><input className={inp} placeholder="+91…" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
-              <Field label={hasBooking ? "Address (optional)" : "Delivery address"}><textarea rows={2} className={inp} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
+              {hasBooking ? (
+                <Field label="Address (optional)"><textarea rows={2} className={inp} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} /></Field>
+              ) : (
+                <AddressFields value={addr} onChange={setAddr} />
+              )}
               {hasBooking && (
                 <Field label="Preferred date / time & notes"><textarea rows={2} className={inp} placeholder="e.g. Sat 5pm, bridal trial" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></Field>
               )}
@@ -407,7 +426,7 @@ export default function StorefrontApp({
                 <button onClick={() => setView("store")} className="rounded-xl border px-4 py-3 text-sm font-medium text-gray-600">Back</button>
                 <button
                   onClick={placeOrder}
-                  disabled={busy || !form.name.trim() || !form.phone.trim() || quote?.below_min}
+                  disabled={busy || !form.name.trim() || !form.phone.trim() || !deliveryReady || quote?.below_min}
                   className="flex-1 rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-40"
                   style={{ backgroundColor: primary }}
                 >
@@ -486,6 +505,81 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <label className="mb-1 block text-xs font-semibold uppercase tracking-wide text-gray-500">{label}</label>
       {children}
     </div>
+  );
+}
+
+// AddressFields collects a proper Indian delivery address. Entering a 6-digit PIN
+// auto-fills city + state and offers the locality list via the free, key-less
+// India Post API (api.postalpincode.in); everything stays manually editable if the
+// lookup fails. The parent composes these into one address string for the order.
+type PinResp = { Status: string; PostOffice?: { Name: string; District: string; State: string }[] };
+function AddressFields({ value, onChange }: { value: Addr; onChange: (a: Addr) => void }) {
+  const [loading, setLoading] = useState(false);
+  const [areas, setAreas] = useState<string[]>([]);
+  const [pinErr, setPinErr] = useState<string | null>(null);
+
+  const lookup = async (pin: string) => {
+    setLoading(true);
+    setPinErr(null);
+    try {
+      const r = await fetch(`https://api.postalpincode.in/pincode/${pin}`);
+      const data = (await r.json()) as PinResp[];
+      const rec = data?.[0];
+      if (rec?.Status === "Success" && rec.PostOffice?.length) {
+        const po = rec.PostOffice;
+        onChange({ ...value, pincode: pin, city: po[0].District, state: po[0].State, area: value.area || po[0].Name });
+        setAreas(po.map((x) => x.Name));
+      } else {
+        setAreas([]);
+        setPinErr("Couldn't find that PIN — please fill city & state below.");
+      }
+    } catch {
+      setAreas([]);
+      setPinErr("Lookup failed — please fill city & state below.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <>
+      <Field label="Flat / House no., Building, Street *">
+        <textarea rows={2} className={inp} placeholder="e.g. 12B, Green Residency, MG Road" value={value.line1} onChange={(e) => onChange({ ...value, line1: e.target.value })} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Pincode *">
+          <input
+            className={inp}
+            inputMode="numeric"
+            maxLength={6}
+            placeholder="6-digit PIN"
+            value={value.pincode}
+            onChange={(e) => {
+              const pin = e.target.value.replace(/\D/g, "").slice(0, 6);
+              onChange({ ...value, pincode: pin });
+              if (pin.length === 6) lookup(pin);
+              else { setAreas([]); setPinErr(null); }
+            }}
+          />
+          {loading && <p className="mt-1 text-xs text-gray-400">Looking up…</p>}
+          {pinErr && <p className="mt-1 text-xs text-amber-600">{pinErr}</p>}
+        </Field>
+        <Field label="Area / Locality">
+          {areas.length > 1 ? (
+            <select className={inp} value={value.area} onChange={(e) => onChange({ ...value, area: e.target.value })}>
+              {!value.area && <option value="">Select…</option>}
+              {areas.map((a) => <option key={a} value={a}>{a}</option>)}
+            </select>
+          ) : (
+            <input className={inp} placeholder="Locality" value={value.area} onChange={(e) => onChange({ ...value, area: e.target.value })} />
+          )}
+        </Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="City *"><input className={inp} value={value.city} onChange={(e) => onChange({ ...value, city: e.target.value })} /></Field>
+        <Field label="State *"><input className={inp} value={value.state} onChange={(e) => onChange({ ...value, state: e.target.value })} /></Field>
+      </div>
+    </>
   );
 }
 
