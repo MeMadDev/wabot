@@ -15,6 +15,13 @@ export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";
 
+/** Public base URL of the Go backend on Render (webhook + public APIs). The
+ *  backend has no custom domain — this is its internal Render hostname. */
+export const BACKEND_URL = "https://wabot-2v0w.onrender.com";
+
+/** The WhatsApp webhook URL a business pastes into Meta when connecting a number. */
+export const WEBHOOK_URL = `${BACKEND_URL}/webhook`;
+
 /** Host (no scheme) of a published storefront, e.g. "myshop.smartseller.in". */
 export function storefrontHost(slug: string): string {
   return `${slug}.${ROOT_DOMAIN}`;
