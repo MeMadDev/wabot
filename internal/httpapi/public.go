@@ -47,6 +47,8 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Post("/site/{slug}/pay/{ref}", s.publicStartPayment)
 	r.Post("/site/{slug}/pay/{ref}/confirm", s.publicConfirmPayment)
 	r.Get("/site/{slug}/order/{ref}", s.publicOrderStatus)
+	// Razorpay server-to-server payment webhook (per-merchant, signature-verified).
+	r.Post("/site/{slug}/razorpay/webhook", s.razorpayWebhook)
 	// Reviews & ratings (Tier 2).
 	r.Get("/site/{slug}/reviews", s.publicListReviews)
 	r.Post("/site/{slug}/reviews", s.publicCreateReview)

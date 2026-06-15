@@ -67,7 +67,9 @@ func (s *PostgresStore) GetPaymentAccount(wsID string) (PaymentAccount, error) {
 }
 
 // GetPaymentCredentials returns the decrypted credentials for server use. ok is
-// false when there's no usable, enabled connection (caller falls back to sandbox).
+// true whenever a key id + decryptable secret exist (the Enabled flag is carried
+// on the result so callers decide: the live resolver requires Enabled; the
+// "test connection" path validates keys before they're enabled).
 func (s *PostgresStore) GetPaymentCredentials(wsID string) (PaymentCredentials, bool) {
 	var c PaymentCredentials
 	var secretEnc, webhookEnc string
@@ -77,14 +79,14 @@ func (s *PostgresStore) GetPaymentCredentials(wsID string) (PaymentCredentials, 
 	if err != nil {
 		return PaymentCredentials{}, false
 	}
-	if !c.Enabled || c.KeyID == "" || secretEnc == "" {
+	if c.KeyID == "" || secretEnc == "" {
 		return PaymentCredentials{}, false
 	}
-	if secret, err := decryptSecret(secretEnc); err == nil {
-		c.KeySecret = secret
-	} else {
+	secret, err := decryptSecret(secretEnc)
+	if err != nil {
 		return PaymentCredentials{}, false
 	}
+	c.KeySecret = secret
 	if webhookEnc != "" {
 		if wh, err := decryptSecret(webhookEnc); err == nil {
 			c.WebhookSecret = wh

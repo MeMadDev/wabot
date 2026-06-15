@@ -193,7 +193,7 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		Note:            strings.TrimSpace(body.Note),
 		Items:           items,
 		Currency:        "INR",
-		PaymentProvider: s.payments.Name(),
+		PaymentProvider: s.paymentFor(site.WorkspaceID).Name(),
 	}
 	applyBreakdown(&order, bd)
 	saved, err := os.CreateOrder(order)
@@ -274,7 +274,7 @@ func (s *Server) publicStartPayment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = os // order already loaded + slug-scoped
-	intent, err := s.payments.CreateIntent(r.Context(), payment.Order{
+	intent, err := s.paymentFor(order.WorkspaceID).CreateIntent(r.Context(), payment.Order{
 		Ref: order.ID, Amount: order.Amount, Currency: order.Currency, Customer: order.CustomerName,
 	})
 	if err != nil {
@@ -301,7 +301,8 @@ func (s *Server) publicConfirmPayment(w http.ResponseWriter, r *http.Request) {
 	var payload map[string]any
 	_ = json.NewDecoder(r.Body).Decode(&payload)
 
-	result, err := s.payments.Verify(r.Context(), order.ID, payload)
+	provider := s.paymentFor(order.WorkspaceID)
+	result, err := provider.Verify(r.Context(), order.ID, payload)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -311,23 +312,28 @@ func (s *Server) publicConfirmPayment(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"paid": false, "message": result.Message})
 		return
 	}
-	transitioned, err := os.MarkOrderPaid(order.ID, s.payments.Name(), order.ID)
+	transitioned, err := os.MarkOrderPaid(order.ID, provider.Name(), order.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	if transitioned {
-		// Decrement inventory exactly once (the transition gate makes this idempotent).
-		if sd, ok := s.store.(bot.StockStore); ok {
-			if err := sd.DecrementStockForOrder(order.WorkspaceID, order.Items); err != nil {
-				slog.Error("stock decrement failed", "order", order.ID, "err", err)
-			}
-		}
-		// Notify the customer on WhatsApp (best-effort; 24h-window rules apply).
-		go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone,
-			orderPaidMessage(order))
+		s.finalizePaidOrder(order)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"paid": true, "ref": order.ID})
+}
+
+// finalizePaidOrder runs the once-per-order side effects after a payment is
+// confirmed (stock decrement + customer WhatsApp notification). Call ONLY when
+// MarkOrderPaid reported a real transition, so it stays idempotent. Shared by the
+// client-confirm path and the gateway webhook.
+func (s *Server) finalizePaidOrder(order bot.Order) {
+	if sd, ok := s.store.(bot.StockStore); ok {
+		if err := sd.DecrementStockForOrder(order.WorkspaceID, order.Items); err != nil {
+			slog.Error("stock decrement failed", "order", order.ID, "err", err)
+		}
+	}
+	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderPaidMessage(order))
 }
 
 // publicOrderStatus returns an order's status for the confirmation page.
