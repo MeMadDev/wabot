@@ -54,12 +54,14 @@ export default function StorefrontApp({
   config,
   products,
   ratings,
+  categoryOrder,
   preview = false,
 }: {
   slug: string;
   config: WebsiteConfig;
   products: Product[];
   ratings?: Record<string, ProductRating>;
+  categoryOrder?: string[];
   // preview = true on the in-app Preview tab: the full shopping experience works
   // (modal, cart, checkout, pay) but is SIMULATED — no real order is placed (the
   // site may be an unpublished draft with no slug). The published store uses the
@@ -280,6 +282,7 @@ export default function StorefrontApp({
         onAccountClick={preview ? undefined : () => setAccountOpen(true)}
         accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
         ratings={ratings}
+        categoryOrder={categoryOrder}
       />
 
       {/* Product detail page */}

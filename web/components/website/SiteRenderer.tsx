@@ -23,6 +23,7 @@ export interface StoreHandlers {
   onAccountClick?: () => void; // storefront only (not the editor preview) — opens the account panel
   accountName?: string; // first name when logged in, else empty (shows "Log in")
   ratings?: Record<string, ProductRating>; // product_id → aggregate (stars on cards)
+  categoryOrder?: string[]; // owner's preferred category display order
 }
 
 function waLink(number?: string, text?: string): string | null {
@@ -68,6 +69,7 @@ export default function SiteRenderer({
   onAccountClick,
   accountName,
   ratings,
+  categoryOrder,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#f59e0b";
@@ -167,6 +169,7 @@ export default function SiteRenderer({
           onProductClick={onProductClick}
           interactive={interactive}
           ratings={ratings}
+          categoryOrder={categoryOrder}
         />
       ))}
 
@@ -192,6 +195,7 @@ function SectionView({
   onProductClick,
   interactive,
   ratings,
+  categoryOrder,
 }: {
   section: WebsiteSection;
   products: Product[];
@@ -203,6 +207,7 @@ function SectionView({
   onProductClick?: (p: Product) => void;
   interactive: boolean;
   ratings?: Record<string, ProductRating>;
+  categoryOrder?: string[];
 }) {
   const anchor = sectionAnchor(section.type);
   switch (section.type) {
@@ -213,7 +218,7 @@ function SectionView({
       return (
         <section id={anchor} className="px-6 py-16">
           <SectionHeading heading={section.heading} subheading={section.subheading} accent={accent} style={style} />
-          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} ratings={ratings} />
+          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} ratings={ratings} categoryOrder={categoryOrder} />
         </section>
       );
 

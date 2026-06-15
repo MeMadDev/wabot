@@ -46,6 +46,7 @@ export default function ProductGrid({
   interactive,
   onProductClick,
   ratings,
+  categoryOrder,
 }: {
   products: Product[];
   style: TemplateStyle;
@@ -53,25 +54,31 @@ export default function ProductGrid({
   interactive: boolean;
   onProductClick?: (p: Product) => void;
   ratings?: Record<string, ProductRating>;
+  categoryOrder?: string[]; // owner's preferred category order (from the categories table)
 }) {
   const [visible, setVisible] = useState(PAGE);
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState(""); // "" = all categories
   const [sort, setSort] = useState<Sort>("featured");
 
-  // Category order (first-seen), used for grouping and the filter pills.
+  // Category order: the owner's configured order first (categoryOrder), then any
+  // remaining categories in first-seen order; the empty "" bucket keeps its place.
   const { order, realCats } = useMemo(() => {
     const seen: string[] = [];
     const set = new Set<string>();
     for (const p of products) {
       const c = (p.category || "").trim();
-      if (!set.has(c)) {
-        set.add(c);
-        seen.push(c);
-      }
+      if (!set.has(c)) { set.add(c); seen.push(c); }
     }
-    return { order: seen, realCats: seen.filter((c) => c !== "") };
-  }, [products]);
+    const rank = (c: string) => {
+      const i = (categoryOrder ?? []).findIndex((x) => x.toLowerCase() === c.toLowerCase());
+      return i === -1 ? Number.MAX_SAFE_INTEGER : i;
+    };
+    const realCats = seen.filter((c) => c !== "").sort((a, b) => rank(a) - rank(b));
+    // Keep the empty bucket last in the grouped view.
+    const order = seen.includes("") ? [...realCats, ""] : realCats;
+    return { order, realCats };
+  }, [products, categoryOrder]);
 
   // A toolbar is worth showing once the catalogue is big enough to browse.
   const showTools = products.length > PAGE || realCats.length > 1;

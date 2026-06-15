@@ -200,17 +200,31 @@ export default function Orders() {
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [payFilter, setPayFilter] = useState<"all" | "paid" | "unpaid" | "failed" | "refunded">("all");
   const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
+  const [catFilter, setCatFilter] = useState<string>("all");
+  // product_id → category name (to filter orders by the category of their items)
+  const [prodCat, setProdCat] = useState<Record<number, string>>({});
+  const [catNames, setCatNames] = useState<string[]>([]);
 
   const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.listCatalogue().then((ps) => {
+      const m: Record<number, string> = {};
+      ps.forEach((p) => { if (p.id) m[p.id] = (p.category || "").trim(); });
+      setProdCat(m);
+    }).catch(() => {});
+    api.listCategories().then((cs) => setCatNames(cs.map((c) => c.name))).catch(() => {});
+  }, []);
 
   const all = orders ?? [];
   const count = (pred: (o: Order) => boolean) => all.filter(pred).length;
+  const orderInCategory = (o: Order, cat: string) => o.items.some((it) => (prodCat[it.product_id] || "") === cat);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return all.filter((o) => {
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
       if (payFilter !== "all" && o.payment_status !== payFilter) return false;
+      if (catFilter !== "all" && !orderInCategory(o, catFilter)) return false;
       if (!withinDate(o.created_at, dateFilter)) return false;
       if (q) {
         const hay = `${o.customer_name} ${o.customer_phone} ${o.id} ${o.coupon_code ?? ""} ${o.items.map((i) => i.name).join(" ")}`.toLowerCase();
@@ -218,9 +232,10 @@ export default function Orders() {
       }
       return true;
     });
-  }, [all, query, statusFilter, payFilter, dateFilter]);
-  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || dateFilter.preset !== "all";
-  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setDateFilter(DEFAULT_DATE); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [all, query, statusFilter, payFilter, catFilter, dateFilter, prodCat]);
+  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || catFilter !== "all" || dateFilter.preset !== "all";
+  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setCatFilter("all"); setDateFilter(DEFAULT_DATE); };
 
   const advance = async (o: Order, status: OrderStatus) => {
     setUpdating(true);
@@ -284,6 +299,15 @@ export default function Orders() {
               { value: "refunded", label: "Refunded", count: count((o) => o.payment_status === "refunded") },
             ]}
           />
+          {catNames.length > 0 && (
+            <FilterDropdown
+              label="Category" value={catFilter} onChange={setCatFilter}
+              options={[
+                { value: "all", label: "All" },
+                ...catNames.map((c) => ({ value: c, label: c, count: count((o) => orderInCategory(o, c)) })),
+              ]}
+            />
+          )}
           <DateDropdown value={dateFilter} onChange={setDateFilter} />
           <span className="ml-auto text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
             {filtersOn ? `${filtered.length} of ${orders.length}` : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
