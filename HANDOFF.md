@@ -36,7 +36,7 @@ done / what's next" so a new session needs no re-explanation.
     - ✅ **C-d Website sidebar (refined):** Website dropdown = **Overview · Design/Editor · Discounts**.
       (Products + Orders stay top-level/centralised; Preview lives inside the editor — removed from the Website
       dropdown to avoid duplicate/unnecessary entries, per owner.)
-    - **✅ TIER 1 COMPLETE.** **Tier 2 (in progress):**
+    - **✅ TIER 1 COMPLETE. ✅ TIER 2 COMPLETE** (2026-06-15). Tier 2 slices:
       - ✅ **search · category filter · sort (`ProductGrid` browse toolbar, frontend-only, 0 migration)** —
         toolbar appears once a catalogue is >8 products or multi-category; no active control = layout
         byte-for-byte unchanged (grouped or flat+load-more). (Pushed with the Discounts-manager commit.)
@@ -48,12 +48,32 @@ done / what's next" so a new session needs no re-explanation.
         Semantics: `''`=untracked (default, unchanged) · `'0'`=sold out (storefront hides buy, shows "Sold
         out") · small N → "Only N left" badge. `ProductCard` (all 3 variants) + `ProductDetail` + cart honour
         it; `QtyStepper` gained optional `max`; `addToCart` refuses sold-out & clamps to stock; Products
-        editor has a **Stock** field. ⚠️ **Run 0017 on Supabase** (Render also self-migrates on boot).
-        **Deferred:** server-side decrement-on-confirmed-order (needs idempotent update in the order path).
-      - **Remaining Tier 2:** coupon codes (+free-delivery-over-₹X/min order) · **reviews & ratings** ·
-        delivery charges/zones + GST · product variants — each needs a migration + backend, build
-        slice-by-slice. **Tier 3:** wishlist · recently-viewed · abandoned-cart · analytics · blog.
-        (See WEBSITE_V3_PLAN.md Part C.)
+        editor has a **Stock** field. ⚠️ migration **0017 applied to Supabase + verified**.
+      - ✅ **Coupons · delivery · GST · min order (`bca2362`):** `website.Commerce` on the site Config
+        (JSONB — no migration for the settings; coupon **codes stripped** from the public payload via
+        `Config.PublicView`). `Commerce.Quote` computes the breakdown (**unit-tested**); **server-authoritative**
+        (amounts never trusted from the client). Migration **0018** (`orders.subtotal/discount/delivery_fee/
+        tax/tax_label/coupon_code`) persists it; `amount` stays the grand total. New quote endpoints
+        (`POST /public/site/{slug}/quote` + authed `/api/orders/preview/quote`) → storefront shows a live
+        total + coupon box + below-min guard; CRM editor has a **Checkout & delivery** tab (₹→paise).
+      - ✅ **Reviews & ratings (`5a71bb2`):** migration **0019** (`reviews` table) + `bot.ReviewStore`
+        (create/list/aggregate). Public `GET/POST /public/site/{slug}/reviews` (rate-limited; product
+        validated vs the store catalogue; 1–5 clamp). Public site payload includes per-product rating
+        aggregates (stars on cards, no N+1). `Stars` component; `ProductCard` shows avg+count; `ProductDetail`
+        has a rating summary + review list + “Write a review” form (live store only).
+      - ✅ **Product variants (`a9b2f36`):** migration **0020** (`products.variants` jsonb — single option
+        group `{name, options:[{label,price?,stock?}]}`). `buildOrderItems` resolves the option
+        **server-side** (price from the matched option; rejects a variant product with no valid selection).
+        Storefront: `variants.ts` helpers, `ProductDetail` selector (per-option sold-out + effective
+        price/stock), cart lines keyed by product+option; CRM Products editor manages the group; Orders
+        detail shows the chosen variant + the charge breakdown.
+      - ✅ **Stock decrement on confirmed order (`4f1fc3b`):** `bot.StockStore.DecrementStockForOrder` —
+        one transaction, rows locked `FOR UPDATE`, gated on the paid transition (idempotent, once per order);
+        variant lines decrement the option, plain lines the product; preview/test orders never touch real
+        stock. (Closes the Tier-2 inventory follow-up.)
+      - ⚠️ migrations **0018/0019/0020 applied to Supabase + verified** (Render also self-migrates on boot).
+      - **Next — Tier 3:** wishlist · recently-viewed · abandoned-cart WhatsApp nudges · storefront analytics ·
+        blog (SEO). (See WEBSITE_V3_PLAN.md Part C.)
     - **Marketing B3 copy polish:** owner said "polish + compact FAQ" — FAQ compacted + hero done; deeper copy
       pass still optional.
 - **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
