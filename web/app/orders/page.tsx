@@ -6,16 +6,41 @@ import { api, formatINR, type Order, type OrderStatus } from "@/lib/api";
 const STATUS_FLOW: OrderStatus[] = ["pending", "confirmed", "packed", "shipped", "delivered"];
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
-type DatePreset = "all" | "today" | "7d" | "month";
+type DatePreset = "all" | "today" | "7d" | "month" | "custom";
+interface ActiveDate { preset: DatePreset; from: string; to: string } // from/to = YYYY-MM-DD
+const DEFAULT_DATE: ActiveDate = { preset: "all", from: "", to: "" };
 
-function withinDate(iso: string, preset: DatePreset): boolean {
-  if (preset === "all") return true;
+const DATE_PRESETS: { value: DatePreset; label: string }[] = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "month", label: "Last month" },
+  { value: "custom", label: "Custom range" },
+];
+
+function withinDate(iso: string, d: ActiveDate): boolean {
+  if (d.preset === "all") return true;
   const at = new Date(iso).getTime();
   const now = new Date();
-  if (preset === "today") { const d = new Date(now); d.setHours(0, 0, 0, 0); return at >= d.getTime(); }
-  if (preset === "7d") { const d = new Date(now); d.setDate(d.getDate() - 7); d.setHours(0, 0, 0, 0); return at >= d.getTime(); }
-  if (preset === "month") { const d = new Date(now); d.setMonth(d.getMonth() - 1); return at >= d.getTime(); }
+  if (d.preset === "today") { const s = new Date(now); s.setHours(0, 0, 0, 0); return at >= s.getTime(); }
+  if (d.preset === "7d") { const s = new Date(now); s.setDate(s.getDate() - 7); s.setHours(0, 0, 0, 0); return at >= s.getTime(); }
+  if (d.preset === "month") { const s = new Date(now); s.setMonth(s.getMonth() - 1); return at >= s.getTime(); }
+  if (d.preset === "custom") {
+    if (d.from && at < new Date(d.from + "T00:00:00").getTime()) return false;
+    if (d.to && at > new Date(d.to + "T23:59:59").getTime()) return false;
+    return true;
+  }
   return true;
+}
+
+function dateLabel(d: ActiveDate): string {
+  if (d.preset === "custom") {
+    if (d.from && d.to) return `${d.from} → ${d.to}`;
+    if (d.from) return `From ${d.from}`;
+    if (d.to) return `Until ${d.to}`;
+    return "Custom range";
+  }
+  return DATE_PRESETS.find((p) => p.value === d.preset)?.label ?? "All time";
 }
 
 // Compact filter dropdown (matches the WhatsApp Orders & Enquiries look).
@@ -70,6 +95,65 @@ function FilterDropdown<T extends string>({
   );
 }
 
+// Date filter with preset list + a custom from/to range.
+function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: ActiveDate) => void }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const isActive = value.preset !== "all";
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+  const inputStyle: React.CSSProperties = { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", borderRadius: 8, padding: "6px 10px", fontSize: 13, color: "var(--text-primary)", colorScheme: "dark", outline: "none", width: "100%" };
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        style={{ backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)", border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
+      >
+        <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Date</span>
+        <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>{isActive ? dateLabel(value) : "All time"}</span>
+        <svg className="w-3.5 h-3.5 shrink-0 transition-transform" style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)", color: isActive ? "var(--brand)" : "var(--text-muted)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <div className="absolute right-0 top-full mt-2 z-50 w-64 rounded-xl overflow-hidden" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+          <div className="py-1">
+            {DATE_PRESETS.map((p) => (
+              <button
+                key={p.value}
+                onClick={() => onChange({ preset: p.value, from: p.value === "custom" ? value.from : "", to: p.value === "custom" ? value.to : "" })}
+                className="w-full flex items-center justify-between px-4 py-2.5 text-sm text-left transition-all"
+                style={{ backgroundColor: value.preset === p.value ? "var(--brand-soft)" : "transparent", color: value.preset === p.value ? "var(--brand)" : "var(--text-secondary)" }}
+              >
+                <span className="font-medium">{p.label}</span>
+                {value.preset === p.value && <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}><path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" /></svg>}
+              </button>
+            ))}
+          </div>
+          {value.preset === "custom" && (
+            <div className="px-4 pb-4 pt-2 space-y-2 border-t" style={{ borderColor: "var(--border)" }}>
+              <p className="text-xs font-semibold pt-1" style={{ color: "var(--text-muted)" }}>DATE RANGE</p>
+              <div>
+                <label className="text-xs mb-1 block" style={{ color: "var(--text-muted)" }}>From</label>
+                <input type="date" value={value.from} max={value.to || undefined} onChange={(e) => onChange({ ...value, from: e.target.value })} style={inputStyle} />
+              </div>
+              <div>
+                <label className="text-xs mb-1 block" style={{ color: "var(--text-muted)" }}>To</label>
+                <input type="date" value={value.to} min={value.from || undefined} onChange={(e) => onChange({ ...value, to: e.target.value })} style={inputStyle} />
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 const statusColor: Record<string, string> = {
   pending: "var(--text-muted)",
   confirmed: "#3b82f6",
@@ -114,8 +198,7 @@ export default function Orders() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [payFilter, setPayFilter] = useState<"all" | "paid" | "unpaid" | "failed" | "refunded">("all");
-  const [typeFilter, setTypeFilter] = useState<"all" | "order" | "booking">("all");
-  const [dateFilter, setDateFilter] = useState<DatePreset>("all");
+  const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
 
   const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -127,7 +210,6 @@ export default function Orders() {
     return all.filter((o) => {
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
       if (payFilter !== "all" && o.payment_status !== payFilter) return false;
-      if (typeFilter !== "all" && o.kind !== typeFilter) return false;
       if (!withinDate(o.created_at, dateFilter)) return false;
       if (q) {
         const hay = `${o.customer_name} ${o.customer_phone} ${o.id} ${o.coupon_code ?? ""} ${o.items.map((i) => i.name).join(" ")}`.toLowerCase();
@@ -135,9 +217,9 @@ export default function Orders() {
       }
       return true;
     });
-  }, [all, query, statusFilter, payFilter, typeFilter, dateFilter]);
-  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || typeFilter !== "all" || dateFilter !== "all";
-  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setTypeFilter("all"); setDateFilter("all"); };
+  }, [all, query, statusFilter, payFilter, dateFilter]);
+  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || dateFilter.preset !== "all";
+  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setDateFilter(DEFAULT_DATE); };
 
   const advance = async (o: Order, status: OrderStatus) => {
     setUpdating(true);
@@ -201,23 +283,7 @@ export default function Orders() {
               { value: "refunded", label: "Refunded", count: count((o) => o.payment_status === "refunded") },
             ]}
           />
-          <FilterDropdown
-            label="Type" value={typeFilter} onChange={setTypeFilter}
-            options={[
-              { value: "all", label: "All" },
-              { value: "order", label: "Orders", count: count((o) => o.kind === "order") },
-              { value: "booking", label: "Bookings", count: count((o) => o.kind === "booking") },
-            ]}
-          />
-          <FilterDropdown
-            label="Date" value={dateFilter} onChange={setDateFilter}
-            options={[
-              { value: "all", label: "All time" },
-              { value: "today", label: "Today" },
-              { value: "7d", label: "Last 7 days" },
-              { value: "month", label: "Last month" },
-            ]}
-          />
+          <DateDropdown value={dateFilter} onChange={setDateFilter} />
           <span className="ml-auto text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
             {filtersOn ? `${filtered.length} of ${orders.length}` : `${orders.length} order${orders.length === 1 ? "" : "s"}`}
           </span>
@@ -248,8 +314,9 @@ export default function Orders() {
                 <Tag>{o.kind === "booking" ? "Booking" : "Order"}</Tag>
                 <Tag>{o.source}</Tag>
               </div>
-              <div className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>
-                {o.items.map((it) => `${it.qty}× ${it.name}`).join(", ")}
+              <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                <span className="font-mono shrink-0" style={{ color: "var(--text-muted)" }}>#{o.id.slice(0, 8).toUpperCase()}</span>
+                <span className="truncate">{o.items.map((it) => `${it.qty}× ${it.name}`).join(", ")}</span>
               </div>
             </div>
             <div className="text-right shrink-0">
