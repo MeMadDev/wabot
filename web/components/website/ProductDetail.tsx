@@ -1,9 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { api, formatINR, type Product } from "@/lib/api";
+import { useEffect, useRef, useState } from "react";
+import { api, formatINR, type Product, type ProductRating, type Review } from "@/lib/api";
 import QtyStepper from "@/components/website/QtyStepper";
 import { stockInfo } from "@/components/website/stock";
+import Stars from "@/components/website/Stars";
+import { hasVariants, effectiveProduct } from "@/components/website/variants";
 
 // ProductDetail is a full, page-like product view (not a tiny modal): gallery +
 // info + a details section + buy/book actions — like a real e-commerce product
@@ -20,6 +22,9 @@ export default function ProductDetail({
   editable,
   related = [],
   onSelect,
+  slug,
+  canReview = false,
+  initialRating,
   onClose,
   onAdd,
   onBuyNow,
@@ -30,9 +35,12 @@ export default function ProductDetail({
   editable: boolean;
   related?: Product[];
   onSelect?: (p: Product) => void;
+  slug?: string; // published store slug — enables loading/posting reviews
+  canReview?: boolean; // false in editor preview (unpublished store)
+  initialRating?: ProductRating; // aggregate from the grid, for an instant header
   onClose: () => void;
-  onAdd: (qty: number) => void;
-  onBuyNow: (qty: number) => void;
+  onAdd: (qty: number, variant?: string) => void;
+  onBuyNow: (qty: number, variant?: string) => void;
   onSave: (p: Product) => Promise<void>;
 }) {
   const [qty, setQty] = useState(1);
@@ -42,6 +50,42 @@ export default function ProductDetail({
   const [active, setActive] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+
+  // Reviews (live store only — a published slug). Loaded on open.
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [rating, setRating] = useState<ProductRating>(initialRating ?? { avg: 0, count: 0 });
+  const [showForm, setShowForm] = useState(false);
+  const [rv, setRv] = useState({ author: "", rating: 5, body: "" });
+  const [rvBusy, setRvBusy] = useState(false);
+  const [rvErr, setRvErr] = useState<string | null>(null);
+  useEffect(() => {
+    if (!slug || !product.id) return;
+    let cancel = false;
+    api.listReviews(slug, product.id).then((res) => {
+      if (cancel) return;
+      setReviews(res.reviews || []);
+      setRating(res.rating || { avg: 0, count: 0 });
+    });
+    return () => { cancel = true; };
+  }, [slug, product.id]);
+
+  const submitReview = async () => {
+    if (!slug || !product.id) return;
+    setRvBusy(true);
+    setRvErr(null);
+    try {
+      const saved = await api.createReview(slug, { product_id: product.id, author: rv.author, rating: rv.rating, body: rv.body });
+      const next = [saved, ...reviews];
+      setReviews(next);
+      setRating({ count: next.length, avg: next.reduce((s, r) => s + r.rating, 0) / next.length });
+      setRv({ author: "", rating: 5, body: "" });
+      setShowForm(false);
+    } catch (e) {
+      setRvErr((e as Error).message);
+    } finally {
+      setRvBusy(false);
+    }
+  };
 
   const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0];
@@ -60,7 +104,13 @@ export default function ProductDetail({
 
   const p = editing ? draft : product;
   const isService = p.kind === "service";
-  const st = stockInfo(p);
+  // Variant selection (auto-select the first option). The "effective" product
+  // resolves price/stock for the chosen option, so display + buy logic just work.
+  const [variant, setVariant] = useState<string>(() => product.variants?.options?.[0]?.label ?? "");
+  useEffect(() => { setVariant(product.variants?.options?.[0]?.label ?? ""); }, [product.id]);
+  const withVariants = hasVariants(p);
+  const eff = withVariants ? effectiveProduct(p, variant) : p;
+  const st = stockInfo(eff);
   const gallery = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
 
   const save = async () => {
@@ -164,7 +214,13 @@ export default function ProductDetail({
               <>
                 {p.category && <div className="text-sm font-medium uppercase tracking-wide text-gray-400">{p.category}</div>}
                 <h1 className="mt-1 text-3xl font-extrabold text-gray-900">{p.name}</h1>
-                {p.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{p.price}</div>}
+                {rating.count > 0 && (
+                  <a href="#reviews" className="mt-1.5 inline-flex items-center gap-1.5">
+                    <Stars value={rating.avg} size={16} />
+                    <span className="text-sm text-gray-500">{rating.avg.toFixed(1)} ({rating.count})</span>
+                  </a>
+                )}
+                {eff.price && <div className="mt-3 text-2xl font-extrabold" style={{ color: primary }}>{eff.price}</div>}
                 {st.soldOut ? (
                   <div className="mt-3 inline-block rounded-md bg-gray-100 px-2.5 py-1 text-sm font-bold uppercase tracking-wide text-gray-500">Sold out</div>
                 ) : st.low ? (
@@ -173,6 +229,30 @@ export default function ProductDetail({
                 <p className="mt-4 text-base leading-relaxed text-gray-600">
                   {p.description || (editable ? <span className="italic text-gray-400">Add a short description so customers know what this is — tap “Edit details”.</span> : "")}
                 </p>
+
+                {/* Variant selector */}
+                {withVariants && (
+                  <div className="mt-5">
+                    <div className="text-sm font-medium text-gray-500">{p.variants?.name || "Options"}</div>
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {p.variants!.options!.map((o) => {
+                        const oSt = stockInfo(effectiveProduct(p, o.label));
+                        const on = variant.toLowerCase() === o.label.toLowerCase();
+                        return (
+                          <button
+                            key={o.label}
+                            onClick={() => setVariant(o.label)}
+                            disabled={oSt.soldOut}
+                            className="rounded-lg border px-3.5 py-2 text-sm font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                            style={on ? { backgroundColor: primary, borderColor: primary, color: "#fff" } : { borderColor: "#d1d5db", color: "#374151" }}
+                          >
+                            {o.label}{oSt.soldOut ? " — sold out" : ""}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
                 {/* Actions */}
                 {!isService && !st.soldOut && (
@@ -185,11 +265,11 @@ export default function ProductDetail({
                   {st.soldOut ? (
                     <button disabled className="cursor-not-allowed rounded-xl bg-gray-200 px-8 py-3.5 text-sm font-semibold text-gray-500">Sold out</button>
                   ) : isService ? (
-                    <button onClick={() => onBuyNow(1)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Book now</button>
+                    <button onClick={() => onBuyNow(1, variant)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Book now</button>
                   ) : (
                     <>
-                      <button onClick={() => onAdd(qty)} className="rounded-xl border px-6 py-3.5 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>Add to cart</button>
-                      <button onClick={() => onBuyNow(qty)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Order now</button>
+                      <button onClick={() => onAdd(qty, variant)} className="rounded-xl border px-6 py-3.5 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>Add to cart</button>
+                      <button onClick={() => onBuyNow(qty, variant)} className="rounded-xl px-8 py-3.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>Order now</button>
                     </>
                   )}
                 </div>
@@ -216,6 +296,60 @@ export default function ProductDetail({
           </div>
         )}
 
+        {/* Reviews & ratings (live store only). */}
+        {!editing && slug && (
+          <div id="reviews" className="mt-12 border-t border-gray-100 pt-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Reviews</h2>
+                {rating.count > 0 ? (
+                  <div className="mt-1 flex items-center gap-2">
+                    <Stars value={rating.avg} size={16} />
+                    <span className="text-sm text-gray-500">{rating.avg.toFixed(1)} out of 5 · {rating.count} review{rating.count > 1 ? "s" : ""}</span>
+                  </div>
+                ) : (
+                  <p className="mt-1 text-sm text-gray-500">No reviews yet{canReview ? " — be the first." : "."}</p>
+                )}
+              </div>
+              {canReview && !showForm && (
+                <button onClick={() => setShowForm(true)} className="rounded-xl border px-4 py-2 text-sm font-semibold" style={{ color: primary, borderColor: primary }}>Write a review</button>
+              )}
+            </div>
+
+            {canReview && showForm && (
+              <div className="mt-5 space-y-3 rounded-2xl border border-gray-200 p-4">
+                <div className="flex items-center gap-3">
+                  <span className="text-sm font-medium text-gray-600">Your rating</span>
+                  <Stars value={rv.rating} size={22} onSelect={(n) => setRv({ ...rv, rating: n })} />
+                </div>
+                <input className={inp} placeholder="Your name" value={rv.author} onChange={(e) => setRv({ ...rv, author: e.target.value })} />
+                <textarea rows={3} className={inp} placeholder="Share what you liked (optional)" value={rv.body} onChange={(e) => setRv({ ...rv, body: e.target.value })} />
+                {rvErr && <p className="text-sm text-red-500">{rvErr}</p>}
+                <div className="flex gap-2">
+                  <button onClick={() => setShowForm(false)} className="rounded-xl border px-4 py-2 text-sm font-medium text-gray-600">Cancel</button>
+                  <button onClick={submitReview} disabled={rvBusy} className="rounded-xl px-5 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: primary }}>
+                    {rvBusy ? "Posting…" : "Post review"}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {reviews.length > 0 && (
+              <div className="mt-6 space-y-5">
+                {reviews.map((r) => (
+                  <div key={r.id} className="border-b border-gray-100 pb-4 last:border-0">
+                    <div className="flex items-center gap-2">
+                      <Stars value={r.rating} size={13} />
+                      <span className="text-sm font-semibold text-gray-900">{r.author || "Anonymous"}</span>
+                    </div>
+                    {r.body && <p className="mt-1.5 text-sm leading-relaxed text-gray-600">{r.body}</p>}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* You may also like — related products (same category first). */}
         {!editing && related.length > 0 && onSelect && (
           <div className="mt-12 border-t border-gray-100 pt-8">
@@ -234,13 +368,13 @@ export default function ProductDetail({
         <div className="sticky bottom-0 z-10 flex items-center justify-between gap-3 border-t border-gray-100 bg-white/95 px-5 py-3 backdrop-blur sm:hidden">
           <div className="min-w-0">
             <div className="truncate text-xs text-gray-500">{p.name}</div>
-            {p.price && <div className="text-base font-bold" style={{ color: primary }}>{p.price}</div>}
+            {eff.price && <div className="text-base font-bold" style={{ color: primary }}>{eff.price}</div>}
           </div>
           {st.soldOut ? (
             <button disabled className="shrink-0 cursor-not-allowed rounded-xl bg-gray-200 px-6 py-3 text-sm font-semibold text-gray-500">Sold out</button>
           ) : (
             <button
-              onClick={() => (isService ? onBuyNow(1) : onBuyNow(qty))}
+              onClick={() => (isService ? onBuyNow(1, variant) : onBuyNow(qty, variant))}
               className="shrink-0 rounded-xl px-6 py-3 text-sm font-semibold text-white"
               style={{ backgroundColor: primary }}
             >

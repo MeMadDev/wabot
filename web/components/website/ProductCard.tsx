@@ -1,6 +1,7 @@
-import { type Product } from "@/lib/api";
+import { type Product, type ProductRating } from "@/lib/api";
 import { type TemplateStyle } from "@/components/website/templateStyles";
 import { stockInfo, type StockInfo } from "@/components/website/stock";
+import Stars from "@/components/website/Stars";
 
 // ProductCard renders one of the template card variants. `interactive` makes the
 // whole card clickable (storefront); the editor preview leaves it inert. Shared by
@@ -71,18 +72,31 @@ function PriceText({ p, primary, className }: { p: Product; primary: string; cla
   );
 }
 
+// RatingRow — a compact stars + count line for cards (hidden when no reviews).
+function RatingRow({ rating, className }: { rating?: ProductRating; className?: string }) {
+  if (!rating || rating.count === 0) return null;
+  return (
+    <span className={`inline-flex items-center gap-1 ${className ?? ""}`}>
+      <Stars value={rating.avg} size={12} />
+      <span className="text-[11px] text-gray-400">({rating.count})</span>
+    </span>
+  );
+}
+
 export default function ProductCard({
   p,
   primary,
   style,
   onClick,
   interactive,
+  rating,
 }: {
   p: Product;
   primary: string;
   style: TemplateStyle;
   onClick: () => void;
   interactive: boolean;
+  rating?: ProductRating;
 }) {
   const isService = p.kind === "service";
   const clickable = interactive ? "cursor-pointer" : "";
@@ -114,7 +128,10 @@ export default function ProductCard({
             {st.soldOut ? "Sold out" : isService ? "Book →" : "Buy →"}
           </span>
         </div>
-        <LowStockNote st={st} className="mt-1 block" />
+        <div className="mt-1 flex items-center gap-2">
+          <LowStockNote st={st} />
+          <RatingRow rating={rating} />
+        </div>
       </div>
     );
   }
@@ -138,6 +155,7 @@ export default function ProductCard({
           <h3 className="text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
           {p.price && <div className="mt-1 text-sm"><PriceText p={p} primary={primary} /></div>}
           <LowStockNote st={st} className="mt-1 block" />
+          <div className="mt-1.5 flex justify-center"><RatingRow rating={rating} /></div>
           {p.description && <p className="mt-2 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
           <div className="mt-4 inline-block text-xs font-semibold uppercase tracking-wider" style={{ color: st.soldOut ? "#9ca3af" : primary }}>
             {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
@@ -167,6 +185,7 @@ export default function ProductCard({
           <PriceText p={p} primary={primary} className="shrink-0 text-sm" />
         </div>
         {st.low && <LowStockNote st={st} className="mt-1 block" />}
+        <RatingRow rating={rating} className="mt-1" />
         {p.description && <p className="mt-1 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
         <div className="mt-3 rounded-lg py-2 text-center text-xs font-semibold" style={st.soldOut ? { backgroundColor: "#e5e7eb", color: "#6b7280" } : { backgroundColor: primary, color: "#fff" }}>
           {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}

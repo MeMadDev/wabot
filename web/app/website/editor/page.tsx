@@ -12,6 +12,8 @@ import {
   type WebsiteSectionType,
   type ThemePreset,
   type WebsiteTemplate,
+  type Commerce,
+  type Coupon,
 } from "@/lib/api";
 import { ROOT_DOMAIN, storefrontHost } from "@/lib/config";
 import SiteRenderer from "@/components/website/SiteRenderer";
@@ -45,7 +47,7 @@ export default function WebsiteEditor() {
   const [showPublish, setShowPublish] = useState(false);
   // Open on "Style & colours" first — owners refine the look (template + colours)
   // right after generation; sections/content are one click away.
-  const [tab, setTab] = useState<"section" | "business" | "theme" | "seo">("theme");
+  const [tab, setTab] = useState<"section" | "business" | "theme" | "seo" | "checkout">("theme");
 
   useEffect(() => {
     api.getWebsite().then((s) => {
@@ -213,6 +215,7 @@ export default function WebsiteEditor() {
             <button onClick={() => setTab("theme")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "theme" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Style & colours</button>
             <button onClick={() => setTab("business")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "business" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Business info</button>
             <button onClick={() => setTab("seo")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "seo" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>SEO (Google)</button>
+            <button onClick={() => setTab("checkout")} className="w-full rounded-lg px-2.5 py-2 text-left text-sm" style={{ backgroundColor: tab === "checkout" ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}>Checkout &amp; delivery</button>
           </div>
 
           <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
@@ -269,6 +272,9 @@ export default function WebsiteEditor() {
           )}
           {tab === "seo" && (
             <SeoEditor config={config} slug={site?.slug} onChange={update} />
+          )}
+          {tab === "checkout" && (
+            <CheckoutEditor config={config} onChange={update} />
           )}
         </aside>
       </div>
@@ -636,6 +642,120 @@ function SeoEditor({ config, slug, onChange }: { config: WebsiteConfig; slug?: s
           <a href="https://search.google.com/search-console" target="_blank" rel="noreferrer" style={{ color: "var(--brand)" }}>Google Search Console</a>{" "}
           and submit your sitemap: <span className="font-mono" style={{ color: "var(--text-primary)" }}>https://{liveUrl}/sitemap.xml</span>. Your store is already indexable with rich product data built in.
         </p>
+      </div>
+    </div>
+  );
+}
+
+/* ── Checkout & delivery editor (Tier 2 commerce) ─────────────────────────────
+   Owners enter rupees; we store paise (the order pipeline's unit). Empty/0 = the
+   feature is off, so a store with no settings checks out exactly as before. */
+function CheckoutEditor({ config, onChange }: { config: WebsiteConfig; onChange: (c: WebsiteConfig) => void }) {
+  const cm: Commerce = config.commerce ?? {};
+  const setCm = (patch: Partial<Commerce>) => onChange({ ...config, commerce: { ...cm, ...patch } });
+
+  // ₹ (UI) ↔ paise (stored). Blank input → undefined (feature off).
+  const toRupees = (paise?: number) => (paise && paise > 0 ? String(Math.round(paise / 100)) : "");
+  const toPaise = (v: string): number | undefined => {
+    const n = Math.round(parseFloat(v.replace(/[^\d.]/g, "")) * 100);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  };
+
+  const coupons = cm.coupons ?? [];
+  const setCoupon = (i: number, patch: Partial<Coupon>) =>
+    setCm({ coupons: coupons.map((c, idx) => (idx === i ? { ...c, ...patch } : c)) });
+  const addCoupon = () => setCm({ coupons: [...coupons, { code: "", percent: 10, active: true }] });
+  const removeCoupon = (i: number) => setCm({ coupons: coupons.filter((_, idx) => idx !== i) });
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Checkout &amp; delivery</h3>
+        <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+          Optional. Set delivery charges, GST, a minimum order, and discount codes. The total is always
+          calculated securely on our server. Leave a field blank to turn it off.
+        </p>
+      </div>
+
+      {/* Delivery */}
+      <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>Delivery</h4>
+        <Labeled label="Delivery charge (₹)">
+          <input className={field} style={fieldStyle} inputMode="numeric" placeholder="e.g. 50 — blank for free/none"
+            value={toRupees(cm.delivery_fee)} onChange={(e) => setCm({ delivery_fee: toPaise(e.target.value) })} />
+        </Labeled>
+        <Labeled label="Free delivery over (₹)">
+          <input className={field} style={fieldStyle} inputMode="numeric" placeholder="e.g. 500 — blank to always charge"
+            value={toRupees(cm.free_delivery_over)} onChange={(e) => setCm({ free_delivery_over: toPaise(e.target.value) })} />
+        </Labeled>
+        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Delivery applies to product orders only — services/bookings never carry it.</p>
+      </div>
+
+      {/* Minimum order */}
+      <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>Minimum order</h4>
+        <Labeled label="Minimum order value (₹)">
+          <input className={field} style={fieldStyle} inputMode="numeric" placeholder="e.g. 200 — blank for no minimum"
+            value={toRupees(cm.min_order)} onChange={(e) => setCm({ min_order: toPaise(e.target.value) })} />
+        </Labeled>
+      </div>
+
+      {/* Tax / GST */}
+      <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>Tax / GST</h4>
+        <div className="grid grid-cols-2 gap-2">
+          <Labeled label="Tax %">
+            <input className={field} style={fieldStyle} inputMode="decimal" placeholder="e.g. 5"
+              value={cm.tax_percent ? String(cm.tax_percent) : ""}
+              onChange={(e) => { const n = parseFloat(e.target.value); setCm({ tax_percent: Number.isFinite(n) && n > 0 ? n : undefined }); }} />
+          </Labeled>
+          <Labeled label="Label">
+            <input className={field} style={fieldStyle} placeholder="GST" value={cm.tax_label ?? ""} onChange={(e) => setCm({ tax_label: e.target.value })} />
+          </Labeled>
+        </div>
+        <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Applied to the subtotal after any discount.</p>
+      </div>
+
+      {/* Coupons */}
+      <div className="space-y-3 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+        <div className="flex items-center justify-between">
+          <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>Discount codes</h4>
+          <button onClick={addCoupon} className="text-xs font-semibold" style={{ color: "var(--brand)" }}>+ Add code</button>
+        </div>
+        {coupons.length === 0 && <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>No codes yet. Add one like “WELCOME10” for 10% off.</p>}
+        {coupons.map((c, i) => {
+          const isAmount = (c.amount ?? 0) > 0 && !(c.percent ?? 0);
+          return (
+            <div key={i} className="space-y-2 rounded-xl p-3" style={{ border: "1px solid var(--border)" }}>
+              <div className="flex items-center gap-2">
+                <input className={field} style={fieldStyle} placeholder="CODE" value={c.code}
+                  onChange={(e) => setCoupon(i, { code: e.target.value.toUpperCase().replace(/\s/g, "") })} />
+                <button onClick={() => removeCoupon(i)} className="shrink-0 text-sm text-red-400" aria-label="Remove code">✕</button>
+              </div>
+              <div className="flex gap-2">
+                <select className={field} style={fieldStyle} value={isAmount ? "amount" : "percent"}
+                  onChange={(e) => setCoupon(i, e.target.value === "amount" ? { percent: undefined, amount: c.amount ?? 5000 } : { amount: undefined, percent: c.percent ?? 10 })}>
+                  <option value="percent">% off</option>
+                  <option value="amount">₹ off</option>
+                </select>
+                {isAmount ? (
+                  <input className={field} style={fieldStyle} inputMode="numeric" placeholder="₹ off"
+                    value={toRupees(c.amount)} onChange={(e) => setCoupon(i, { amount: toPaise(e.target.value) })} />
+                ) : (
+                  <input className={field} style={fieldStyle} inputMode="decimal" placeholder="% off"
+                    value={c.percent ? String(c.percent) : ""} onChange={(e) => { const n = parseFloat(e.target.value); setCoupon(i, { percent: Number.isFinite(n) ? n : undefined }); }} />
+                )}
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <input className={field} style={fieldStyle} inputMode="numeric" placeholder="Min order ₹ (optional)"
+                  value={toRupees(c.min_order)} onChange={(e) => setCoupon(i, { min_order: toPaise(e.target.value) })} />
+                <label className="flex shrink-0 items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  <input type="checkbox" checked={c.active} onChange={(e) => setCoupon(i, { active: e.target.checked })} /> Active
+                </label>
+              </div>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

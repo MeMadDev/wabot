@@ -10,6 +10,7 @@ package website
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"unicode/utf8"
 )
@@ -45,6 +46,152 @@ type Config struct {
 	// Announcement is an optional store-wide banner shown at the very top of the
 	// storefront (e.g. "Festive sale — 20% off!"). Empty = no bar.
 	Announcement string `json:"announcement,omitempty"`
+	// Commerce holds optional store-level commerce settings (delivery, GST,
+	// coupons, min order). All-zero = every feature off (unchanged behaviour).
+	Commerce Commerce `json:"commerce,omitempty"`
+}
+
+// Commerce is the store-level checkout configuration. Money is in paise to match
+// the order pipeline (the CRM editor converts ₹↔paise). Every field defaulting to
+// zero/empty means the feature is off, so existing stores are unaffected.
+type Commerce struct {
+	DeliveryFee      int64    `json:"delivery_fee,omitempty"`       // flat delivery charge on physical orders
+	FreeDeliveryOver int64    `json:"free_delivery_over,omitempty"` // subtotal-after-discount ≥ this ⇒ free delivery
+	MinOrder         int64    `json:"min_order,omitempty"`          // block checkout below this subtotal
+	TaxPercent       float64  `json:"tax_percent,omitempty"`        // GST/tax % applied to (subtotal − discount)
+	TaxLabel         string   `json:"tax_label,omitempty"`          // e.g. "GST" (display only)
+	Coupons          []Coupon `json:"coupons,omitempty"`            // discount codes (never exposed publicly — see PublicView)
+}
+
+// Coupon is one discount code. Percent and Amount can combine; the result is
+// clamped to the subtotal. Inactive coupons are ignored.
+type Coupon struct {
+	Code     string  `json:"code"`
+	Percent  float64 `json:"percent,omitempty"`   // % off subtotal
+	Amount   int64   `json:"amount,omitempty"`    // flat paise off
+	MinOrder int64   `json:"min_order,omitempty"` // min subtotal for the code to apply
+	Active   bool    `json:"active"`
+}
+
+// Breakdown is a server-computed order total: the single source of truth for what
+// the customer pays. The storefront only displays it (quote endpoint); placing an
+// order recomputes it server-side, never trusting the client.
+type Breakdown struct {
+	Subtotal    int64  `json:"subtotal"`
+	Discount    int64  `json:"discount"`
+	DeliveryFee int64  `json:"delivery_fee"`
+	Tax         int64  `json:"tax"`
+	TaxLabel    string `json:"tax_label,omitempty"`
+	Total       int64  `json:"total"`
+	CouponCode  string `json:"coupon_code,omitempty"`  // the code that applied (normalised)
+	CouponError string `json:"coupon_error,omitempty"` // why a supplied code didn't apply
+	BelowMin    bool   `json:"below_min"`              // subtotal under MinOrder ⇒ checkout blocked
+	MinOrder    int64  `json:"min_order,omitempty"`
+}
+
+const maxCoupons = 50
+
+// Quote computes the order breakdown for a subtotal. kind is "order" (physical →
+// delivery may apply) or "booking" (services → no delivery). coupon is the raw
+// code the customer entered (may be empty). Pure + deterministic (unit-tested).
+func (cm Commerce) Quote(subtotal int64, kind, coupon string) Breakdown {
+	b := Breakdown{Subtotal: subtotal, TaxLabel: cm.TaxLabel, MinOrder: cm.MinOrder}
+	if code := strings.ToUpper(strings.TrimSpace(coupon)); code != "" {
+		c, ok := cm.findCoupon(code)
+		switch {
+		case !ok:
+			b.CouponError = "Invalid coupon code"
+		case subtotal < c.MinOrder:
+			b.CouponError = fmt.Sprintf("Add ₹%d more to use this code", (c.MinOrder-subtotal)/100)
+		default:
+			disc := c.Amount
+			if c.Percent > 0 {
+				disc += int64(math.Round(float64(subtotal) * c.Percent / 100))
+			}
+			if disc > subtotal {
+				disc = subtotal
+			}
+			b.Discount = disc
+			b.CouponCode = c.Code
+		}
+	}
+	taxedBase := subtotal - b.Discount
+	if cm.TaxPercent > 0 {
+		b.Tax = int64(math.Round(float64(taxedBase) * cm.TaxPercent / 100))
+	}
+	if kind == "order" && cm.DeliveryFee > 0 {
+		if !(cm.FreeDeliveryOver > 0 && taxedBase >= cm.FreeDeliveryOver) {
+			b.DeliveryFee = cm.DeliveryFee
+		}
+	}
+	b.BelowMin = cm.MinOrder > 0 && subtotal < cm.MinOrder
+	b.Total = taxedBase + b.Tax + b.DeliveryFee
+	return b
+}
+
+// findCoupon returns the active coupon matching an already-uppercased code.
+func (cm Commerce) findCoupon(code string) (Coupon, bool) {
+	for _, c := range cm.Coupons {
+		if c.Active && strings.ToUpper(c.Code) == code {
+			return c, true
+		}
+	}
+	return Coupon{}, false
+}
+
+// PublicView returns a copy of the config safe to send to anonymous storefront
+// visitors: coupon definitions (codes + discounts) are stripped so they can't be
+// scraped — a customer applies a code by name and the server validates it.
+func (c Config) PublicView() Config {
+	c.Commerce.Coupons = nil
+	return c
+}
+
+// normalise cleans the commerce config during Validate: clamps percents, drops
+// blank/duplicate coupon codes, uppercases codes, and bounds the coupon count.
+func (cm *Commerce) normalise() {
+	if cm.DeliveryFee < 0 {
+		cm.DeliveryFee = 0
+	}
+	if cm.FreeDeliveryOver < 0 {
+		cm.FreeDeliveryOver = 0
+	}
+	if cm.MinOrder < 0 {
+		cm.MinOrder = 0
+	}
+	if cm.TaxPercent < 0 {
+		cm.TaxPercent = 0
+	}
+	if cm.TaxPercent > 100 {
+		cm.TaxPercent = 100
+	}
+	cm.TaxLabel = trim(cm.TaxLabel, maxCTA)
+	seen := map[string]bool{}
+	kept := cm.Coupons[:0]
+	for _, c := range cm.Coupons {
+		c.Code = strings.ToUpper(strings.TrimSpace(c.Code))
+		if c.Code == "" || seen[c.Code] {
+			continue
+		}
+		if c.Percent < 0 {
+			c.Percent = 0
+		}
+		if c.Percent > 100 {
+			c.Percent = 100
+		}
+		if c.Amount < 0 {
+			c.Amount = 0
+		}
+		if c.MinOrder < 0 {
+			c.MinOrder = 0
+		}
+		seen[c.Code] = true
+		kept = append(kept, c)
+		if len(kept) >= maxCoupons {
+			break
+		}
+	}
+	cm.Coupons = kept
 }
 
 // Theme is a hand-designed colour/font preset (0 tokens — picked from swatches).
@@ -128,8 +275,9 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		return fmt.Errorf("business name is required")
 	}
 
-	// Trim identity/SEO copy.
+	// Trim identity/SEO copy + normalise commerce settings.
 	c.Announcement = trim(c.Announcement, maxSubheading)
+	c.Commerce.normalise()
 	c.Business.Tagline = trim(c.Business.Tagline, maxTagline)
 	c.Business.About = trim(c.Business.About, maxAbout)
 	c.SEO.Title = trim(c.SEO.Title, maxSEOTitle)

@@ -329,12 +329,19 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	// Resolve referenced product ids → full product cards (exact prices/images
 	// from the shared catalogue; the LLM never touched these).
 	products := s.publishedProducts(site)
+	// Per-product rating aggregates (avg + count) so cards can show stars without
+	// a round-trip per product. Best-effort — never blocks the page.
+	var ratings map[int64]bot.ProductRating
+	if rs, ok := s.reviewStore(); ok {
+		ratings, _ = rs.RatingsByWorkspace(site.WorkspaceID)
+	}
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"slug":     site.Slug,
 		"template": site.Template,
-		"config":   site.Config,
+		"config":   site.Config.PublicView(), // strips private coupon codes
 		"products": products,
+		"ratings":  ratings,
 	})
 }
 

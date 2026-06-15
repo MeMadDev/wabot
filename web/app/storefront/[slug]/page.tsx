@@ -130,7 +130,7 @@ export default async function Storefront({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(site, slug)) }}
       />
-      <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} />
+      <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} ratings={site.ratings} />
     </>
   );
 }

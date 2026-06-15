@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { type Product } from "@/lib/api";
+import { type Product, type ProductRating } from "@/lib/api";
 import { type TemplateStyle } from "@/components/website/templateStyles";
 import ProductCard from "@/components/website/ProductCard";
 
@@ -45,12 +45,14 @@ export default function ProductGrid({
   primary,
   interactive,
   onProductClick,
+  ratings,
 }: {
   products: Product[];
   style: TemplateStyle;
   primary: string;
   interactive: boolean;
   onProductClick?: (p: Product) => void;
+  ratings?: Record<string, ProductRating>;
 }) {
   const [visible, setVisible] = useState(PAGE);
   const [query, setQuery] = useState("");
@@ -107,7 +109,7 @@ export default function ProductGrid({
 
   const grid = `grid gap-5 ${gridCols(style.cols)}`;
   const card = (p: Product) => (
-    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} />
+    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} />
   );
 
   // ── Browse toolbar (search · category pills · sort) ──────────────────────────

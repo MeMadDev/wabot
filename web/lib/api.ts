@@ -57,6 +57,16 @@ export interface Product {
   images?: string[];
   details?: string;
   stock?: string; // optional inventory: "" = untracked, "0" = sold out, "N" = "Only N left"
+  variants?: VariantGroup; // optional single option group (Size/Colour/…)
+}
+export interface Variant {
+  label: string;
+  price?: string; // optional price override; blank = inherit product price
+  stock?: string; // optional per-variant stock; blank = inherit product stock
+}
+export interface VariantGroup {
+  name?: string; // group label shown to the buyer (e.g. "Size")
+  options?: Variant[];
 }
 
 export interface BotConfig {
@@ -210,6 +220,34 @@ export interface WebsiteSection {
   items?: WebsiteSectionItem[];
   visible?: boolean;
 }
+export interface Coupon {
+  code: string;
+  percent?: number; // % off subtotal
+  amount?: number; // flat paise off
+  min_order?: number; // min subtotal (paise) for the code to apply
+  active: boolean;
+}
+export interface Commerce {
+  delivery_fee?: number; // paise
+  free_delivery_over?: number; // paise; subtotal-after-discount ≥ this ⇒ free delivery
+  min_order?: number; // paise; block checkout below this
+  tax_percent?: number; // GST/tax %
+  tax_label?: string; // e.g. "GST"
+  coupons?: Coupon[]; // stripped from the public storefront payload
+}
+// Breakdown is the server-computed order total (the storefront only displays it).
+export interface Breakdown {
+  subtotal: number;
+  discount: number;
+  delivery_fee: number;
+  tax: number;
+  tax_label?: string;
+  total: number;
+  coupon_code?: string;
+  coupon_error?: string;
+  below_min: boolean;
+  min_order?: number;
+}
 export interface WebsiteConfig {
   template: string;
   theme: WebsiteTheme;
@@ -217,6 +255,7 @@ export interface WebsiteConfig {
   sections: WebsiteSection[];
   seo: { title?: string; description?: string; keywords?: string[] };
   announcement?: string; // optional store-wide banner at the top of the storefront
+  commerce?: Commerce; // delivery / tax / coupons / min-order
 }
 export interface Site {
   workspace_id: string;
@@ -242,18 +281,33 @@ export interface ThemePreset {
   accent: string;
   font: string;
 }
+// Reviews & ratings (Tier 2).
+export interface Review {
+  id: string;
+  product_id: number;
+  author: string;
+  rating: number; // 1–5
+  body?: string;
+  created_at: string;
+}
+export interface ProductRating {
+  avg: number;
+  count: number;
+}
 // PublicSite is what the storefront SSR route fetches (no auth).
 export interface PublicSite {
   slug: string;
   template: string;
   config: WebsiteConfig;
   products: Product[];
+  ratings?: Record<string, ProductRating>; // product_id (string key) → aggregate
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
 export interface OrderItem {
   product_id: number;
   name: string;
+  variant?: string; // selected option label, when the product has variants
   price: string;
   amount_each: number; // paise
   qty: number;
@@ -270,7 +324,13 @@ export interface Order {
   customer_addr: string;
   note?: string;
   items: OrderItem[];
-  amount: number; // paise
+  subtotal?: number; // paise breakdown (Tier 2)
+  discount?: number;
+  delivery_fee?: number;
+  tax?: number;
+  tax_label?: string;
+  coupon_code?: string;
+  amount: number; // grand total, paise
   currency: string;
   status: OrderStatus;
   payment_status: "unpaid" | "paid" | "failed" | "refunded";
@@ -452,16 +512,34 @@ export const api = {
     fetch(`${API_BASE}/public/site/${slug}`).then((r) =>
       r.ok ? (r.json() as Promise<PublicSite>) : null,
     ),
+  // Reviews & ratings (UNAUTHENTICATED).
+  listReviews: (slug: string, productId: number) =>
+    fetch(`${API_BASE}/public/site/${slug}/reviews?product_id=${productId}`).then((r) =>
+      r.ok ? (r.json() as Promise<{ reviews: Review[]; rating: ProductRating }>) : { reviews: [], rating: { avg: 0, count: 0 } },
+    ),
+  createReview: (slug: string, body: { product_id: number; author: string; rating: number; body: string }) =>
+    fetch(`${API_BASE}/public/site/${slug}/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<Review>;
+    }),
 
   // ── Orders inbox (authed, workspace-scoped) ─────────────────────────────────
   listOrders: () => req<Order[]>("/api/orders"),
   // Preview-tab checkout: creates a REAL (tagged) order in the owner's workspace
   // so it shows in the Orders inbox — no published slug needed.
   previewOrder: (body: {
-    items: { product_id: number; qty: number }[];
+    items: { product_id: number; qty: number; variant?: string }[];
     customer: { name: string; phone: string; address: string };
     note?: string;
+    coupon?: string;
   }) => req<{ ref: string; amount: number; currency: string }>("/api/orders/preview", { method: "POST", body: JSON.stringify(body) }),
+  // Preview-tab live total (delivery/tax/coupon), computed server-side.
+  previewQuote: (body: { items: { product_id: number; qty: number; variant?: string }[]; coupon?: string }) =>
+    req<Breakdown>("/api/orders/preview/quote", { method: "POST", body: JSON.stringify(body) }),
   previewConfirm: (id: string, outcome: "success" | "fail") =>
     req<{ paid: boolean }>(`/api/orders/preview/${id}/confirm`, { method: "POST", body: JSON.stringify({ outcome }) }),
   getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
@@ -469,12 +547,24 @@ export const api = {
     req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
 
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
+  // Live total for a cart + optional coupon, computed server-side (the storefront
+  // only displays it). Placing the order recomputes it — this is never trusted.
+  quote: (slug: string, body: { items: { product_id: number; qty: number; variant?: string }[]; coupon?: string }) =>
+    fetch(`${API_BASE}/public/site/${slug}/quote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<Breakdown>;
+    }),
   createOrder: (
     slug: string,
     body: {
-      items: { product_id: number; qty: number }[];
+      items: { product_id: number; qty: number; variant?: string }[];
       customer: { name: string; phone: string; address: string };
       note?: string;
+      coupon?: string;
     },
     token?: string, // X-Customer-Token: links the order to the logged-in buyer
   ) =>
