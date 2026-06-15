@@ -62,6 +62,11 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
+		// Payments — per-merchant gateway connection (Razorpay).
+		r.Get("/payments", s.getPaymentAccount)
+		r.Put("/payments", s.savePaymentAccount)
+		r.Delete("/payments", s.deletePaymentAccount)
+
 		// Categories — the optional, ordered top layer for products.
 		r.Get("/categories", s.listCategories)
 		r.Post("/categories", s.createCategory)

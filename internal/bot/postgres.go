@@ -267,6 +267,19 @@ create table if not exists categories (
 );
 create unique index if not exists categories_ws_name_uniq on categories (workspace_id, lower(name));
 create index if not exists categories_ws_pos on categories (workspace_id, position, name);
+
+-- Per-merchant payment gateway connection (migration 0022). Each workspace
+-- connects ITS OWN Razorpay account; secrets are AES-256-GCM encrypted at rest
+-- (write-only over the API), so customers pay the shop directly.
+create table if not exists payment_accounts (
+    workspace_id       uuid        primary key references workspaces(id) on delete cascade,
+    provider           text        not null default 'razorpay',
+    key_id             text        not null default '',  -- public-ish (sent to Checkout)
+    key_secret_enc     text        not null default '',  -- encrypted
+    webhook_secret_enc text        not null default '',  -- encrypted
+    enabled            boolean     not null default false,
+    updated_at         timestamptz not null default now()
+);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB
