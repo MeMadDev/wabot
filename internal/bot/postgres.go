@@ -670,11 +670,10 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		 where b.workspace_id=$1`, wsID).
 		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
 
-	// Real commerce orders (storefront checkout — web + WhatsApp) for this workspace.
-	// Exclude preview/test orders (placed from the owner's Preview tab) so the
-	// dashboard KPI reflects real business, not test clicks.
+	// Commerce orders (storefront checkout — web + WhatsApp) for this workspace.
+	// Counts ALL orders so the dashboard matches the /orders page exactly.
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from orders where workspace_id=$1 and payment_provider <> 'preview'`, wsID).Scan(&st.CommerceOrders)
+		`select count(*) from orders where workspace_id=$1`, wsID).Scan(&st.CommerceOrders)
 
 	_ = s.pool.QueryRow(ctx,
 		`select coalesce(sum(bu.tokens),0)
@@ -884,7 +883,7 @@ func (s *PostgresStore) AggregateStats() (DashboardStats, error) {
 		   count(*) filter (where kind='enquiry'),
 		   count(*) filter (where status='new')
 		 from events`).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
-	_ = s.pool.QueryRow(ctx, `select count(*) from orders where payment_provider <> 'preview'`).Scan(&st.CommerceOrders)
+	_ = s.pool.QueryRow(ctx, `select count(*) from orders`).Scan(&st.CommerceOrders)
 	_ = s.pool.QueryRow(ctx, `select coalesce(sum(tokens),0) from bot_usage`).Scan(&st.Tokens)
 	_ = s.pool.QueryRow(ctx, `select count(*) from products where active`).Scan(&st.Products)
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
