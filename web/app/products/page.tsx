@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, type Product } from "@/lib/api";
+import { api, type Category, type Product } from "@/lib/api";
 import Modal from "@/components/Modal";
 
 const UNCATEGORIZED = "Uncategorized";
@@ -49,14 +49,18 @@ function CategoryField({ value, categories, onChange }: { value: string; categor
 
 export default function Products() {
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [cats, setCats] = useState<Category[]>([]);
   const [editing, setEditing] = useState<Product | null>(null);
+  const [managing, setManaging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
     api.listCatalogue().then(setProducts).catch((e) => setError(e.message));
+  const loadCats = () => api.listCategories().then(setCats).catch(() => {});
 
   useEffect(() => {
     load();
+    loadCats();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -90,25 +94,37 @@ export default function Products() {
     }
   };
 
-  // Categories are the top organizing layer: the existing distinct category names
-  // (for the picker) and the products grouped under each (Uncategorized last).
+  // Categories are the top organizing layer. The picker offers the managed list
+  // (table order) plus any names still only present on products (legacy), so
+  // nothing is lost. Order = managed categories first, then extras alphabetical.
   const categories = useMemo(() => {
-    const set = new Set<string>();
-    (products ?? []).forEach((p) => { const c = (p.category || "").trim(); if (c) set.add(c); });
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [products]);
+    const ordered = cats.map((c) => c.name);
+    const known = new Set(ordered.map((n) => n.toLowerCase()));
+    const extras = new Set<string>();
+    (products ?? []).forEach((p) => {
+      const c = (p.category || "").trim();
+      if (c && !known.has(c.toLowerCase())) extras.add(c);
+    });
+    return [...ordered, ...Array.from(extras).sort((a, b) => a.localeCompare(b))];
+  }, [cats, products]);
 
+  // Group products under categories in the owner's order; show managed categories
+  // even when empty (count 0) so the owner can see them; Uncategorized last.
   const grouped = useMemo(() => {
     const map = new Map<string, Product[]>();
+    categories.forEach((c) => map.set(c, [])); // seed (keeps order + empties)
+    const uncategorized: Product[] = [];
     (products ?? []).forEach((p) => {
-      const c = (p.category || "").trim() || UNCATEGORIZED;
-      if (!map.has(c)) map.set(c, []);
-      map.get(c)!.push(p);
+      const c = (p.category || "").trim();
+      if (!c) { uncategorized.push(p); return; }
+      const key = categories.find((k) => k.toLowerCase() === c.toLowerCase()) ?? c;
+      if (!map.has(key)) map.set(key, []);
+      map.get(key)!.push(p);
     });
-    const keys = Array.from(map.keys()).filter((k) => k !== UNCATEGORIZED).sort((a, b) => a.localeCompare(b));
-    if (map.has(UNCATEGORIZED)) keys.push(UNCATEGORIZED);
-    return keys.map((k) => ({ category: k, items: map.get(k)! }));
-  }, [products]);
+    const out = Array.from(map.entries()).map(([category, items]) => ({ category, items }));
+    if (uncategorized.length) out.push({ category: UNCATEGORIZED, items: uncategorized });
+    return out;
+  }, [categories, products]);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
@@ -120,13 +136,22 @@ export default function Products() {
           </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Products</h1>
         </div>
-        <button
-          onClick={() => setEditing(blank())}
-          className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
-          style={{ backgroundColor: "var(--brand)" }}
-        >
-          + Add product
-        </button>
+        <div className="flex shrink-0 gap-2">
+          <button
+            onClick={() => setManaging(true)}
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+          >
+            Categories
+          </button>
+          <button
+            onClick={() => setEditing(blank())}
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
+            style={{ backgroundColor: "var(--brand)" }}
+          >
+            + Add product
+          </button>
+        </div>
       </div>
 
       {/* "Add once, sell everywhere" callout */}
@@ -362,6 +387,83 @@ export default function Products() {
               </button>
             </div>
         </Modal>
+      )}
+
+      {/* Manage categories */}
+      {managing && (
+        <Modal
+          onClose={() => setManaging(false)}
+          className="w-full max-w-md max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <CategoryManager cats={cats} onChanged={() => { loadCats(); load(); }} onClose={() => setManaging(false)} />
+        </Modal>
+      )}
+    </div>
+  );
+}
+
+// CategoryManager — create empty categories, rename (propagates to products),
+// reorder (controls storefront order) and delete. Categories are always optional.
+function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onChanged: () => void; onClose: () => void }) {
+  const [list, setList] = useState<Category[]>(cats);
+  const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { setList(cats); }, [cats]);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    try { await fn(); onChanged(); }
+    catch (e) { alert((e as Error).message); }
+    finally { setBusy(false); }
+  };
+  const add = () => { const n = newName.trim(); if (!n) return; setNewName(""); run(() => api.createCategory(n)); };
+  const rename = (id: string, name: string) => run(() => api.renameCategory(id, name));
+  const del = (id: string, name: string) => { if (confirm(`Delete category "${name}"? Products in it become uncategorized.`)) run(() => api.deleteCategory(id)); };
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= list.length) return;
+    const next = [...list];
+    [next[i], next[j]] = [next[j], next[i]];
+    setList(next);
+    run(() => api.reorderCategories(next.map((c) => c.id)));
+  };
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Categories</h2>
+        <button onClick={onClose} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+      </div>
+      <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+        Optional. Group your products (e.g. Men&apos;s / Women&apos;s, Books / Pens). The order here is the order shown on your website. If you only sell one kind of thing, just skip this — no categories are shown.
+      </p>
+
+      <div className="flex gap-2">
+        <input className={inputCls} style={inputStyle} placeholder="New category name" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
+        <button onClick={add} disabled={busy || !newName.trim()} className="shrink-0 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: "var(--brand)" }}>Add</button>
+      </div>
+
+      {list.length === 0 ? (
+        <p className="py-4 text-center text-sm" style={{ color: "var(--text-muted)" }}>No categories yet.</p>
+      ) : (
+        <div className="space-y-2">
+          {list.map((c, i) => (
+            <div key={c.id} className="flex items-center gap-2 rounded-xl p-2" style={{ border: "1px solid var(--border)" }}>
+              <div className="flex flex-col">
+                <button onClick={() => move(i, -1)} disabled={i === 0 || busy} className="text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move up">▲</button>
+                <button onClick={() => move(i, 1)} disabled={i === list.length - 1 || busy} className="text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move down">▼</button>
+              </div>
+              <input
+                className={`${inputCls} flex-1`}
+                style={inputStyle}
+                defaultValue={c.name}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) rename(c.id, v); }}
+              />
+              <button onClick={() => del(c.id, c.name)} disabled={busy} className="shrink-0 text-sm text-red-400" aria-label="Delete">✕</button>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

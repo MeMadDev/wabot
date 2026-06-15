@@ -68,6 +68,12 @@ export interface VariantGroup {
   name?: string; // group label shown to the buyer (e.g. "Size")
   options?: Variant[];
 }
+// Category — the optional, ordered top layer for products.
+export interface Category {
+  id: string;
+  name: string;
+  position: number;
+}
 
 export interface BotConfig {
   id?: string;
@@ -302,6 +308,7 @@ export interface PublicSite {
   config: WebsiteConfig;
   products: Product[];
   ratings?: Record<string, ProductRating>; // product_id (string key) → aggregate
+  categories?: string[]; // ordered category names (owner's display order)
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
@@ -398,6 +405,13 @@ export const api = {
       : req<Product>(`/api/products`, { method: "POST", body: JSON.stringify(p) }),
   deleteCatalogueProduct: (pid: number) =>
     req<void>(`/api/products/${pid}`, { method: "DELETE" }),
+
+  // Categories — the optional, ordered top layer for products.
+  listCategories: () => req<Category[]>(`/api/categories`),
+  createCategory: (name: string) => req<Category>(`/api/categories`, { method: "POST", body: JSON.stringify({ name }) }),
+  renameCategory: (id: string, name: string) => req<void>(`/api/categories/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
+  deleteCategory: (id: string) => req<void>(`/api/categories/${id}`, { method: "DELETE" }),
+  reorderCategories: (ids: string[]) => req<void>(`/api/categories/reorder`, { method: "PUT", body: JSON.stringify({ ids }) }),
   // Legacy bot-scoped aliases (kept during the F.5 transition).
   listProducts: (botId: string) => req<Product[]>(`/api/bots/${botId}/products`),
   saveProduct: (botId: string, p: Product) =>
