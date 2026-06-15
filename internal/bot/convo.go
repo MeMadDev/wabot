@@ -103,16 +103,17 @@ type RecentConversation struct {
 
 // DashboardStats are platform-wide totals shown on the main dashboard.
 type DashboardStats struct {
-	Bots          int                  `json:"bots"`
-	ActiveBots    int                  `json:"active_bots"`
-	Conversations int                  `json:"conversations"`
-	Products      int                  `json:"products"`
-	Orders        int                  `json:"orders"`
-	Enquiries     int                  `json:"enquiries"`
-	NeedsReply    int                  `json:"needs_reply"`
-	Tokens        int                  `json:"tokens"`
-	Cost          float64              `json:"cost"` // estimated ₹
-	Recent        []RecentConversation `json:"recent"`
+	Bots           int                  `json:"bots"`
+	ActiveBots     int                  `json:"active_bots"`
+	Conversations  int                  `json:"conversations"`
+	Products       int                  `json:"products"`
+	Orders         int                  `json:"orders"`          // WhatsApp bot-flagged order events
+	CommerceOrders int                  `json:"commerce_orders"` // real storefront/checkout orders (web + WhatsApp) from the orders table
+	Enquiries      int                  `json:"enquiries"`
+	NeedsReply     int                  `json:"needs_reply"`
+	Tokens         int                  `json:"tokens"`
+	Cost           float64              `json:"cost"` // estimated ₹
+	Recent         []RecentConversation `json:"recent"`
 }
 
 // DashboardReader supplies the cross-bot aggregate stats. Only the Postgres

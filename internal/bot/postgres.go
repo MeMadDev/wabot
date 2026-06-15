@@ -670,6 +670,10 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		 where b.workspace_id=$1`, wsID).
 		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
 
+	// Real commerce orders (storefront checkout — web + WhatsApp) for this workspace.
+	_ = s.pool.QueryRow(ctx,
+		`select count(*) from orders where workspace_id=$1`, wsID).Scan(&st.CommerceOrders)
+
 	_ = s.pool.QueryRow(ctx,
 		`select coalesce(sum(bu.tokens),0)
 		 from bot_usage bu join bots b on b.id=bu.bot_id
@@ -878,6 +882,7 @@ func (s *PostgresStore) AggregateStats() (DashboardStats, error) {
 		   count(*) filter (where kind='enquiry'),
 		   count(*) filter (where status='new')
 		 from events`).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+	_ = s.pool.QueryRow(ctx, `select count(*) from orders`).Scan(&st.CommerceOrders)
 	_ = s.pool.QueryRow(ctx, `select coalesce(sum(tokens),0) from bot_usage`).Scan(&st.Tokens)
 	_ = s.pool.QueryRow(ctx, `select count(*) from products where active`).Scan(&st.Products)
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens

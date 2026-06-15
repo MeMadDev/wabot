@@ -152,7 +152,8 @@ export interface DashboardStats {
   active_bots: number;
   conversations: number;
   products: number;
-  orders: number;
+  orders: number; // WhatsApp bot-flagged order events
+  commerce_orders: number; // real storefront/checkout orders (web + WhatsApp)
   enquiries: number;
   needs_reply: number;
   tokens: number;
