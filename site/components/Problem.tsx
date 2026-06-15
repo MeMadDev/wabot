@@ -1,96 +1,99 @@
 import Reveal from "@/components/Reveal";
+import { Container, SectionHeading } from "@/components/ui";
 
-const problems = [
+type Problem = {
+  title: string;
+  description: string;
+  icon: React.ReactNode;
+  fix?: string;
+};
+
+const MoonIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-6 w-6">
+    <path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8Z" strokeLinejoin="round" />
+  </svg>
+);
+const GlobeIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-6 w-6">
+    <circle cx="12" cy="12" r="9" />
+    <path d="M3 12h18M12 3c2.5 2.5 2.5 15 0 18M12 3c-2.5 2.5-2.5 15 0 18" />
+  </svg>
+);
+const HeartIcon = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} className="h-6 w-6">
+    <path d="M19.5 5.5a4.6 4.6 0 00-7-.5L12 6l-.5-1a4.6 4.6 0 00-7 .5c-1.6 2 .1 5 2 7l5.5 5 5.5-5c1.9-2 3.6-5 2-7Z" strokeLinejoin="round" />
+  </svg>
+);
+
+const problems: Problem[] = [
   {
-    emoji: "🌙",
-    title: "Answering WhatsApp at 2AM",
+    title: "Answering WhatsApp at 2 AM",
     description:
-      "Every missed message is a lost customer. But you can't be on your phone 24/7. Your business can't scale when the owner is always on call.",
-    border: "border-red-200",
-    bg: "bg-red-50",
-    iconBg: "bg-red-100",
-    advantage: null,
+      "Every missed message is a lost customer — but you can't be on your phone 24/7. Your business can't scale when the owner is always on call.",
+    icon: MoonIcon,
   },
   {
-    emoji: "🌐",
-    title: "No website that works",
+    title: "No website that actually works",
     description:
-      "You need Google visibility, but Shopify is expensive and too complex. Most small businesses have nothing — or a dead page nobody visits.",
-    border: "border-amber-200",
-    bg: "bg-amber-50",
-    iconBg: "bg-amber-100",
-    advantage: {
-      icon: "✨",
-      text: "Our fix: Pre-built templates, zero code. Add your products and services — we design, host, and rank it on Google for you.",
-    },
+      "You need to show up on Google, but Shopify is expensive and too complex. Most small businesses have nothing — or a dead page nobody visits.",
+    icon: GlobeIcon,
+    fix: "We build it for you. Pre-built templates, zero code — add your products and we design, host, and rank it on Google.",
   },
   {
-    emoji: "📸",
     title: "Instagram followers, zero sales",
     description:
-      "300 likes. 0 orders. Customers ask prices in DMs — you reply to each one by hand, for hours. Most never convert. All that effort, wasted.",
-    border: "border-purple-200",
-    bg: "bg-purple-50",
-    iconBg: "bg-purple-100",
-    advantage: null,
+      "300 likes, 0 orders. Customers ask prices in DMs — you reply to each by hand, for hours. Most never convert. All that effort, wasted.",
+    icon: HeartIcon,
   },
 ];
 
 export default function Problem() {
   return (
-    <section className="py-24 bg-slate-50">
-      <div className="max-w-7xl mx-auto px-6 lg:px-8">
-        <Reveal className="text-center mb-16">
-          <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">
-            The Problem
-          </p>
-          <h2 className="text-3xl lg:text-4xl font-bold text-slate-900 mb-4">
-            Sound familiar?
-          </h2>
-          <p className="text-lg text-slate-500 max-w-2xl mx-auto">
-            India has 63 million small businesses. Most of them are trapped in the same three
-            problems — and they don&#39;t have to be.
-          </p>
+    <section className="bg-paper-warm py-24">
+      <Container>
+        <Reveal>
+          <SectionHeading
+            eyebrow="The problem"
+            title="Sound familiar?"
+            sub="India has 63 million small businesses. Most are trapped in the same three problems — and they don't have to be."
+            className="mb-16"
+          />
         </Reveal>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 lg:gap-8">
+        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
           {problems.map((p, i) => (
             <Reveal key={p.title} delay={i * 0.1} className="h-full">
-            <div
-              className={`h-full border ${p.border} ${p.bg} rounded-2xl p-8 flex flex-col hover:shadow-md transition-shadow`}
-            >
-              <div className={`w-12 h-12 ${p.iconBg} rounded-xl flex items-center justify-center text-2xl mb-5 shrink-0`}>
-                {p.emoji}
-              </div>
-              <h3 className="text-lg font-semibold text-slate-900 mb-3 leading-snug">
-                {p.title}
-              </h3>
-              <p className="text-slate-600 leading-relaxed text-sm flex-1">
-                {p.description}
-              </p>
-
-              {p.advantage && (
-                <div className="mt-5 bg-white/70 border border-emerald-200 rounded-xl px-4 py-3 flex items-start gap-2">
-                  <span className="text-base shrink-0">{p.advantage.icon}</span>
-                  <p className="text-emerald-800 text-xs leading-relaxed font-medium">
-                    {p.advantage.text}
-                  </p>
+              <div className="card-light flex h-full flex-col p-8">
+                <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-white">
+                  {p.icon}
                 </div>
-              )}
-            </div>
+                <h3 className="mb-3 text-lg font-semibold leading-snug text-slate-900">{p.title}</h3>
+                <p className="flex-1 text-sm leading-relaxed text-slate-600">{p.description}</p>
+
+                {p.fix && (
+                  <div className="mt-6 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50/70 px-4 py-3">
+                    <svg className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" fill="currentColor" viewBox="0 0 20 20">
+                      <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
+                    </svg>
+                    <p className="text-xs font-medium leading-relaxed text-emerald-800">
+                      <span className="font-semibold">Our fix:</span> {p.fix}
+                    </p>
+                  </div>
+                )}
+              </div>
             </Reveal>
           ))}
         </div>
 
-        <div className="text-center mt-12">
-          <p className="text-slate-500 text-lg">
+        <div className="mt-12 text-center">
+          <p className="text-lg text-slate-500">
             SmartSeller solves all three.{" "}
-            <a href="#features" className="text-orange-500 font-semibold hover:underline">
+            <a href="#features" className="font-semibold text-orange-600 hover:underline">
               See how →
             </a>
           </p>
         </div>
-      </div>
+      </Container>
     </section>
   );
 }

@@ -1,31 +1,185 @@
 @import "tailwindcss";
 
+/* ============================================================================
+   SmartSeller marketing — design system
+   Direction: dramatic dark hero + crisp, airy light sections (Stripe/Shopify
+   feel with a warm orange accent). Tokens + reusable premium utilities live
+   here so every section shares one visual language.
+   ========================================================================= */
+
+@theme {
+  /* Brand */
+  --color-brand: #f97316; /* orange-500 */
+  --color-brand-light: #fb923c;
+  --color-brand-dark: #ea580c;
+
+  /* Dark surfaces (hero, how-it-works, CTA) */
+  --color-ink: #080e1c;
+  --color-ink-2: #0b1322;
+  --color-ink-card: #0f1828;
+
+  /* Light surfaces */
+  --color-paper: #ffffff;
+  --color-paper-warm: #fbfaf8; /* warm off-white for alternating bands */
+
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
 @layer base {
   html {
     scroll-behavior: smooth;
   }
+  body {
+    background: var(--color-paper);
+    color: #0f172a; /* slate-900 */
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  /* Tighten big display headings for a premium, considered feel */
+  h1,
+  h2 {
+    letter-spacing: -0.02em;
+  }
+  ::selection {
+    background: rgba(249, 115, 22, 0.22);
+  }
 }
 
+@layer components {
+  /* --- Layout ------------------------------------------------------------ */
+  .container-px {
+    @apply mx-auto max-w-7xl px-6 lg:px-8;
+  }
+
+  /* --- Eyebrow label ----------------------------------------------------- */
+  .eyebrow {
+    @apply inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.18em];
+  }
+  .eyebrow::before {
+    content: "";
+    @apply h-px w-6 bg-current opacity-40;
+  }
+
+  /* --- Buttons ----------------------------------------------------------- */
+  .btn-primary {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-7 py-3.5 text-base font-semibold text-white transition-all duration-200 will-change-transform;
+    background-image: linear-gradient(180deg, #fb923c 0%, #f97316 55%, #ea580c 100%);
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.25) inset,
+      0 10px 30px -10px rgba(249, 115, 22, 0.55);
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow:
+      0 1px 0 0 rgba(255, 255, 255, 0.3) inset,
+      0 18px 40px -12px rgba(249, 115, 22, 0.7);
+  }
+  .btn-ghost-dark {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-7 py-3.5 text-base font-semibold text-slate-200 backdrop-blur-sm transition-all duration-200;
+  }
+  .btn-ghost-dark:hover {
+    @apply border-white/30 bg-white/10 text-white;
+  }
+  .btn-ghost-light {
+    @apply inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-7 py-3.5 text-base font-semibold text-slate-700 transition-all duration-200;
+  }
+  .btn-ghost-light:hover {
+    @apply border-slate-300 text-slate-900;
+    box-shadow: 0 8px 24px -12px rgba(15, 23, 42, 0.25);
+  }
+
+  /* --- Cards ------------------------------------------------------------- */
+  .card-light {
+    @apply rounded-2xl border border-slate-200/80 bg-white transition-all duration-300;
+  }
+  .card-light:hover {
+    @apply border-orange-200;
+    box-shadow: 0 24px 50px -24px rgba(15, 23, 42, 0.18);
+    transform: translateY(-2px);
+  }
+}
+
+@layer utilities {
+  /* Gradient ink for emphasis words in headlines */
+  .text-gradient {
+    background-image: linear-gradient(120deg, #fb923c 0%, #f97316 45%, #f59e0b 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  /* Subtle film grain to add texture to dark sections (no asset needed) */
+  .grain::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0.4;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
+  }
+
+  /* Faint dotted grid for dark backgrounds */
+  .bg-dotgrid {
+    background-image: radial-gradient(circle, rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+    background-size: 34px 34px;
+  }
+
+  /* Soft hairline gradient divider */
+  .hairline {
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(148, 163, 184, 0.35),
+      transparent
+    );
+  }
+}
+
+/* --- Motion ------------------------------------------------------------- */
 @keyframes float {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-10px); }
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-10px);
+  }
 }
-
 .animate-float {
-  animation: float 4s ease-in-out infinite;
+  animation: float 5s ease-in-out infinite;
 }
 
 @keyframes fade-up {
   from {
     opacity: 0;
-    transform: translateY(20px);
+    transform: translateY(18px);
   }
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
-
 .animate-fade-up {
-  animation: fade-up 0.6s ease-out forwards;
+  animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes marquee {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.animate-marquee {
+  animation: marquee 26s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-float,
+  .animate-marquee {
+    animation: none;
+  }
 }

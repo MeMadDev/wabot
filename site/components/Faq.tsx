@@ -4,6 +4,7 @@ import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import Reveal from "@/components/Reveal";
 import { FAQS } from "@/lib/faqs";
+import { SUPPORT_MAILTO } from "@/lib/config";
 
 // How many questions to show before the "View more" toggle.
 const INITIAL_COUNT = 5;
@@ -18,18 +19,20 @@ function FaqItem({
   onToggle: () => void;
 }) {
   return (
-    <div className="border-b border-slate-200">
+    <div
+      className={`rounded-2xl border bg-white transition-colors ${
+        isOpen ? "border-orange-200 shadow-[0_18px_40px_-28px_rgba(15,23,42,0.3)]" : "border-slate-200"
+      }`}
+    >
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={isOpen}
-        className="flex w-full items-center justify-between gap-4 py-5 text-left"
+        className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
       >
-        <span className="font-semibold text-slate-900 text-base">{faq.q}</span>
+        <span className="text-base font-semibold text-slate-900">{faq.q}</span>
         <svg
-          className={`h-5 w-5 flex-shrink-0 text-orange-500 transition-transform duration-300 ${
-            isOpen ? "rotate-180" : ""
-          }`}
+          className={`h-5 w-5 flex-shrink-0 text-orange-500 transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}
           fill="none"
           viewBox="0 0 24 24"
           strokeWidth={2}
@@ -48,7 +51,7 @@ function FaqItem({
             transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
             className="overflow-hidden"
           >
-            <p className="pb-5 pr-9 text-slate-600 text-sm leading-relaxed">{faq.a}</p>
+            <p className="px-5 pb-5 text-sm leading-relaxed text-slate-600">{faq.a}</p>
           </motion.div>
         )}
       </AnimatePresence>
@@ -64,15 +67,15 @@ export default function Faq() {
   const hasMore = FAQS.length > INITIAL_COUNT;
 
   return (
-    <section id="faq" className="py-20 bg-white">
-      <div className="max-w-3xl mx-auto px-6 lg:px-8">
-        <Reveal className="text-center mb-10">
-          <p className="text-orange-500 font-semibold text-sm tracking-wide uppercase mb-3">FAQ</p>
-          <h2 className="text-3xl lg:text-4xl font-bold text-slate-900">Questions, answered</h2>
+    <section id="faq" className="bg-paper-warm py-24">
+      <div className="container-px max-w-3xl">
+        <Reveal className="mb-10 text-center">
+          <p className="eyebrow mb-4 justify-center text-orange-600">FAQ</p>
+          <h2 className="text-3xl font-bold text-slate-900 sm:text-4xl">Questions, answered</h2>
         </Reveal>
 
         <Reveal>
-          <div className="border-t border-slate-200">
+          <div className="space-y-3">
             {visible.map((f, i) => (
               <FaqItem
                 key={f.q}
@@ -88,14 +91,12 @@ export default function Faq() {
               <button
                 type="button"
                 onClick={() => {
-                  // Collapsing back to the short list: if an item beyond the fold is
-                  // open, close it so we don't hide an expanded answer.
                   if (showAll && openIndex !== null && openIndex >= INITIAL_COUNT) {
                     setOpenIndex(null);
                   }
                   setShowAll(!showAll);
                 }}
-                className="inline-flex items-center gap-2 rounded-full border border-slate-300 px-6 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:border-orange-500 hover:text-orange-600"
+                className="inline-flex items-center gap-2 rounded-full border border-slate-300 bg-white px-6 py-2.5 text-sm font-semibold text-slate-700 transition-colors hover:border-orange-500 hover:text-orange-600"
               >
                 {showAll ? "Show less" : `View all ${FAQS.length} questions`}
                 <svg
@@ -111,6 +112,13 @@ export default function Faq() {
               </button>
             </div>
           )}
+
+          <p className="mt-8 text-center text-sm text-slate-500">
+            Still have a question?{" "}
+            <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
+              Email our team →
+            </a>
+          </p>
         </Reveal>
       </div>
     </section>

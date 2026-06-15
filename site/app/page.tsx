@@ -1,5 +1,6 @@
 import Nav from "@/components/Nav";
 import Hero from "@/components/Hero";
+import TrustBand from "@/components/TrustBand";
 import Problem from "@/components/Problem";
 import Features from "@/components/Features";
 import Showcase from "@/components/Showcase";
@@ -16,6 +17,7 @@ export default function Home() {
       <Nav />
       <main>
         <Hero />
+        <TrustBand />
         <Problem />
         <Features />
         <Showcase />
