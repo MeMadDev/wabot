@@ -176,7 +176,7 @@ export default function Products() {
           onClick={() => setEditing(null)}
         >
           <div
-            className="w-full max-w-lg space-y-4 rounded-2xl p-6"
+            className="w-full max-w-lg max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
             onClick={(e) => e.stopPropagation()}
           >

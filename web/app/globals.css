@@ -70,7 +70,11 @@ body {
   from { opacity: 0; transform: translateY(10px); }
   to   { opacity: 1; transform: translateY(0); }
 }
-.animate-fade-up { animation: fade-up 0.4s ease-out forwards; }
+/* No `forwards`: keeping the final `translateY(0)` transform would make this
+   element a containing block for position:fixed descendants, mispositioning any
+   modal rendered inside the page. The resting state already matches the end
+   frame (opacity:1, no transform), so dropping fill-mode is visually identical. */
+.animate-fade-up { animation: fade-up 0.4s ease-out; }
 
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
