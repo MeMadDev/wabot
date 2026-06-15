@@ -347,6 +347,14 @@ export interface Order {
   created_at: string;
   updated_at: string;
 }
+// PaymentAccount is the owner-facing view of a workspace's gateway connection
+// (no secrets — they're write-only).
+export interface PaymentAccount {
+  provider: string;
+  key_id: string;
+  enabled: boolean;
+  connected: boolean;
+}
 // PayIntent is what the storefront pay screen renders.
 export interface PayIntent {
   provider: string;
@@ -405,6 +413,13 @@ export const api = {
       : req<Product>(`/api/products`, { method: "POST", body: JSON.stringify(p) }),
   deleteCatalogueProduct: (pid: number) =>
     req<void>(`/api/products/${pid}`, { method: "DELETE" }),
+
+  // Payments — per-merchant gateway connection (Razorpay).
+  getPaymentAccount: () => req<PaymentAccount>(`/api/payments`),
+  savePaymentAccount: (body: { provider?: string; key_id: string; key_secret?: string; webhook_secret?: string; enabled: boolean }) =>
+    req<PaymentAccount>(`/api/payments`, { method: "PUT", body: JSON.stringify(body) }),
+  testPaymentAccount: () => req<{ ok: boolean; message?: string }>(`/api/payments/test`, { method: "POST" }),
+  deletePaymentAccount: () => req<void>(`/api/payments`, { method: "DELETE" }),
 
   // Categories — the optional, ordered top layer for products.
   listCategories: () => req<Category[]>(`/api/categories`),
@@ -596,11 +611,14 @@ export const api = {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json() as Promise<PayIntent>;
     }),
-  confirmPayment: (slug: string, ref: string, outcome: "success" | "fail") =>
+  // confirmPayment posts the gateway result for server-side verification. The
+  // dummy provider reads {outcome}; Razorpay reads the {razorpay_*} fields from
+  // its Checkout success callback. Either way the server is authoritative.
+  confirmPayment: (slug: string, ref: string, payload: Record<string, unknown>) =>
     fetch(`${API_BASE}/public/site/${slug}/pay/${ref}/confirm`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ outcome }),
+      body: JSON.stringify(payload),
     }).then(async (r) => {
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       return r.json() as Promise<{ paid: boolean; ref?: string; message?: string }>;

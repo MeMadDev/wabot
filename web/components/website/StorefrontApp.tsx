@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Breakdown, type Order, type Product, type ProductRating, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
+import { api, formatINR, type Breakdown, type Order, type PayIntent, type Product, type ProductRating, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
@@ -30,6 +30,29 @@ function composeAddr(a: Addr): string {
   const tail = [a.city, a.state].map((s) => s.trim()).filter(Boolean).join(", ");
   const region = [tail, a.pincode.trim()].filter(Boolean).join(" - ");
   return [a.line1, a.area, region].map((s) => s.trim()).filter(Boolean).join(", ");
+}
+
+// Razorpay Checkout types (the script attaches window.Razorpay at runtime).
+type RazorpayResult = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string };
+type RazorpayOptions = {
+  key?: string; order_id?: string; amount: number; currency: string; name: string; description: string;
+  prefill?: { name?: string; contact?: string }; theme?: { color?: string };
+  handler: (r: RazorpayResult) => void; modal?: { ondismiss?: () => void };
+};
+// loadRazorpay injects Checkout.js once and resolves when it's ready.
+function loadRazorpay(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") return resolve();
+    if ((window as unknown as { Razorpay?: unknown }).Razorpay) return resolve();
+    const existing = document.getElementById("razorpay-checkout-js");
+    if (existing) { existing.addEventListener("load", () => resolve(), { once: true }); return; }
+    const s = document.createElement("script");
+    s.id = "razorpay-checkout-js";
+    s.src = "https://checkout.razorpay.com/v1/checkout.js";
+    s.onload = () => resolve();
+    s.onerror = () => resolve();
+    document.body.appendChild(s);
+  });
 }
 
 // client-side paise for display previews only (server recomputes authoritatively).
@@ -231,13 +254,52 @@ export default function StorefrontApp({
       }, custToken ?? undefined);
       setOrderRef(res.ref);
       setOrderAmount(res.amount);
-      setView("pay");
       setPayFailed(false);
+      // Start the payment intent; if this store uses a real gateway (Razorpay),
+      // open its Checkout. Otherwise show the sandbox pay screen.
+      const intent = await api.startPayment(slug, res.ref);
+      if (intent.provider === "razorpay") {
+        await openRazorpay(intent, res.ref);
+      } else {
+        setView("pay");
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
+  };
+
+  // openRazorpay loads Razorpay Checkout and runs it for this order; on success we
+  // confirm server-side (signature verified) and finish.
+  const openRazorpay = async (intent: PayIntent, ref: string) => {
+    await loadRazorpay();
+    const p = (intent.params ?? {}) as { key_id?: string; razorpay_order_id?: string };
+    const Razorpay = (window as unknown as { Razorpay: new (o: RazorpayOptions) => { open: () => void } }).Razorpay;
+    if (!Razorpay || !p.key_id || !p.razorpay_order_id) { setView("pay"); setPayFailed(true); return; }
+    const rzp = new Razorpay({
+      key: p.key_id,
+      order_id: p.razorpay_order_id,
+      amount: intent.amount,
+      currency: intent.currency,
+      name: config.business.name,
+      description: `Order ${ref.slice(0, 8)}`,
+      prefill: { name: form.name, contact: form.phone },
+      theme: { color: primary },
+      handler: async (resp: RazorpayResult) => {
+        try {
+          const r = await api.confirmPayment(slug, ref, {
+            razorpay_payment_id: resp.razorpay_payment_id,
+            razorpay_order_id: resp.razorpay_order_id,
+            razorpay_signature: resp.razorpay_signature,
+          });
+          if (r.paid) { setCart([]); setView("done"); }
+          else { setView("pay"); setPayFailed(true); }
+        } catch { setView("pay"); setPayFailed(true); }
+      },
+      modal: { ondismiss: () => setView("checkout") },
+    });
+    rzp.open();
   };
 
   const pay = async (outcome: "success" | "fail") => {
@@ -250,8 +312,7 @@ export default function StorefrontApp({
         else setPayFailed(true);
         return;
       }
-      await api.startPayment(slug, orderRef); // create the intent (sandbox)
-      const res = await api.confirmPayment(slug, orderRef, outcome);
+      const res = await api.confirmPayment(slug, orderRef, { outcome });
       if (res.paid) {
         setCart([]);
         setView("done");

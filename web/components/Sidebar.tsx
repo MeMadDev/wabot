@@ -412,6 +412,7 @@ export default function Sidebar() {
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
           <SubNavItem href="/website/discounts" label="Discounts" />
+          <SubNavItem href="/payments" label="Payments" />
         </NavSection>
 
         {/* WhatsApp */}
