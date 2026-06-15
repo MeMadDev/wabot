@@ -27,6 +27,7 @@ type wireMessage struct {
 	Buttons      []wireButton  `json:"buttons,omitempty"`
 	ListCTA      string        `json:"list_cta,omitempty"`
 	Sections     []wireSection `json:"sections,omitempty"`
+	Category     string        `json:"category,omitempty"` // TypeCatalogue: optional category filter
 }
 
 type wireButton struct {
@@ -97,11 +98,13 @@ func (wm wireMessage) toMessage() (Message, error) {
 	case TypeNotify:
 		return Message{Type: TypeNotify, Note: wm.Note, Kind: wm.Kind}, nil
 	case TypeCatalogue:
-		return Message{Type: TypeCatalogue}, nil
+		return Message{Type: TypeCatalogue, Category: wm.Category}, nil
+	case TypeCategories:
+		return Message{Type: TypeCategories}, nil
 	case TypeProduct:
 		return Message{Type: TypeProduct, ProductName: wm.Name}, nil
 	default:
-		return Message{}, fmt.Errorf("unknown type %q (use text|buttons|list|template|product|catalogue)", wm.Type)
+		return Message{}, fmt.Errorf("unknown type %q (use text|buttons|list|template|product|catalogue|categories)", wm.Type)
 	}
 }
 
@@ -135,8 +138,12 @@ Each message object has a "type" and the fields for that type:
            // cta <= %d; <= %d rows TOTAL; row title <= %d; description <= %d; ids unique
 - product: {"type":"product","name":"<exact product name>"}
            // shows that ONE product's REAL photo + price from the catalogue (server-substituted).
-- catalogue:{"type":"catalogue"}
-           // shows the whole product catalogue as a tappable list (server-substituted).
+- catalogue:{"type":"catalogue"}  OR  {"type":"catalogue","category":"<category name>"}
+           // shows the product catalogue as a tappable list (server-substituted). Add an
+           // optional "category" to show ONLY that category's items.
+- categories:{"type":"categories"}
+           // shows the list of product CATEGORIES to tap (server-substituted). Use this to let
+           // a customer "browse by category" when the catalogue is large / has many categories.
 - template:{"type":"template","name":"<template_name>"}
            // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
            // Prefer this for fixed content like prices/menus so wording stays exact.

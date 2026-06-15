@@ -153,11 +153,35 @@ func productInstructions(prods []Product) string {
 	if n == 0 {
 		return ""
 	}
-	return "\n\nCATALOGUE (these are the ONLY products/services and prices — never invent others; " +
-		"use each item's description to recommend the best fit for the customer's need):\n" +
+	instr := "\n\nCATALOGUE (these are the ONLY products/services and prices — never invent others; " +
+		"use each item's description to recommend the best fit for the customer's need; the [Category] " +
+		"in brackets groups items):\n" +
 		b.String() +
 		`To show the full catalogue, send {"type":"catalogue"}. To show ONE item's photo + price, ` +
 		`send {"type":"product","name":"<exact product name>"}. These are sent exactly from the catalogue.`
+	// Offer category browsing only when it actually helps (2+ categories) — never force it.
+	if categoryCount(prods) >= 2 {
+		instr += "\nThis catalogue has multiple categories. When it helps (e.g. a broad question like " +
+			`"what do you sell?" on a large range), you MAY send {"type":"categories"} to let the customer ` +
+			`browse by category, or {"type":"catalogue","category":"<name>"} to show just one category. ` +
+			"For a specific ask, just recommend or show the relevant item directly — don't force a category menu."
+	}
+	return instr
+}
+
+// categoryCount returns how many distinct (case-insensitive) categories the
+// active products span — used to decide whether category browsing is worth offering.
+func categoryCount(prods []Product) int {
+	seen := map[string]bool{}
+	for _, p := range prods {
+		if !p.Active {
+			continue
+		}
+		if c := strings.ToLower(strings.TrimSpace(p.Category)); c != "" {
+			seen[c] = true
+		}
+	}
+	return len(seen)
 }
 
 // expandProducts replaces TypeCatalogue / TypeProduct placeholders with real
@@ -167,10 +191,19 @@ func expandProducts(msgs []outbound.Message, prods []Product, log *slog.Logger) 
 	for _, m := range msgs {
 		switch m.Type {
 		case outbound.TypeCatalogue:
-			if cat, ok := buildCatalogue(prods); ok {
+			if cat, ok := buildCatalogue(prods, m.Category); ok {
 				out = append(out, cat)
 			} else {
-				log.Warn("catalogue requested but no products")
+				log.Warn("catalogue requested but no products", "category", m.Category)
+			}
+		case outbound.TypeCategories:
+			if cats, ok := buildCategories(prods); ok {
+				out = append(out, cats)
+			} else {
+				// No real categories — fall back to the full catalogue.
+				if cat, ok := buildCatalogue(prods, ""); ok {
+					out = append(out, cat)
+				}
 			}
 		case outbound.TypeProduct:
 			p := findProduct(prods, m.ProductName)
@@ -197,13 +230,18 @@ func findProduct(prods []Product, name string) *Product {
 }
 
 // buildCatalogue makes an interactive list from up to 10 active products,
-// grouped by category. Returns false if there are no active products.
-func buildCatalogue(prods []Product) (outbound.Message, bool) {
+// grouped by category. When onlyCategory is set, only that category's products
+// are shown (a flat list). Returns false if there are no matching products.
+func buildCatalogue(prods []Product, onlyCategory string) (outbound.Message, bool) {
+	onlyCategory = strings.TrimSpace(onlyCategory)
 	bySection := map[string][]outbound.Row{}
 	var order []string
 	count := 0
 	for _, p := range prods {
 		if !p.Active || count >= outbound.MaxListRows {
+			continue
+		}
+		if onlyCategory != "" && !strings.EqualFold(strings.TrimSpace(p.Category), onlyCategory) {
 			continue
 		}
 		cat := p.Category
@@ -227,11 +265,56 @@ func buildCatalogue(prods []Product) (outbound.Message, bool) {
 	for _, cat := range order {
 		secs = append(secs, outbound.Section{Title: truncate(cat, outbound.MaxSectionTitle), Rows: bySection[cat]})
 	}
+	body := "Here's what we offer — tap one to see it:"
+	if onlyCategory != "" {
+		body = fmt.Sprintf("%s — tap one to see it:", onlyCategory)
+	}
 	return outbound.Message{
 		Type:     outbound.TypeList,
-		BodyText: "Here's what we offer — tap one to see it:",
+		BodyText: body,
 		ListCTA:  "View catalogue",
 		Sections: secs,
+	}, true
+}
+
+// buildCategories makes an interactive list of the product categories (tapping a
+// category title sends it back to the AI, which then shows that category's items).
+// Returns false when there are fewer than 2 real categories (nothing to browse by).
+func buildCategories(prods []Product) (outbound.Message, bool) {
+	var order []string
+	seen := map[string]bool{}
+	for _, p := range prods {
+		if !p.Active {
+			continue
+		}
+		c := strings.TrimSpace(p.Category)
+		if c == "" {
+			continue
+		}
+		key := strings.ToLower(c)
+		if !seen[key] {
+			seen[key] = true
+			order = append(order, c)
+		}
+	}
+	if len(order) < 2 {
+		return outbound.Message{}, false
+	}
+	rows := make([]outbound.Row, 0, len(order))
+	for _, c := range order {
+		if len(rows) >= outbound.MaxListRows {
+			break
+		}
+		rows = append(rows, outbound.Row{
+			ID:    "cat_" + truncate(c, 200),
+			Title: truncate(c, outbound.MaxRowTitle),
+		})
+	}
+	return outbound.Message{
+		Type:     outbound.TypeList,
+		BodyText: "What are you looking for? Tap a category:",
+		ListCTA:  "Browse categories",
+		Sections: []outbound.Section{{Title: "Categories", Rows: rows}},
 	}, true
 }
 
