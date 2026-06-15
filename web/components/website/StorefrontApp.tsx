@@ -7,14 +7,19 @@ import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
 import CustomerAccount from "@/components/website/CustomerAccount";
 import { stockInfo } from "@/components/website/stock";
+import { effectivePrice, effectiveProduct } from "@/components/website/variants";
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
 // state lives client-side; the order AMOUNT is computed server-side at checkout
 // (never trusted from here).
 
-type CartLine = { product: Product; qty: number };
+type CartLine = { product: Product; qty: number; variant?: string };
 type View = "store" | "checkout" | "pay" | "done";
+
+// A cart line is identified by product + chosen option, so the same product in two
+// sizes is two lines.
+const lineKey = (l: { product: Product; variant?: string }) => `${l.product.id}::${l.variant ?? ""}`;
 
 // client-side paise for display previews only (server recomputes authoritatively).
 function priceToPaise(s?: string): number {
@@ -146,7 +151,7 @@ export default function StorefrontApp({
   }, [cart, cartKey]);
 
   const cartCount = cart.reduce((n, l) => n + l.qty, 0);
-  const subtotal = useMemo(() => cart.reduce((s, l) => s + priceToPaise(l.product.price) * l.qty, 0), [cart]);
+  const subtotal = useMemo(() => cart.reduce((s, l) => s + priceToPaise(effectivePrice(l.product, l.variant)) * l.qty, 0), [cart]);
   const hasBooking = cart.some((l) => l.product.kind === "service");
 
   // Fetch the authoritative total (delivery/tax/coupon) whenever the checkout is
@@ -155,7 +160,7 @@ export default function StorefrontApp({
   useEffect(() => {
     if (view !== "checkout" || !cartHasItems) { setQuote(null); return; }
     let cancelled = false;
-    const items = cart.map((l) => ({ product_id: l.product.id!, qty: l.qty }));
+    const items = cart.map((l) => ({ product_id: l.product.id!, qty: l.qty, variant: l.variant }));
     const p = preview ? api.previewQuote({ items, coupon }) : api.quote(slug, { items, coupon });
     p.then((b) => { if (!cancelled) setQuote(b); }).catch(() => { if (!cancelled) setQuote(null); });
     return () => { cancelled = true; };
@@ -163,11 +168,12 @@ export default function StorefrontApp({
 
   const total = quote ? quote.total : subtotal; // what the customer pays
 
-  const addToCart = (p: Product, qty = 1) => {
-    const st = stockInfo(p);
+  const addToCart = (p: Product, qty = 1, variant?: string) => {
+    const st = stockInfo(effectiveProduct(p, variant)); // stock for the chosen option
     if (st.soldOut) return; // defensive: the buy UI is hidden, but never add a sold-out item
+    const key = lineKey({ product: p, variant });
     setCart((c) => {
-      const i = c.findIndex((l) => l.product.id === p.id);
+      const i = c.findIndex((l) => lineKey(l) === key);
       // Cap the line quantity at available stock when inventory is tracked.
       const clamp = (n: number) => (st.tracked ? Math.min(n, st.count) : n);
       if (i >= 0) {
@@ -175,11 +181,11 @@ export default function StorefrontApp({
         next[i] = { ...next[i], qty: clamp(next[i].qty + qty) };
         return next;
       }
-      return [...c, { product: p, qty: clamp(qty) }];
+      return [...c, { product: p, qty: clamp(qty), variant }];
     });
   };
-  const setQty = (id: number | undefined, qty: number) =>
-    setCart((c) => c.flatMap((l) => (l.product.id === id ? (qty <= 0 ? [] : [{ ...l, qty }]) : [l])));
+  const setQty = (key: string, qty: number) =>
+    setCart((c) => c.flatMap((l) => (lineKey(l) === key ? (qty <= 0 ? [] : [{ ...l, qty }]) : [l])));
 
   const placeOrder = async () => {
     setBusy(true);
@@ -189,7 +195,7 @@ export default function StorefrontApp({
         // Create a real (tagged) order in the owner's workspace so it shows in
         // the Orders inbox — no published slug needed.
         const res = await api.previewOrder({
-          items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
+          items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty, variant: l.variant })),
           customer: { name: form.name, phone: form.phone, address: form.address },
           note: form.note,
           coupon,
@@ -201,7 +207,7 @@ export default function StorefrontApp({
         return;
       }
       const res = await api.createOrder(slug, {
-        items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty })),
+        items: cart.map((l) => ({ product_id: l.product.id!, qty: l.qty, variant: l.variant })),
         customer: { name: form.name, phone: form.phone, address: form.address },
         note: form.note,
         coupon,
@@ -273,8 +279,8 @@ export default function StorefrontApp({
           canReview={!preview}
           initialRating={ratings?.[String(modal.id)]}
           onClose={() => setModal(null)}
-          onAdd={(qty) => { addToCart(modal, qty); setModal(null); setCartOpen(true); }}
-          onBuyNow={(qty) => { addToCart(modal, qty); setModal(null); setView("checkout"); }}
+          onAdd={(qty, variant) => { addToCart(modal, qty, variant); setModal(null); setCartOpen(true); }}
+          onBuyNow={(qty, variant) => { addToCart(modal, qty, variant); setModal(null); setView("checkout"); }}
           onSave={saveProduct}
         />
       )}
@@ -287,8 +293,11 @@ export default function StorefrontApp({
           ) : (
             <>
               <div className="space-y-3">
-                {cart.map((l) => (
-                  <div key={l.product.id} className="flex items-start gap-3">
+                {cart.map((l) => {
+                  const lineSt = stockInfo(effectiveProduct(l.product, l.variant));
+                  const each = effectivePrice(l.product, l.variant);
+                  return (
+                  <div key={lineKey(l)} className="flex items-start gap-3">
                     {l.product.image_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={l.product.image_url} alt={l.product.name} className="h-14 w-14 rounded-lg object-cover" />
@@ -297,16 +306,18 @@ export default function StorefrontApp({
                     )}
                     <div className="min-w-0 flex-1">
                       <div className="truncate text-sm font-semibold text-gray-900">{l.product.name}</div>
-                      <div className="text-xs text-gray-500">{l.product.price} each</div>
+                      {l.variant && <div className="text-xs text-gray-400">{l.variant}</div>}
+                      <div className="text-xs text-gray-500">{each} each</div>
                       <div className="mt-2">
-                        <QtyStepper value={l.qty} onChange={(n) => setQty(l.product.id, n)} primary={primary} min={0} max={stockInfo(l.product).tracked ? stockInfo(l.product).count : undefined} size="sm" />
+                        <QtyStepper value={l.qty} onChange={(n) => setQty(lineKey(l), n)} primary={primary} min={0} max={lineSt.tracked ? lineSt.count : undefined} size="sm" />
                       </div>
                     </div>
                     <div className="shrink-0 text-sm font-bold tabular-nums text-gray-900">
-                      {formatINR(priceToPaise(l.product.price) * l.qty)}
+                      {formatINR(priceToPaise(each) * l.qty)}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
               <div className="mt-5 flex items-center justify-between border-t pt-4 text-sm font-semibold text-gray-900">
                 <span>Subtotal</span>

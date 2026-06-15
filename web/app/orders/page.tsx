@@ -170,11 +170,21 @@ export default function Orders() {
                   <div key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm" style={i > 0 ? { borderTop: "1px solid var(--border)" } : {}}>
                     <span style={{ color: "var(--text-secondary)" }}>
                       <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{it.qty}×</span> {it.name}
+                      {it.variant && <span className="ml-1 text-xs" style={{ color: "var(--text-muted)" }}>· {it.variant}</span>}
                       {it.kind === "service" && <span className="ml-1 text-xs" style={{ color: "var(--text-muted)" }}>(booking)</span>}
                     </span>
                     <span className="shrink-0 font-medium" style={{ color: "var(--text-primary)" }}>{formatINR(it.amount_each * it.qty)}</span>
                   </div>
                 ))}
+                {/* Charge breakdown (Tier 2) — shown only when there's more than the subtotal. */}
+                {(!!selected.discount || !!selected.delivery_fee || !!selected.tax) && (
+                  <div className="space-y-1 px-4 py-2.5 text-sm" style={{ borderTop: "1px solid var(--border)", color: "var(--text-secondary)" }}>
+                    {!!selected.subtotal && <div className="flex justify-between"><span>Subtotal</span><span>{formatINR(selected.subtotal)}</span></div>}
+                    {!!selected.discount && <div className="flex justify-between"><span>Discount{selected.coupon_code ? ` (${selected.coupon_code})` : ""}</span><span>− {formatINR(selected.discount)}</span></div>}
+                    {!!selected.delivery_fee && <div className="flex justify-between"><span>Delivery</span><span>{formatINR(selected.delivery_fee)}</span></div>}
+                    {!!selected.tax && <div className="flex justify-between"><span>{selected.tax_label || "Tax"}</span><span>{formatINR(selected.tax)}</span></div>}
+                  </div>
+                )}
                 <div className="flex items-center justify-between px-4 py-2.5 text-sm font-bold" style={{ borderTop: "1px solid var(--border)", color: "var(--text-primary)" }}>
                   <span>Total</span><span>{formatINR(selected.amount)}</span>
                 </div>

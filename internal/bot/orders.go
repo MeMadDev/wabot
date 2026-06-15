@@ -17,8 +17,9 @@ import (
 type OrderItem struct {
 	ProductID  int64  `json:"product_id"`
 	Name       string `json:"name"`
-	Price      string `json:"price"`       // display snapshot, e.g. "₹1,799"
-	AmountEach int64  `json:"amount_each"` // minor units (paise)
+	Variant    string `json:"variant,omitempty"` // selected option label (e.g. "Large"), when the product has variants
+	Price      string `json:"price"`             // display snapshot, e.g. "₹1,799"
+	AmountEach int64  `json:"amount_each"`       // minor units (paise)
 	Qty        int    `json:"qty"`
 	Kind       string `json:"kind"` // product | service
 }

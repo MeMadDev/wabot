@@ -57,6 +57,16 @@ export interface Product {
   images?: string[];
   details?: string;
   stock?: string; // optional inventory: "" = untracked, "0" = sold out, "N" = "Only N left"
+  variants?: VariantGroup; // optional single option group (Size/Colour/…)
+}
+export interface Variant {
+  label: string;
+  price?: string; // optional price override; blank = inherit product price
+  stock?: string; // optional per-variant stock; blank = inherit product stock
+}
+export interface VariantGroup {
+  name?: string; // group label shown to the buyer (e.g. "Size")
+  options?: Variant[];
 }
 
 export interface BotConfig {
@@ -297,6 +307,7 @@ export interface PublicSite {
 export interface OrderItem {
   product_id: number;
   name: string;
+  variant?: string; // selected option label, when the product has variants
   price: string;
   amount_each: number; // paise
   qty: number;
@@ -521,13 +532,13 @@ export const api = {
   // Preview-tab checkout: creates a REAL (tagged) order in the owner's workspace
   // so it shows in the Orders inbox — no published slug needed.
   previewOrder: (body: {
-    items: { product_id: number; qty: number }[];
+    items: { product_id: number; qty: number; variant?: string }[];
     customer: { name: string; phone: string; address: string };
     note?: string;
     coupon?: string;
   }) => req<{ ref: string; amount: number; currency: string }>("/api/orders/preview", { method: "POST", body: JSON.stringify(body) }),
   // Preview-tab live total (delivery/tax/coupon), computed server-side.
-  previewQuote: (body: { items: { product_id: number; qty: number }[]; coupon?: string }) =>
+  previewQuote: (body: { items: { product_id: number; qty: number; variant?: string }[]; coupon?: string }) =>
     req<Breakdown>("/api/orders/preview/quote", { method: "POST", body: JSON.stringify(body) }),
   previewConfirm: (id: string, outcome: "success" | "fail") =>
     req<{ paid: boolean }>(`/api/orders/preview/${id}/confirm`, { method: "POST", body: JSON.stringify({ outcome }) }),
@@ -538,7 +549,7 @@ export const api = {
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
   // Live total for a cart + optional coupon, computed server-side (the storefront
   // only displays it). Placing the order recomputes it — this is never trusted.
-  quote: (slug: string, body: { items: { product_id: number; qty: number }[]; coupon?: string }) =>
+  quote: (slug: string, body: { items: { product_id: number; qty: number; variant?: string }[]; coupon?: string }) =>
     fetch(`${API_BASE}/public/site/${slug}/quote`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -550,7 +561,7 @@ export const api = {
   createOrder: (
     slug: string,
     body: {
-      items: { product_id: number; qty: number }[];
+      items: { product_id: number; qty: number; variant?: string }[];
       customer: { name: string; phone: string; address: string };
       note?: string;
       coupon?: string;

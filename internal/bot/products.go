@@ -47,6 +47,38 @@ type Product struct {
 	// "0" = sold out (storefront hides the buy action); a small number → the
 	// storefront shows an "Only N left" urgency badge.
 	Stock string `json:"stock,omitempty"`
+	// Variants is an optional single option group (e.g. Size or Colour). When
+	// present the storefront makes the customer pick one; each option can override
+	// the price/stock. Empty group = a plain product (unchanged).
+	Variants VariantGroup `json:"variants,omitempty"`
+}
+
+// VariantGroup is one option group for a product (Size, Colour, Weight, …).
+type VariantGroup struct {
+	Name    string    `json:"name,omitempty"`    // the group label shown to the buyer
+	Options []Variant `json:"options,omitempty"` // the selectable options
+}
+
+// Variant is one selectable option. Price/Stock are optional overrides — when
+// blank the parent product's Price/Stock applies.
+type Variant struct {
+	Label string `json:"label"`
+	Price string `json:"price,omitempty"`
+	Stock string `json:"stock,omitempty"`
+}
+
+// HasVariants reports whether the product offers a non-empty option group.
+func (p Product) HasVariants() bool { return len(p.Variants.Options) > 0 }
+
+// FindVariant returns the option matching label (case-insensitive) and whether
+// it was found. Used server-side to price an order line from a variant.
+func (p Product) FindVariant(label string) (Variant, bool) {
+	for _, v := range p.Variants.Options {
+		if strings.EqualFold(strings.TrimSpace(v.Label), strings.TrimSpace(label)) {
+			return v, true
+		}
+	}
+	return Variant{}, false
 }
 
 // NormalizeKind returns a valid product kind, defaulting to "product".

@@ -31,8 +31,9 @@ func (s *Server) orderStore() (bot.OrderStore, bool) {
 // ── public storefront: order → pay → confirm ────────────────────────────────
 
 type orderItemReq struct {
-	ProductID int64 `json:"product_id"`
-	Qty       int   `json:"qty"`
+	ProductID int64  `json:"product_id"`
+	Qty       int    `json:"qty"`
+	Variant   string `json:"variant,omitempty"` // selected option label, when the product has variants
 }
 
 type createOrderReq struct {
@@ -93,12 +94,27 @@ func (s *Server) buildOrderItems(ps bot.ProductStore, wsID string, reqItems []or
 		if qty > 99 {
 			qty = 99
 		}
-		each := bot.PriceToPaise(p.Price)
+		// Resolve a variant (if the product offers a group) SERVER-SIDE: the price
+		// comes from the matched option, never the client. A variant product with
+		// no valid selection is skipped (can't be priced unambiguously).
+		priceStr := p.Price
+		variantLabel := ""
+		if p.HasVariants() {
+			v, found := p.FindVariant(it.Variant)
+			if !found {
+				continue
+			}
+			variantLabel = v.Label
+			if strings.TrimSpace(v.Price) != "" {
+				priceStr = v.Price
+			}
+		}
+		each := bot.PriceToPaise(priceStr)
 		kind := bot.NormalizeKind(p.Kind)
 		if kind == "service" {
 			hasService = true
 		}
-		items = append(items, bot.OrderItem{ProductID: p.ID, Name: p.Name, Price: p.Price, AmountEach: each, Qty: qty, Kind: kind})
+		items = append(items, bot.OrderItem{ProductID: p.ID, Name: p.Name, Variant: variantLabel, Price: priceStr, AmountEach: each, Qty: qty, Kind: kind})
 		amount += each * int64(qty)
 	}
 	if len(items) == 0 {
