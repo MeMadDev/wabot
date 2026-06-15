@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api, type Product } from "@/lib/api";
+import Modal from "@/components/Modal";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -170,16 +171,11 @@ export default function Products() {
 
       {/* Modal */}
       {editing && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
-          style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
-          onClick={() => setEditing(null)}
+        <Modal
+          onClose={() => setEditing(null)}
+          className="w-full max-w-lg max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <div
-            className="w-full max-w-lg max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
-            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
             <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
               {editing.id ? "Edit item" : "Add item"}
             </h2>
@@ -332,8 +328,7 @@ export default function Products() {
                 Save
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

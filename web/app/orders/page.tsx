@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, formatINR, type Order, type OrderStatus } from "@/lib/api";
+import Modal from "@/components/Modal";
 
 const STATUS_FLOW: OrderStatus[] = ["pending", "confirmed", "packed", "shipped", "delivered"];
 
@@ -332,12 +333,11 @@ export default function Orders() {
 
       {/* Detail modal */}
       {selected && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4" style={{ backgroundColor: "rgba(0,0,0,0.7)" }} onClick={() => setSelected(null)}>
-          <div
-            className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl"
-            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-            onClick={(e) => e.stopPropagation()}
-          >
+        <Modal
+          onClose={() => setSelected(null)}
+          className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
             {/* Header */}
             <div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
               <div>
@@ -437,8 +437,7 @@ export default function Orders() {
               ) : <span />}
               <button onClick={() => setSelected(null)} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Close</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
     </div>
   );
