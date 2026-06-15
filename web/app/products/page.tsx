@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, type Product } from "@/lib/api";
 import Modal from "@/components/Modal";
+
+const UNCATEGORIZED = "Uncategorized";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -13,6 +15,36 @@ const inputStyle = {
 
 function blank(): Product {
   return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true, kind: "product", images: [] };
+}
+
+// CategoryField picks a category from the existing ones (the organizing layer) or
+// creates a new one — a CRM-style dropdown so categories stay consistent (no
+// free-text typos). "+ New category…" reveals an input.
+function CategoryField({ value, categories, onChange }: { value: string; categories: string[]; onChange: (v: string) => void }) {
+  // Start in "create" mode if the current value is a brand-new category.
+  const [creating, setCreating] = useState(!!value && !categories.includes(value));
+  if (creating) {
+    return (
+      <div className="flex gap-2">
+        <input className={inputCls} style={inputStyle} placeholder="New category (e.g. Men's)" value={value} autoFocus onChange={(e) => onChange(e.target.value)} />
+        {categories.length > 0 && (
+          <button type="button" onClick={() => { setCreating(false); onChange(""); }} className="shrink-0 text-xs font-medium" style={{ color: "var(--text-muted)" }}>Pick existing</button>
+        )}
+      </div>
+    );
+  }
+  return (
+    <select
+      className={inputCls}
+      style={inputStyle}
+      value={value}
+      onChange={(e) => { if (e.target.value === "__new__") { setCreating(true); onChange(""); } else onChange(e.target.value); }}
+    >
+      <option value="">No category</option>
+      {categories.map((c) => <option key={c} value={c}>{c}</option>)}
+      <option value="__new__">+ New category…</option>
+    </select>
+  );
 }
 
 export default function Products() {
@@ -57,6 +89,26 @@ export default function Products() {
       alert((e as Error).message);
     }
   };
+
+  // Categories are the top organizing layer: the existing distinct category names
+  // (for the picker) and the products grouped under each (Uncategorized last).
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    (products ?? []).forEach((p) => { const c = (p.category || "").trim(); if (c) set.add(c); });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [products]);
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, Product[]>();
+    (products ?? []).forEach((p) => {
+      const c = (p.category || "").trim() || UNCATEGORIZED;
+      if (!map.has(c)) map.set(c, []);
+      map.get(c)!.push(p);
+    });
+    const keys = Array.from(map.keys()).filter((k) => k !== UNCATEGORIZED).sort((a, b) => a.localeCompare(b));
+    if (map.has(UNCATEGORIZED)) keys.push(UNCATEGORIZED);
+    return keys.map((k) => ({ category: k, items: map.get(k)! }));
+  }, [products]);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
@@ -111,8 +163,20 @@ export default function Products() {
         </div>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        {products?.map((p) => (
+      <div className="space-y-8">
+        {grouped.map((g) => (
+          <div key={g.category}>
+            {/* Category = the top organizing layer; products map under it. */}
+            <div className="mb-3 flex items-center gap-2">
+              <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: g.category === UNCATEGORIZED ? "var(--text-muted)" : "var(--text-primary)" }}>
+                {g.category}
+              </h2>
+              <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
+                {g.items.length}
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {g.items.map((p) => (
           <div
             key={p.id}
             className="flex gap-3 rounded-2xl p-3 transition-all"
@@ -144,7 +208,6 @@ export default function Products() {
                 >
                   {p.kind === "service" ? "Service" : "Product"}
                 </span>
-                {p.category && <span>{p.category}</span>}
               </div>
               {p.description && (
                 <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
@@ -164,6 +227,9 @@ export default function Products() {
                   Delete
                 </button>
               </div>
+            </div>
+          </div>
+              ))}
             </div>
           </div>
         ))}
@@ -202,8 +268,14 @@ export default function Products() {
               <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Price / sale price (e.g. ₹799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Original price / MRP (optional)" value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
-              <input className={inputCls} style={inputStyle} placeholder="Category" value={editing.category ?? ""} onChange={(e) => setEditing({ ...editing, category: e.target.value })} />
-              <input className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Stock left (blank = don't track)" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Category</label>
+                <CategoryField value={editing.category ?? ""} categories={categories} onChange={(v) => setEditing({ ...editing, category: v })} />
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Stock</label>
+                <input className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Blank = don't track" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
+              </div>
               <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
               <textarea
                 className={`${inputCls} col-span-2`}
