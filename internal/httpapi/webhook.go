@@ -64,7 +64,7 @@ func NewServer(
 		provider:         provider,
 		payments:         payments,
 		uploads:          uploads,
-		places:           reputation.NewPlaces(placesKey),
+		places:           reputation.NewPlaces(placesKey, log),
 		customerSessions: customer.NewSessions(customerSessionSecret),
 		allowOrigin:      allowOrigin,
 		keyFunc:          keyFunc,

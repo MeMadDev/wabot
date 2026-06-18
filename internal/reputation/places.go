@@ -3,6 +3,8 @@ package reputation
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -21,6 +23,7 @@ import (
 type Places struct {
 	key    string
 	client *http.Client
+	log    *slog.Logger
 	mu     sync.Mutex
 	cache  map[string]placeEntry
 }
@@ -40,10 +43,14 @@ type Place struct {
 const placesTTL = 24 * time.Hour
 
 // NewPlaces builds a client. A blank key yields a disabled (no-op) client.
-func NewPlaces(key string) *Places {
+func NewPlaces(key string, log *slog.Logger) *Places {
+	if log == nil {
+		log = slog.Default()
+	}
 	return &Places{
 		key:    strings.TrimSpace(key),
 		client: &http.Client{Timeout: 8 * time.Second},
+		log:    log,
 		cache:  make(map[string]placeEntry),
 	}
 }
@@ -77,10 +84,15 @@ func (p *Places) Details(ctx context.Context, placeID string) (Place, bool) {
 	req.Header.Set("X-Goog-FieldMask", "displayName,primaryTypeDisplayName,reviews")
 	resp, err := p.client.Do(req)
 	if err != nil {
+		p.log.Warn("places details request failed", "place_id", placeID, "err", err)
 		return Place{}, false
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		// Surface the reason (403 = billing/API-not-enabled/key-restriction, 404 =
+		// bad Place ID) so it's diagnosable from the server logs.
+		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 400))
+		p.log.Warn("places details non-200", "place_id", placeID, "status", resp.StatusCode, "body", strings.TrimSpace(string(snippet)))
 		return Place{}, false
 	}
 	var body struct {
