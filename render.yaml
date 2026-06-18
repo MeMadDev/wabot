@@ -43,3 +43,7 @@ services:
         sync: false
       - key: ADMIN_CORS_ORIGIN
         sync: false
+      # Smart Reviews — Google Places API (New) key (optional enrichment). Enter the
+      # value in the dashboard; leaving it blank disables the enrichment (no-op).
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false
