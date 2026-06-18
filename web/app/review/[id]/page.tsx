@@ -121,32 +121,31 @@ export default function ReviewLanding() {
               <p className="mt-1 text-sm text-slate-500">Pick a review you like, tweak it if you want, then post it to Google. (Tap the stars to change your rating.)</p>
             </div>
             {loadingSug ? (
-              <div className="mt-5 space-y-2">
-                {[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100" />)}
-              </div>
+              <Generating />
             ) : (
               <div className="mt-5 space-y-2">
                 {suggestions.map((s, i) => (
-                  <button key={i} onClick={() => pick(s)} className="block w-full rounded-xl border p-3 text-left text-sm transition-colors"
-                    style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155" }}>
+                  <button key={i} onClick={() => pick(s)}
+                    className="block w-full rounded-xl border p-3 text-left text-sm transition-colors animate-fade-up"
+                    style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155", animationDelay: `${i * 90}ms` }}>
                     {s}
                   </button>
                 ))}
                 <button onClick={regenerate} disabled={loadingSug} className="mt-1 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
               </div>
             )}
-            <textarea value={picked} onChange={(e) => { setPicked(e.target.value); setCopied(false); }} rows={4}
-              className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
-              placeholder="Write your review…" />
-            {copied && <p className="mt-1 text-xs font-medium text-green-600">✓ Copied — just paste it on Google.</p>}
-            <button onClick={submitGoogle} disabled={busy || !picked.trim()}
-              className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
-              {busy ? "Opening…" : "Post review on Google"}
-            </button>
-            <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
-              <span>👉</span>
-              <span>On Google, tap <b>{rating} star{rating === 1 ? "" : "s"}</b> and paste your review — Google starts at 5 stars, so set it to {rating} if you want.</span>
-            </div>
+            {!loadingSug && (
+              <>
+                <textarea value={picked} onChange={(e) => { setPicked(e.target.value); setCopied(false); }} rows={4}
+                  className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
+                  placeholder="Write your review…" />
+                {copied && <p className="mt-1 text-xs font-medium text-green-600">✓ Copied — just paste it on Google.</p>}
+                <button onClick={submitGoogle} disabled={busy || !picked.trim()}
+                  className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
+                  {busy ? "Opening…" : "Post review on Google"}
+                </button>
+              </>
+            )}
           </div>
         )}
 
@@ -194,6 +193,37 @@ export default function ReviewLanding() {
         )}
       </div>
       <p className="mt-6 text-xs text-slate-500">Powered by <span className="font-semibold text-slate-300">SmartSeller</span></p>
+    </div>
+  );
+}
+
+// Generating is the friendly "AI is writing your review" animation: a pulsing
+// gradient orb with a sparkle, a typing label, and shimmering placeholder lines.
+function Generating() {
+  return (
+    <div className="mt-6 flex flex-col items-center py-4 text-center">
+      <div className="relative h-16 w-16">
+        <span className="absolute inset-0 animate-ping rounded-full" style={{ backgroundColor: "#fdba74", opacity: 0.5 }} />
+        <span className="absolute inset-0 grid place-items-center rounded-full text-2xl shadow-lg"
+          style={{ background: "linear-gradient(135deg,#fb923c,#f97316)" }}>
+          <span className="animate-pulse">✨</span>
+        </span>
+      </div>
+      <p className="mt-4 flex items-center gap-1 text-sm font-semibold text-slate-700">
+        Writing your review
+        <span className="inline-flex gap-0.5">
+          {[0, 1, 2].map((i) => (
+            <span key={i} className="h-1 w-1 animate-bounce rounded-full bg-orange-500" style={{ animationDelay: `${i * 150}ms` }} />
+          ))}
+        </span>
+      </p>
+      <p className="mt-1 text-xs text-slate-400">Crafting something genuine, just for you</p>
+      <div className="mt-5 w-full space-y-2">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="h-14 animate-pulse rounded-xl"
+            style={{ background: "linear-gradient(90deg,#f8fafc,#f1f5f9,#f8fafc)", animationDelay: `${i * 200}ms` }} />
+        ))}
+      </div>
     </div>
   );
 }
