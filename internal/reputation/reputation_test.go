@@ -97,7 +97,7 @@ func TestCriteriaFor(t *testing.T) {
 func TestSuggestFallback(t *testing.T) {
 	// nil provider → deterministic fallback, 3 options, 0 tokens.
 	out, tok := Suggest(nil, nil, SuggestParams{BusinessName: "Glow Salon", Category: "salon", Rating: 5, Highlights: []string{"Balayage", "Haircut"}}) //nolint:staticcheck // nil ctx ok in test
-	if tok != 0 || len(out) != 3 {
+	if tok != 0 || len(out) != 6 {
 		t.Fatalf("fallback: got %d options, %d tokens", len(out), tok)
 	}
 	for _, s := range out {

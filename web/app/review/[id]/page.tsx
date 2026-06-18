@@ -123,15 +123,18 @@ export default function ReviewLanding() {
             {loadingSug ? (
               <Generating />
             ) : (
-              <div className="mt-5 space-y-2">
-                {suggestions.map((s, i) => (
-                  <button key={i} onClick={() => pick(s)}
-                    className="block w-full rounded-xl border p-3 text-left text-sm transition-colors animate-fade-up"
-                    style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155", animationDelay: `${i * 90}ms` }}>
-                    {s}
-                  </button>
-                ))}
-                <button onClick={regenerate} disabled={loadingSug} className="mt-1 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
+              <div className="mt-5">
+                <p className="mb-2 text-xs text-slate-400">Pick one you like ({suggestions.length} options — scroll for more):</p>
+                <div className="max-h-[38vh] space-y-2 overflow-y-auto rounded-xl pr-1" style={{ scrollbarWidth: "thin" }}>
+                  {suggestions.map((s, i) => (
+                    <button key={i} onClick={() => pick(s)}
+                      className="block w-full rounded-xl border p-3 text-left text-sm transition-colors animate-fade-up"
+                      style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155", animationDelay: `${Math.min(i, 5) * 80}ms` }}>
+                      {s}
+                    </button>
+                  ))}
+                </div>
+                <button onClick={regenerate} disabled={loadingSug} className="mt-2 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
               </div>
             )}
             {!loadingSug && (

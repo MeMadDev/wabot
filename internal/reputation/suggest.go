@@ -13,8 +13,8 @@ import (
 // suggestSystem makes the model write like a REAL customer, not marketing copy or
 // obvious AI — the single most important thing for reviews that don't get flagged
 // as fake. One round-trip, ~250–400 tokens (TOKENS.md); high-star route only.
-const suggestSystem = `You are a real, ordinary customer quickly typing a Google review on your phone. Write 3 options.
-Return ONLY JSON: {"suggestions":["...","...","..."]}.
+const suggestSystem = `You are a real, ordinary customer quickly typing a Google review on your phone. Write 6 options.
+Return ONLY JSON: {"suggestions":["...", ... 6 items ...]}.
 
 Sound 100% human and genuine — NOT like AI or an ad:
 - Everyday, casual, talkative language — how a normal person actually texts. Use contractions (I'm, didn't, they're).
@@ -22,7 +22,7 @@ Sound 100% human and genuine — NOT like AI or an ad:
   "highly recommend", "exceptional", "impeccable", "elevate", "seamless", "testament", "boasts". No em-dashes (—),
   no semicolons, no hashtags, no emojis, no markdown, no business jargon.
 - First person. Specific and believable — mention a real detail, but never invent things a customer couldn't know.
-- VARY the 3 a lot: different lengths (one can be just one short line), different openings, different points.
+- VARY the 6 a lot: different lengths (some just one short line), different openings, different points.
   Real reviews are uneven, not a matched set. A little imperfection is fine; do not sound polished or templated.
 - Naturally include the business name once or twice (helps it show up in search) but never keyword-stuff.
 - Keep each under ~220 characters.`
@@ -30,6 +30,9 @@ Sound 100% human and genuine — NOT like AI or an ad:
 // maxHighlights caps how many product/service names we feed the prompt (keeps it
 // token-frugal and avoids the model trying to name-drop everything).
 const maxHighlights = 6
+
+// wantOptions is how many review drafts to show the customer to pick from.
+const wantOptions = 6
 
 // angles nudge the model toward a different focus each call, so re-requesting (or
 // a second customer) doesn't get the same three reviews. We pick a random subset.
@@ -113,13 +116,13 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	}
 	shuffled := append([]string(nil), dims...)
 	rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
-	user += fmt.Sprintf("\nMake the 3 options distinct — lean each toward a different one of these things customers care about: %s; %s; %s.",
-		shuffled[0], shuffled[1], shuffled[2])
+	user += fmt.Sprintf("\nMake all %d options distinct — each should lean toward a different thing customers care about, e.g.: %s.",
+		wantOptions, strings.Join(shuffled, "; "))
 	// Random persona + length mix + nonce => every scan yields genuinely different
 	// reviews (so 100 customers don't post the same text).
-	user += fmt.Sprintf("\nWrite as if you are %s. %s",
-		personas[rand.Intn(len(personas))], lengthStyles[rand.Intn(len(lengthStyles))])
-	user += fmt.Sprintf("\nWrite completely fresh wording, different from typical reviews. (seed: %d)", rand.Intn(1_000_000))
+	user += fmt.Sprintf("\nVary the voices, e.g. like %s and %s. %s",
+		personas[rand.Intn(len(personas))], personas[rand.Intn(len(personas))], lengthStyles[rand.Intn(len(lengthStyles))])
+	user += fmt.Sprintf("\nWrite %d completely fresh, different reviews. (seed: %d)", wantOptions, rand.Intn(1_000_000))
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
@@ -131,12 +134,12 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return fallbackSuggestions(name, in.Category), tokens
 	}
-	out := make([]string, 0, 3)
+	out := make([]string, 0, wantOptions)
 	for _, s := range parsed.Suggestions {
 		if s = strings.TrimSpace(s); s != "" {
 			out = append(out, trim(s, 280))
 		}
-		if len(out) == 3 {
+		if len(out) == wantOptions {
 			break
 		}
 	}
@@ -200,8 +203,11 @@ func fallbackSuggestions(businessName, category string) []string {
 		name = "this place"
 	}
 	return []string{
-		fmt.Sprintf("Had a great experience at %s — friendly service and exactly what I needed. Highly recommend!", name),
-		fmt.Sprintf("Really happy with %s. Quality was excellent and the staff were lovely. Will definitely come back.", name),
-		fmt.Sprintf("Top notch! %s went above and beyond. Can't fault them — five stars from me.", name),
+		fmt.Sprintf("Had a really good experience at %s. Friendly service and exactly what I needed. Will be back!", name),
+		fmt.Sprintf("Really happy with %s. The quality was great and the staff were so lovely.", name),
+		fmt.Sprintf("%s went above and beyond. Can't fault them, five stars from me.", name),
+		fmt.Sprintf("Great spot. %s made the whole thing easy and I left really pleased.", name),
+		fmt.Sprintf("Loved my visit to %s. Everything was spot on and the people were so helpful.", name),
+		fmt.Sprintf("Would definitely recommend %s to anyone. Genuinely a good experience start to finish.", name),
 	}
 }
