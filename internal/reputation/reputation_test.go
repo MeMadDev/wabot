@@ -94,6 +94,27 @@ func TestCriteriaFor(t *testing.T) {
 	}
 }
 
+func TestFallbackReviewsTypeAware(t *testing.T) {
+	// Product business → should not read like a "visited a place" review.
+	prod := fallbackReviews("clothing_store boutique", "Indian Blocks Print", 6)
+	if len(prod) != 6 {
+		t.Fatalf("product fallback: got %d", len(prod))
+	}
+	joined := strings.ToLower(strings.Join(prod, " "))
+	if !strings.Contains(joined, "indian blocks print") {
+		t.Error("fallback should mention the business name")
+	}
+	// Artist/creative type resolves to its own set (was missing before).
+	art := fallbackReviews("photographer", "Lens Studio", 3)
+	if len(art) != 3 || !strings.Contains(strings.ToLower(strings.Join(art, " ")), "lens studio") {
+		t.Errorf("creative fallback unexpected: %v", art)
+	}
+	// Blank name still produces usable reviews.
+	if got := fallbackReviews("", "", 6); len(got) != 6 {
+		t.Errorf("blank-name fallback: got %d", len(got))
+	}
+}
+
 func TestSuggestFallback(t *testing.T) {
 	// nil provider → deterministic fallback, 3 options, 0 tokens.
 	out, tok := Suggest(nil, nil, SuggestParams{BusinessName: "Glow Salon", Category: "salon", Rating: 5, Highlights: []string{"Balayage", "Haircut"}}) //nolint:staticcheck // nil ctx ok in test

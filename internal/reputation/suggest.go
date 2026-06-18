@@ -51,12 +51,12 @@ var angles = []string{
 // the same three reviews — the single biggest lever for genuine-looking variety.
 var personas = []string{
 	"a busy working professional in a hurry",
-	"a parent who came with their family",
-	"a regular who visits often",
-	"a first-time visitor who found the place on Google Maps",
-	"a young college student",
-	"a local who lives nearby",
-	"someone who was recommended this place by a friend",
+	"a parent sorting things out for their family",
+	"a loyal repeat customer",
+	"a first-time customer who found them on Google",
+	"a young college student on a budget",
+	"a friendly local",
+	"someone a friend recommended them to",
 	"an older, polite customer",
 	"a no-nonsense person who keeps it short",
 	"an enthusiastic, chatty person",
@@ -88,7 +88,7 @@ type SuggestParams struct {
 // tokens used (for usage accounting).
 func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, int) {
 	if p == nil {
-		return fallbackSuggestions(in.BusinessName, in.Category), 0
+		return fallbackSuggestions(in.BusinessName, in.BusinessType+" "+in.Category), 0
 	}
 	name := strings.TrimSpace(in.BusinessName)
 	if name == "" {
@@ -126,13 +126,13 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
-		return fallbackSuggestions(name, in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
 	}
 	var parsed struct {
 		Suggestions []string `json:"suggestions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return fallbackSuggestions(name, in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
 	}
 	out := make([]string, 0, wantOptions)
 	for _, s := range parsed.Suggestions {
@@ -144,7 +144,7 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 		}
 	}
 	if len(out) == 0 {
-		return fallbackSuggestions(name, in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
 	}
 	return out, tokens
 }
@@ -196,18 +196,9 @@ func cleanStyleHints(in []string) []string {
 }
 
 // fallbackSuggestions are sensible static reviews used when the LLM is
-// unavailable — generic enough to fit any business, editable by the customer.
-func fallbackSuggestions(businessName, category string) []string {
-	name := strings.TrimSpace(businessName)
-	if name == "" {
-		name = "this place"
-	}
-	return []string{
-		fmt.Sprintf("Had a really good experience at %s. Friendly service and exactly what I needed. Will be back!", name),
-		fmt.Sprintf("Really happy with %s. The quality was great and the staff were so lovely.", name),
-		fmt.Sprintf("%s went above and beyond. Can't fault them, five stars from me.", name),
-		fmt.Sprintf("Great spot. %s made the whole thing easy and I left really pleased.", name),
-		fmt.Sprintf("Loved my visit to %s. Everything was spot on and the people were so helpful.", name),
-		fmt.Sprintf("Would definitely recommend %s to anyone. Genuinely a good experience start to finish.", name),
-	}
+// unavailable. They adapt to the KIND of business (product, salon, artist,
+// clinic…) via the hint, so they never wrongly read like a "visited a place"
+// review. Editable by the customer.
+func fallbackSuggestions(businessName, hint string) []string {
+	return fallbackReviews(hint, businessName, wantOptions)
 }

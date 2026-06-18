@@ -89,9 +89,9 @@ export default function ReviewLanding() {
   const name = landing?.business_name?.trim() || "us";
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10"
+    <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 py-6"
       style={{ background: "linear-gradient(160deg,#0b1020 0%,#11182e 55%,#0b1020 100%)" }}>
-      <div className="w-full max-w-md rounded-3xl bg-white p-6 sm:p-8 shadow-2xl">
+      <div className="w-full max-w-md rounded-3xl bg-white p-6 sm:p-7 shadow-2xl">
         {phase === "loading" && <p className="text-center text-slate-400 py-10">Loading…</p>}
 
         {phase === "unavailable" && (
@@ -125,7 +125,7 @@ export default function ReviewLanding() {
             ) : (
               <div className="mt-5">
                 <p className="mb-2 text-xs text-slate-400">Pick one you like ({suggestions.length} options — scroll for more):</p>
-                <div className="max-h-[38vh] space-y-2 overflow-y-auto rounded-xl pr-1" style={{ scrollbarWidth: "thin" }}>
+                <div className="max-h-[34vh] space-y-2 overflow-y-auto rounded-xl pr-1" style={{ scrollbarWidth: "thin" }}>
                   {suggestions.map((s, i) => (
                     <button key={i} onClick={() => pick(s)}
                       className="block w-full rounded-xl border p-3 text-left text-sm transition-colors animate-fade-up"
@@ -195,7 +195,7 @@ export default function ReviewLanding() {
           </div>
         )}
       </div>
-      <p className="mt-6 text-xs text-slate-500">Powered by <span className="font-semibold text-slate-300">SmartSeller</span></p>
+      <p className="shrink-0 text-[11px] text-slate-500">Powered by <span className="font-semibold text-slate-300">SmartSeller</span></p>
     </div>
   );
 }
