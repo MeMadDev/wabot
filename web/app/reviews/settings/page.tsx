@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import VoiceInput from "@/components/website/VoiceInput";
 import { api, type ReputationConfig } from "@/lib/api";
 
@@ -13,9 +14,11 @@ const inputStyle = { backgroundColor: "var(--bg-app)", color: "var(--text-primar
 export const LANGUAGES = ["English", "Hinglish", "Hindi", "Marathi", "Tamil", "Telugu", "Kannada", "Bengali", "Gujarati", "Punjabi", "Malayalam"];
 
 export default function ReviewsSettings() {
+  const router = useRouter();
   const [cfg, setCfg] = useState<ReputationConfig | null>(null);
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [fetching, setFetching] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // form fields
@@ -51,7 +54,7 @@ export default function ReviewsSettings() {
   };
   useEffect(() => { load(); }, []);
 
-  const save = async (next?: Partial<{ enabled: boolean; show_on_website: boolean }>) => {
+  const save = async (next?: Partial<{ enabled: boolean; show_on_website: boolean }>): Promise<boolean> => {
     setBusy(true); setMsg(null);
     const wantEnabled = next?.enabled ?? enabled;
     try {
@@ -70,12 +73,36 @@ export default function ReviewsSettings() {
       hydrate(r.config);
       setConnected(r.connected);
       setMsg({ ok: true, text: "Saved." });
+      return true;
     } catch (e) {
       setMsg({ ok: false, text: (e as Error).message });
       // revert optimistic toggles on failure
       if (next?.enabled !== undefined) setEnabled(enabled);
       if (next?.show_on_website !== undefined) setShowOnWebsite(showOnWebsite);
+      return false;
     } finally { setBusy(false); }
+  };
+
+  // Save, then take the owner to the Overview so they immediately see their QR.
+  const saveAndGo = async () => {
+    if (await save()) router.push("/reviews");
+  };
+
+  // Validate the Place ID / review link against Google and auto-fill name + category.
+  const fetchDetails = async () => {
+    setFetching(true); setMsg(null);
+    try {
+      const r = await api.fetchPlace({ place_id: placeId.trim(), review_url: reviewUrl.trim() });
+      if (r.found) {
+        if (r.name) setBusinessName(r.name);
+        if (r.category) setCategory(r.category);
+        if (r.place_id) setPlaceId(r.place_id);
+        setMsg({ ok: true, text: `Found on Google: ${r.name}${r.category ? ` (${r.category})` : ""}` });
+      } else {
+        setMsg({ ok: false, text: r.error || "Couldn't find that on Google." });
+      }
+    } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
+    finally { setFetching(false); }
   };
 
   const hasConnection = !!(reviewUrl.trim() || placeId.trim());
@@ -120,6 +147,14 @@ export default function ReviewsSettings() {
         <Labeled label="Place ID" hint="We build the review link from this if you don't have the short link.">
           <input className={inputCls} style={inputStyle} placeholder="ChIJ………" value={placeId} onChange={(e) => setPlaceId(e.target.value)} />
         </Labeled>
+        <div className="flex flex-wrap items-center gap-3">
+          <button onClick={fetchDetails} disabled={fetching || !hasConnection}
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold disabled:opacity-50"
+            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
+            {fetching ? "Checking Google…" : "✨ Fetch details from Google"}
+          </button>
+          <span className="text-xs" style={{ color: "var(--text-muted)" }}>Validates your link/Place ID and auto-fills your business name &amp; category.</span>
+        </div>
       </div>
 
       {/* Page details */}
@@ -178,8 +213,9 @@ export default function ReviewsSettings() {
           checked={showOnWebsite} disabled={busy}
           onChange={(v) => { setShowOnWebsite(v); save({ show_on_website: v }); }}
         />
-        <div className="pt-1">
-          <button onClick={() => save()} disabled={busy} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Save</button>
+        <div className="flex flex-wrap items-center gap-3 pt-1">
+          <button onClick={saveAndGo} disabled={busy} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Save &amp; view my QR</button>
+          <button onClick={() => save()} disabled={busy} className="rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Save &amp; stay</button>
         </div>
       </div>
     </div>

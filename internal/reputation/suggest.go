@@ -44,6 +44,28 @@ var angles = []string{
 	"how it compared to other places they've tried",
 }
 
+// personas vary the VOICE of the reviewer so 100 different customers don't all get
+// the same three reviews — the single biggest lever for genuine-looking variety.
+var personas = []string{
+	"a busy working professional in a hurry",
+	"a parent who came with their family",
+	"a regular who visits often",
+	"a first-time visitor who found the place on Google Maps",
+	"a young college student",
+	"a local who lives nearby",
+	"someone who was recommended this place by a friend",
+	"an older, polite customer",
+	"a no-nonsense person who keeps it short",
+	"an enthusiastic, chatty person",
+}
+
+// lengthStyles force uneven lengths across the 3 (real reviews aren't a matched set).
+var lengthStyles = []string{
+	"Make one option just a short one-liner, one medium, one a bit longer.",
+	"Keep them all fairly short and punchy.",
+	"Mix it up: one very brief, the others two short sentences.",
+}
+
 // SuggestParams bundles everything that shapes the AI review drafts. Optional
 // fields make the drafts more specific; all may be empty.
 type SuggestParams struct {
@@ -93,7 +115,11 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
 	user += fmt.Sprintf("\nMake the 3 options distinct — lean each toward a different one of these things customers care about: %s; %s; %s.",
 		shuffled[0], shuffled[1], shuffled[2])
-	user += fmt.Sprintf("\n(variation seed: %d — write fresh wording.)", rand.Intn(100000))
+	// Random persona + length mix + nonce => every scan yields genuinely different
+	// reviews (so 100 customers don't post the same text).
+	user += fmt.Sprintf("\nWrite as if you are %s. %s",
+		personas[rand.Intn(len(personas))], lengthStyles[rand.Intn(len(lengthStyles))])
+	user += fmt.Sprintf("\nWrite completely fresh wording, different from typical reviews. (seed: %d)", rand.Intn(1_000_000))
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {

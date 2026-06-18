@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -197,6 +198,59 @@ func (s *Server) toggleResponse(w http.ResponseWriter, r *http.Request, approved
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// fetchPlace validates a Place ID (or extracts one from a writereview URL) against
+// Google and returns the business name + category to auto-fill the settings form.
+func (s *Server) fetchPlace(w http.ResponseWriter, r *http.Request) {
+	if !s.places.Enabled() {
+		writeJSON(w, http.StatusOK, map[string]any{"found": false, "error": "Auto-fill isn't configured on the server yet. Fill the details manually."})
+		return
+	}
+	var body struct {
+		PlaceID   string `json:"place_id"`
+		ReviewURL string `json:"review_url"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	pid := strings.TrimSpace(body.PlaceID)
+	if pid == "" {
+		pid = extractPlaceID(body.ReviewURL)
+	}
+	if pid == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"found": false, "error": "Add your Place ID to auto-fill (a short review link can't be looked up — use the Place ID finder)."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	pl, ok := s.places.Details(ctx, pid)
+	if !ok || strings.TrimSpace(pl.Name) == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"found": false, "error": "Couldn't find that on Google. Double-check the Place ID."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"found": true, "name": pl.Name, "category": pl.Category, "place_id": pid})
+}
+
+// extractPlaceID pulls a Place ID out of a Google review/maps URL when present
+// (e.g. .../writereview?placeid=ChIJ…). Returns "" if none is embedded.
+func extractPlaceID(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	q := u.Query()
+	for _, k := range []string{"placeid", "place_id", "placeId"} {
+		if v := strings.TrimSpace(q.Get(k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 // ───────────────────────── admin override (per client) ─────────────────────────

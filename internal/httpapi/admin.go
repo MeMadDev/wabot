@@ -65,6 +65,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// Reviews pillar — Google reputation collection via QR (workspace-scoped).
 		r.Get("/reviews/config", s.getReputationConfig)
 		r.Put("/reviews/config", s.putReputationConfig)
+		r.Post("/reviews/fetch-place", s.fetchPlace)
 		r.Get("/reviews", s.listReputation)
 		r.Put("/reviews/{id}/approve", s.setReputationApproved)
 		r.Put("/reviews/{id}/handled", s.setReputationHandled)

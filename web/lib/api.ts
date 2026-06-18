@@ -434,6 +434,10 @@ export const api = {
     req<void>(`/api/reviews/${id}/approve`, { method: "PUT", body: JSON.stringify({ value }) }),
   handleFeedback: (id: string, value: boolean) =>
     req<void>(`/api/reviews/${id}/handled`, { method: "PUT", body: JSON.stringify({ value }) }),
+  // Validate + fetch business details from a Google Place ID (or writereview URL).
+  fetchPlace: (body: { place_id?: string; review_url?: string }) =>
+    req<{ found: boolean; name?: string; category?: string; place_id?: string; error?: string }>(
+      `/api/reviews/fetch-place`, { method: "POST", body: JSON.stringify(body) }),
   // Admin override — customise any client's reputation config.
   adminGetReputation: (wsID: string) => req<ReputationConfigResp>(`/api/admin/reputation/${wsID}`),
   adminSaveReputation: (wsID: string, body: ReputationInput) =>
