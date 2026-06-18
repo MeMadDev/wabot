@@ -30,9 +30,10 @@ func (s *Server) reputationStore() (reputation.Store, bool) {
 }
 
 // resolveLanding loads a workspace's config and fills the business-name default
-// from the workspace name, returning the public landing view + the resolved
-// Google deep link. ok=false when the store/workspace is unavailable.
-func (s *Server) resolveLanding(wsID string) (reputation.Config, reputation.PublicLanding, bool) {
+// (Google listing via Places when available, else the workspace name), returning
+// the public landing view + the resolved Google deep link. ok=false when the
+// store/workspace is unavailable.
+func (s *Server) resolveLanding(ctx context.Context, wsID string) (reputation.Config, reputation.PublicLanding, bool) {
 	rs, ok := s.reputationStore()
 	if !ok || wsID == "" {
 		return reputation.Config{}, reputation.PublicLanding{}, false
@@ -42,6 +43,11 @@ func (s *Server) resolveLanding(wsID string) (reputation.Config, reputation.Publ
 		return reputation.Config{}, reputation.PublicLanding{}, false
 	}
 	name := cfg.BusinessName
+	if strings.TrimSpace(name) == "" && s.places.Enabled() && cfg.PlaceID != "" {
+		if pl, ok := s.places.Details(ctx, cfg.PlaceID); ok {
+			name = pl.Name
+		}
+	}
 	if strings.TrimSpace(name) == "" {
 		if wss, ok := s.store.(bot.WorkspaceStore); ok {
 			if ws, err := wss.GetWorkspace(wsID); err == nil {
@@ -272,7 +278,7 @@ func (s *Server) publicReviewLanding(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
 		return
 	}
-	_, landing, ok := s.resolveLanding(wsID)
+	_, landing, ok := s.resolveLanding(r.Context(), wsID)
 	if !ok || !landing.Enabled {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
 		return
@@ -290,7 +296,7 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
 		return
 	}
-	cfg, landing, ok := s.resolveLanding(wsID)
+	cfg, landing, ok := s.resolveLanding(r.Context(), wsID)
 	if !ok || !landing.Enabled {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
 		return
@@ -336,7 +342,7 @@ func (s *Server) publicReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rs, ok := s.reputationStore()
-	cfg, landing, ok2 := s.resolveLanding(wsID)
+	cfg, landing, ok2 := s.resolveLanding(r.Context(), wsID)
 	if !ok || !ok2 || !landing.Enabled {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
 		return

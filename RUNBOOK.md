@@ -120,6 +120,7 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
   `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_TOKEN`, `WHATSAPP_APP_SECRET`, `GEMINI_API_KEY`,
   `DATABASE_URL` (Supabase session-pooler, **no quotes**, alphanumeric password),
   `SUPABASE_URL` (`https://<ref>.supabase.co` — enables API auth).
+  Optional: `GOOGLE_PLACES_API_KEY` (Smart Reviews enrichment — see §4.4).
 - Push → Render rebuilds and runs the schema migration on start. Current URL:
   `https://wabot-2v0w.onrender.com`. Webhook = `<url>/webhook`.
 - **Deploying prompt/template edits:** the running bot reads config from Postgres, so
@@ -127,6 +128,20 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
   to push file configs into the DB, then redeploy (it reloads config at startup).
 - Note: free tier sleeps after ~15 min idle (first request cold-starts; Meta retries are
   deduped). A keep-alive ping or paid instance removes this.
+
+### 4.4 Smart Reviews — Google Places API key (optional enrichment)
+The Reviews pillar works without this (owners type their business name/category). Setting it
+auto-fills those from the merchant's Place ID and feeds their real Google reviews as tone hints
+to the AI suggestions. It's a no-op when unset.
+1. [Google Cloud Console](https://console.cloud.google.com/) → create/pick a project.
+2. **Enable billing** (required for Places, even within the free tier): https://console.cloud.google.com/billing
+3. **Enable "Places API (New)"**: https://console.cloud.google.com/apis/library/places.googleapis.com
+4. **Credentials** → **Create credentials → API key**: https://console.cloud.google.com/apis/credentials
+5. Edit the key → **API restrictions → restrict to "Places API (New)"**. Leave Application
+   restrictions = **None** (the key is used server-side from Render; referrer/IP limits would block it).
+6. Render → service → **Environment** → add `GOOGLE_PLACES_API_KEY=<AIza…>` → Save (auto-redeploys).
+   Boot log shows `google places enrichment enabled=true`. Usage is cached per merchant (~1 call/day),
+   so it stays well within the free tier.
 
 ### 4.2 Web console (CRM panel) → Vercel
 - Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.
