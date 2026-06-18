@@ -297,8 +297,10 @@ create table if not exists reputation_config (
     oauth_token_enc     text        not null default '',
     oauth_refresh_enc   text        not null default '',
     scans               bigint      not null default 0,
+    guidance            text        not null default '',
     updated_at          timestamptz not null default now()
 );
+alter table reputation_config add column if not exists guidance text not null default '';
 create table if not exists reputation_responses (
     id           uuid        primary key default gen_random_uuid(),
     workspace_id uuid        not null references workspaces(id) on delete cascade,

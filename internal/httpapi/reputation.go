@@ -329,7 +329,14 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 			styleHints = pl.Reviews
 		}
 	}
-	suggestions, _ := reputation.Suggest(ctx, s.provider, name, category, body.Rating, s.catalogueHighlights(wsID), styleHints)
+	suggestions, _ := reputation.Suggest(ctx, s.provider, reputation.SuggestParams{
+		BusinessName: name,
+		Category:     category,
+		Rating:       body.Rating,
+		Highlights:   s.catalogueHighlights(wsID),
+		StyleHints:   styleHints,
+		Guidance:     cfg.Guidance,
+	})
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
 }
 

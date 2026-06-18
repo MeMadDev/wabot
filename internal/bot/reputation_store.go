@@ -21,10 +21,10 @@ func (s *PostgresStore) GetReputationConfig(wsID string) (reputation.Config, err
 	var updated time.Time
 	err := s.pool.QueryRow(context.Background(),
 		`select connector, place_id, review_url, business_name, category,
-		        intercept_threshold, enabled, show_on_website, scans, updated_at
+		        intercept_threshold, enabled, show_on_website, guidance, scans, updated_at
 		   from reputation_config where workspace_id=$1`, wsID).
 		Scan(&c.Connector, &c.PlaceID, &c.ReviewURL, &c.BusinessName, &c.Category,
-			&c.InterceptThreshold, &c.Enabled, &c.ShowOnWebsite, &c.Scans, &updated)
+			&c.InterceptThreshold, &c.Enabled, &c.ShowOnWebsite, &c.Guidance, &c.Scans, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return reputation.Config{Connector: "manual", InterceptThreshold: reputation.DefaultThreshold}, nil
 	}
@@ -40,15 +40,15 @@ func (s *PostgresStore) SaveReputationConfig(wsID string, in reputation.ConfigIn
 	_, err := s.pool.Exec(context.Background(),
 		`insert into reputation_config
 		   (workspace_id, connector, place_id, review_url, business_name, category,
-		    intercept_threshold, enabled, show_on_website, updated_at)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+		    intercept_threshold, enabled, show_on_website, guidance, updated_at)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		 on conflict (workspace_id) do update set
 		   connector=excluded.connector, place_id=excluded.place_id, review_url=excluded.review_url,
 		   business_name=excluded.business_name, category=excluded.category,
 		   intercept_threshold=excluded.intercept_threshold, enabled=excluded.enabled,
-		   show_on_website=excluded.show_on_website, updated_at=excluded.updated_at`,
+		   show_on_website=excluded.show_on_website, guidance=excluded.guidance, updated_at=excluded.updated_at`,
 		wsID, in.Connector, in.PlaceID, in.ReviewURL, in.BusinessName, in.Category,
-		in.InterceptThreshold, in.Enabled, in.ShowOnWebsite, time.Now())
+		in.InterceptThreshold, in.Enabled, in.ShowOnWebsite, in.Guidance, time.Now())
 	return err
 }
 

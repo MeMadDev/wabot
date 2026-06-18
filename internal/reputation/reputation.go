@@ -26,6 +26,7 @@ const (
 	maxReviewText    = 1000
 	maxFeedback      = 2000
 	maxContact       = 120
+	maxGuidance      = 1500
 	DefaultThreshold = 4 // ratings >= this are routed to Google; below go to private feedback
 )
 
@@ -45,8 +46,11 @@ type Config struct {
 	InterceptThreshold int    `json:"intercept_threshold"` // 1..5; rating >= this ⇒ Google route
 	Enabled            bool   `json:"enabled"`
 	ShowOnWebsite      bool   `json:"show_on_website"`
-	Scans              int64  `json:"scans"`
-	UpdatedAt          string `json:"updated_at,omitempty"`
+	// Guidance is the owner's free-text description of the business and the kind of
+	// reviews they want — fed into the AI prompt so suggestions fit the business.
+	Guidance  string `json:"guidance"`
+	Scans     int64  `json:"scans"`
+	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
 // ConfigInput is an owner/admin upsert (no derived/metric fields).
@@ -59,6 +63,7 @@ type ConfigInput struct {
 	InterceptThreshold int    `json:"intercept_threshold"`
 	Enabled            bool   `json:"enabled"`
 	ShowOnWebsite      bool   `json:"show_on_website"`
+	Guidance           string `json:"guidance"`
 }
 
 // Normalise clamps/trims an input to safe, sane values before persistence.
@@ -71,6 +76,7 @@ func (in *ConfigInput) Normalise() {
 	in.ReviewURL = strings.TrimSpace(in.ReviewURL)
 	in.BusinessName = trim(in.BusinessName, maxBusinessName)
 	in.Category = trim(in.Category, maxCategory)
+	in.Guidance = trim(in.Guidance, maxGuidance)
 	if in.InterceptThreshold < 1 || in.InterceptThreshold > 5 {
 		in.InterceptThreshold = DefaultThreshold
 	}

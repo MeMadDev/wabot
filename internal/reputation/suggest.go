@@ -38,27 +38,38 @@ var angles = []string{
 	"how it compared to other places they've tried",
 }
 
-// Suggest returns 3 AI-drafted review options for a high-star rating. highlights
-// are a few of the business's product/service names (shared catalogue) and
-// styleHints are short excerpts of the business's real Google reviews (from the
-// Places API) — both make the drafts feel specific; pass nil when unavailable.
-// Each call varies (random angles + nonce) so suggestions aren't repetitive. On
-// any failure it returns a deterministic fallback so the customer is never
-// blocked. The int is tokens used (for usage accounting).
-func Suggest(ctx context.Context, p llm.Provider, businessName, category string, rating int, highlights, styleHints []string) ([]string, int) {
+// SuggestParams bundles everything that shapes the AI review drafts. Optional
+// fields make the drafts more specific; all may be empty.
+type SuggestParams struct {
+	BusinessName string
+	Category     string
+	Rating       int
+	Highlights   []string // catalogue product/service names
+	StyleHints   []string // real Google-review excerpts (Places API) — tone only
+	Guidance     string   // owner's free-text description / desired review style
+}
+
+// Suggest returns 3 AI-drafted review options for a high-star rating. Each call
+// varies (random angles + nonce) so suggestions aren't repetitive. On any failure
+// it returns a deterministic fallback so the customer is never blocked. The int is
+// tokens used (for usage accounting).
+func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, int) {
 	if p == nil {
-		return fallbackSuggestions(businessName, category), 0
+		return fallbackSuggestions(in.BusinessName, in.Category), 0
 	}
-	name := strings.TrimSpace(businessName)
+	name := strings.TrimSpace(in.BusinessName)
 	if name == "" {
 		name = "this business"
 	}
 	user := fmt.Sprintf("Business name: %s\nCategory: %s\nStar rating the customer gave: %d/5",
-		name, strings.TrimSpace(category), rating)
-	if hl := cleanHighlights(highlights); len(hl) > 0 {
+		name, strings.TrimSpace(in.Category), in.Rating)
+	if g := trim(in.Guidance, maxGuidance); g != "" {
+		user += "\nThe owner describes the business / the reviews they want: " + g
+	}
+	if hl := cleanHighlights(in.Highlights); len(hl) > 0 {
 		user += "\nProducts/services they offer: " + strings.Join(hl, ", ")
 	}
-	if sh := cleanStyleHints(styleHints); len(sh) > 0 {
+	if sh := cleanStyleHints(in.StyleHints); len(sh) > 0 {
 		user += "\nFor tone reference only (do NOT copy), real reviews customers left: " + strings.Join(sh, " | ")
 	}
 	// Variety: shuffle the angles and ask the 3 options to each lean a different way,
@@ -71,13 +82,13 @@ func Suggest(ctx context.Context, p llm.Provider, businessName, category string,
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
-		return fallbackSuggestions(name, category), tokens
+		return fallbackSuggestions(name, in.Category), tokens
 	}
 	var parsed struct {
 		Suggestions []string `json:"suggestions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return fallbackSuggestions(name, category), tokens
+		return fallbackSuggestions(name, in.Category), tokens
 	}
 	out := make([]string, 0, 3)
 	for _, s := range parsed.Suggestions {
@@ -89,7 +100,7 @@ func Suggest(ctx context.Context, p llm.Provider, businessName, category string,
 		}
 	}
 	if len(out) == 0 {
-		return fallbackSuggestions(name, category), tokens
+		return fallbackSuggestions(name, in.Category), tokens
 	}
 	return out, tokens
 }

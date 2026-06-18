@@ -726,6 +726,7 @@ export interface ReputationConfig {
   intercept_threshold: number; // 1..5; rating >= this routes to Google
   enabled: boolean;
   show_on_website: boolean;
+  guidance: string; // owner's free-text description / desired review style (fed to the AI)
   scans: number;
   updated_at?: string;
 }

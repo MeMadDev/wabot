@@ -83,6 +83,7 @@ function ConfigEditor({ ws }: { ws: AdminWorkspaceDetail }) {
         intercept_threshold: cfg.intercept_threshold,
         enabled: cfg.enabled,
         show_on_website: cfg.show_on_website,
+        guidance: cfg.guidance,
       });
       setCfg(r.config);
       setMsg({ ok: true, text: "Saved." });
@@ -102,6 +103,7 @@ function ConfigEditor({ ws }: { ws: AdminWorkspaceDetail }) {
       <Field label="Place ID"><input className={inputCls} style={inputStyle} value={cfg.place_id} onChange={(e) => set("place_id", e.target.value)} placeholder="ChIJ…" /></Field>
       <Field label="Business name"><input className={inputCls} style={inputStyle} value={cfg.business_name} onChange={(e) => set("business_name", e.target.value)} /></Field>
       <Field label="Category"><input className={inputCls} style={inputStyle} value={cfg.category} onChange={(e) => set("category", e.target.value)} /></Field>
+      <Field label="About the business (AI guidance)"><textarea className={inputCls} style={inputStyle} rows={3} maxLength={1500} value={cfg.guidance} onChange={(e) => set("guidance", e.target.value)} placeholder="Describe the business / desired review style" /></Field>
       <Field label="Send to Google at">
         <select className={inputCls} style={inputStyle} value={cfg.intercept_threshold} onChange={(e) => set("intercept_threshold", Number(e.target.value))}>
           <option value={1}>All ratings → Google (no private feedback)</option>

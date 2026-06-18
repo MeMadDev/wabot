@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import VoiceInput from "@/components/website/VoiceInput";
 import { api, type ReputationConfig } from "@/lib/api";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
@@ -21,6 +22,7 @@ export default function ReviewsSettings() {
   const [threshold, setThreshold] = useState(4);
   const [enabled, setEnabled] = useState(false);
   const [showOnWebsite, setShowOnWebsite] = useState(false);
+  const [guidance, setGuidance] = useState("");
 
   const hydrate = (c: ReputationConfig) => {
     setCfg(c);
@@ -31,6 +33,7 @@ export default function ReviewsSettings() {
     setThreshold(c.intercept_threshold || 4);
     setEnabled(c.enabled);
     setShowOnWebsite(c.show_on_website);
+    setGuidance(c.guidance || "");
   };
 
   const load = async () => {
@@ -55,6 +58,7 @@ export default function ReviewsSettings() {
         intercept_threshold: threshold,
         enabled: wantEnabled,
         show_on_website: next?.show_on_website ?? showOnWebsite,
+        guidance: guidance.trim(),
       });
       hydrate(r.config);
       setConnected(r.connected);
@@ -128,6 +132,24 @@ export default function ReviewsSettings() {
             <option value={5}>5 stars only</option>
           </select>
         </Labeled>
+      </div>
+
+      {/* About your business — feeds the AI */}
+      <div className="space-y-3 rounded-2xl p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+        <div className="flex items-center justify-between gap-3">
+          <label className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>About your business (helps the AI)</label>
+          <VoiceInput onResult={(t) => setGuidance((g) => (g ? g + " " + t : t))} />
+        </div>
+        <textarea
+          className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+          style={inputStyle}
+          rows={4}
+          maxLength={1500}
+          placeholder="Describe your business and the kind of reviews you'd love — e.g. “Family-run South Indian restaurant famous for filter coffee and dosas; reviews should mention the food and the warm service.” Tap the mic to speak instead."
+          value={guidance}
+          onChange={(e) => setGuidance(e.target.value)}
+        />
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>We use this to make AI review suggestions sound specific to you. Tap 🎤 to dictate.</p>
       </div>
 
       {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--emerald)" : "#f87171" }}>{msg.text}</p>}
