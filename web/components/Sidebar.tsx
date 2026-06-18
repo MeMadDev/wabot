@@ -422,8 +422,8 @@ export default function Sidebar() {
           <SubNavItem href="/payments" label="Payments" />
         </NavSection>
 
-        {/* Reviews — Google reputation collection via QR (5th pillar) */}
-        <NavSection icon={<IconReviews />} label="Reviews" activePrefix="/reviews">
+        {/* Smart Reviews — Google reputation collection via QR (5th pillar) */}
+        <NavSection icon={<IconReviews />} label="Smart Reviews" activePrefix="/reviews">
           <SubNavItem href="/reviews" label="Overview" />
           <SubNavItem href="/reviews/feedback" label="Feedback" />
           <SubNavItem href="/reviews/settings" label="Connect Google" />

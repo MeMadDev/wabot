@@ -33,7 +33,7 @@ export default function ReviewsFeedback() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto animate-fade-up space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Reviews</p>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Smart Reviews</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Feedback &amp; testimonials</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
           Private feedback from unhappy customers never reaches Google. Approve great reviews to show them on your website.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/rand"
 	"strings"
 
 	"github.com/memaddev/wabot/internal/llm"
@@ -24,12 +25,27 @@ options — don't all mention the same thing.`
 // token-frugal and avoids the model trying to name-drop everything).
 const maxHighlights = 6
 
+// angles nudge the model toward a different focus each call, so re-requesting (or
+// a second customer) doesn't get the same three reviews. We pick a random subset.
+var angles = []string{
+	"the friendly, helpful staff",
+	"the quality and value for money",
+	"the welcoming atmosphere",
+	"how the experience made them feel",
+	"how quick and easy it was",
+	"that they'll happily return and recommend it",
+	"a small detail that delighted them",
+	"how it compared to other places they've tried",
+}
+
 // Suggest returns 3 AI-drafted review options for a high-star rating. highlights
-// are a few of the business's product/service names (from the shared catalogue) so
-// the reviews feel specific; pass nil when the business has none. On any failure it
-// returns a deterministic fallback so the customer is never blocked. The int is
-// tokens used (for usage accounting).
-func Suggest(ctx context.Context, p llm.Provider, businessName, category string, rating int, highlights []string) ([]string, int) {
+// are a few of the business's product/service names (shared catalogue) and
+// styleHints are short excerpts of the business's real Google reviews (from the
+// Places API) — both make the drafts feel specific; pass nil when unavailable.
+// Each call varies (random angles + nonce) so suggestions aren't repetitive. On
+// any failure it returns a deterministic fallback so the customer is never
+// blocked. The int is tokens used (for usage accounting).
+func Suggest(ctx context.Context, p llm.Provider, businessName, category string, rating int, highlights, styleHints []string) ([]string, int) {
 	if p == nil {
 		return fallbackSuggestions(businessName, category), 0
 	}
@@ -42,7 +58,16 @@ func Suggest(ctx context.Context, p llm.Provider, businessName, category string,
 	if hl := cleanHighlights(highlights); len(hl) > 0 {
 		user += "\nProducts/services they offer: " + strings.Join(hl, ", ")
 	}
-	user += "\nWrite 3 review options matching that positive sentiment."
+	if sh := cleanStyleHints(styleHints); len(sh) > 0 {
+		user += "\nFor tone reference only (do NOT copy), real reviews customers left: " + strings.Join(sh, " | ")
+	}
+	// Variety: shuffle the angles and ask the 3 options to each lean a different way,
+	// plus a nonce so identical inputs don't collapse to identical output.
+	shuffled := append([]string(nil), angles...)
+	rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
+	user += fmt.Sprintf("\nMake the 3 options distinct — lean each toward a different idea, e.g. %s; %s; %s.",
+		shuffled[0], shuffled[1], shuffled[2])
+	user += fmt.Sprintf("\n(variation seed: %d — write fresh wording.)", rand.Intn(100000))
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
@@ -81,6 +106,20 @@ func cleanHighlights(in []string) []string {
 		seen[strings.ToLower(s)] = true
 		out = append(out, s)
 		if len(out) == maxHighlights {
+			break
+		}
+	}
+	return out
+}
+
+// cleanStyleHints trims real-review excerpts for tone reference (≤3, ≤200 chars).
+func cleanStyleHints(in []string) []string {
+	out := make([]string, 0, 3)
+	for _, s := range in {
+		if s = trim(s, 200); s != "" {
+			out = append(out, s)
+		}
+		if len(out) == 3 {
 			break
 		}
 	}

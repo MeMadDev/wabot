@@ -72,7 +72,7 @@ export default function ReviewsSettings() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto animate-fade-up space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Reviews</p>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Smart Reviews</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Connect Google</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
           Link your Google listing so happy customers can leave a review in one tap. Then print your
@@ -119,8 +119,10 @@ export default function ReviewsSettings() {
         <Labeled label="Category" hint="Helps the AI write natural review suggestions.">
           <input className={inputCls} style={inputStyle} placeholder="salon, cafe, clinic…" value={category} onChange={(e) => setCategory(e.target.value)} />
         </Labeled>
-        <Labeled label="Send to Google at" hint="Lower ratings are routed to private feedback instead.">
+        <Labeled label="Send to Google at" hint="Lower ratings are routed to private feedback instead. Pick “All ratings” to send everyone to Google.">
           <select className={inputCls} style={inputStyle} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))}>
+            <option value={1}>All ratings → Google (no private feedback)</option>
+            <option value={2}>2 stars or more</option>
             <option value={3}>3 stars or more</option>
             <option value={4}>4 stars or more (recommended)</option>
             <option value={5}>5 stars only</option>

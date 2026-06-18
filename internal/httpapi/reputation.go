@@ -101,6 +101,18 @@ func (s *Server) saveReputationConfigFor(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	in.Normalise()
+	// Auto-fill business name/category from the Google listing (Places API) when
+	// the owner gave a Place ID but left those blank — zero data entry.
+	if s.places.Enabled() && in.PlaceID != "" && (in.BusinessName == "" || in.Category == "") {
+		if pl, ok := s.places.Details(r.Context(), in.PlaceID); ok {
+			if in.BusinessName == "" {
+				in.BusinessName = pl.Name
+			}
+			if in.Category == "" {
+				in.Category = pl.Category
+			}
+		}
+	}
 	// Enabling requires a usable connection (a review link or Place ID).
 	if in.Enabled {
 		if _, err := reputation.WriteReviewURL(reputation.Config{Connector: in.Connector, PlaceID: in.PlaceID, ReviewURL: in.ReviewURL}); err != nil {
@@ -296,7 +308,22 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	suggestions, _ := reputation.Suggest(ctx, s.provider, landing.BusinessName, cfg.Category, body.Rating, s.catalogueHighlights(wsID))
+	// Enrich from the Google listing (Places API) when configured: real-review
+	// tone hints + name/category fallback for Reviews-only users (no catalogue).
+	name, category := landing.BusinessName, cfg.Category
+	var styleHints []string
+	if s.places.Enabled() && cfg.PlaceID != "" {
+		if pl, ok := s.places.Details(ctx, cfg.PlaceID); ok {
+			if strings.TrimSpace(name) == "" {
+				name = pl.Name
+			}
+			if strings.TrimSpace(category) == "" {
+				category = pl.Category
+			}
+			styleHints = pl.Reviews
+		}
+	}
+	suggestions, _ := reputation.Suggest(ctx, s.provider, name, category, body.Rating, s.catalogueHighlights(wsID), styleHints)
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
 }
 

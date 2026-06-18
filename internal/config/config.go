@@ -62,6 +62,11 @@ type Config struct {
 	// (HMAC). Empty => a process-random key is used (sessions reset on restart —
 	// fine for dev; set it in prod so logins survive deploys).
 	CustomerSessionSecret string
+
+	// GooglePlacesKey enables the Reviews pillar's Google Places enrichment
+	// (auto-fill business name/category + real-review tone hints). Empty => the
+	// enrichment is a no-op; the pillar still works on manually-entered details.
+	GooglePlacesKey string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -86,6 +91,7 @@ func Load() (Config, error) {
 		SupabaseServiceKey:    os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
 		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),
 		CustomerSessionSecret: os.Getenv("CUSTOMER_SESSION_SECRET"),
+		GooglePlacesKey:       os.Getenv("GOOGLE_PLACES_API_KEY"),
 	}
 
 	var missing []string

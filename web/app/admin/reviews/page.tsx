@@ -104,6 +104,8 @@ function ConfigEditor({ ws }: { ws: AdminWorkspaceDetail }) {
       <Field label="Category"><input className={inputCls} style={inputStyle} value={cfg.category} onChange={(e) => set("category", e.target.value)} /></Field>
       <Field label="Send to Google at">
         <select className={inputCls} style={inputStyle} value={cfg.intercept_threshold} onChange={(e) => set("intercept_threshold", Number(e.target.value))}>
+          <option value={1}>All ratings → Google (no private feedback)</option>
+          <option value={2}>2 stars or more</option>
           <option value={3}>3 stars or more</option>
           <option value={4}>4 stars or more (default)</option>
           <option value={5}>5 stars only</option>

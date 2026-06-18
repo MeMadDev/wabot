@@ -17,6 +17,7 @@ import (
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/payment"
+	"github.com/memaddev/wabot/internal/reputation"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -31,6 +32,7 @@ type Server struct {
 	provider         llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
 	payments         payment.Provider   // storefront payments (dummy now, Razorpay later)
 	uploads          storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
+	places           *reputation.Places // Reviews pillar: Google Places enrichment (no-op without a key)
 	customerSessions *customer.Sessions // signs storefront customer bearer tokens (W-E)
 	allowOrigin      string             // CORS origin for the management UI ("" => "*")
 	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
@@ -47,6 +49,7 @@ func NewServer(
 	provider llm.Provider,
 	payments payment.Provider,
 	uploads storage.Uploader,
+	placesKey string,
 	customerSessionSecret string,
 	allowOrigin string,
 	keyFunc jwt.Keyfunc,
@@ -61,6 +64,7 @@ func NewServer(
 		provider:         provider,
 		payments:         payments,
 		uploads:          uploads,
+		places:           reputation.NewPlaces(placesKey),
 		customerSessions: customer.NewSessions(customerSessionSecret),
 		allowOrigin:      allowOrigin,
 		keyFunc:          keyFunc,

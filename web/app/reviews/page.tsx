@@ -48,7 +48,7 @@ export default function ReviewsOverview() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Reviews</p>
+        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Smart Reviews</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Get more Google reviews</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
           Print this QR for your counter or receipts. Customers scan, tap a rating, and post to Google in seconds.

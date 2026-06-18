@@ -35,22 +35,28 @@ export default function ReviewLanding() {
     })();
   }, [id]);
 
+  const fetchSuggestions = async (n: number) => {
+    setLoadingSug(true);
+    try {
+      const r = await api.publicReviewSuggest(id, n);
+      setSuggestions(r.suggestions || []);
+      setPicked(r.suggestions?.[0] || "");
+    } catch { setSuggestions([]); }
+    finally { setLoadingSug(false); }
+  };
+
   const choose = async (n: number) => {
     setRating(n);
     const threshold = landing?.intercept_threshold || 4;
     if (n >= threshold) {
       setPhase("google");
-      setLoadingSug(true);
-      try {
-        const r = await api.publicReviewSuggest(id, n);
-        setSuggestions(r.suggestions || []);
-        setPicked(r.suggestions?.[0] || "");
-      } catch { setSuggestions([]); }
-      finally { setLoadingSug(false); }
+      await fetchSuggestions(n);
     } else {
       setPhase("feedback");
     }
   };
+
+  const regenerate = () => { if (rating) fetchSuggestions(rating); };
 
   const submitGoogle = async () => {
     setBusy(true);
@@ -102,9 +108,9 @@ export default function ReviewLanding() {
         {phase === "google" && (
           <div>
             <div className="text-center">
-              <Stars value={rating} size={26} />
+              <Stars value={rating} size={32} onSelect={choose} />
               <h1 className="mt-3 text-lg font-bold text-slate-900">Awesome! 🎉</h1>
-              <p className="mt-1 text-sm text-slate-500">Pick a review you like, tweak it if you want, then post to Google.</p>
+              <p className="mt-1 text-sm text-slate-500">Pick a review you like, tweak it if you want, then post it to Google. (Tap the stars to change your rating.)</p>
             </div>
             {loadingSug ? (
               <div className="mt-5 space-y-2">
@@ -118,6 +124,7 @@ export default function ReviewLanding() {
                     {s}
                   </button>
                 ))}
+                <button onClick={regenerate} disabled={loadingSug} className="mt-1 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
               </div>
             )}
             <textarea value={picked} onChange={(e) => setPicked(e.target.value)} rows={4}
@@ -125,28 +132,27 @@ export default function ReviewLanding() {
               placeholder="Write your review…" />
             <button onClick={submitGoogle} disabled={busy || !picked.trim()}
               className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
-              {busy ? "Opening…" : "Copy & post on Google →"}
+              {busy ? "Opening…" : "Post review on Google"}
             </button>
-            <p className="mt-2 text-center text-xs text-slate-400">We&apos;ll copy your text — just paste it on Google and hit Post.</p>
           </div>
         )}
 
         {phase === "feedback" && (
           <div>
             <div className="text-center">
-              <Stars value={rating} size={26} />
-              <h1 className="mt-3 text-lg font-bold text-slate-900">Thanks for the honesty</h1>
-              <p className="mt-1 text-sm text-slate-500">Tell {name} what went wrong — this goes privately to the owner, not online.</p>
+              <Stars value={rating} size={32} onSelect={choose} />
+              <h1 className="mt-3 text-lg font-bold text-slate-900">Tell us about your visit</h1>
+              <p className="mt-1 text-sm text-slate-500">We&apos;d love to hear how it went — your review helps {name} improve. (Tap the stars to change your rating.)</p>
             </div>
             <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={4}
               className="mt-4 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
-              placeholder="What could we have done better?" />
+              placeholder="Share your experience…" />
             <input value={contact} onChange={(e) => setContact(e.target.value)}
               className="mt-2 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
-              placeholder="Phone or email (optional, so we can make it right)" />
+              placeholder="Phone or email (optional)" />
             <button onClick={submitFeedback} disabled={busy || !feedback.trim()}
               className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
-              {busy ? "Sending…" : "Send private feedback"}
+              {busy ? "Sending…" : "Submit review"}
             </button>
           </div>
         )}
@@ -155,7 +161,7 @@ export default function ReviewLanding() {
           <div className="text-center py-6">
             <div className="text-4xl mb-3">🙏</div>
             <h1 className="text-lg font-bold text-slate-900">Thank you!</h1>
-            <p className="mt-2 text-sm text-slate-500">{copied ? "Your review is copied — paste it on Google and hit Post." : "We've opened Google for you."}</p>
+            <p className="mt-2 text-sm text-slate-500">{copied ? "Your review is ready — paste it on Google and hit Post." : "We've opened Google for you."}</p>
             {landing?.review_url && (
               <a href={landing.review_url} target="_blank" rel="noreferrer" className="mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "#f97316" }}>Open Google again</a>
             )}
@@ -165,8 +171,8 @@ export default function ReviewLanding() {
         {phase === "thanks_feedback" && (
           <div className="text-center py-8">
             <div className="text-4xl mb-3">💚</div>
-            <h1 className="text-lg font-bold text-slate-900">Thank you for telling us</h1>
-            <p className="mt-2 text-sm text-slate-500">Your feedback went straight to the owner. We really appreciate it.</p>
+            <h1 className="text-lg font-bold text-slate-900">Thank you for your review!</h1>
+            <p className="mt-2 text-sm text-slate-500">We really appreciate you taking the time. {name} will be glad to hear it.</p>
           </div>
         )}
       </div>
