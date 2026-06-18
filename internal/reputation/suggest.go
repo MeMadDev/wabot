@@ -16,12 +16,20 @@ const suggestSystem = `You write short, authentic Google reviews a happy custome
 Return ONLY JSON: {"suggestions":["...","...","..."]}.
 Rules: exactly 3 options; first person ("I", "we"); 1–2 sentences each; under 220 characters;
 warm and specific but believable; plain language an ordinary customer uses; no hashtags, no emojis,
-no markdown, no business jargon, no made-up specifics the customer couldn't know.`
+no markdown, no business jargon. You MAY naturally mention one of the products/services listed (so the
+review feels specific), but never invent specifics the customer couldn't plausibly know. Vary the 3
+options — don't all mention the same thing.`
 
-// Suggest returns 3 AI-drafted review options for a high-star rating. On any
-// failure it returns a deterministic fallback so the customer is never blocked
-// (caller still gets usable text). The int is tokens used (for bot_usage).
-func Suggest(ctx context.Context, p llm.Provider, businessName, category string, rating int) ([]string, int) {
+// maxHighlights caps how many product/service names we feed the prompt (keeps it
+// token-frugal and avoids the model trying to name-drop everything).
+const maxHighlights = 6
+
+// Suggest returns 3 AI-drafted review options for a high-star rating. highlights
+// are a few of the business's product/service names (from the shared catalogue) so
+// the reviews feel specific; pass nil when the business has none. On any failure it
+// returns a deterministic fallback so the customer is never blocked. The int is
+// tokens used (for usage accounting).
+func Suggest(ctx context.Context, p llm.Provider, businessName, category string, rating int, highlights []string) ([]string, int) {
 	if p == nil {
 		return fallbackSuggestions(businessName, category), 0
 	}
@@ -29,8 +37,12 @@ func Suggest(ctx context.Context, p llm.Provider, businessName, category string,
 	if name == "" {
 		name = "this business"
 	}
-	user := fmt.Sprintf("Business name: %s\nCategory: %s\nStar rating the customer gave: %d/5\nWrite 3 review options matching that positive sentiment.",
+	user := fmt.Sprintf("Business name: %s\nCategory: %s\nStar rating the customer gave: %d/5",
 		name, strings.TrimSpace(category), rating)
+	if hl := cleanHighlights(highlights); len(hl) > 0 {
+		user += "\nProducts/services they offer: " + strings.Join(hl, ", ")
+	}
+	user += "\nWrite 3 review options matching that positive sentiment."
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
@@ -55,6 +67,24 @@ func Suggest(ctx context.Context, p llm.Provider, businessName, category string,
 		return fallbackSuggestions(name, category), tokens
 	}
 	return out, tokens
+}
+
+// cleanHighlights trims, de-dupes, drops blanks, and caps the highlight list.
+func cleanHighlights(in []string) []string {
+	seen := map[string]bool{}
+	out := make([]string, 0, maxHighlights)
+	for _, s := range in {
+		s = trim(s, 60)
+		if s == "" || seen[strings.ToLower(s)] {
+			continue
+		}
+		seen[strings.ToLower(s)] = true
+		out = append(out, s)
+		if len(out) == maxHighlights {
+			break
+		}
+	}
+	return out
 }
 
 // fallbackSuggestions are sensible static reviews used when the LLM is

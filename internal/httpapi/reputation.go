@@ -224,6 +224,31 @@ func (s *Server) publishedTestimonials(wsID string) []reputation.Response {
 	return out
 }
 
+// catalogueHighlights returns a few product/service names from the workspace's
+// shared catalogue so AI review suggestions feel specific ("loved the balayage").
+// Empty when the workspace has no catalogue (Reviews-only users) — Suggest then
+// falls back to name + category.
+func (s *Server) catalogueHighlights(wsID string) []string {
+	ps, ok := s.store.(bot.ProductStore)
+	if !ok || wsID == "" {
+		return nil
+	}
+	products, err := ps.ListProductsByWorkspace(wsID)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, p := range products {
+		if n := strings.TrimSpace(p.Name); n != "" {
+			names = append(names, n)
+		}
+		if len(names) == 8 {
+			break
+		}
+	}
+	return names
+}
+
 // ───────────────────────── public landing (unauthenticated) ─────────────────────────
 
 // publicReviewLanding returns what the customer-facing page needs and counts the
@@ -271,7 +296,7 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
-	suggestions, _ := reputation.Suggest(ctx, s.provider, landing.BusinessName, cfg.Category, body.Rating)
+	suggestions, _ := reputation.Suggest(ctx, s.provider, landing.BusinessName, cfg.Category, body.Rating, s.catalogueHighlights(wsID))
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
 }
 
