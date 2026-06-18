@@ -10,16 +10,22 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 )
 
-// suggestSystem is the lean system prompt: it asks for 3 short, natural,
-// first-person reviews as a JSON object. One round-trip, ~250–400 tokens
-// (TOKENS.md) — only ever fired on the high-star (Google) route.
-const suggestSystem = `You write short, authentic Google reviews a happy customer might leave for a local business.
+// suggestSystem makes the model write like a REAL customer, not marketing copy or
+// obvious AI — the single most important thing for reviews that don't get flagged
+// as fake. One round-trip, ~250–400 tokens (TOKENS.md); high-star route only.
+const suggestSystem = `You are a real, ordinary customer quickly typing a Google review on your phone. Write 3 options.
 Return ONLY JSON: {"suggestions":["...","...","..."]}.
-Rules: exactly 3 options; first person ("I", "we"); 1–2 sentences each; under 220 characters;
-warm and specific but believable; plain language an ordinary customer uses; no hashtags, no emojis,
-no markdown, no business jargon. You MAY naturally mention one of the products/services listed (so the
-review feels specific), but never invent specifics the customer couldn't plausibly know. Vary the 3
-options — don't all mention the same thing.`
+
+Sound 100% human and genuine — NOT like AI or an ad:
+- Everyday, casual, talkative language — how a normal person actually texts. Use contractions (I'm, didn't, they're).
+- Keep it simple and real. NO fancy/marketing words: avoid "top-notch", "nestled", "plethora", "hidden gem",
+  "highly recommend", "exceptional", "impeccable", "elevate", "seamless", "testament", "boasts". No em-dashes (—),
+  no semicolons, no hashtags, no emojis, no markdown, no business jargon.
+- First person. Specific and believable — mention a real detail, but never invent things a customer couldn't know.
+- VARY the 3 a lot: different lengths (one can be just one short line), different openings, different points.
+  Real reviews are uneven, not a matched set. A little imperfection is fine; do not sound polished or templated.
+- Naturally include the business name once or twice (helps it show up in search) but never keyword-stuff.
+- Keep each under ~220 characters.`
 
 // maxHighlights caps how many product/service names we feed the prompt (keeps it
 // token-frugal and avoids the model trying to name-drop everything).
@@ -48,6 +54,7 @@ type SuggestParams struct {
 	Highlights   []string // catalogue product/service names
 	StyleHints   []string // real Google-review excerpts (Places API) — tone only
 	Guidance     string   // owner's free-text description / desired review style
+	Language     string   // language to write in (English, Hinglish, Hindi, …)
 }
 
 // Suggest returns 3 AI-drafted review options for a high-star rating. Each call
@@ -64,6 +71,7 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	}
 	user := fmt.Sprintf("Business name: %s\nCategory: %s\nStar rating the customer gave: %d/5",
 		name, strings.TrimSpace(in.Category), in.Rating)
+	user += "\n" + languageInstruction(in.Language)
 	if g := trim(in.Guidance, maxGuidance); g != "" {
 		user += "\nThe owner describes the business / the reviews they want: " + g
 	}
@@ -110,6 +118,20 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 		return fallbackSuggestions(name, in.Category), tokens
 	}
 	return out, tokens
+}
+
+// languageInstruction tells the model which language to write in. Hinglish gets a
+// specific instruction (Roman-script Hindi-English mix) since "Hinglish" alone is
+// ambiguous; everything else is a straight "write in X".
+func languageInstruction(lang string) string {
+	l := strings.TrimSpace(lang)
+	if l == "" || strings.EqualFold(l, "english") {
+		return "Write the reviews in natural, everyday English."
+	}
+	if strings.EqualFold(l, "hinglish") {
+		return "Write the reviews in Hinglish — a casual Hindi-English mix in ROMAN (English) script, the way Indians actually text (e.g. \"Bohot accha experience tha, staff was super friendly\"). Do not use Devanagari."
+	}
+	return fmt.Sprintf("Write the reviews entirely in %s, in the script native to that language, the way a normal local customer would write.", l)
 }
 
 // cleanHighlights trims, de-dupes, drops blanks, and caps the highlight list.

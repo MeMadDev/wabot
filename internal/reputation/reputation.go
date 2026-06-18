@@ -48,7 +48,10 @@ type Config struct {
 	ShowOnWebsite      bool   `json:"show_on_website"`
 	// Guidance is the owner's free-text description of the business and the kind of
 	// reviews they want — fed into the AI prompt so suggestions fit the business.
-	Guidance  string `json:"guidance"`
+	Guidance string `json:"guidance"`
+	// Language is the language the AI writes suggestions in (e.g. English, Hinglish,
+	// Hindi, Marathi). Defaults to English.
+	Language  string `json:"language"`
 	Scans     int64  `json:"scans"`
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
@@ -64,6 +67,7 @@ type ConfigInput struct {
 	Enabled            bool   `json:"enabled"`
 	ShowOnWebsite      bool   `json:"show_on_website"`
 	Guidance           string `json:"guidance"`
+	Language           string `json:"language"`
 }
 
 // Normalise clamps/trims an input to safe, sane values before persistence.
@@ -77,6 +81,10 @@ func (in *ConfigInput) Normalise() {
 	in.BusinessName = trim(in.BusinessName, maxBusinessName)
 	in.Category = trim(in.Category, maxCategory)
 	in.Guidance = trim(in.Guidance, maxGuidance)
+	in.Language = trim(in.Language, maxCategory)
+	if in.Language == "" {
+		in.Language = "English"
+	}
 	if in.InterceptThreshold < 1 || in.InterceptThreshold > 5 {
 		in.InterceptThreshold = DefaultThreshold
 	}

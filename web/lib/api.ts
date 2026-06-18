@@ -727,6 +727,7 @@ export interface ReputationConfig {
   enabled: boolean;
   show_on_website: boolean;
   guidance: string; // owner's free-text description / desired review style (fed to the AI)
+  language: string; // language the AI writes suggestions in (English, Hinglish, Hindi, …)
   scans: number;
   updated_at?: string;
 }

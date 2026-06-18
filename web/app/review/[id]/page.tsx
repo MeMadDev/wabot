@@ -58,6 +58,14 @@ export default function ReviewLanding() {
 
   const regenerate = () => { if (rating) fetchSuggestions(rating); };
 
+  // Selecting a suggestion copies it to the clipboard immediately, so it's ready
+  // to paste the moment Google opens.
+  const pick = (s: string) => {
+    setPicked(s);
+    navigator.clipboard?.writeText(s).catch(() => {});
+    setCopied(true);
+  };
+
   const submitGoogle = async () => {
     setBusy(true);
     try {
@@ -119,7 +127,7 @@ export default function ReviewLanding() {
             ) : (
               <div className="mt-5 space-y-2">
                 {suggestions.map((s, i) => (
-                  <button key={i} onClick={() => setPicked(s)} className="block w-full rounded-xl border p-3 text-left text-sm transition-colors"
+                  <button key={i} onClick={() => pick(s)} className="block w-full rounded-xl border p-3 text-left text-sm transition-colors"
                     style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155" }}>
                     {s}
                   </button>
@@ -127,9 +135,10 @@ export default function ReviewLanding() {
                 <button onClick={regenerate} disabled={loadingSug} className="mt-1 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
               </div>
             )}
-            <textarea value={picked} onChange={(e) => setPicked(e.target.value)} rows={4}
+            <textarea value={picked} onChange={(e) => { setPicked(e.target.value); setCopied(false); }} rows={4}
               className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
               placeholder="Write your review…" />
+            {copied && <p className="mt-1 text-xs font-medium text-green-600">✓ Copied — just paste it on Google.</p>}
             <button onClick={submitGoogle} disabled={busy || !picked.trim()}
               className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
               {busy ? "Opening…" : "Post review on Google"}

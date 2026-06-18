@@ -339,6 +339,7 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 		Highlights:   s.catalogueHighlights(wsID),
 		StyleHints:   styleHints,
 		Guidance:     cfg.Guidance,
+		Language:     cfg.Language,
 	})
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
 }

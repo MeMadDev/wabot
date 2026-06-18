@@ -8,6 +8,10 @@ import { api, type ReputationConfig } from "@/lib/api";
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" };
 
+// Languages offered for AI review suggestions. "Hinglish" = casual Hindi-English
+// mix in Roman script (very common for Indian businesses).
+export const LANGUAGES = ["English", "Hinglish", "Hindi", "Marathi", "Tamil", "Telugu", "Kannada", "Bengali", "Gujarati", "Punjabi", "Malayalam"];
+
 export default function ReviewsSettings() {
   const [cfg, setCfg] = useState<ReputationConfig | null>(null);
   const [connected, setConnected] = useState(false);
@@ -23,6 +27,7 @@ export default function ReviewsSettings() {
   const [enabled, setEnabled] = useState(false);
   const [showOnWebsite, setShowOnWebsite] = useState(false);
   const [guidance, setGuidance] = useState("");
+  const [language, setLanguage] = useState("English");
 
   const hydrate = (c: ReputationConfig) => {
     setCfg(c);
@@ -34,6 +39,7 @@ export default function ReviewsSettings() {
     setEnabled(c.enabled);
     setShowOnWebsite(c.show_on_website);
     setGuidance(c.guidance || "");
+    setLanguage(c.language || "English");
   };
 
   const load = async () => {
@@ -59,6 +65,7 @@ export default function ReviewsSettings() {
         enabled: wantEnabled,
         show_on_website: next?.show_on_website ?? showOnWebsite,
         guidance: guidance.trim(),
+        language,
       });
       hydrate(r.config);
       setConnected(r.connected);
@@ -130,6 +137,11 @@ export default function ReviewsSettings() {
             <option value={3}>3 stars or more</option>
             <option value={4}>4 stars or more (recommended)</option>
             <option value={5}>5 stars only</option>
+          </select>
+        </Labeled>
+        <Labeled label="Review language" hint="The language the AI writes review suggestions in.">
+          <select className={inputCls} style={inputStyle} value={language} onChange={(e) => setLanguage(e.target.value)}>
+            {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
         </Labeled>
       </div>
