@@ -36,7 +36,8 @@ type placeEntry struct {
 // Place is the slice of a Google listing we use.
 type Place struct {
 	Name     string
-	Category string
+	Category string   // human label, e.g. "Hair salon"
+	Type     string   // machine type, e.g. "hair_salon" (drives review criteria)
 	Reviews  []string // short text excerpts of real reviews (tone reference)
 }
 
@@ -81,7 +82,7 @@ func (p *Places) Details(ctx context.Context, placeID string) (Place, bool) {
 		return Place{}, false
 	}
 	req.Header.Set("X-Goog-Api-Key", p.key)
-	req.Header.Set("X-Goog-FieldMask", "displayName,primaryTypeDisplayName,reviews")
+	req.Header.Set("X-Goog-FieldMask", "displayName,primaryType,primaryTypeDisplayName,reviews")
 	resp, err := p.client.Do(req)
 	if err != nil {
 		p.log.Warn("places details request failed", "place_id", placeID, "err", err)
@@ -97,6 +98,7 @@ func (p *Places) Details(ctx context.Context, placeID string) (Place, bool) {
 	}
 	var body struct {
 		DisplayName            localizedText `json:"displayName"`
+		PrimaryType            string        `json:"primaryType"`
 		PrimaryTypeDisplayName localizedText `json:"primaryTypeDisplayName"`
 		Reviews                []struct {
 			Text localizedText `json:"text"`
@@ -108,6 +110,7 @@ func (p *Places) Details(ctx context.Context, placeID string) (Place, bool) {
 	place := Place{
 		Name:     strings.TrimSpace(body.DisplayName.Text),
 		Category: strings.TrimSpace(body.PrimaryTypeDisplayName.Text),
+		Type:     strings.TrimSpace(body.PrimaryType),
 	}
 	for _, rv := range body.Reviews {
 		if t := strings.TrimSpace(rv.Text.Text); t != "" {

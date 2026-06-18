@@ -318,6 +318,7 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	// tone hints + name/category fallback for Reviews-only users (no catalogue).
 	name, category := landing.BusinessName, cfg.Category
 	var styleHints []string
+	var businessType string
 	if s.places.Enabled() && cfg.PlaceID != "" {
 		if pl, ok := s.places.Details(ctx, cfg.PlaceID); ok {
 			if strings.TrimSpace(name) == "" {
@@ -327,11 +328,13 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 				category = pl.Category
 			}
 			styleHints = pl.Reviews
+			businessType = pl.Type
 		}
 	}
 	suggestions, _ := reputation.Suggest(ctx, s.provider, reputation.SuggestParams{
 		BusinessName: name,
 		Category:     category,
+		BusinessType: businessType,
 		Rating:       body.Rating,
 		Highlights:   s.catalogueHighlights(wsID),
 		StyleHints:   styleHints,

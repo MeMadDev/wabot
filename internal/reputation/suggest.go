@@ -43,6 +43,7 @@ var angles = []string{
 type SuggestParams struct {
 	BusinessName string
 	Category     string
+	BusinessType string // Google primaryType (e.g. "hair_salon") — drives review criteria
 	Rating       int
 	Highlights   []string // catalogue product/service names
 	StyleHints   []string // real Google-review excerpts (Places API) — tone only
@@ -72,11 +73,17 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	if sh := cleanStyleHints(in.StyleHints); len(sh) > 0 {
 		user += "\nFor tone reference only (do NOT copy), real reviews customers left: " + strings.Join(sh, " | ")
 	}
-	// Variety: shuffle the angles and ask the 3 options to each lean a different way,
-	// plus a nonce so identical inputs don't collapse to identical output.
-	shuffled := append([]string(nil), angles...)
+	// Variety + business-type intelligence: prefer the dimensions a real customer of
+	// THIS kind of business would mention (criteriaFor — hotel→room, restaurant→food,
+	// clinic→care). Fall back to generic angles when the type is unknown. Shuffle so
+	// re-requests differ; a nonce stops identical inputs collapsing to identical output.
+	dims := criteriaFor(in.BusinessType + " " + in.Category)
+	if len(dims) < 3 {
+		dims = angles
+	}
+	shuffled := append([]string(nil), dims...)
 	rand.Shuffle(len(shuffled), func(i, j int) { shuffled[i], shuffled[j] = shuffled[j], shuffled[i] })
-	user += fmt.Sprintf("\nMake the 3 options distinct — lean each toward a different idea, e.g. %s; %s; %s.",
+	user += fmt.Sprintf("\nMake the 3 options distinct — lean each toward a different one of these things customers care about: %s; %s; %s.",
 		shuffled[0], shuffled[1], shuffled[2])
 	user += fmt.Sprintf("\n(variation seed: %d — write fresh wording.)", rand.Intn(100000))
 

@@ -134,6 +134,10 @@ export default function ReviewLanding() {
               className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
               {busy ? "Opening…" : "Post review on Google"}
             </button>
+            <div className="mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">
+              <span>👉</span>
+              <span>On Google, tap <b>{rating} star{rating === 1 ? "" : "s"}</b> and paste your review — Google starts at 5 stars, so set it to {rating} if you want.</span>
+            </div>
           </div>
         )}
 
@@ -160,8 +164,12 @@ export default function ReviewLanding() {
         {phase === "thanks_google" && (
           <div className="text-center py-6">
             <div className="text-4xl mb-3">🙏</div>
-            <h1 className="text-lg font-bold text-slate-900">Thank you!</h1>
-            <p className="mt-2 text-sm text-slate-500">{copied ? "Your review is ready — paste it on Google and hit Post." : "We've opened Google for you."}</p>
+            <h1 className="text-lg font-bold text-slate-900">Almost done!</h1>
+            <p className="mt-2 text-sm text-slate-500">On Google, set your rating and paste your review (we&apos;ve copied it), then hit Post.</p>
+            <div className="mt-3 flex flex-col items-center gap-1">
+              <span className="text-xs text-slate-400">Tap this many stars on Google:</span>
+              <Stars value={rating} size={26} />
+            </div>
             {landing?.review_url && (
               <a href={landing.review_url} target="_blank" rel="noreferrer" className="mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "#f97316" }}>Open Google again</a>
             )}

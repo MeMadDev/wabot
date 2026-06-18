@@ -1,6 +1,9 @@
 package reputation
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestRoute(t *testing.T) {
 	cases := []struct {
@@ -57,6 +60,37 @@ func TestNormaliseClampsThreshold(t *testing.T) {
 	}
 	if in.Connector != "manual" {
 		t.Errorf("connector default: %q", in.Connector)
+	}
+}
+
+func TestCriteriaFor(t *testing.T) {
+	cases := []struct {
+		hint, mustContain string
+	}{
+		{"hair_salon", "stylist"},
+		{"salon", "stylist"},
+		{"lodging hotel", "room comfort and cleanliness"},
+		{"restaurant", "dish"},
+		{"cafe coffee shop", "dish"},
+		{"doctor clinic", "quality of care"},
+		{"clothing_store boutique", "product quality"},
+		{"car_repair garage", "quality of the work"},
+		{"something_unmapped xyz", "the service"}, // default set
+	}
+	for _, c := range cases {
+		dims := criteriaFor(c.hint)
+		if len(dims) < 3 {
+			t.Errorf("%q: too few dims %v", c.hint, dims)
+		}
+		found := false
+		for _, d := range dims {
+			if strings.Contains(d, c.mustContain) {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("%q: expected a dim containing %q, got %v", c.hint, c.mustContain, dims)
+		}
 	}
 }
 
