@@ -29,6 +29,13 @@ function IconOrders() {
     </svg>
   );
 }
+function IconReviews() {
+  return (
+    <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.5l2.07 4.2 4.63.67-3.35 3.27.79 4.61-4.14-2.18-4.14 2.18.79-4.61L4.8 8.37l4.63-.67 2.05-4.2z" />
+    </svg>
+  );
+}
 function IconWebsite() {
   return (
     <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -415,6 +422,13 @@ export default function Sidebar() {
           <SubNavItem href="/payments" label="Payments" />
         </NavSection>
 
+        {/* Reviews — Google reputation collection via QR (5th pillar) */}
+        <NavSection icon={<IconReviews />} label="Reviews" activePrefix="/reviews">
+          <SubNavItem href="/reviews" label="Overview" />
+          <SubNavItem href="/reviews/feedback" label="Feedback" />
+          <SubNavItem href="/reviews/settings" label="Connect Google" />
+        </NavSection>
+
         {/* WhatsApp */}
         <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen activePrefix="/bots">
           {botId ? (
@@ -451,6 +465,7 @@ export default function Sidebar() {
             <SubNavItem href="/admin" label="Overview" />
             <SubNavItem href="/admin/users" label="All Users" />
             <SubNavItem href="/admin/bots" label="All Bots" />
+            <SubNavItem href="/admin/reviews" label="Reviews (per client)" />
           </NavSection>
         )}
 

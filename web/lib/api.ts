@@ -309,6 +309,7 @@ export interface PublicSite {
   products: Product[];
   ratings?: Record<string, ProductRating>; // product_id (string key) → aggregate
   categories?: string[]; // ordered category names (owner's display order)
+  testimonials?: ReputationResponse[]; // approved Google reviews (when "show on website" is on)
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
@@ -421,6 +422,23 @@ export const api = {
   testPaymentAccount: () => req<{ ok: boolean; message?: string }>(`/api/payments/test`, { method: "POST" }),
   deletePaymentAccount: () => req<void>(`/api/payments`, { method: "DELETE" }),
 
+  // Reviews pillar — Google reputation collection via QR.
+  getReputation: () => req<ReputationConfigResp>(`/api/reviews/config`),
+  saveReputation: (body: ReputationInput) =>
+    req<ReputationConfigResp>(`/api/reviews/config`, { method: "PUT", body: JSON.stringify(body) }),
+  listReputation: (route?: string) =>
+    req<{ stats: ReputationStats; responses: ReputationResponse[] }>(
+      `/api/reviews${route ? `?route=${route}` : ""}`,
+    ),
+  approveReview: (id: string, value: boolean) =>
+    req<void>(`/api/reviews/${id}/approve`, { method: "PUT", body: JSON.stringify({ value }) }),
+  handleFeedback: (id: string, value: boolean) =>
+    req<void>(`/api/reviews/${id}/handled`, { method: "PUT", body: JSON.stringify({ value }) }),
+  // Admin override — customise any client's reputation config.
+  adminGetReputation: (wsID: string) => req<ReputationConfigResp>(`/api/admin/reputation/${wsID}`),
+  adminSaveReputation: (wsID: string, body: ReputationInput) =>
+    req<ReputationConfigResp>(`/api/admin/reputation/${wsID}`, { method: "PUT", body: JSON.stringify(body) }),
+
   // Categories — the optional, ordered top layer for products.
   listCategories: () => req<Category[]>(`/api/categories`),
   createCategory: (name: string) => req<Category>(`/api/categories`, { method: "POST", body: JSON.stringify({ name }) }),
@@ -466,6 +484,32 @@ export const api = {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
       return r.json() as Promise<{ session: string; messages: TestMessage[] }>;
     }),
+  // --- public (UNAUTHENTICATED) review landing page (id = workspace id) ---
+  publicReviewLanding: (id: string) =>
+    fetch(`${API_BASE}/public/review/${id}`).then((r) =>
+      r.ok
+        ? (r.json() as Promise<{ business_name: string; category: string; intercept_threshold: number; review_url: string; enabled: boolean }>)
+        : null,
+    ),
+  publicReviewSuggest: (id: string, rating: number) =>
+    fetch(`${API_BASE}/public/review/${id}/suggest`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ rating }),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<{ suggestions: string[] }>;
+    }),
+  publicReviewSubmit: (id: string, body: { rating: number; text?: string; feedback?: string; contact?: string }) =>
+    fetch(`${API_BASE}/public/review/${id}/submit`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
+      return r.json() as Promise<{ route: string; review_url?: string }>;
+    }),
+
   // Scrape a URL and draft a bot config with AI (not saved).
   generateBot: (url: string) =>
     req<BotConfig>("/api/bots/generate", {
@@ -671,6 +715,47 @@ export interface Workspace {
   created_at: string;
   updated_at: string;
 }
+
+// ── Reviews pillar (Google reputation via QR) ────────────────────────────────
+export interface ReputationConfig {
+  connector: string; // manual | google_oauth
+  place_id: string;
+  review_url: string;
+  business_name: string;
+  category: string;
+  intercept_threshold: number; // 1..5; rating >= this routes to Google
+  enabled: boolean;
+  show_on_website: boolean;
+  scans: number;
+  updated_at?: string;
+}
+export interface ReputationConfigResp {
+  config: ReputationConfig;
+  workspace_id: string;
+  review_url: string; // computed Google deep link
+  connected: boolean;
+}
+export interface ReputationResponse {
+  id: string;
+  rating: number;
+  route: string; // google | feedback
+  review_text?: string;
+  feedback?: string;
+  contact?: string;
+  approved: boolean;
+  handled: boolean;
+  created_at: string;
+}
+export interface ReputationStats {
+  scans: number;
+  responses: number;
+  google_routed: number;
+  feedback: number;
+  needs_reply: number;
+  avg_rating: number;
+  conversion: number;
+}
+export type ReputationInput = Omit<ReputationConfig, "scans" | "updated_at">;
 
 // AdminWorkspaceDetail is the rich workspace view returned by GET /api/admin/workspaces.
 // Includes owner identity, all bots, and computed channel connection statuses.

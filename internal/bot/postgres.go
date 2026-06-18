@@ -280,6 +280,39 @@ create table if not exists payment_accounts (
     enabled            boolean     not null default false,
     updated_at         timestamptz not null default now()
 );
+
+-- Reviews pillar: Google reputation collection via QR (migration 0023). Distinct
+-- from the reviews table above (product ratings) -- this is product-agnostic
+-- Google business reputation, hence the reputation_ prefix.
+create table if not exists reputation_config (
+    workspace_id        uuid        primary key references workspaces(id) on delete cascade,
+    connector           text        not null default 'manual',
+    place_id            text        not null default '',
+    review_url          text        not null default '',
+    business_name       text        not null default '',
+    category            text        not null default '',
+    intercept_threshold int         not null default 4 check (intercept_threshold between 1 and 5),
+    enabled             boolean     not null default false,
+    show_on_website     boolean     not null default false,
+    oauth_token_enc     text        not null default '',
+    oauth_refresh_enc   text        not null default '',
+    scans               bigint      not null default 0,
+    updated_at          timestamptz not null default now()
+);
+create table if not exists reputation_responses (
+    id           uuid        primary key default gen_random_uuid(),
+    workspace_id uuid        not null references workspaces(id) on delete cascade,
+    rating       int         not null check (rating between 1 and 5),
+    route        text        not null,
+    review_text  text        not null default '',
+    feedback     text        not null default '',
+    contact      text        not null default '',
+    approved     boolean     not null default false,
+    handled      boolean     not null default false,
+    created_at   timestamptz not null default now()
+);
+create index if not exists reputation_responses_ws_idx
+    on reputation_responses (workspace_id, created_at desc);
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB

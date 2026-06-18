@@ -52,6 +52,10 @@ func (s *Server) publicRoutes(r chi.Router) {
 	// Reviews & ratings (Tier 2).
 	r.Get("/site/{slug}/reviews", s.publicListReviews)
 	r.Post("/site/{slug}/reviews", s.publicCreateReview)
+	// Reviews pillar — Google reputation landing (id = workspace id).
+	r.Get("/review/{id}", s.publicReviewLanding)
+	r.Post("/review/{id}/suggest", s.publicReviewSuggest)
+	r.Post("/review/{id}/submit", s.publicReviewSubmit)
 	// Per-store customer accounts (Phase W-E) — bearer-token (X-Customer-Token) auth.
 	r.Post("/site/{slug}/account/signup", s.customerSignup)
 	r.Post("/site/{slug}/account/login", s.customerLogin)

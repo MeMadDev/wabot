@@ -139,7 +139,27 @@ Click **Website** in the sidebar to see:
 
 ---
 
-## 8. Instagram & Marketing
+## 8. Reviews — get more Google reviews
+
+Turn happy customers into Google reviews with a QR code. Click **Reviews** in the sidebar:
+
+- **Connect Google** — paste your Google **review link** (from your Business Profile → "Get more
+  reviews") *or* your **Place ID**. Set your **business name**, **category**, and the **star threshold**
+  (default: 4★ and up go to Google). Toggle **Live** to activate, and optionally **Show approved reviews
+  on my website** to display them as testimonials on your storefront.
+- **Overview** — your **QR code** (download as PNG or copy the link). Print it for your counter,
+  receipts, or table cards. See your scans, responses, average rating, and conversion.
+- **Feedback** — customers who rate you *below* your threshold land here **privately** (they never
+  reach Google), so you can make it right. Approve great reviews to show on your website.
+
+How it works for the customer: they scan → tap a star rating → if it's high, they get AI-suggested
+review text to copy and post on Google in one tap; if it's low, they leave private feedback for you.
+
+> Tip: never offer discounts in exchange for reviews — it's against Google's policy.
+
+---
+
+## 9. Instagram & Marketing
 
 These workspaces show what's coming:
 

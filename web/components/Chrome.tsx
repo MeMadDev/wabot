@@ -10,9 +10,10 @@ import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
-  // Public chat widget + public storefront — no chrome, no auth
+  // Public chat widget + public storefront + review landing — no chrome, no auth
   if (pathname?.startsWith("/chat/")) return <>{children}</>;
   if (pathname?.startsWith("/storefront/")) return <>{children}</>;
+  if (pathname?.startsWith("/review/")) return <>{children}</>;
 
   // Auth pages — centered full-screen, no sidebar, no auth-guard
   if (pathname === "/login" || pathname === "/signup") {

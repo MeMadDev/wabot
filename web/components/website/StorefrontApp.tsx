@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Breakdown, type Order, type PayIntent, type Product, type ProductRating, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
+import { api, formatINR, type Breakdown, type Order, type PayIntent, type Product, type ProductRating, type ReputationResponse, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
 import QtyStepper from "@/components/website/QtyStepper";
@@ -78,6 +78,7 @@ export default function StorefrontApp({
   products,
   ratings,
   categoryOrder,
+  testimonials,
   preview = false,
 }: {
   slug: string;
@@ -85,6 +86,7 @@ export default function StorefrontApp({
   products: Product[];
   ratings?: Record<string, ProductRating>;
   categoryOrder?: string[];
+  testimonials?: ReputationResponse[];
   // preview = true on the in-app Preview tab: the full shopping experience works
   // (modal, cart, checkout, pay) but is SIMULATED — no real order is placed (the
   // site may be an unpublished draft with no slug). The published store uses the
@@ -344,6 +346,7 @@ export default function StorefrontApp({
         accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
         ratings={ratings}
         categoryOrder={categoryOrder}
+        googleReviews={testimonials}
       />
 
       {/* Product detail page */}

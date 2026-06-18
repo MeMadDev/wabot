@@ -1,7 +1,8 @@
 import type { CSSProperties } from "react";
-import { type Product, type ProductRating, type WebsiteConfig, type WebsiteSection } from "@/lib/api";
+import { type Product, type ProductRating, type ReputationResponse, type WebsiteConfig, type WebsiteSection } from "@/lib/api";
 import { templateStyle, type TemplateStyle } from "@/components/website/templateStyles";
 import ProductGrid from "@/components/website/ProductGrid";
+import Stars from "@/components/website/Stars";
 
 // SiteRenderer renders a WebsiteConfig into a themed e-commerce storefront. It is
 // PURELY presentational — the SAME code renders the editor's live preview AND the
@@ -24,6 +25,7 @@ export interface StoreHandlers {
   accountName?: string; // first name when logged in, else empty (shows "Log in")
   ratings?: Record<string, ProductRating>; // product_id → aggregate (stars on cards)
   categoryOrder?: string[]; // owner's preferred category display order
+  googleReviews?: ReputationResponse[]; // approved Google reviews → testimonials band (Reviews pillar)
 }
 
 function waLink(number?: string, text?: string): string | null {
@@ -70,6 +72,7 @@ export default function SiteRenderer({
   accountName,
   ratings,
   categoryOrder,
+  googleReviews,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#f59e0b";
@@ -172,6 +175,23 @@ export default function SiteRenderer({
           categoryOrder={categoryOrder}
         />
       ))}
+
+      {/* Google reviews (Reviews pillar — approved customer reviews) */}
+      {googleReviews && googleReviews.length > 0 && (
+        <section className="px-6 py-16" style={{ backgroundColor: bandBg(style) }}>
+          <div className="mx-auto max-w-5xl">
+            <h2 className="text-center text-2xl font-bold" style={{ color: "#1f2937" }}>What our customers say</h2>
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {googleReviews.slice(0, 6).map((r) => (
+                <figure key={r.id} className="rounded-2xl bg-white p-5 shadow-sm" style={{ border: "1px solid #eef2f7" }}>
+                  <Stars value={r.rating} size={16} />
+                  <blockquote className="mt-3 text-sm leading-relaxed" style={{ color: "#475569" }}>&ldquo;{r.review_text}&rdquo;</blockquote>
+                </figure>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Footer */}
       <footer className="px-5 py-10 text-center text-sm" style={{ backgroundColor: "#0b1020", color: "#94a3b8" }}>

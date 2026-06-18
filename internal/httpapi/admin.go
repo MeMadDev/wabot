@@ -62,6 +62,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
+		// Reviews pillar — Google reputation collection via QR (workspace-scoped).
+		r.Get("/reviews/config", s.getReputationConfig)
+		r.Put("/reviews/config", s.putReputationConfig)
+		r.Get("/reviews", s.listReputation)
+		r.Put("/reviews/{id}/approve", s.setReputationApproved)
+		r.Put("/reviews/{id}/handled", s.setReputationHandled)
+
 		// Payments — per-merchant gateway connection (Razorpay).
 		r.Get("/payments", s.getPaymentAccount)
 		r.Put("/payments", s.savePaymentAccount)

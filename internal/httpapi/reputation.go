@@ -1,0 +1,322 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/reputation"
+)
+
+// Reviews pillar (Google reputation via QR). The public landing is unauthenticated
+// so every route is guarded: per-IP + per-workspace rate limits, with a tighter
+// cap on the LLM-backed /suggest path (it costs tokens). The high/low-star ROUTE
+// is always decided server-side from the stored threshold, never the client.
+var (
+	repIPRL      = newRateLimiter(40, time.Minute) // per client IP (best-effort)
+	repWSRL      = newRateLimiter(60, time.Minute) // per workspace (spoof-proof: in the URL)
+	repSuggestRL = newRateLimiter(15, time.Minute) // per workspace, LLM path (cost backstop)
+)
+
+func (s *Server) reputationStore() (reputation.Store, bool) {
+	rs, ok := s.store.(reputation.Store)
+	return rs, ok
+}
+
+// resolveLanding loads a workspace's config and fills the business-name default
+// from the workspace name, returning the public landing view + the resolved
+// Google deep link. ok=false when the store/workspace is unavailable.
+func (s *Server) resolveLanding(wsID string) (reputation.Config, reputation.PublicLanding, bool) {
+	rs, ok := s.reputationStore()
+	if !ok || wsID == "" {
+		return reputation.Config{}, reputation.PublicLanding{}, false
+	}
+	cfg, err := rs.GetReputationConfig(wsID)
+	if err != nil {
+		return reputation.Config{}, reputation.PublicLanding{}, false
+	}
+	name := cfg.BusinessName
+	if strings.TrimSpace(name) == "" {
+		if wss, ok := s.store.(bot.WorkspaceStore); ok {
+			if ws, err := wss.GetWorkspace(wsID); err == nil {
+				name = ws.Name
+			}
+		}
+	}
+	reviewURL, _ := reputation.WriteReviewURL(cfg)
+	return cfg, reputation.PublicLanding{
+		BusinessName:       name,
+		Category:           cfg.Category,
+		InterceptThreshold: cfg.InterceptThreshold,
+		ReviewURL:          reviewURL,
+		Enabled:            cfg.Enabled,
+	}, true
+}
+
+// ───────────────────────── authed (workspace owner) ─────────────────────────
+
+// getReputationConfig returns the owner's config + computed deep link + status.
+func (s *Server) getReputationConfig(w http.ResponseWriter, r *http.Request) {
+	wsID := workspaceFromCtx(r.Context())
+	rs, ok := s.reputationStore()
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"config": reputation.Config{Connector: "manual", InterceptThreshold: reputation.DefaultThreshold}})
+		return
+	}
+	cfg, err := rs.GetReputationConfig(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	reviewURL, urlErr := reputation.WriteReviewURL(cfg)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":       cfg,
+		"workspace_id": wsID,
+		"review_url":   reviewURL,
+		"connected":    urlErr == nil,
+	})
+}
+
+// putReputationConfig saves the owner's config.
+func (s *Server) putReputationConfig(w http.ResponseWriter, r *http.Request) {
+	s.saveReputationConfigFor(w, r, workspaceFromCtx(r.Context()))
+}
+
+// saveReputationConfigFor is shared by the owner route and the admin override.
+func (s *Server) saveReputationConfigFor(w http.ResponseWriter, r *http.Request, wsID string) {
+	rs, ok := s.reputationStore()
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	var in reputation.ConfigInput
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	in.Normalise()
+	// Enabling requires a usable connection (a review link or Place ID).
+	if in.Enabled {
+		if _, err := reputation.WriteReviewURL(reputation.Config{Connector: in.Connector, PlaceID: in.PlaceID, ReviewURL: in.ReviewURL}); err != nil {
+			writeErr(w, http.StatusBadRequest, errors.New("add a Google review link or Place ID before enabling"))
+			return
+		}
+	}
+	if err := rs.SaveReputationConfig(wsID, in); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	cfg, _ := rs.GetReputationConfig(wsID)
+	reviewURL, urlErr := reputation.WriteReviewURL(cfg)
+	writeJSON(w, http.StatusOK, map[string]any{
+		"config":       cfg,
+		"workspace_id": wsID,
+		"review_url":   reviewURL,
+		"connected":    urlErr == nil,
+	})
+}
+
+// listReputation returns the dashboard aggregate + responses (optionally by route).
+func (s *Server) listReputation(w http.ResponseWriter, r *http.Request) {
+	wsID := workspaceFromCtx(r.Context())
+	rs, ok := s.reputationStore()
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"stats": reputation.Aggregate{}, "responses": []reputation.Response{}})
+		return
+	}
+	agg, err := rs.AggregateReputation(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	responses, err := rs.ListReputationResponses(wsID, r.URL.Query().Get("route"), 200)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if responses == nil {
+		responses = []reputation.Response{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stats": agg, "responses": responses})
+}
+
+// setReputationApproved toggles a high-star review's website approval.
+func (s *Server) setReputationApproved(w http.ResponseWriter, r *http.Request) {
+	s.toggleResponse(w, r, true)
+}
+
+// setReputationHandled marks a low-star feedback actioned.
+func (s *Server) setReputationHandled(w http.ResponseWriter, r *http.Request) {
+	s.toggleResponse(w, r, false)
+}
+
+func (s *Server) toggleResponse(w http.ResponseWriter, r *http.Request, approved bool) {
+	wsID := workspaceFromCtx(r.Context())
+	rs, ok := s.reputationStore()
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	id := chi.URLParam(r, "id")
+	var body struct {
+		Value bool `json:"value"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	var err error
+	if approved {
+		err = rs.SetReputationApproved(wsID, id, body.Value)
+	} else {
+		err = rs.SetReputationHandled(wsID, id, body.Value)
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// ───────────────────────── admin override (per client) ─────────────────────────
+
+// adminGetReputation returns any workspace's config (platform admin).
+func (s *Server) adminGetReputation(w http.ResponseWriter, r *http.Request) {
+	rs, ok := s.reputationStore()
+	wsID := chi.URLParam(r, "wsID")
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
+		return
+	}
+	cfg, err := rs.GetReputationConfig(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	reviewURL, urlErr := reputation.WriteReviewURL(cfg)
+	writeJSON(w, http.StatusOK, map[string]any{"config": cfg, "workspace_id": wsID, "review_url": reviewURL, "connected": urlErr == nil})
+}
+
+// adminSaveReputation lets a platform admin customise any client's config.
+func (s *Server) adminSaveReputation(w http.ResponseWriter, r *http.Request) {
+	s.saveReputationConfigFor(w, r, chi.URLParam(r, "wsID"))
+}
+
+// publishedTestimonials returns approved high-star review texts for the
+// storefront when the owner enabled "show on website" — else an empty slice
+// (best-effort, never blocks the page).
+func (s *Server) publishedTestimonials(wsID string) []reputation.Response {
+	rs, ok := s.reputationStore()
+	if !ok {
+		return []reputation.Response{}
+	}
+	cfg, err := rs.GetReputationConfig(wsID)
+	if err != nil || !cfg.ShowOnWebsite {
+		return []reputation.Response{}
+	}
+	out, err := rs.ApprovedReviews(wsID, 12)
+	if err != nil || out == nil {
+		return []reputation.Response{}
+	}
+	return out
+}
+
+// ───────────────────────── public landing (unauthenticated) ─────────────────────────
+
+// publicReviewLanding returns what the customer-facing page needs and counts the
+// scan. 404 when the workspace isn't found or the page isn't enabled (so a
+// disabled/unknown id reveals nothing).
+func (s *Server) publicReviewLanding(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "id")
+	if !repIPRL.allow(clientIP(r)) || !repWSRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	_, landing, ok := s.resolveLanding(wsID)
+	if !ok || !landing.Enabled {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	if rs, ok := s.reputationStore(); ok {
+		_ = rs.IncrementReputationScans(wsID)
+	}
+	writeJSON(w, http.StatusOK, landing)
+}
+
+// publicReviewSuggest returns 3 AI-drafted review options for a high-star rating.
+func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "id")
+	if !repIPRL.allow(clientIP(r)) || !repSuggestRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	cfg, landing, ok := s.resolveLanding(wsID)
+	if !ok || !landing.Enabled {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	var body struct {
+		Rating int `json:"rating"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if cfg.Route(body.Rating) != "google" {
+		writeErr(w, http.StatusBadRequest, errors.New("suggestions are only for high ratings"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	suggestions, _ := reputation.Suggest(ctx, s.provider, landing.BusinessName, cfg.Category, body.Rating)
+	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
+}
+
+// publicReviewSubmit records a rating submission and returns the route (+ the
+// Google deep link on the high-star path). The route is computed server-side.
+func (s *Server) publicReviewSubmit(w http.ResponseWriter, r *http.Request) {
+	wsID := chi.URLParam(r, "id")
+	if !repIPRL.allow(clientIP(r)) || !repWSRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	rs, ok := s.reputationStore()
+	cfg, landing, ok2 := s.resolveLanding(wsID)
+	if !ok || !ok2 || !landing.Enabled {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	var body struct {
+		Rating   int    `json:"rating"`
+		Text     string `json:"text"`     // chosen/edited review text (high star)
+		Feedback string `json:"feedback"` // private message (low star)
+		Contact  string `json:"contact"`  // optional
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Rating < 1 || body.Rating > 5 {
+		writeErr(w, http.StatusBadRequest, errors.New("rating must be 1–5"))
+		return
+	}
+	route := cfg.Route(body.Rating)
+	resp := reputation.Response{Rating: body.Rating, Route: route, Contact: body.Contact}
+	if route == "google" {
+		resp.ReviewText = body.Text
+	} else {
+		resp.Feedback = body.Feedback
+	}
+	if _, err := rs.CreateReputationResponse(wsID, resp); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := map[string]any{"route": route}
+	if route == "google" {
+		out["review_url"] = landing.ReviewURL
+	}
+	writeJSON(w, http.StatusOK, out)
+}

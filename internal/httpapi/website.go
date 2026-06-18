@@ -344,14 +344,18 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Reviews pillar (opt-in): approved high-star Google-review texts shown as
+	// storefront testimonials when the owner enabled "show on website".
+	testimonials := s.publishedTestimonials(site.WorkspaceID)
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"slug":       site.Slug,
-		"template":   site.Template,
-		"config":     site.Config.PublicView(), // strips private coupon codes
-		"products":   products,
-		"ratings":    ratings,
-		"categories": categories,
+		"slug":         site.Slug,
+		"template":     site.Template,
+		"config":       site.Config.PublicView(), // strips private coupon codes
+		"products":     products,
+		"ratings":      ratings,
+		"categories":   categories,
+		"testimonials": testimonials,
 	})
 }
 

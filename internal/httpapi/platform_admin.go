@@ -30,6 +30,9 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Put("/users/{uid}/plan", s.platformUpdatePlan)
 		r.Get("/bots", s.platformListBots)
 		r.Get("/workspaces", s.platformListWorkspaces)
+		// Reviews pillar — admin can customise any client's reputation config.
+		r.Get("/reputation/{wsID}", s.adminGetReputation)
+		r.Put("/reputation/{wsID}", s.adminSaveReputation)
 	})
 }
 

@@ -1,0 +1,176 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useParams } from "next/navigation";
+import Stars from "@/components/website/Stars";
+import { api } from "@/lib/api";
+
+type Landing = { business_name: string; category: string; intercept_threshold: number; review_url: string; enabled: boolean };
+type Phase = "loading" | "unavailable" | "rate" | "google" | "feedback" | "thanks_google" | "thanks_feedback";
+
+export default function ReviewLanding() {
+  const params = useParams();
+  const id = String(params.id || "");
+
+  const [landing, setLanding] = useState<Landing | null>(null);
+  const [phase, setPhase] = useState<Phase>("loading");
+  const [rating, setRating] = useState(0);
+
+  // google path
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [picked, setPicked] = useState("");
+  const [loadingSug, setLoadingSug] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  // feedback path
+  const [feedback, setFeedback] = useState("");
+  const [contact, setContact] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    (async () => {
+      const l = await api.publicReviewLanding(id).catch(() => null);
+      if (!l || !l.enabled) { setPhase("unavailable"); return; }
+      setLanding(l); setPhase("rate");
+    })();
+  }, [id]);
+
+  const choose = async (n: number) => {
+    setRating(n);
+    const threshold = landing?.intercept_threshold || 4;
+    if (n >= threshold) {
+      setPhase("google");
+      setLoadingSug(true);
+      try {
+        const r = await api.publicReviewSuggest(id, n);
+        setSuggestions(r.suggestions || []);
+        setPicked(r.suggestions?.[0] || "");
+      } catch { setSuggestions([]); }
+      finally { setLoadingSug(false); }
+    } else {
+      setPhase("feedback");
+    }
+  };
+
+  const submitGoogle = async () => {
+    setBusy(true);
+    try {
+      if (picked.trim()) await navigator.clipboard?.writeText(picked.trim()).catch(() => {});
+      const r = await api.publicReviewSubmit(id, { rating, text: picked.trim() });
+      setCopied(true);
+      setPhase("thanks_google");
+      const url = r.review_url || landing?.review_url;
+      if (url) setTimeout(() => window.open(url, "_blank", "noopener"), 350);
+    } catch { /* still advance */ setPhase("thanks_google"); }
+    finally { setBusy(false); }
+  };
+
+  const submitFeedback = async () => {
+    setBusy(true);
+    try { await api.publicReviewSubmit(id, { rating, feedback: feedback.trim(), contact: contact.trim() }); }
+    catch { /* ignore */ }
+    finally { setBusy(false); setPhase("thanks_feedback"); }
+  };
+
+  const name = landing?.business_name?.trim() || "us";
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center px-4 py-10"
+      style={{ background: "linear-gradient(160deg,#0b1020 0%,#11182e 55%,#0b1020 100%)" }}>
+      <div className="w-full max-w-md rounded-3xl bg-white p-6 sm:p-8 shadow-2xl">
+        {phase === "loading" && <p className="text-center text-slate-400 py-10">Loading…</p>}
+
+        {phase === "unavailable" && (
+          <div className="text-center py-8">
+            <div className="text-4xl mb-3">🔌</div>
+            <h1 className="text-lg font-bold text-slate-800">Review page unavailable</h1>
+            <p className="mt-2 text-sm text-slate-500">This link isn&apos;t active right now. Please ask the business for an updated link.</p>
+          </div>
+        )}
+
+        {phase === "rate" && (
+          <div className="text-center">
+            <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl text-2xl" style={{ backgroundColor: "#fff7ed" }}>⭐</div>
+            <h1 className="text-xl font-bold text-slate-900">How was your experience<br />with {name}?</h1>
+            <p className="mt-2 text-sm text-slate-500">Tap to rate — it takes 10 seconds.</p>
+            <div className="mt-6 flex justify-center">
+              <Stars value={rating} size={42} onSelect={choose} />
+            </div>
+          </div>
+        )}
+
+        {phase === "google" && (
+          <div>
+            <div className="text-center">
+              <Stars value={rating} size={26} />
+              <h1 className="mt-3 text-lg font-bold text-slate-900">Awesome! 🎉</h1>
+              <p className="mt-1 text-sm text-slate-500">Pick a review you like, tweak it if you want, then post to Google.</p>
+            </div>
+            {loadingSug ? (
+              <div className="mt-5 space-y-2">
+                {[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-xl bg-slate-100" />)}
+              </div>
+            ) : (
+              <div className="mt-5 space-y-2">
+                {suggestions.map((s, i) => (
+                  <button key={i} onClick={() => setPicked(s)} className="block w-full rounded-xl border p-3 text-left text-sm transition-colors"
+                    style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155" }}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            )}
+            <textarea value={picked} onChange={(e) => setPicked(e.target.value)} rows={4}
+              className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
+              placeholder="Write your review…" />
+            <button onClick={submitGoogle} disabled={busy || !picked.trim()}
+              className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
+              {busy ? "Opening…" : "Copy & post on Google →"}
+            </button>
+            <p className="mt-2 text-center text-xs text-slate-400">We&apos;ll copy your text — just paste it on Google and hit Post.</p>
+          </div>
+        )}
+
+        {phase === "feedback" && (
+          <div>
+            <div className="text-center">
+              <Stars value={rating} size={26} />
+              <h1 className="mt-3 text-lg font-bold text-slate-900">Thanks for the honesty</h1>
+              <p className="mt-1 text-sm text-slate-500">Tell {name} what went wrong — this goes privately to the owner, not online.</p>
+            </div>
+            <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={4}
+              className="mt-4 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
+              placeholder="What could we have done better?" />
+            <input value={contact} onChange={(e) => setContact(e.target.value)}
+              className="mt-2 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
+              placeholder="Phone or email (optional, so we can make it right)" />
+            <button onClick={submitFeedback} disabled={busy || !feedback.trim()}
+              className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
+              {busy ? "Sending…" : "Send private feedback"}
+            </button>
+          </div>
+        )}
+
+        {phase === "thanks_google" && (
+          <div className="text-center py-6">
+            <div className="text-4xl mb-3">🙏</div>
+            <h1 className="text-lg font-bold text-slate-900">Thank you!</h1>
+            <p className="mt-2 text-sm text-slate-500">{copied ? "Your review is copied — paste it on Google and hit Post." : "We've opened Google for you."}</p>
+            {landing?.review_url && (
+              <a href={landing.review_url} target="_blank" rel="noreferrer" className="mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "#f97316" }}>Open Google again</a>
+            )}
+          </div>
+        )}
+
+        {phase === "thanks_feedback" && (
+          <div className="text-center py-8">
+            <div className="text-4xl mb-3">💚</div>
+            <h1 className="text-lg font-bold text-slate-900">Thank you for telling us</h1>
+            <p className="mt-2 text-sm text-slate-500">Your feedback went straight to the owner. We really appreciate it.</p>
+          </div>
+        )}
+      </div>
+      <p className="mt-6 text-xs text-slate-500">Powered by <span className="font-semibold text-slate-300">SmartSeller</span></p>
+    </div>
+  );
+}

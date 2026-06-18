@@ -1,0 +1,74 @@
+package reputation
+
+import "testing"
+
+func TestRoute(t *testing.T) {
+	cases := []struct {
+		threshold, rating int
+		want              string
+	}{
+		{4, 5, "google"},
+		{4, 4, "google"},
+		{4, 3, "feedback"},
+		{4, 1, "feedback"},
+		{5, 4, "feedback"}, // stricter threshold
+		{1, 1, "google"},   // everyone to Google
+		{0, 3, "feedback"}, // invalid threshold falls back to default (4)
+		{9, 4, "google"},   // invalid threshold falls back to default (4)
+	}
+	for _, c := range cases {
+		got := Config{InterceptThreshold: c.threshold}.Route(c.rating)
+		if got != c.want {
+			t.Errorf("threshold=%d rating=%d: got %q want %q", c.threshold, c.rating, got, c.want)
+		}
+	}
+}
+
+func TestManualWriteReviewURL(t *testing.T) {
+	m := Manual{}
+	// Pasted review link wins.
+	got, err := m.WriteReviewURL(Config{ReviewURL: "https://g.page/shop/review", PlaceID: "ABC"})
+	if err != nil || got != "https://g.page/shop/review" {
+		t.Fatalf("pasted link: got %q err %v", got, err)
+	}
+	// Else derive from Place ID.
+	got, err = m.WriteReviewURL(Config{PlaceID: "ChIJ_test 123"})
+	if err != nil {
+		t.Fatalf("place id: err %v", err)
+	}
+	if want := writeReviewBase + "ChIJ_test+123"; got != want {
+		t.Errorf("place id url: got %q want %q", got, want)
+	}
+	// Neither → error (not connected).
+	if _, err := m.WriteReviewURL(Config{}); err == nil {
+		t.Error("expected error when neither review_url nor place_id set")
+	}
+	// Non-http link rejected.
+	if _, err := m.WriteReviewURL(Config{ReviewURL: "javascript:alert(1)"}); err == nil {
+		t.Error("expected error for non-http review link")
+	}
+}
+
+func TestNormaliseClampsThreshold(t *testing.T) {
+	in := ConfigInput{InterceptThreshold: 99}
+	in.Normalise()
+	if in.InterceptThreshold != DefaultThreshold {
+		t.Errorf("threshold not clamped: %d", in.InterceptThreshold)
+	}
+	if in.Connector != "manual" {
+		t.Errorf("connector default: %q", in.Connector)
+	}
+}
+
+func TestSuggestFallback(t *testing.T) {
+	// nil provider → deterministic fallback, 3 options, 0 tokens.
+	out, tok := Suggest(nil, nil, "Glow Salon", "salon", 5) //nolint:staticcheck // nil ctx ok in test
+	if tok != 0 || len(out) != 3 {
+		t.Fatalf("fallback: got %d options, %d tokens", len(out), tok)
+	}
+	for _, s := range out {
+		if s == "" {
+			t.Error("empty fallback suggestion")
+		}
+	}
+}

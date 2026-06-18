@@ -14,6 +14,31 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Reviews pillar — Google reputation collection via QR (2026-06-18)** — NEW 5th pillar. Full plan:
+  [REVIEWS_PLAN.md](REVIEWS_PLAN.md). Built end-to-end (Go build/vet/test + web build green; live
+  smoke-tested incl. Gemini suggestions):
+  - **Schema:** migration **0023_reputation.sql** (`reputation_config` per-workspace + `reputation_responses`)
+    — **applied to Supabase + verified**, mirrored in `schemaSQL`. Distinct from the existing `reviews`
+    table (product ratings) — this is product-agnostic Google reputation.
+  - **Backend:** new leaf pkg **`internal/reputation`** (Config/Response/Aggregate, pluggable
+    `Connector` — manual Place-ID/review-link → Google `writereview` deep link, OAuth slots in later;
+    `Suggest()` = Gemini AI review drafts with a static fallback). `bot.PostgresStore` implements
+    `reputation.Store` (`internal/bot/reputation_store.go`). Routes in `internal/httpapi/reputation.go`:
+    authed `/api/reviews/config` (GET/PUT), `/api/reviews` (list+stats), `/api/reviews/{id}/approve|handled`;
+    **admin** `/api/admin/reputation/{wsID}` (GET/PUT — customise any client); **public** (rate-limited,
+    own CORS) `/public/review/{id}` (landing+scan), `/suggest` (LLM, tighter cap), `/submit`. The high/low
+    ROUTE is decided **server-side** from the stored threshold (default 4).
+  - **CRM:** **Reviews** sidebar pillar → Overview (QR via `qrcode.react`, download PNG, copy link,
+    metrics), Feedback (private low-star inbox + approve testimonials), Connect Google (paste review
+    link/Place ID, business name/category, threshold, Live toggle, Show-on-website toggle). All
+    mobile/tablet-friendly. Admin: `/admin/reviews` per-client editor.
+  - **Storefront:** approved high-star reviews shown as a **testimonials band** in `SiteRenderer` when
+    the owner enables "show on website" (threaded via `publicSite` payload → `StorefrontApp`). 0 tokens/view.
+  - **Public landing** `web/app/review/[id]` (Chrome-bypassed, mobile-first): stars → 4–5★ AI suggestions
+    + copy + Google deep link · 1–3★ private feedback form → CRM.
+  - **Deferred (later):** Google OAuth connector (D1 phase 2, coordinated with INTEGRATIONS_PLAN
+    verification gate); dashboard widget; logging suggest tokens to a workspace-level usage table.
+
 - **Marketing site overhaul + Storefront commerce (2026-06-13, in progress)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Parts B+C. All pushed to `main`:
   - **Marketing site (`site/`, Part B):** added **framer-motion** (`Reveal` scroll-ins on Features/Problem/
     Pricing) · **UseCases** ("Made for businesses like yours") · **FAQ** (compact 2-col; `FAQS` also feeds

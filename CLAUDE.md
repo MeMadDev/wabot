@@ -14,19 +14,24 @@ clinics, home chefs, etc.). One subscription gives a business everything it need
 a website, WhatsApp AI automation, Instagram automation, and digital marketing — all managed
 from one CRM dashboard.
 
-The **four pillars**:
+The **pillars**:
 1. **Website Builder** — ✅ **BUILT & LIVE**: AI-generated no-code storefront, e-commerce (cart →
    checkout → sandbox payments → orders), per-store subdomain, SEO + branded share cards
 2. **WhatsApp AI** — ✅ **BUILT & LIVE**: AI bot (orders, bookings, price lists, 24/7)
-3. **Instagram Automation** — 🔒 upcoming (comment-to-DM funnels, auto-replies, IG→WhatsApp)
-4. **Digital Marketing** — 🔒 upcoming / premium (Google/Meta Ads, WhatsApp broadcasts)
+3. **Reviews** — ✅ **BUILT** (5th pillar, 2026-06-18): Google reputation collection via QR. Customer
+   scans → branded landing page → taps stars → 4–5★ routed to Google (AI-drafted text) · 1–3★ to
+   private CRM feedback. Pluggable `reputation.Connector` (manual Place-ID/link now, OAuth later);
+   admin can customise per client; approved reviews optionally shown on the storefront.
+4. **Instagram Automation** — 🔒 upcoming (comment-to-DM funnels, auto-replies, IG→WhatsApp)
+5. **Digital Marketing** — 🔒 upcoming / premium (Google/Meta Ads, WhatsApp broadcasts)
 
 **Live on `smartseller.in`** (rebranded from "OnlineDukan", migrated 2026-06-12). Built & deployed:
 the WhatsApp AI engine, the CRM, **self-serve signup + workspace isolation**, the **shared product
 catalogue**, the **AI Website Builder with a full e-commerce storefront** (cart, checkout, sandbox
 payments behind a pluggable `payment.Provider`, orders → CRM → WhatsApp status updates), **SEO**
-(metadata, JSON-LD, robots/sitemap, an SEO editor) and **per-store OG share cards**. **Instagram and
-Marketing are the two remaining pillars.** Next build: real payments (Razorpay) → then Instagram.
+(metadata, JSON-LD, robots/sitemap, an SEO editor) and **per-store OG share cards**, the **Reviews
+pillar** (Google reputation collection via QR — `internal/reputation`, migration 0023). **Instagram and
+Marketing are the two remaining pillars.** Next build: Instagram automation.
 
 ## Stack & decisions (locked)
 
@@ -41,7 +46,7 @@ Marketing are the two remaining pillars.** Next build: real payments (Razorpay) 
 | Products | **workspace-owned shared catalogue** (Phase F.5) — one product list powers WhatsApp + Website + Instagram; AI emits `{"type":"catalogue"}` / `{"type":"product","name":...}` → server substitutes exact list/cards (no hallucinated prices) | top-level CRUD `/api/products` (workspace-scoped); `/api/bots/{id}/products` kept as alias; generation auto-fills it; processor reads via `Processor.loadCatalogue` by `workspace_id` |
 | Staff inbox | AI emits `{"type":"notify","kind":"order"|"enquiry"}` (hidden) → `events` table; conversation flagged + Orders/Enquiries list; staff reply from panel | delivery/read ✓✓ status per outbound message |
 | Analytics | per-bot stats: conversations, orders, enquiries, needs-reply, tokens(0 till Phase 3) | `GET /api/bots/{id}/stats` |
-| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette); responsive sidebar/mobile drawer; left-nav: Dashboard · **Products** · **Orders** · **Website** (Overview/Editor, live) · WhatsApp · Instagram (locked) · Marketing (locked) · Settings · Help; Supabase-Auth. Storefronts served from `<slug>.smartseller.in` via `web/middleware.ts` |
+| Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette); responsive sidebar/mobile drawer; left-nav: Dashboard · **Products** · **Orders** · **Reviews** (Overview/Feedback/Connect Google) · **Website** (Overview/Editor, live) · WhatsApp · Instagram (locked) · Marketing (locked) · Settings · Help; Supabase-Auth. Storefronts served from `<slug>.smartseller.in` via `web/middleware.ts` |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
 | Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`, no custom domain — internal only), **CRM → Vercel** (`app.smartseller.in`), **marketing → Vercel** (`smartseller.in`/`www`), **storefronts → `*.smartseller.in`** (Vercel wildcard via `web/middleware.ts`), DB → Supabase. Domain on **GoDaddy → Vercel nameservers**. | DEPLOYED on **smartseller.in** (migrated 2026-06-12). `render.yaml` + `Dockerfile`; `fly.toml` unused |
@@ -55,6 +60,10 @@ internal/config/        env loading + provider selection
 internal/whatsapp/      Cloud API typed Send, webhook parse, signature verify
 internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; temp 0.4; Gemini thinking off for flash, ON/dynamic for pro — pro rejects budget 0)
 internal/scrape/        fetch a site (+ a few internal pages) → text + image URLs (for AI generation)
+internal/reputation/    Reviews pillar (5th): Config/Response/Aggregate types, pluggable Connector
+                        (manual Place-ID/link → Google write-review deep link; OAuth later),
+                        Suggest() (Gemini AI review drafts). Leaf pkg (imports llm, never bot);
+                        bot.PostgresStore implements reputation.Store (internal/bot/reputation_store.go)
 internal/outbound/      typed messages (text/image/buttons/list/template/notify/catalogue/product), payloads, Validate(), JSON schema/parse
 internal/bot/           config load, template match, processor (products+templates→expand,
                         notify→event, manual reply, GenerateConfig), generate-validate loop,
