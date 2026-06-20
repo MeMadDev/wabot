@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -531,6 +532,24 @@ func (s *Server) getBot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, cfg)
 }
 
+// uniqueBotID returns a globally-unique bot id derived from the name: the slug if
+// free, else slug-2, slug-3, … (bot ids are a global primary key, so they must be
+// unique across ALL workspaces — see saveBot).
+func (s *Server) uniqueBotID(name string) string {
+	base := bot.Slugify(name)
+	if base == "" {
+		base = "bot"
+	}
+	id := base
+	for i := 2; i <= 100; i++ {
+		if _, err := s.store.Get(id); err != nil {
+			return id // not found → free
+		}
+		id = fmt.Sprintf("%s-%d", base, i)
+	}
+	return fmt.Sprintf("%s-%d", base, time.Now().UnixNano()%1000000)
+}
+
 func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	var cfg bot.BotConfig
 	if err := json.NewDecoder(r.Body).Decode(&cfg); err != nil {
@@ -544,6 +563,12 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.requireBotInWorkspace(w, r); !ok {
 			return
 		}
+	} else {
+		// CREATE: assign a GLOBALLY-unique id. Bot ids are derived from the name
+		// (a slug), so without this two workspaces that pick the same business name
+		// would collide on the same id — the upsert would overwrite the other
+		// workspace's bot and the creator would end up with no bot ("bot not found").
+		cfg.ID = s.uniqueBotID(cfg.Name)
 	}
 
 	workspaceID := workspaceFromCtx(r.Context())

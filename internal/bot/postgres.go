@@ -555,7 +555,8 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 		   access_token=coalesce(nullif($8,''), bots.access_token),
 		   public_enabled=excluded.public_enabled,
 		   whatsapp_number=nullif($10,''),
-		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)`,
+		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)
+		 where bots.workspace_id is null or bots.workspace_id = $11`,
 		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID)
 	if err != nil {
 		var pgErr *pgconn.PgError
