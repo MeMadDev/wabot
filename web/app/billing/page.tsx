@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
 import { supabase } from "@/lib/supabase";
-import { api, type ProductPrice, type BotConfig } from "@/lib/api";
+import { api, type ProductPrice, type BotConfig, type Entitlement } from "@/lib/api";
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS } from "@/lib/products";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 
@@ -38,7 +38,7 @@ function Check() {
 
 export default function Billing() {
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
-  const [ents, setEnts] = useState<Record<string, string>>({});
+  const [ents, setEnts] = useState<Record<string, Entitlement>>({});
   const [waBot, setWaBot] = useState<BotConfig | null>(null);
   const [period, setPeriod] = useState<Period>("monthly");
   const [busy, setBusy] = useState<string | null>(null);
@@ -80,15 +80,15 @@ export default function Billing() {
       try {
         const [p, e, bots] = await Promise.all([
           api.listProductPrices().catch(() => ({ products: [] as ProductPrice[] })),
-          api.myProducts().catch(() => ({ entitlements: [] as { sku: string; state: string }[] })),
+          api.myProducts().catch(() => ({ entitlements: [] as Entitlement[] })),
           api.listBots().catch(() => [] as BotConfig[]),
         ]);
         if (!alive) return;
         const pm: Record<string, ProductPrice> = {};
         (p.products ?? []).forEach((x) => (pm[x.sku] = x));
         setPrices(pm);
-        const em: Record<string, string> = {};
-        (e.entitlements ?? []).forEach((x) => (em[x.sku] = x.state));
+        const em: Record<string, Entitlement> = {};
+        (e.entitlements ?? []).forEach((x) => (em[x.sku] = x));
         setEnts(em);
         setWaBot(bots.find((b) => !b.disabled) ?? bots[0] ?? null);
       } catch (err) {
@@ -104,7 +104,7 @@ export default function Billing() {
     setBusy(sku); setMsg(null);
     try {
       await api.seedMyProducts([sku]);
-      setEnts((p) => ({ ...p, [sku]: "test" }));
+      setEnts((p) => ({ ...p, [sku]: { sku, state: "test" } }));
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
   };
 
@@ -126,8 +126,10 @@ export default function Billing() {
           const r = resp as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
           try {
             await api.billingVerify({ sku, period, razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature });
-            setEnts((p) => ({ ...p, [sku]: "active" }));
-            setMsg("You're live! 🎉 Your product is now active.");
+            const end = new Date();
+            if (period === "yearly") end.setFullYear(end.getFullYear() + 1); else end.setDate(end.getDate() + 30);
+            setEnts((p) => ({ ...p, [sku]: { sku, state: "active", period, current_period_end: end.toISOString() } }));
+            setMsg(`You're live! 🎉 ${PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "Your product"} is active until ${end.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`);
           } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
         },
         modal: { ondismiss: () => { setMsg("Payment cancelled."); setBusy(null); } },
@@ -143,7 +145,8 @@ export default function Billing() {
 
   useEffect(() => {
     if (!autoGo || loading) return;
-    const state = ents["all_access"] === "active" ? "active" : ents[autoGo];
+    const aaActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
+    const state = aaActive ? "active" : ents[autoGo]?.state;
     if (state !== "active" && prices[autoGo]) openConfirm(autoGo);
     setAutoGo(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -151,7 +154,8 @@ export default function Billing() {
 
   const priceFor = (sku: string) => (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise);
   const per = period === "monthly" ? "mo" : "yr";
-  const allAccessActive = ents["all_access"] === "active" || ents["all_access"] === "past_due";
+  const fmtDate = (iso?: string) => (iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "");
+  const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   const aaPaise = period === "monthly" ? prices["all_access"]?.monthly_paise : prices["all_access"]?.yearly_paise;
 
   // Config status for a live product (what the owner still needs to do to actually use it).
@@ -240,9 +244,10 @@ export default function Billing() {
             {PRODUCTS.map((p) => {
               const meta = PRODUCT_MAP[p.sku];
               const soon = (prices[p.sku]?.status ?? meta.status) === "coming_soon";
-              const state = allAccessActive ? "active" : (ents[p.sku] ?? "none");
+              const state = allAccessActive ? "active" : (ents[p.sku]?.state ?? "none");
               const badge = STATE_BADGE[state];
               const cfg = configStatus(p.sku, state);
+              const endDate = allAccessActive ? ents["all_access"]?.current_period_end : ents[p.sku]?.current_period_end;
               return (
                 <div key={p.sku} className="rounded-2xl p-5 flex flex-col" style={{ backgroundColor: "var(--bg-card)", border: `1px solid ${state === "active" ? "rgba(16,185,129,0.3)" : "var(--border)"}` }}>
                   <div className="flex items-start justify-between gap-3">
@@ -266,6 +271,15 @@ export default function Billing() {
                       </li>
                     ))}
                   </ul>
+
+                  {/* Tenure / renewal date for a paid product */}
+                  {(state === "active" || state === "past_due") && endDate && (
+                    <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
+                      {state === "past_due" ? "⚠ Renewal was due " : "Active until "}
+                      <strong style={{ color: "var(--text-secondary)" }}>{fmtDate(endDate)}</strong>
+                      {" · billed "}{(allAccessActive ? ents["all_access"]?.period : ents[p.sku]?.period) || "monthly"}
+                    </p>
+                  )}
 
                   {/* Config status for a live product */}
                   {cfg && (

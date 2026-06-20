@@ -1,4 +1,4 @@
-import { APP_URL } from "@/lib/config";
+import { SIGNUP_URL } from "@/lib/config";
 import Reveal from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 
@@ -118,8 +118,8 @@ export default function HowItWorks() {
         </div>
 
         <div className="mt-12 text-center">
-          <a href={APP_URL} className="btn-primary">
-            Start your free trial →
+          <a href={SIGNUP_URL} className="btn-primary">
+            Try free →
           </a>
         </div>
       </Container>

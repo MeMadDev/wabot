@@ -37,9 +37,10 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/workspace", s.updateWorkspace)
 
 		// Per-product packaging (PRODUCTS_PLAN.md): the price book + the caller's
-		// per-product entitlement states. Read-only here; go-live enforcement and
-		// checkout land in later slices.
-		r.Get("/products", s.getProducts)
+		// per-product entitlement states. NOTE: the price book lives at /plans, NOT
+		// /products — /products is the shared product CATALOGUE (see below), and two
+		// GET handlers on the same path collide (catalogue wins → prices read as 0).
+		r.Get("/plans", s.getProducts)
 		r.Get("/workspace/products", s.getWorkspaceProducts)
 		r.Post("/workspace/products", s.addWorkspaceProducts)
 		// Subscription go-live billing (platform Razorpay) — PRODUCTS_PLAN S4.

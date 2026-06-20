@@ -1,4 +1,4 @@
-import { APP_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/config";
+import { LOGIN_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/config";
 import { BrandMark, Wordmark } from "@/components/Logo";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
@@ -63,8 +63,8 @@ export default function Footer() {
               {SUPPORT_EMAIL}
             </a>
             <span className="text-slate-700">·</span>
-            <a href={APP_URL} className="transition-colors hover:text-orange-400">
-              Admin Login
+            <a href={LOGIN_URL} className="transition-colors hover:text-orange-400">
+              Login
             </a>
           </div>
         </div>

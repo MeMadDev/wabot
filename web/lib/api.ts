@@ -589,9 +589,10 @@ export const api = {
     req<{ workspaces: AdminWorkspaceDetail[]; total: number }>("/api/admin/workspaces"),
 
   // ── Per-product packaging (PRODUCTS_PLAN.md) ───────────────────────────────
-  // The live price book (admin-editable).
+  // The live price book (admin-editable). NOTE: /api/plans, not /api/products —
+  // /api/products is the shared product catalogue (different data).
   listProductPrices: () =>
-    req<{ products: ProductPrice[] }>("/api/products"),
+    req<{ products: ProductPrice[] }>("/api/plans"),
   // The caller's per-product entitlement states.
   myProducts: () =>
     req<{ entitlements: Entitlement[] }>("/api/workspace/products"),
