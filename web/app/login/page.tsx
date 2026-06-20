@@ -47,11 +47,11 @@ export default function Login() {
         {/* Card */}
         <div
           className="rounded-2xl p-7 space-y-5"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+          style={{ backgroundColor: "rgba(255,255,255,0.04)", border: "1px solid rgba(255,255,255,0.08)" }}
         >
           <div className="text-center">
             <h1 className="text-xl font-bold text-white">Welcome back</h1>
-            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Sign in to your CRM dashboard</p>
+            <p className="text-sm mt-1" style={{ color: "rgba(255,255,255,0.55)" }}>Sign in to your CRM dashboard</p>
           </div>
 
           {error && (
@@ -65,13 +65,13 @@ export default function Login() {
 
           <form onSubmit={submit} className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "rgba(255,255,255,0.55)" }}>
                 Email
               </label>
               <input
                 type="email"
                 className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                style={{ backgroundColor: "rgba(255,255,255,0.05)", color: "#fff", border: "1px solid rgba(255,255,255,0.08)" }}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 autoComplete="email"
@@ -79,13 +79,13 @@ export default function Login() {
               />
             </div>
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+              <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "rgba(255,255,255,0.55)" }}>
                 Password
               </label>
               <input
                 type="password"
                 className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                style={{ backgroundColor: "rgba(255,255,255,0.05)", color: "#fff", border: "1px solid rgba(255,255,255,0.08)" }}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete="current-password"
@@ -103,7 +103,7 @@ export default function Login() {
           </form>
         </div>
 
-        <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
+        <p className="mt-4 text-center text-xs" style={{ color: "rgba(255,255,255,0.55)" }}>
           New here? Contact us at{" "}
           <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>{SUPPORT_EMAIL}</a>
           {" "}to get started.

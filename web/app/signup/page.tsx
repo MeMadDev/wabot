@@ -4,7 +4,14 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { PRODUCTS, parseProductSkus, type ProductSku } from "@/lib/products";
+import { PRODUCTS, parseProductSkus, PER_PRODUCT, type ProductSku } from "@/lib/products";
+
+// Auth pages render outside the CRM theme provider, so we use an explicit dark
+// palette here (not theme tokens, which default to light and made text invisible).
+const SURFACE = "rgba(255,255,255,0.04)";
+const SURFACE_BORDER = "rgba(255,255,255,0.08)";
+const INPUT_BG = "rgba(255,255,255,0.05)";
+const MUTED = "rgba(255,255,255,0.55)";
 
 export default function Signup() {
   const router = useRouter();
@@ -17,7 +24,6 @@ export default function Signup() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
-  // Preselect products from the marketing-site deep link (?products=website,whatsapp).
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("products");
     const skus = parseProductSkus(raw).filter(
@@ -45,15 +51,12 @@ export default function Signup() {
     }
     setBusy(true);
     setError(null);
-    // Stash the business name in user metadata; the dashboard seeds the workspace
-    // name from it on first sign-in (shown on the dashboard + the website).
     const { error } = await supabase.auth.signUp({
       email,
       password,
       options: {
         data: {
           business_name: businessName.trim(),
-          // The CRM seeds these as free "test" products on first sign-in.
           selected_products: Array.from(selected),
         },
       },
@@ -63,20 +66,25 @@ export default function Signup() {
       setError(error.message);
       return;
     }
-    // Supabase sends a confirmation email. Show the "check your inbox" state.
     setDone(true);
   };
 
+  const inputStyle = {
+    backgroundColor: INPUT_BG,
+    color: "#fff",
+    border: `1px solid ${SURFACE_BORDER}`,
+  } as const;
+
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-6"
+      className="relative min-h-screen flex items-center justify-center p-4 sm:p-6 overflow-hidden"
       style={{ backgroundColor: "var(--bg-sidebar)" }}
     >
-      {/* Background blobs */}
-      <div className="absolute top-1/3 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.08)" }} />
-      <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.06)" }} />
+      {/* Brand background blobs */}
+      <div className="absolute top-1/4 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.10)" }} />
+      <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.07)" }} />
 
-      <div className="relative w-full max-w-md">
+      <div className="relative w-full max-w-5xl py-8">
         {/* Logo */}
         <div className="flex items-center justify-center gap-2.5 mb-8">
           <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: "var(--brand)" }}>
@@ -89,179 +97,141 @@ export default function Signup() {
           </span>
         </div>
 
-        {/* Card */}
-        <div
-          className="rounded-2xl p-7 space-y-5"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-          {done ? (
-            /* Confirmation state */
-            <div className="text-center space-y-3 py-2">
-              <div
-                className="w-12 h-12 rounded-full flex items-center justify-center mx-auto text-2xl"
-                style={{ backgroundColor: "rgba(16,185,129,0.12)" }}
-              >
-                ✉️
-              </div>
-              <h1 className="text-xl font-bold text-white">Check your inbox</h1>
-              <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-                We sent a confirmation link to <span className="text-white font-medium">{email}</span>.
-                Click it to activate your account, then come back to sign in.
-              </p>
-              <Link
-                href="/login"
-                className="inline-block mt-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
-                style={{ backgroundColor: "var(--brand)" }}
-              >
-                Go to sign in
-              </Link>
+        {done ? (
+          /* Confirmation state */
+          <div
+            className="mx-auto max-w-md rounded-2xl p-8 text-center space-y-3"
+            style={{ backgroundColor: SURFACE, border: `1px solid ${SURFACE_BORDER}` }}
+          >
+            <div className="w-12 h-12 rounded-full flex items-center justify-center mx-auto text-2xl" style={{ backgroundColor: "rgba(16,185,129,0.15)" }}>
+              ✉️
             </div>
-          ) : (
-            /* Sign-up form */
-            <>
-              <div className="text-center">
-                <h1 className="text-xl font-bold text-white">Try SmartSeller free</h1>
-                <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-                  Pick the products you want, create your account — no card needed.
-                </p>
+            <h1 className="text-xl font-bold text-white">Check your inbox</h1>
+            <p className="text-sm" style={{ color: MUTED }}>
+              We sent a confirmation link to <span className="text-white font-medium">{email}</span>.
+              Click it to activate your account, then sign in.
+            </p>
+            <Link
+              href="/login"
+              className="inline-block mt-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
+              style={{ backgroundColor: "var(--brand)" }}
+            >
+              Go to sign in
+            </Link>
+          </div>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr] items-start">
+            {/* LEFT — product selection */}
+            <div className="rounded-2xl p-6 sm:p-7" style={{ backgroundColor: SURFACE, border: `1px solid ${SURFACE_BORDER}` }}>
+              <h1 className="text-xl font-bold text-white">Pick what you want to try</h1>
+              <p className="text-sm mt-1" style={{ color: MUTED }}>
+                Every product is free to try. Pay only when you go live — {PER_PRODUCT.monthly}/mo each.
+              </p>
+
+              <div className="mt-5 space-y-2.5">
+                {PRODUCTS.map((p) => {
+                  const soon = p.status === "coming_soon";
+                  const on = selected.has(p.sku);
+                  return (
+                    <button
+                      type="button"
+                      key={p.sku}
+                      onClick={() => !soon && toggle(p.sku)}
+                      disabled={soon}
+                      aria-pressed={on}
+                      className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all"
+                      style={{
+                        backgroundColor: on ? "rgba(249,115,22,0.14)" : "rgba(255,255,255,0.03)",
+                        border: `1px solid ${on ? "var(--brand)" : SURFACE_BORDER}`,
+                        opacity: soon ? 0.45 : 1,
+                        cursor: soon ? "not-allowed" : "pointer",
+                      }}
+                    >
+                      <span className="text-2xl shrink-0" aria-hidden>{p.icon}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block text-sm font-semibold text-white">{p.name}</span>
+                        <span className="block text-xs truncate" style={{ color: MUTED }}>
+                          {soon ? "Coming soon" : p.tagline}
+                        </span>
+                      </span>
+                      {soon ? (
+                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0" style={{ color: MUTED, backgroundColor: "rgba(255,255,255,0.06)" }}>
+                          Soon
+                        </span>
+                      ) : (
+                        <span
+                          className="w-5 h-5 rounded-md flex items-center justify-center shrink-0 transition-all"
+                          style={{ border: `1px solid ${on ? "var(--brand)" : "rgba(255,255,255,0.25)"}`, backgroundColor: on ? "var(--brand)" : "transparent" }}
+                        >
+                          {on && (
+                            <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                            </svg>
+                          )}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
               </div>
+              <p className="mt-4 text-xs" style={{ color: MUTED }}>
+                You can add or remove products anytime from your dashboard.
+              </p>
+            </div>
+
+            {/* RIGHT — account form */}
+            <div className="rounded-2xl p-6 sm:p-7" style={{ backgroundColor: SURFACE, border: `1px solid ${SURFACE_BORDER}` }}>
+              <h2 className="text-xl font-bold text-white">Create your account</h2>
+              <p className="text-sm mt-1" style={{ color: MUTED }}>No credit card needed.</p>
 
               {error && (
-                <div
-                  className="rounded-xl px-4 py-3 text-sm text-red-300"
-                  style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
-                >
+                <div className="mt-4 rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.25)" }}>
                   {error}
                 </div>
               )}
 
-              <form onSubmit={submit} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-muted)" }}>
-                    Products to try — free
-                  </label>
-                  <div className="space-y-2">
-                    {PRODUCTS.map((p) => {
-                      const soon = p.status === "coming_soon";
-                      const on = selected.has(p.sku);
-                      return (
-                        <button
-                          type="button"
-                          key={p.sku}
-                          onClick={() => !soon && toggle(p.sku)}
-                          disabled={soon}
-                          className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all disabled:opacity-50"
-                          style={{
-                            backgroundColor: on ? "var(--brand-soft)" : "var(--bg-app)",
-                            border: `1px solid ${on ? "var(--brand)" : "var(--border)"}`,
-                          }}
-                        >
-                          <span className="text-lg" aria-hidden>{p.icon}</span>
-                          <span className="flex-1 min-w-0">
-                            <span className="block text-sm font-semibold text-white truncate">{p.name}</span>
-                            <span className="block text-xs truncate" style={{ color: "var(--text-muted)" }}>
-                              {soon ? "Coming soon" : p.tagline}
-                            </span>
-                          </span>
-                          {!soon && (
-                            <span
-                              className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
-                              style={{ border: `1px solid ${on ? "var(--brand)" : "var(--border)"}`, backgroundColor: on ? "var(--brand)" : "transparent" }}
-                            >
-                              {on && (
-                                <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                                </svg>
-                              )}
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                    Free to try. Pay only when you go live.
-                  </p>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
-                    Business name
-                  </label>
-                  <input
-                    type="text"
-                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-                    value={businessName}
-                    onChange={(e) => setBusinessName(e.target.value)}
-                    placeholder="e.g. Glow Family Salon"
-                    autoComplete="organization"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
-                    Email
-                  </label>
-                  <input
-                    type="email"
-                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    autoComplete="email"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
-                    Password
-                  </label>
-                  <input
-                    type="password"
-                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete="new-password"
-                    placeholder="At least 8 characters"
-                    required
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
-                    Confirm password
-                  </label>
-                  <input
-                    type="password"
-                    className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
-                    autoComplete="new-password"
-                    placeholder="Re-enter your password"
-                    required
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={busy}
+              <form onSubmit={submit} className="mt-5 space-y-4">
+                <Field label="Business name">
+                  <input type="text" className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none" style={inputStyle}
+                    value={businessName} onChange={(e) => setBusinessName(e.target.value)} placeholder="e.g. Glow Family Salon" autoComplete="organization" required />
+                </Field>
+                <Field label="Email">
+                  <input type="email" className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none" style={inputStyle}
+                    value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+                </Field>
+                <Field label="Password">
+                  <input type="password" className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none" style={inputStyle}
+                    value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password" placeholder="At least 8 characters" required />
+                </Field>
+                <Field label="Confirm password">
+                  <input type="password" className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none" style={inputStyle}
+                    value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} autoComplete="new-password" placeholder="Re-enter your password" required />
+                </Field>
+                <button type="submit" disabled={busy}
                   className="w-full rounded-xl py-3 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-                  style={{ backgroundColor: "var(--brand)" }}
-                >
+                  style={{ backgroundColor: "var(--brand)" }}>
                   {busy ? "Creating account…" : "Try free →"}
                 </button>
               </form>
-            </>
-          )}
-        </div>
 
-        {!done && (
-          <p className="mt-4 text-center text-xs" style={{ color: "var(--text-muted)" }}>
-            Already have an account?{" "}
-            <Link href="/login" style={{ color: "var(--brand)" }}>Login</Link>
-          </p>
+              <p className="mt-4 text-center text-xs" style={{ color: MUTED }}>
+                Already have an account? <Link href="/login" style={{ color: "var(--brand)" }}>Login</Link>
+              </p>
+            </div>
+          </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: MUTED }}>
+        {label}
+      </label>
+      {children}
     </div>
   );
 }
