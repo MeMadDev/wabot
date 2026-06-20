@@ -3,12 +3,42 @@ package httpapi
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
 )
+
+// activateBilling marks a product live for a workspace after a verified payment.
+// Idempotent: if the workspace is already active on this exact Razorpay order it
+// does nothing — so the browser callback (/billing/verify) AND the server webhook
+// can both fire safely without double-charging the ledger or resetting the period.
+func (s *Server) activateBilling(es products.Store, wsID string, sku products.SKU, period, orderID, paymentID string, amountPaise int64) (bool, error) {
+	if orderID != "" {
+		ents, _ := es.Entitlements(wsID)
+		for _, e := range ents {
+			if e.SKU == sku && e.State == products.StateActive && e.RazorpayOrderID == orderID {
+				return false, nil // already processed this order
+			}
+		}
+	}
+	end := time.Now().AddDate(0, 0, 30)
+	if period == "yearly" {
+		end = time.Now().AddDate(1, 0, 0)
+	}
+	if err := es.SetEntitlement(wsID, products.Entitlement{
+		SKU: sku, State: products.StateActive, Period: period,
+		CurrentPeriodEnd: end.Format(time.RFC3339), RazorpayOrderID: orderID,
+	}); err != nil {
+		return false, err
+	}
+	_ = es.LogBilling(wsID, products.BillingEvent{
+		SKU: sku, Kind: "purchase", AmountPaise: amountPaise, Period: period, RazorpayRef: paymentID,
+	})
+	return true, nil
+}
 
 // Subscription go-live billing (PRODUCTS_PLAN S4). The user pays SmartSeller via
 // the PLATFORM Razorpay account (env keys) to flip a product test -> active.
@@ -61,6 +91,8 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 	ref := fmt.Sprintf("sub_%s_%s_%d", sku, body.Period, time.Now().UnixNano())
 	intent, err := s.billing.CreateIntent(r.Context(), payment.Order{
 		Ref: ref, Amount: amount, Currency: "INR", Customer: emailFromCtx(r.Context()),
+		// Echoed back in the order.paid webhook so it can map the payment to us.
+		Notes: map[string]string{"workspace_id": wsID, "sku": string(sku), "period": body.Period},
 	})
 	if err != nil {
 		// Most often a misconfigured platform key (Razorpay 401). Log the real cause
@@ -122,23 +154,69 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("payment could not be verified"))
 		return
 	}
-	end := time.Now().AddDate(0, 0, 30)
-	if body.Period == "yearly" {
-		end = time.Now().AddDate(1, 0, 0)
-	}
-	if err := es.SetEntitlement(wsID, products.Entitlement{
-		SKU:              sku,
-		State:            products.StateActive,
-		Period:           body.Period,
-		CurrentPeriodEnd: end.Format(time.RFC3339),
-		RazorpayOrderID:  body.RazorpayOrderID,
-	}); err != nil {
+	if _, err := s.activateBilling(es, wsID, sku, body.Period, body.RazorpayOrderID, body.RazorpayPaymentID, s.productAmount(sku, body.Period)); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	_ = es.LogBilling(wsID, products.BillingEvent{
-		SKU: sku, Kind: "purchase", AmountPaise: s.productAmount(sku, body.Period),
-		Period: body.Period, RazorpayRef: body.RazorpayPaymentID,
-	})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sku": string(sku), "state": "active"})
+}
+
+// POST /public/billing/webhook — Razorpay server-to-server confirmation for PLATFORM
+// subscription payments. Authoritative + browser-independent: if a customer pays but
+// closes the tab before the verify callback, this still activates their product.
+// Signature-verified against RAZORPAY_WEBHOOK_SECRET; idempotent via activateBilling.
+func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		w.WriteHeader(http.StatusOK) // file/dev mode — nothing to do
+		return
+	}
+	if s.billingWebhookSecret == "" {
+		writeErr(w, http.StatusBadRequest, errorString("billing webhook not configured"))
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if !payment.VerifyWebhookSignature(body, r.Header.Get("X-Razorpay-Signature"), s.billingWebhookSecret) {
+		writeErr(w, http.StatusUnauthorized, errorString("bad signature"))
+		return
+	}
+	var evt struct {
+		Event   string `json:"event"`
+		Payload struct {
+			Order struct {
+				Entity struct {
+					ID     string            `json:"id"`
+					Amount int64             `json:"amount"`
+					Notes  map[string]string `json:"notes"`
+				} `json:"entity"`
+			} `json:"order"`
+			Payment struct {
+				Entity struct {
+					ID string `json:"id"`
+				} `json:"entity"`
+			} `json:"payment"`
+		} `json:"payload"`
+	}
+	_ = json.Unmarshal(body, &evt)
+	if evt.Event != "order.paid" {
+		w.WriteHeader(http.StatusOK) // ack all other events (Razorpay stops retrying)
+		return
+	}
+	n := evt.Payload.Order.Entity.Notes
+	wsID, sku, period := n["workspace_id"], products.SKU(n["sku"]), n["period"]
+	if wsID == "" || !products.Valid(sku) {
+		w.WriteHeader(http.StatusOK) // not one of ours / can't map — ack to stop retries
+		return
+	}
+	activated, err := s.activateBilling(es, wsID, sku, period, evt.Payload.Order.Entity.ID, evt.Payload.Payment.Entity.ID, evt.Payload.Order.Entity.Amount)
+	if err != nil {
+		// Return 500 so Razorpay retries the webhook later.
+		s.log.Error("billing webhook: activation failed", "ws", wsID, "sku", sku, "error", err)
+		writeErr(w, http.StatusInternalServerError, errorString("activation failed"))
+		return
+	}
+	if activated {
+		s.log.Info("billing webhook: product activated", "ws", wsID, "sku", sku, "order", evt.Payload.Order.Entity.ID)
+	}
+	w.WriteHeader(http.StatusOK)
 }

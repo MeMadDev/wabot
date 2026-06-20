@@ -39,6 +39,9 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	r.Get("/bots/{id}", s.publicBotInfo)
 	r.Post("/chat/{id}", s.publicChat)
+	// Platform subscription billing webhook (Razorpay order.paid → activate product).
+	// Authoritative confirmation independent of the browser. Signature-verified.
+	r.Post("/billing/webhook", s.billingWebhook)
 	// Published storefront for the public SSR renderer (read-only, rate-limited).
 	r.Get("/site/{slug}", s.publicSite)
 	// Storefront commerce (Phase G1.5): order → pay → confirm → status.

@@ -45,6 +45,9 @@ func (r Razorpay) CreateIntent(ctx context.Context, o Order) (Intent, error) {
 		"receipt":         o.Ref,
 		"payment_capture": 1,
 	}
+	if len(o.Notes) > 0 {
+		payload["notes"] = o.Notes // echoed back in order.paid webhooks → maps the payment to us
+	}
 	body, _ := json.Marshal(payload)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.razorpay.com/v1/orders", bytes.NewReader(body))
 	if err != nil {

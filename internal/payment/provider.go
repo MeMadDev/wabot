@@ -15,10 +15,11 @@ import "context"
 
 // Order is the minimal view a provider needs to start/verify a payment.
 type Order struct {
-	Ref      string // our order ref (also the idempotency key)
-	Amount   int64  // minor units (paise) — integer money, never floats
-	Currency string // e.g. "INR"
-	Customer string // display name (for the gateway's records)
+	Ref      string            // our order ref (also the idempotency key)
+	Amount   int64             // minor units (paise) — integer money, never floats
+	Currency string            // e.g. "INR"
+	Customer string            // display name (for the gateway's records)
+	Notes    map[string]string // provider "notes" echoed back in webhooks (e.g. workspace_id/sku/period)
 }
 
 // Intent is what the storefront needs to render the pay screen. Params carries

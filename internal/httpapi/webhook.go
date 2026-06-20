@@ -32,6 +32,7 @@ type Server struct {
 	provider         llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
 	payments         payment.Provider   // storefront payments (dummy now, Razorpay later)
 	billing          payment.Provider   // platform Razorpay for subscription go-live (nil => disabled)
+	billingWebhookSecret string         // verifies the platform billing webhook signature ("" => disabled)
 	uploads          storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
 	places           *reputation.Places // Reviews pillar: Google Places enrichment (no-op without a key)
 	customerSessions *customer.Sessions // signs storefront customer bearer tokens (W-E)
@@ -50,6 +51,7 @@ func NewServer(
 	provider llm.Provider,
 	payments payment.Provider,
 	billing payment.Provider,
+	billingWebhookSecret string,
 	uploads storage.Uploader,
 	placesKey string,
 	customerSessionSecret string,
@@ -66,6 +68,7 @@ func NewServer(
 		provider:         provider,
 		payments:         payments,
 		billing:          billing,
+		billingWebhookSecret: billingWebhookSecret,
 		uploads:          uploads,
 		places:           reputation.NewPlaces(placesKey, log),
 		customerSessions: customer.NewSessions(customerSessionSecret),

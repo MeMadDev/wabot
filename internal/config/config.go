@@ -73,6 +73,9 @@ type Config struct {
 	// checkout is disabled (the rest of the app is unaffected).
 	RazorpayKeyID     string
 	RazorpayKeySecret string
+	// RazorpayWebhookSecret verifies the platform billing webhook signature
+	// (Razorpay Dashboard → Webhooks). Empty => the webhook endpoint is disabled.
+	RazorpayWebhookSecret string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -100,8 +103,9 @@ func Load() (Config, error) {
 		GooglePlacesKey:       os.Getenv("GOOGLE_PLACES_API_KEY"),
 		// Trim whitespace — env values pasted into Render/dashboards often carry a
 		// stray space/newline, which silently makes Razorpay auth fail (401).
-		RazorpayKeyID:     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
-		RazorpayKeySecret: strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
+		RazorpayKeyID:        strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
+		RazorpayKeySecret:    strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
+		RazorpayWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
 	}
 
 	var missing []string

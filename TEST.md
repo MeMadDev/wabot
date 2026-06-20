@@ -105,6 +105,11 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 ### Public API (`/public/*`, unauthenticated, rate-limited)
 `/public/bots/{id}`, `/public/chat/{id}`, `/public/site/{slug}` (+ quote/order/pay/confirm/reviews),
 `/public/review/{id}` (+ suggest/submit), `/public/site/{slug}/account/*`. Webhook `/webhook` (Meta).
+- **POST `/public/billing/webhook`** — platform subscription billing (Razorpay `order.paid`).
+  Signature-verified vs `RAZORPAY_WEBHOOK_SECRET`; idempotent; maps via order `notes`
+  `{workspace_id,sku,period}`. No secret → `{"error":"billing webhook not configured"}`.
+  Razorpay Dashboard → Webhooks: URL `<backend>/public/billing/webhook`, event `order.paid`.
+- **POST `/public/site/{slug}/razorpay/webhook`** — per-merchant STOREFRONT payments (separate).
 
 ---
 
