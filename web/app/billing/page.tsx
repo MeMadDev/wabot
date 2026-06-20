@@ -3,8 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
+import { supabase } from "@/lib/supabase";
 import { api, type ProductPrice, type BotConfig } from "@/lib/api";
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS } from "@/lib/products";
+import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 
 type Period = "monthly" | "yearly";
 
@@ -43,13 +45,33 @@ export default function Billing() {
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  const [scriptReady, setScriptReady] = useState(false);
   const [autoGo, setAutoGo] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<CheckoutItem | null>(null);
+  const [buyer, setBuyer] = useState<{ name: string; email: string }>({ name: "", email: "" });
 
   useEffect(() => {
     const go = new URLSearchParams(window.location.search).get("go");
     if (go) setAutoGo(go);
+    supabase.auth.getUser().then(({ data }) => {
+      const u = data.user;
+      if (u) setBuyer({ name: (u.user_metadata?.business_name as string) || "", email: u.email || "" });
+    });
   }, []);
+
+  // Build the checkout summary for a product and open the branded confirm modal.
+  const openConfirm = (sku: string) => {
+    const paise = (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise) ?? 0;
+    const isBundle = sku === "all_access";
+    setMsg(null);
+    setConfirm({
+      sku,
+      name: isBundle ? ALL_ACCESS.name : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku),
+      icon: isBundle ? "✨" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.icon ?? "🚀"),
+      pricePaise: paise,
+      period,
+      features: isBundle ? [...ALL_ACCESS.features] : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.features ?? []),
+    });
+  };
 
   // Bulletproof load: each call has its own fallback, and loading ALWAYS ends.
   useEffect(() => {
@@ -97,8 +119,9 @@ export default function Billing() {
         amount: co.amount,
         currency: co.currency,
         name: "SmartSeller",
-        description: `${PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku} · ${period}`,
-        theme: { color: "#f97316" },
+        description: `${sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku)} · ${period === "monthly" ? "Monthly" : "Yearly"} plan`,
+        prefill: { name: buyer.name, email: buyer.email },
+        theme: { color: "#f97316", backdrop_color: "#0D1526" },
         handler: async (resp: unknown) => {
           const r = resp as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
           try {
@@ -119,12 +142,12 @@ export default function Billing() {
   };
 
   useEffect(() => {
-    if (!autoGo || loading || !scriptReady) return;
+    if (!autoGo || loading) return;
     const state = ents["all_access"] === "active" ? "active" : ents[autoGo];
-    if (state !== "active") startCheckout(autoGo);
+    if (state !== "active" && prices[autoGo]) openConfirm(autoGo);
     setAutoGo(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoGo, loading, scriptReady]);
+  }, [autoGo, loading]);
 
   const priceFor = (sku: string) => (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise);
   const per = period === "monthly" ? "mo" : "yr";
@@ -143,7 +166,7 @@ export default function Billing() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" onLoad={() => setScriptReady(true)} />
+      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
 
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
@@ -201,7 +224,7 @@ export default function Billing() {
                 {allAccessActive ? (
                   <span className="mt-3 inline-block rounded-xl bg-white/20 px-6 py-2.5 text-sm font-semibold text-white">Active ✓</span>
                 ) : (
-                  <button onClick={() => startCheckout("all_access")} disabled={busy === "all_access"}
+                  <button onClick={() => openConfirm("all_access")} disabled={busy === "all_access"}
                     className="mt-3 block w-full rounded-xl bg-white px-6 py-2.5 text-sm font-semibold text-orange-600 transition-all hover:bg-orange-50 disabled:opacity-60">
                     {busy === "all_access" ? "…" : "Go live with everything"}
                   </button>
@@ -264,7 +287,7 @@ export default function Billing() {
                     ) : state === "active" || state === "past_due" ? (
                       <span className="text-xs font-semibold px-3 py-1.5 rounded-lg" style={{ color: "#10b981", backgroundColor: "rgba(16,185,129,0.10)" }}>Live ✓</span>
                     ) : state === "test" ? (
-                      <button onClick={() => startCheckout(p.sku)} disabled={busy === p.sku}
+                      <button onClick={() => openConfirm(p.sku)} disabled={busy === p.sku}
                         className="text-xs font-semibold px-4 py-2 rounded-lg text-white transition-all disabled:opacity-60 hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>
                         {busy === p.sku ? "…" : "Go live →"}
                       </button>
@@ -281,6 +304,17 @@ export default function Billing() {
           </div>
         </>
       )}
+
+      <CheckoutModal
+        item={confirm}
+        busy={busy === confirm?.sku}
+        onClose={() => setConfirm(null)}
+        onPay={() => {
+          const sku = confirm?.sku;
+          setConfirm(null);
+          if (sku) startCheckout(sku);
+        }}
+      />
     </div>
   );
 }

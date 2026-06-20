@@ -108,6 +108,7 @@ export default function Overview() {
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [stats, setStats] = useState<BotStats | null>(null);
   const [products, setProducts] = useState<Product[] | null>(null);
+  const [waState, setWaState] = useState<string | null>(null); // whatsapp entitlement
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
@@ -117,8 +118,20 @@ export default function Overview() {
     load();
     api.botStats(id).then(setStats).catch(() => {});
     api.listCatalogue().then(setProducts).catch(() => {});
+    api.myProducts().then((r) => {
+      const all = r.entitlements.find((e) => e.sku === "all_access");
+      const wa = r.entitlements.find((e) => e.sku === "whatsapp");
+      if (all && (all.state === "active" || all.state === "past_due")) setWaState(all.state);
+      else setWaState(wa?.state ?? "none");
+    }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  const planBadge =
+    waState === "active" ? { label: "Live · paid", bg: "rgba(16,185,129,0.14)", text: "#10b981" }
+    : waState === "past_due" ? { label: "Renewal due", bg: "rgba(234,179,8,0.14)", text: "#eab308" }
+    : waState === "test" ? { label: "Free trial", bg: "rgba(59,130,246,0.14)", text: "#60a5fa" }
+    : null;
 
   const onToggle = async () => {
     if (!bot) return;
@@ -153,6 +166,14 @@ export default function Overview() {
       {/* Status bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2">
+          {planBadge && (
+            <span className="rounded-full px-2.5 py-1 text-xs font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: planBadge.bg, color: planBadge.text }}>
+              {planBadge.label}
+              {waState === "test" && (
+                <Link href="/billing?go=whatsapp" className="underline" style={{ color: planBadge.text }}>Go live</Link>
+              )}
+            </span>
+          )}
           <span
             className="rounded-full px-2.5 py-1 text-xs font-semibold"
             style={{
