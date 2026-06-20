@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/reputation"
 )
 
@@ -124,6 +125,11 @@ func (s *Server) saveReputationConfigFor(w http.ResponseWriter, r *http.Request,
 	if in.Enabled {
 		if _, err := reputation.WriteReviewURL(reputation.Config{Connector: in.Connector, PlaceID: in.PlaceID, ReviewURL: in.ReviewURL}); err != nil {
 			writeErr(w, http.StatusBadRequest, errors.New("add a Google review link or Place ID before enabling"))
+			return
+		}
+		// Go-live gate (PRODUCTS_PLAN): activating the QR/landing requires the
+		// Reviews product. Skipped for the admin override (admin can comp anyone).
+		if !isAdminFromCtx(r.Context()) && !s.requireEntitlement(w, wsID, products.Reviews) {
 			return
 		}
 	}

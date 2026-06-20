@@ -3,6 +3,9 @@
 import { usePathname } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
 import Sidebar from "@/components/Sidebar";
+import ProductBootstrap from "@/components/ProductBootstrap";
+import PaywallModal from "@/components/PaywallModal";
+import RenewBanner from "@/components/RenewBanner";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 
 // Chrome renders the CRM shell. Public /chat/* pages bypass it entirely.
@@ -52,7 +55,12 @@ function Shell({ children }: { children: React.ReactNode }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileTopBar />
         <main className="min-w-0 flex-1 overflow-y-auto">
-          <AuthGuard>{children}</AuthGuard>
+          <AuthGuard>
+            <ProductBootstrap />
+            <PaywallModal />
+            <RenewBanner />
+            {children}
+          </AuthGuard>
         </main>
       </div>
     </div>

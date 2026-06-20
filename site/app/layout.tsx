@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { SITE_URL, SUPPORT_EMAIL } from "@/lib/config";
-import { PLANS } from "@/lib/plans";
+import { PRICE_RANGE, PRODUCTS } from "@/lib/products";
 import { FAQS } from "@/lib/faqs";
 
 const inter = Inter({
@@ -63,10 +63,10 @@ const orgJsonLd = {
       description: DESCRIPTION,
       offers: {
         "@type": "AggregateOffer",
-        lowPrice: PLANS[0].price.replace(/[^\d]/g, ""),
-        highPrice: PLANS[PLANS.length - 1].price.replace(/[^\d]/g, ""),
+        lowPrice: PRICE_RANGE.low,
+        highPrice: PRICE_RANGE.high,
         priceCurrency: "INR",
-        offerCount: PLANS.length,
+        offerCount: PRODUCTS.length + 1,
       },
     },
     {

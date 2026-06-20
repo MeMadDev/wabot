@@ -4,14 +4,7 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, type Workspace } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
-import { PLANS } from "@/lib/plans";
-
-const PLAN_LABELS: Record<string, string> = {
-  free_trial: "Free Trial",
-  starter: "Starter",
-  growth: "Growth",
-  pro: "Pro",
-};
+import { PRODUCTS, ALL_ACCESS, PER_PRODUCT } from "@/lib/products";
 
 export default function Settings() {
   const [email, setEmail] = useState<string | null>(null);
@@ -27,9 +20,10 @@ export default function Settings() {
     api.getWorkspace().then(setWorkspace).catch(() => {/* not logged in or file mode */});
   }, []);
 
-  const planLabel = workspace
-    ? (PLAN_LABELS[workspace.plan] ?? workspace.plan)
-    : "Free Trial";
+  // Per-product entitlements (Settings → Billing) arrive with PRODUCTS_PLAN S1/S4.
+  // Until then everything is free to try; "go live" billing is launching soon.
+  void workspace;
+  const planLabel = "Free to try";
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -129,7 +123,7 @@ export default function Settings() {
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Subscription</h2>
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
           <span
             className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
             style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
@@ -138,18 +132,28 @@ export default function Settings() {
           </span>
         </div>
 
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Each product is {PER_PRODUCT.monthly}/mo or {PER_PRODUCT.yearly}/yr. Try any of them free —
+          pay only when you go live. All-Access unlocks everything for {ALL_ACCESS.monthly}/mo.
+        </p>
+
         <div className="space-y-3">
-          {PLANS.map((p) => (
+          {PRODUCTS.map((p) => (
             <div
-              key={p.plan}
+              key={p.sku}
               className="flex items-center justify-between rounded-xl px-4 py-3"
               style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
             >
-              <div>
-                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.plan}</p>
-                <p className="text-xs" style={{ color: "var(--text-muted)" }}>{p.features}</p>
+              <div className="flex items-center gap-3">
+                <span className="text-lg" aria-hidden>{p.icon}</span>
+                <div>
+                  <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</p>
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
+                </div>
               </div>
-              <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>{p.price}</span>
+              <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
+                {p.status === "coming_soon" ? "Coming soon" : `${PER_PRODUCT.monthly}/mo`}
+              </span>
             </div>
           ))}
         </div>
@@ -158,13 +162,12 @@ export default function Settings() {
           className="rounded-xl p-4 text-sm"
           style={{ backgroundColor: "rgba(249,115,22,0.06)", border: "1px solid rgba(249,115,22,0.15)" }}
         >
-          <p className="font-semibold mb-1" style={{ color: "var(--brand)" }}>Billing coming soon</p>
+          <p className="font-semibold mb-1" style={{ color: "var(--brand)" }}>Go-live billing launching soon</p>
           <p style={{ color: "var(--text-secondary)" }}>
-            Paid plans with Razorpay billing are launching soon. Write to us at{" "}
+            Self-serve Razorpay checkout to take a product live is on the way. Questions? Write to us at{" "}
             <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>
               {SUPPORT_EMAIL}
-            </a>{" "}
-            to discuss your plan.
+            </a>.
           </p>
         </div>
       </section>

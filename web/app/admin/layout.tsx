@@ -10,6 +10,7 @@ const TABS = [
   { href: "/admin/users", label: "Users" },
   { href: "/admin/workspaces", label: "Workspaces" },
   { href: "/admin/bots", label: "Bots" },
+  { href: "/admin/pricing", label: "Pricing" },
 ];
 
 function AdminTabs() {

@@ -33,6 +33,12 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		// Reviews pillar — admin can customise any client's reputation config.
 		r.Get("/reputation/{wsID}", s.adminGetReputation)
 		r.Put("/reputation/{wsID}", s.adminSaveReputation)
+		// Per-product packaging (PRODUCTS_PLAN P-D7): edit the price book, and
+		// grant/revoke products per workspace.
+		r.Get("/pricing", s.adminGetPricing)
+		r.Put("/pricing/{sku}", s.adminSetPrice)
+		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
+		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
 	})
 }
 

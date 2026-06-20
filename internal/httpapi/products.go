@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/memaddev/wabot/internal/products"
+)
+
+// Per-product packaging (PRODUCTS_PLAN.md). The price book is admin-editable; each
+// workspace holds an entitlement per product. Enforcement (gating the go-live
+// endpoints) lands in a later slice — these S1 routes are read + admin only.
+
+func (s *Server) entitlementStore() (products.Store, bool) {
+	es, ok := s.store.(products.Store)
+	return es, ok
+}
+
+// requireEntitlement gates a "go-live" action (publish a site, connect WhatsApp,
+// activate reviews). Returns true if the workspace may proceed; otherwise writes
+// 402 Payment Required and returns false. Fails OPEN in file/dev mode and on a
+// transient store error, so a DB hiccup never breaks a paid customer's go-live.
+func (s *Server) requireEntitlement(w http.ResponseWriter, wsID string, sku products.SKU) bool {
+	es, ok := s.entitlementStore()
+	if !ok || wsID == "" {
+		return true
+	}
+	entitled, err := es.EntitledTo(wsID, sku)
+	if err != nil {
+		return true // fail open on infra error
+	}
+	if !entitled {
+		writeJSON(w, http.StatusPaymentRequired, map[string]any{
+			"error":       "Go live with this product to publish it — upgrade in Plans & Products.",
+			"product":     string(sku),
+			"upgrade_url": "/billing",
+		})
+		return false
+	}
+	return true
+}
+
+// entitled reports whether a workspace may use a product's live features (no HTTP
+// side effects). Used by runtime gates (e.g. the WhatsApp webhook). Fails OPEN.
+func (s *Server) entitled(wsID string, sku products.SKU) bool {
+	es, ok := s.entitlementStore()
+	if !ok || wsID == "" {
+		return true
+	}
+	ok2, err := es.EntitledTo(wsID, sku)
+	if err != nil {
+		return true
+	}
+	return ok2
+}
+
+// priceBook returns the live price book, falling back to the Go defaults when
+// there's no Postgres store (file/dev mode) or the table is empty.
+func (s *Server) priceBook() []products.Product {
+	if es, ok := s.entitlementStore(); ok {
+		if pricing, err := es.Pricing(); err == nil && len(pricing) > 0 {
+			return pricing
+		}
+	}
+	return products.Defaults
+}
+
+// GET /api/products — the price book (workspace-independent).
+func (s *Server) getProducts(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"products": s.priceBook()})
+}
+
+// GET /api/workspace/products — the caller's per-product entitlement states.
+func (s *Server) getWorkspaceProducts(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"entitlements": []products.Entitlement{}})
+		return
+	}
+	ents, err := es.Entitlements(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if ents == nil {
+		ents = []products.Entitlement{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entitlements": ents})
+}
+
+// POST /api/workspace/products — add products to the caller's workspace in test
+// mode (idempotent; never downgrades an already-active product). Body {skus:[]}.
+func (s *Server) addWorkspaceProducts(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errorString("requires Postgres — set DATABASE_URL"))
+		return
+	}
+	var body struct {
+		Skus []string `json:"skus"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	var skus []products.SKU
+	for _, raw := range body.Skus {
+		if sku := products.SKU(raw); products.IsPillar(sku) {
+			skus = append(skus, sku)
+		}
+	}
+	if err := es.SeedTestEntitlements(wsID, skus); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// --- Admin (P-D7): pricing editor + per-workspace grant/revoke ---
+
+// GET /api/admin/pricing
+func (s *Server) adminGetPricing(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"products": s.priceBook()})
+}
+
+// PUT /api/admin/pricing/{sku}
+func (s *Server) adminSetPrice(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("pricing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	sku := products.SKU(chi.URLParam(r, "sku"))
+	if !products.Valid(sku) {
+		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
+		return
+	}
+	var body struct {
+		Name         string `json:"name"`
+		MonthlyPaise int64  `json:"monthly_paise"`
+		YearlyPaise  int64  `json:"yearly_paise"`
+		Status       string `json:"status"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.MonthlyPaise < 0 || body.YearlyPaise < 0 {
+		writeErr(w, http.StatusBadRequest, errorString("price must be >= 0"))
+		return
+	}
+	status := products.Status(body.Status)
+	if status != products.StatusLive && status != products.StatusComingSoon && status != "hidden" {
+		status = products.StatusLive
+	}
+	if err := es.SetPrice(products.Product{
+		SKU: sku, Name: body.Name, MonthlyPaise: body.MonthlyPaise,
+		YearlyPaise: body.YearlyPaise, Status: status,
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// GET /api/admin/workspaces/{wsID}/products
+func (s *Server) adminGetWorkspaceProducts(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("entitlements require Postgres — set DATABASE_URL"))
+		return
+	}
+	ents, err := es.Entitlements(chi.URLParam(r, "wsID"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if ents == nil {
+		ents = []products.Entitlement{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"entitlements": ents})
+}
+
+// PUT /api/admin/workspaces/{wsID}/products/{sku}
+// body {state, period?, current_period_end?}. An empty/"none" state revokes (deletes)
+// the row. Every change is logged to billing_events as an admin adjustment.
+func (s *Server) adminSetWorkspaceProduct(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("entitlements require Postgres — set DATABASE_URL"))
+		return
+	}
+	wsID := chi.URLParam(r, "wsID")
+	sku := products.SKU(chi.URLParam(r, "sku"))
+	if !products.Valid(sku) {
+		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
+		return
+	}
+	var body struct {
+		State            string `json:"state"`
+		Period           string `json:"period"`
+		CurrentPeriodEnd string `json:"current_period_end"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.State == "" || body.State == "none" {
+		if err := es.RemoveEntitlement(wsID, sku); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment"})
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+	state := products.State(body.State)
+	switch state {
+	case products.StateTest, products.StateActive, products.StatePastDue, products.StateCanceled:
+	default:
+		writeErr(w, http.StatusBadRequest, errorString("invalid state"))
+		return
+	}
+	if err := es.SetEntitlement(wsID, products.Entitlement{
+		SKU: sku, State: state, Period: body.Period, CurrentPeriodEnd: body.CurrentPeriodEnd,
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment", Period: body.Period})
+	w.WriteHeader(http.StatusNoContent)
+}

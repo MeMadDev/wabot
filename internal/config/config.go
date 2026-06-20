@@ -67,6 +67,12 @@ type Config struct {
 	// (auto-fill business name/category + real-review tone hints). Empty => the
 	// enrichment is a no-op; the pillar still works on manually-entered details.
 	GooglePlacesKey string
+
+	// Platform Razorpay keys for SmartSeller SUBSCRIPTION billing (PRODUCTS_PLAN S4)
+	// — distinct from the per-merchant storefront Razorpay. Empty => the go-live
+	// checkout is disabled (the rest of the app is unaffected).
+	RazorpayKeyID     string
+	RazorpayKeySecret string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -92,6 +98,8 @@ func Load() (Config, error) {
 		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),
 		CustomerSessionSecret: os.Getenv("CUSTOMER_SESSION_SECRET"),
 		GooglePlacesKey:       os.Getenv("GOOGLE_PLACES_API_KEY"),
+		RazorpayKeyID:         os.Getenv("RAZORPAY_KEY_ID"),
+		RazorpayKeySecret:     os.Getenv("RAZORPAY_KEY_SECRET"),
 	}
 
 	var missing []string

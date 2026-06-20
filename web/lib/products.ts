@@ -1,0 +1,110 @@
+// Single source of truth (CRM side) for the product catalogue — the five pillars
+// plus the All-Access bundle. Powers the signup multi-select, the sidebar product
+// states, and the paywall.
+//
+// The price strings here are DEFAULTS for display; the live, admin-editable prices
+// come from GET /api/products (product_pricing). Mirror of site/lib/products.ts
+// (separate Next app — keep in sync). See PRODUCTS_PLAN.md and TEAM.md R1.
+
+export type ProductSku =
+  | "website"
+  | "whatsapp"
+  | "reviews"
+  | "instagram"
+  | "marketing";
+
+/** Entitlement state of a product for the current workspace. */
+export type ProductState = "none" | "test" | "active" | "past_due" | "canceled";
+
+export type Product = {
+  sku: ProductSku;
+  name: string;
+  tagline: string;
+  icon: string; // emoji for now; swap for an icon component later
+  status: "live" | "coming_soon";
+  /** What "Try free" gives you (no payment). */
+  test: string;
+  /** What "Go live" (paid) unlocks. */
+  live: string;
+  features: string[];
+};
+
+export const PER_PRODUCT = { monthly: "₹99", yearly: "₹1,200" } as const;
+export const ALL_ACCESS = {
+  name: "All-Access",
+  tagline: "Every product, one price",
+  monthly: "₹299",
+  yearly: "₹2,999",
+  features: [
+    "All five pillars unlocked",
+    "Best value as you grow",
+    "One renewal to manage",
+  ],
+} as const;
+
+export const PRODUCTS: Product[] = [
+  {
+    sku: "website",
+    name: "Website Builder",
+    tagline: "An AI-built online store in minutes",
+    icon: "🛍️",
+    status: "live",
+    test: "Build, edit and preview your store free.",
+    live: "Publish it live to your-shop.smartseller.in.",
+    features: ["AI-generated storefront", "Cart & checkout", "SEO + share cards"],
+  },
+  {
+    sku: "whatsapp",
+    name: "WhatsApp AI",
+    tagline: "A 24/7 AI assistant on WhatsApp",
+    icon: "💬",
+    status: "live",
+    test: "Chat with your bot in the in-app Test Chat free.",
+    live: "Connect your real WhatsApp number and go live.",
+    features: ["Answers in seconds", "Takes orders & bookings", "Exact prices, no guesswork"],
+  },
+  {
+    sku: "reviews",
+    name: "Reviews",
+    tagline: "Turn happy customers into Google reviews",
+    icon: "⭐",
+    status: "live",
+    test: "Try the star-rating flow and AI suggestions free.",
+    live: "Activate your QR + Google review link.",
+    features: ["QR at the counter", "AI-drafted review text", "Private low-star feedback"],
+  },
+  {
+    sku: "instagram",
+    name: "Instagram Automation",
+    tagline: "Turn followers into WhatsApp chats",
+    icon: "📸",
+    status: "coming_soon",
+    test: "Coming soon.",
+    live: "Coming soon.",
+    features: ["Comment-to-DM funnels", "Auto-reply to DMs", "Instagram → WhatsApp"],
+  },
+  {
+    sku: "marketing",
+    name: "Digital Marketing",
+    tagline: "Ads & broadcasts that bring customers",
+    icon: "📣",
+    status: "coming_soon",
+    test: "Coming soon.",
+    live: "Coming soon.",
+    features: ["Google & Meta ads", "WhatsApp broadcasts", "All reporting in one place"],
+  },
+];
+
+export const PRODUCT_MAP: Record<ProductSku, Product> = Object.fromEntries(
+  PRODUCTS.map((p) => [p.sku, p]),
+) as Record<ProductSku, Product>;
+
+/** Parse a comma-separated ?products= value into known, live-or-coming SKUs. */
+export function parseProductSkus(raw: string | null | undefined): ProductSku[] {
+  if (!raw) return [];
+  const known = new Set(PRODUCTS.map((p) => p.sku));
+  return raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s): s is ProductSku => known.has(s as ProductSku));
+}

@@ -317,6 +317,46 @@ create table if not exists reputation_responses (
 );
 create index if not exists reputation_responses_ws_idx
     on reputation_responses (workspace_id, created_at desc);
+
+-- Per-product packaging / entitlements (migration 0026, PRODUCTS_PLAN.md).
+create table if not exists workspace_products (
+    workspace_id             uuid        not null references workspaces(id) on delete cascade,
+    sku                      text        not null,
+    state                    text        not null default 'test',
+    period                   text        not null default '',
+    current_period_end       timestamptz,
+    razorpay_subscription_id text        not null default '',
+    razorpay_order_id        text        not null default '',
+    created_at               timestamptz not null default now(),
+    updated_at               timestamptz not null default now(),
+    primary key (workspace_id, sku)
+);
+create table if not exists billing_events (
+    id           uuid        primary key default gen_random_uuid(),
+    workspace_id uuid        not null references workspaces(id) on delete cascade,
+    sku          text        not null,
+    kind         text        not null,
+    amount_paise bigint      not null default 0,
+    period       text        not null default '',
+    razorpay_ref text        not null default '',
+    created_at   timestamptz not null default now()
+);
+create index if not exists billing_events_ws_idx on billing_events (workspace_id, created_at desc);
+create table if not exists product_pricing (
+    sku           text        primary key,
+    name          text        not null default '',
+    monthly_paise bigint      not null default 0,
+    yearly_paise  bigint      not null default 0,
+    status        text        not null default 'live',
+    updated_at    timestamptz not null default now()
+);
+-- Grandfather existing workspaces with active All-Access (live-safety, P-D6).
+insert into workspace_products (workspace_id, sku, state)
+select w.id, 'all_access', 'active'
+  from workspaces w
+ where w.created_at < timestamptz '2026-06-21 00:00:00+00'
+   and not exists (select 1 from workspace_products wp where wp.workspace_id = w.id)
+on conflict (workspace_id, sku) do nothing;
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB

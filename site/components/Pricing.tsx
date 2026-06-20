@@ -1,28 +1,16 @@
 import { SUPPORT_MAILTO } from "@/lib/config";
-import { PLANS as plans } from "@/lib/plans";
+import { PRODUCTS, ALL_ACCESS, PER_PRODUCT, tryHref } from "@/lib/products";
 import Reveal from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 
-function IncludedIcon({ highlighted }: { highlighted: boolean }) {
+function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" }) {
   return (
     <svg
-      className={`mt-0.5 h-4 w-4 shrink-0 ${highlighted ? "text-orange-200" : "text-emerald-500"}`}
+      className={`mt-0.5 h-4 w-4 shrink-0 ${tone === "light" ? "text-orange-200" : "text-emerald-500"}`}
       fill="currentColor"
       viewBox="0 0 20 20"
     >
       <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-    </svg>
-  );
-}
-
-function ExcludedIcon({ highlighted }: { highlighted: boolean }) {
-  return (
-    <svg
-      className={`mt-0.5 h-4 w-4 shrink-0 ${highlighted ? "text-orange-300/50" : "text-slate-300"}`}
-      fill="currentColor"
-      viewBox="0 0 20 20"
-    >
-      <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
     </svg>
   );
 }
@@ -34,80 +22,108 @@ export default function Pricing() {
         <Reveal>
           <SectionHeading
             eyebrow="Pricing"
-            title="Simple, transparent pricing"
-            sub="No hidden fees. No per-message charges. Start free, upgrade when you're ready."
-            className="mb-4"
+            title="Pay per product. Try everything free."
+            sub="Each pillar is its own product. Build and test it free — pay only when you go live. Or get the All-Access bundle and unlock everything."
+            className="mb-12"
           />
         </Reveal>
-        <p className="mb-14 text-center text-sm text-slate-400">
-          + ₹2,000–5,000 one-time setup (catalog setup, bot training, website launch)
-        </p>
 
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-3 lg:gap-8">
-          {plans.map((plan, i) => (
-            <Reveal key={plan.name} delay={i * 0.1} className="h-full">
-              <div
-                className={`relative flex h-full flex-col rounded-2xl p-8 ${
-                  plan.highlight
-                    ? "bg-gradient-to-b from-orange-500 to-orange-600 shadow-2xl shadow-orange-500/30 md:-mt-4 md:pb-12"
-                    : "border border-slate-200 bg-white"
-                }`}
-              >
-                {plan.highlight && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-slate-900 px-5 py-1.5 text-xs font-bold tracking-wide text-white shadow-lg">
-                    MOST POPULAR
-                  </div>
-                )}
-
-                <div className="mb-6">
-                  <h3 className={`mb-1 text-lg font-bold ${plan.highlight ? "text-white" : "text-slate-900"}`}>
-                    {plan.name}
-                  </h3>
-                  <div className="mb-3 flex items-baseline gap-1">
-                    <span className={`text-4xl font-bold tracking-tight ${plan.highlight ? "text-white" : "text-slate-900"}`}>
-                      {plan.price}
-                    </span>
-                    <span className={`text-sm ${plan.highlight ? "text-orange-200" : "text-slate-500"}`}>
-                      {plan.period}
-                    </span>
-                  </div>
-                  <p className={`text-sm leading-relaxed ${plan.highlight ? "text-orange-100" : "text-slate-500"}`}>
-                    {plan.description}
-                  </p>
+        {/* All-Access bundle — the headline offer */}
+        <Reveal>
+          <div className="mb-10 overflow-hidden rounded-3xl bg-gradient-to-br from-orange-500 to-orange-600 p-8 shadow-2xl shadow-orange-500/30 sm:p-10">
+            <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-xl">
+                <div className="mb-3 inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">
+                  BEST VALUE
                 </div>
-
-                <ul className="mb-8 flex-1 space-y-3">
-                  {plan.included.map((f) => (
-                    <li key={f} className="flex items-start gap-3 text-sm">
-                      <IncludedIcon highlighted={plan.highlight} />
-                      <span className={plan.highlight ? "text-white" : "text-slate-700"}>{f}</span>
-                    </li>
-                  ))}
-                  {plan.notIncluded.map((f) => (
-                    <li key={f} className="flex items-start gap-3 text-sm">
-                      <ExcludedIcon highlighted={plan.highlight} />
-                      <span className={plan.highlight ? "text-orange-200/60" : "text-slate-400"}>{f}</span>
+                <h3 className="text-2xl font-bold text-white">{ALL_ACCESS.name}</h3>
+                <p className="mt-1 text-orange-100">{ALL_ACCESS.tagline}</p>
+                <ul className="mt-5 grid gap-2 sm:grid-cols-2">
+                  {ALL_ACCESS.features.map((f) => (
+                    <li key={f} className="flex items-start gap-2 text-sm text-white">
+                      <CheckIcon tone="light" />
+                      <span>{f}</span>
                     </li>
                   ))}
                 </ul>
-
+              </div>
+              <div className="shrink-0 text-center">
+                <div className="flex items-baseline justify-center gap-1">
+                  <span className="text-5xl font-bold tracking-tight text-white">{ALL_ACCESS.monthly}</span>
+                  <span className="text-orange-200">/mo</span>
+                </div>
+                <p className="mt-1 text-sm text-orange-100">or {ALL_ACCESS.yearly}/year</p>
                 <a
-                  href={plan.ctaHref}
-                  className={`block rounded-xl py-3.5 text-center font-semibold transition-all ${
-                    plan.highlight
-                      ? "bg-white text-orange-600 hover:bg-orange-50"
-                      : "bg-slate-900 text-white hover:bg-slate-800"
-                  }`}
+                  href={tryHref(...PRODUCTS.filter((p) => p.status === "live").map((p) => p.sku))}
+                  className="mt-5 block rounded-xl bg-white px-8 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
                 >
-                  {plan.cta}
+                  Try Free
                 </a>
               </div>
-            </Reveal>
-          ))}
+            </div>
+          </div>
+        </Reveal>
+
+        {/* Per-product à la carte */}
+        <Reveal>
+          <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-slate-400">
+            Or pick what you need — {PER_PRODUCT.monthly}/mo · {PER_PRODUCT.yearly}/yr each
+          </p>
+        </Reveal>
+        <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2 lg:grid-cols-3">
+          {PRODUCTS.map((p, i) => {
+            const soon = p.status === "coming_soon";
+            return (
+              <Reveal key={p.sku} delay={i * 0.08} className="h-full">
+                <div
+                  className={`relative flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-7 ${
+                    soon ? "opacity-80" : ""
+                  }`}
+                >
+                  <div className="mb-4 flex items-center justify-between">
+                    <span className="text-3xl" aria-hidden>{p.icon}</span>
+                    {soon ? (
+                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
+                        Coming soon
+                      </span>
+                    ) : (
+                      <span className="text-sm font-semibold text-slate-500">
+                        {PER_PRODUCT.monthly}<span className="text-slate-400">/mo</span>
+                      </span>
+                    )}
+                  </div>
+                  <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
+                  <p className="mt-1 text-sm text-slate-500">{p.tagline}</p>
+
+                  <ul className="mb-6 mt-5 flex-1 space-y-3">
+                    {p.features.map((f) => (
+                      <li key={f} className="flex items-start gap-3 text-sm">
+                        <CheckIcon />
+                        <span className="text-slate-700">{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {soon ? (
+                    <span className="block rounded-xl border border-slate-200 py-3 text-center text-sm font-semibold text-slate-400">
+                      Coming soon
+                    </span>
+                  ) : (
+                    <a
+                      href={tryHref(p.sku)}
+                      className="block rounded-xl bg-slate-900 py-3 text-center font-semibold text-white transition-all hover:bg-slate-800"
+                    >
+                      Try Free
+                    </a>
+                  )}
+                </div>
+              </Reveal>
+            );
+          })}
         </div>
 
         <p className="mt-10 text-center text-sm text-slate-500">
-          Need a custom plan or marketing managed service?{" "}
+          Free to try, no card needed — pay only when you go live. Need a managed marketing service?{" "}
           <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
             Talk to us →
           </a>

@@ -4,6 +4,20 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type AdminUser, type AdminWorkspaceDetail } from "@/lib/api";
+import { PRODUCTS } from "@/lib/products";
+
+// Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
+const ALL_PRODUCTS: { sku: string; name: string; icon: string }[] = [
+  ...PRODUCTS.map((p) => ({ sku: p.sku as string, name: p.name, icon: p.icon })),
+  { sku: "all_access", name: "All-Access (everything)", icon: "✨" },
+];
+const STATE_BADGE: Record<string, { bg: string; text: string; label: string }> = {
+  active:   { bg: "rgba(16,185,129,0.12)",  text: "#10b981", label: "Active (live)" },
+  test:     { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa", label: "Test" },
+  past_due: { bg: "rgba(234,179,8,0.12)",   text: "#eab308", label: "Past due" },
+  canceled: { bg: "rgba(100,116,139,0.12)", text: "#94a3b8", label: "Canceled" },
+  none:     { bg: "rgba(100,116,139,0.10)", text: "#94a3b8", label: "Not added" },
+};
 
 const PLANS = ["Free Trial", "Starter", "Growth", "Pro"];
 const PLAN_KEY_MAP: Record<string, string> = {
@@ -125,6 +139,10 @@ export default function AdminUserDetail() {
   const [plan, setPlan] = useState("Free Trial");
   const [notes, setNotes] = useState("");
 
+  // Per-product entitlements (sku -> state) for this user's workspace.
+  const [ents, setEnts] = useState<Record<string, string>>({});
+  const [entBusy, setEntBusy] = useState<string | null>(null);
+
   useEffect(() => {
     Promise.all([
       api.adminListUsers().catch(() => ({ users: [] as AdminUser[], total: 0 })),
@@ -142,6 +160,38 @@ export default function AdminUserDetail() {
       setLoading(false);
     }).catch(() => setLoading(false));
   }, [userId]);
+
+  // Load this workspace's per-product entitlements once we know the workspace id.
+  useEffect(() => {
+    if (!workspace?.id) return;
+    api
+      .adminWorkspaceProducts(workspace.id)
+      .then((r) => {
+        const m: Record<string, string> = {};
+        r.entitlements.forEach((e) => { m[e.sku] = e.state; });
+        setEnts(m);
+      })
+      .catch(() => {/* admin/Postgres only */});
+  }, [workspace?.id]);
+
+  const setProduct = async (sku: string, state: string) => {
+    if (!workspace?.id) return;
+    setEntBusy(sku);
+    setError(null);
+    try {
+      await api.adminSetWorkspaceProduct(workspace.id, sku, { state });
+      setEnts((prev) => {
+        const next = { ...prev };
+        if (!state) delete next[sku];
+        else next[sku] = state;
+        return next;
+      });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEntBusy(null);
+    }
+  };
 
   const user = users.find((u) => u.id === userId);
   const ps = PLAN_COLORS[plan] ?? PLAN_COLORS["Free Trial"];
@@ -284,12 +334,75 @@ export default function AdminUserDetail() {
         </section>
       )}
 
-      {/* Plan management */}
+      {/* Products & access (PRODUCTS_PLAN P-D7) — grant/revoke per product */}
+      {workspace && (
+        <section
+          className="rounded-2xl p-5 space-y-4"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Products &amp; access</h2>
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>Grant or revoke per product</span>
+          </div>
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            <strong style={{ color: "var(--text-secondary)" }}>Grant</strong> sets a product live (active) for this workspace —
+            comp a pilot user here. <strong style={{ color: "var(--text-secondary)" }}>Revoke</strong> removes the
+            entitlement (they keep free test access). All-Access grants every pillar.
+          </p>
+          <div className="space-y-2">
+            {ALL_PRODUCTS.map((p) => {
+              const state = ents[p.sku] ?? "none";
+              const sb = STATE_BADGE[state] ?? STATE_BADGE.none;
+              const busy = entBusy === p.sku;
+              return (
+                <div
+                  key={p.sku}
+                  className="flex items-center justify-between rounded-xl px-4 py-3"
+                  style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span className="text-lg" aria-hidden>{p.icon}</span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{p.name}</p>
+                      <span
+                        className="inline-block mt-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full"
+                        style={{ backgroundColor: sb.bg, color: sb.text }}
+                      >
+                        {sb.label}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      onClick={() => setProduct(p.sku, "active")}
+                      disabled={busy || state === "active"}
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40"
+                      style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}
+                    >
+                      {busy ? "…" : "Grant"}
+                    </button>
+                    <button
+                      onClick={() => setProduct(p.sku, "")}
+                      disabled={busy || state === "none"}
+                      className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40"
+                      style={{ backgroundColor: "rgba(248,113,113,0.10)", color: "#f87171" }}
+                    >
+                      Revoke
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Plan management (legacy workspaces.plan — superseded by Products & access above) */}
       <section
         className="rounded-2xl p-5 space-y-4"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
-        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Plan & access</h2>
+        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Plan &amp; access (legacy)</h2>
 
         <div>
           <label className="block text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-muted)" }}>

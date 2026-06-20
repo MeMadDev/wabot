@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { PRODUCTS, parseProductSkus, type ProductSku } from "@/lib/products";
 
 export default function Signup() {
   const router = useRouter();
@@ -11,9 +12,26 @@ export default function Signup() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [selected, setSelected] = useState<Set<ProductSku>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
+
+  // Preselect products from the marketing-site deep link (?products=website,whatsapp).
+  useEffect(() => {
+    const raw = new URLSearchParams(window.location.search).get("products");
+    const skus = parseProductSkus(raw).filter(
+      (sku) => PRODUCTS.find((p) => p.sku === sku)?.status === "live",
+    );
+    if (skus.length) setSelected(new Set(skus));
+  }, []);
+
+  const toggle = (sku: ProductSku) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      next.has(sku) ? next.delete(sku) : next.add(sku);
+      return next;
+    });
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,7 +50,13 @@ export default function Signup() {
     const { error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { business_name: businessName.trim() } },
+      options: {
+        data: {
+          business_name: businessName.trim(),
+          // The CRM seeds these as free "test" products on first sign-in.
+          selected_products: Array.from(selected),
+        },
+      },
     });
     setBusy(false);
     if (error) {
@@ -52,7 +76,7 @@ export default function Signup() {
       <div className="absolute top-1/3 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.08)" }} />
       <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.06)" }} />
 
-      <div className="relative w-full max-w-sm">
+      <div className="relative w-full max-w-md">
         {/* Logo */}
         <div className="flex items-center justify-center gap-2.5 mb-8">
           <div className="w-9 h-9 rounded-xl flex items-center justify-center" style={{ backgroundColor: "var(--brand)" }}>
@@ -96,9 +120,9 @@ export default function Signup() {
             /* Sign-up form */
             <>
               <div className="text-center">
-                <h1 className="text-xl font-bold text-white">Start your free trial</h1>
+                <h1 className="text-xl font-bold text-white">Try SmartSeller free</h1>
                 <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-                  Create your SmartSeller account — no credit card needed.
+                  Pick the products you want, create your account — no card needed.
                 </p>
               </div>
 
@@ -112,6 +136,53 @@ export default function Signup() {
               )}
 
               <form onSubmit={submit} className="space-y-4">
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider mb-2" style={{ color: "var(--text-muted)" }}>
+                    Products to try — free
+                  </label>
+                  <div className="space-y-2">
+                    {PRODUCTS.map((p) => {
+                      const soon = p.status === "coming_soon";
+                      const on = selected.has(p.sku);
+                      return (
+                        <button
+                          type="button"
+                          key={p.sku}
+                          onClick={() => !soon && toggle(p.sku)}
+                          disabled={soon}
+                          className="w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-all disabled:opacity-50"
+                          style={{
+                            backgroundColor: on ? "var(--brand-soft)" : "var(--bg-app)",
+                            border: `1px solid ${on ? "var(--brand)" : "var(--border)"}`,
+                          }}
+                        >
+                          <span className="text-lg" aria-hidden>{p.icon}</span>
+                          <span className="flex-1 min-w-0">
+                            <span className="block text-sm font-semibold text-white truncate">{p.name}</span>
+                            <span className="block text-xs truncate" style={{ color: "var(--text-muted)" }}>
+                              {soon ? "Coming soon" : p.tagline}
+                            </span>
+                          </span>
+                          {!soon && (
+                            <span
+                              className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                              style={{ border: `1px solid ${on ? "var(--brand)" : "var(--border)"}`, backgroundColor: on ? "var(--brand)" : "transparent" }}
+                            >
+                              {on && (
+                                <svg className="w-3 h-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                                  <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                                </svg>
+                              )}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+                    Free to try. Pay only when you go live.
+                  </p>
+                </div>
                 <div>
                   <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
                     Business name
@@ -177,7 +248,7 @@ export default function Signup() {
                   className="w-full rounded-xl py-3 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
                   style={{ backgroundColor: "var(--brand)" }}
                 >
-                  {busy ? "Creating account…" : "Start free trial →"}
+                  {busy ? "Creating account…" : "Try free →"}
                 </button>
               </form>
             </>

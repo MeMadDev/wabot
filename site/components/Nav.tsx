@@ -67,7 +67,7 @@ export default function Nav() {
               href={SIGNUP_URL}
               className="rounded-xl bg-orange-500 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-orange-500/25 transition-all hover:-translate-y-px hover:bg-orange-600"
             >
-              Start free →
+              Try free →
             </a>
           </div>
 
@@ -111,7 +111,7 @@ export default function Nav() {
               href={SIGNUP_URL}
               className="rounded-xl bg-orange-500 px-5 py-3 text-center font-semibold text-white transition-colors hover:bg-orange-600"
             >
-              Start free →
+              Try free →
             </a>
           </div>
         </div>

@@ -19,6 +19,7 @@ import (
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/payment"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/store"
 	"github.com/memaddev/wabot/internal/whatsapp"
@@ -84,6 +85,22 @@ func main() {
 		products = pg
 		tokens = pg
 		log.Info("conversation log", "backend", "postgres")
+		// Entitlement lifecycle (PRODUCTS_PLAN S5): advance lapses on boot, then
+		// hourly. active→past_due at period end, past_due→canceled after grace.
+		// Lifetime grants (NULL period end — the grandfathered workspaces) never lapse.
+		go func() {
+			const graceDays = 7
+			if err := pg.ProcessLapses(graceDays); err != nil {
+				log.Warn("process lapses (boot)", "error", err)
+			}
+			t := time.NewTicker(time.Hour)
+			defer t.Stop()
+			for range t.C {
+				if err := pg.ProcessLapses(graceDays); err != nil {
+					log.Warn("process lapses", "error", err)
+				}
+			}
+		}()
 	} else {
 		convos = store.NewConversationStore(20)
 		log.Info("conversation log", "backend", "memory")
@@ -117,11 +134,20 @@ func main() {
 	payProvider := payment.New(os.Getenv("PAYMENT_PROVIDER"))
 	log.Info("payment provider", "provider", payProvider.Name())
 
+	// Platform Razorpay for SmartSeller subscription go-live (PRODUCTS_PLAN S4) —
+	// separate from storefront payments. Disabled when keys are unset.
+	var billingProvider payment.Provider
+	if cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "" {
+		rp := payment.NewRazorpay(cfg.RazorpayKeyID, cfg.RazorpayKeySecret)
+		billingProvider = rp
+	}
+	log.Info("subscription billing", "enabled", billingProvider != nil)
+
 	// Owner image uploads → Supabase Storage (Disabled if the service key is unset).
 	uploader := storage.NewSupabase(cfg.SupabaseURL, cfg.StorageBucket, cfg.SupabaseServiceKey)
 	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
 
-	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
+	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
 
 	httpServer := &http.Server{
@@ -152,6 +178,11 @@ func openStore(cfg config.Config, log *slog.Logger) (bot.Store, error) {
 	}
 	if err := pg.Migrate(ctx); err != nil {
 		return nil, err
+	}
+	// Seed the admin-editable price book from the Go defaults (idempotent; the
+	// single source for the SEED values — PRODUCTS_PLAN.md).
+	if err := pg.SeedPricing(products.Defaults); err != nil {
+		log.Warn("seed product pricing failed", "error", err)
 	}
 
 	// Seed an empty database from the file bots so the first switch to Postgres

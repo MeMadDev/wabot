@@ -144,7 +144,7 @@ export default function Hero() {
 
             <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
               <a href={SIGNUP_URL} className="btn-primary">
-                Start free trial →
+                Try free →
               </a>
               <a href="#how-it-works" className="btn-ghost-dark">
                 See how it works

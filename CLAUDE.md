@@ -146,7 +146,8 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - **CRM planning doc** (`CRM_PLAN.md`): full cross-functional team design agreement — sidebar map,
   dashboard layout, onboarding tour spec, build order, definition of done.
 - **Marketing website** (`site/`): full SmartSeller landing page — Hero, Problem, 4 pillars,
-  3-stage How It Works, Pricing (₹999/₹2,499/₹4,999), CTA. Pushed to GitHub; deploy as a
+  3-stage How It Works, Pricing (per-product à la carte ₹99/mo + All-Access bundle — see
+  [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)), CTA. Pushed to GitHub; deploy as a
   second Vercel project with root dir `site/`.
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)

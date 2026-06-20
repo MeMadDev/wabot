@@ -15,6 +15,7 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/products"
 )
 
 // adminRoutes mounts the management API. Routes are split into two groups:
@@ -34,6 +35,16 @@ func (s *Server) adminRoutes(r chi.Router) {
 
 		r.Get("/workspace", s.getWorkspace)
 		r.Put("/workspace", s.updateWorkspace)
+
+		// Per-product packaging (PRODUCTS_PLAN.md): the price book + the caller's
+		// per-product entitlement states. Read-only here; go-live enforcement and
+		// checkout land in later slices.
+		r.Get("/products", s.getProducts)
+		r.Get("/workspace/products", s.getWorkspaceProducts)
+		r.Post("/workspace/products", s.addWorkspaceProducts)
+		// Subscription go-live billing (platform Razorpay) — PRODUCTS_PLAN S4.
+		r.Post("/billing/checkout", s.billingCheckout)
+		r.Post("/billing/verify", s.billingVerify)
 
 		r.Get("/stats", s.dashboardStats)
 		r.Get("/bots", s.listBots)
@@ -531,6 +542,13 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	workspaceID := workspaceFromCtx(r.Context())
+	// Go-live gate (PRODUCTS_PLAN): connecting/keeping a real WhatsApp number live
+	// requires the WhatsApp product. Number-less (test-chat) bots are never gated.
+	if cfg.PhoneNumberID != "" && !strings.HasPrefix(cfg.PhoneNumberID, "REPLACE_") {
+		if !s.requireEntitlement(w, workspaceID, products.WhatsApp) {
+			return
+		}
+	}
 	var saved bot.BotConfig
 	var err error
 	if workspaceID != "" {

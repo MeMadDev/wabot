@@ -41,8 +41,8 @@ The left sidebar is your main navigation:
 | **Dashboard** | The overview above |
 | **Website** | Your store URL + products. More coming (SEO, templates). |
 | **WhatsApp ▼** | Expands to 6 sub-sections (see §4 below) |
-| **Instagram** | Coming — DM auto-replies, comment funnels (Growth plan) |
-| **Marketing** | Premium add-on — Google Ads, Meta Ads, broadcasts |
+| **Instagram** | Coming soon — DM auto-replies, comment funnels |
+| **Marketing** | Coming soon — Google Ads, Meta Ads, broadcasts |
 | **Settings** | Account, subscription, WhatsApp connection |
 | **Help** | This guide + quick troubleshooting |
 
@@ -163,10 +163,14 @@ review text to copy and post on Google in one tap; if it's low, they leave priva
 
 These workspaces show what's coming:
 
-- **Instagram** (Growth plan, Q1 2027) — comment-to-DM funnels, auto-reply to DMs,
+- **Instagram** (coming soon) — comment-to-DM funnels, auto-reply to DMs,
   Instagram → WhatsApp purchase flow.
-- **Marketing** (Premium add-on) — Google Ads, Meta Ads, WhatsApp broadcasts. Contact
-  hello@smartseller.in to get started.
+- **Marketing** (coming soon) — Google Ads, Meta Ads, WhatsApp broadcasts. Contact
+  smartseller.service@gmail.com to get started.
+
+> **How products are sold:** each pillar is its own product — **try it free** in the CRM, then **pay only
+> to go live** (₹99/mo or ₹1,200/yr per product, or the **All-Access** bundle). See your products and
+> renewals in **Settings → Billing**.
 
 ---
 

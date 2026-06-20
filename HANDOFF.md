@@ -263,7 +263,8 @@ done / what's next" so a new session needs no re-explanation.
   Tailwind v4, port 3001). Sections: Nav (scroll-aware, mobile drawer), Hero (dark bg + WhatsApp
   phone mockup), Problem (3 pain cards + advantage callout on "no website"), Features (4 pillars:
   Website Builder with SEO inside, WhatsApp AI, Instagram, Digital Marketing), How It Works
-  (3 stages × 3 steps: website → WhatsApp → Instagram), Pricing (₹999/₹2,499/₹4,999),
+  (3 stages × 3 steps: website → WhatsApp → Instagram), Pricing (per-product à la carte + All-Access —
+  [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)),
   CTA Banner ("every channel" messaging), Footer. Deploy: new Vercel project, root dir = `site/`.
 
 - **CRM dark sidebar shell** (done, 2026-06-06, commit `ef0038f`) — full visual overhaul of `web/`:
@@ -427,8 +428,12 @@ every schema change is additive/idempotent + mirrored in `schemaSQL` + carries t
 ### After the website/orders work
 - **Website builder + orders/payments** — see the ⭐ section above + [WEBSITE_PLAN.md](WEBSITE_PLAN.md)
   (this is now the next major build, not deferred).
-- **Billing** (Razorpay) — subscription tiers (₹999/₹2,499/₹4,999) — Phase G. Note: the same
-  Razorpay integration could serve both billing AND order payments (WEBSITE_PLAN OQ-10).
+- **Per-product packaging + billing** — ⭐ **ACTIVE PLAN: [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)** (signed
+  off 2026-06-20). The 5 pillars become 5 sellable products (à la carte **₹99/mo · ₹1,200/yr** each +
+  **All-Access ₹299/mo · ₹2,999/yr**, all **admin-configurable**); **free test forever, pay to go live**;
+  multi-select signup; per-product entitlements (`workspace_products`, migration `0026`) gated server-side
+  on the go-live endpoints; **admin panel grants/revokes + edits prices**; platform Razorpay (one-time
+  period MVP). Backfill-before-enforce keeps the live bot/storefront safe. Build order S0→S5.
 - **Instagram automation** — Meta Graph API, DM auto-replies, comment funnels — Phase H.
 - **Documents media type** + native Shadow-DOM widget — on demand.
 - **Rotate the Gemini key** before heavy public traffic.

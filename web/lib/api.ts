@@ -106,11 +106,21 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let body: { error?: string; product?: string; upgrade_url?: string } | null = null;
     try {
-      const body = await res.json();
+      body = await res.json();
       if (body?.error) msg = body.error;
     } catch {
       /* ignore */
+    }
+    // A 402 from a go-live endpoint means the product isn't paid for. Broadcast a
+    // global "paywall" event so the PaywallModal can offer an upgrade (PRODUCTS_PLAN).
+    if (res.status === 402 && typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("smartseller:paywall", {
+          detail: { product: body?.product, upgradeUrl: body?.upgrade_url || "/billing", message: msg },
+        }),
+      );
     }
     throw new Error(msg);
   }
@@ -165,6 +175,25 @@ export interface DashboardStats {
   tokens: number;
   cost: number; // estimated ₹
   recent: RecentConversation[];
+}
+
+// ── Per-product packaging (PRODUCTS_PLAN.md) ──────────────────────────────────
+
+// ProductPrice is one row of the admin-editable price book (paise).
+export interface ProductPrice {
+  sku: string;
+  name: string;
+  monthly_paise: number;
+  yearly_paise: number;
+  status: "live" | "coming_soon" | "hidden";
+}
+
+// Entitlement is a workspace's relationship to one product.
+export interface Entitlement {
+  sku: string;
+  state: "test" | "active" | "past_due" | "canceled";
+  period?: string; // "" | monthly | yearly
+  current_period_end?: string; // RFC3339, "" = no expiry
 }
 
 // TestMessage is one rendered reply from the in-app test chat.
@@ -549,6 +578,51 @@ export const api = {
   // Lists all workspaces with owner + bots + channel statuses (platform admin only).
   adminListWorkspaces: () =>
     req<{ workspaces: AdminWorkspaceDetail[]; total: number }>("/api/admin/workspaces"),
+
+  // ── Per-product packaging (PRODUCTS_PLAN.md) ───────────────────────────────
+  // The live price book (admin-editable).
+  listProductPrices: () =>
+    req<{ products: ProductPrice[] }>("/api/products"),
+  // The caller's per-product entitlement states.
+  myProducts: () =>
+    req<{ entitlements: Entitlement[] }>("/api/workspace/products"),
+  // Add products to the caller's workspace in test mode (idempotent).
+  seedMyProducts: (skus: string[]) =>
+    req<void>("/api/workspace/products", { method: "POST", body: JSON.stringify({ skus }) }),
+  // Go-live billing: create a platform Razorpay order, then verify the signature.
+  billingCheckout: (sku: string, period: string) =>
+    req<{ ref: string; amount: number; currency: string; key_id: string; razorpay_order_id: string }>(
+      "/api/billing/checkout",
+      { method: "POST", body: JSON.stringify({ sku, period }) },
+    ),
+  billingVerify: (body: {
+    sku: string;
+    period: string;
+    razorpay_order_id: string;
+    razorpay_payment_id: string;
+    razorpay_signature: string;
+  }) =>
+    req<{ ok: boolean; sku: string; state: string }>("/api/billing/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  // Admin: read + edit the price book.
+  adminGetPricing: () =>
+    req<{ products: ProductPrice[] }>("/api/admin/pricing"),
+  adminSetPrice: (sku: string, body: Omit<ProductPrice, "sku">) =>
+    req<void>(`/api/admin/pricing/${sku}`, { method: "PUT", body: JSON.stringify(body) }),
+  // Admin: read + grant/revoke a workspace's products.
+  adminWorkspaceProducts: (wsID: string) =>
+    req<{ entitlements: Entitlement[] }>(`/api/admin/workspaces/${wsID}/products`),
+  adminSetWorkspaceProduct: (
+    wsID: string,
+    sku: string,
+    body: { state: string; period?: string; current_period_end?: string },
+  ) =>
+    req<void>(`/api/admin/workspaces/${wsID}/products/${sku}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
 
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),

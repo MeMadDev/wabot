@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/website"
 )
@@ -210,6 +211,10 @@ func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	if wsID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	// Go-live gate (PRODUCTS_PLAN): publishing requires the Website product.
+	if !s.requireEntitlement(w, wsID, products.Website) {
 		return
 	}
 	site, err := ws.GetByWorkspace(wsID)

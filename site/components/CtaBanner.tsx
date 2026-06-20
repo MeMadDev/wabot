@@ -37,7 +37,7 @@ export default function CtaBanner() {
 
         <div className="mt-10 flex flex-col justify-center gap-3 sm:flex-row">
           <a href={SIGNUP_URL} className="btn-primary">
-            Start free trial →
+            Try free →
           </a>
           <a href={SUPPORT_MAILTO} className="btn-ghost-dark">
             Talk to us first
