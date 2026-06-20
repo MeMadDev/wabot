@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { api, type AdminUser, type AdminWorkspaceDetail } from "@/lib/api";
+import { api, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
 import { PRODUCTS } from "@/lib/products";
 
 // Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
@@ -142,6 +142,7 @@ export default function AdminUserDetail() {
   // Per-product entitlements (sku -> state) for this user's workspace.
   const [ents, setEnts] = useState<Record<string, string>>({});
   const [entBusy, setEntBusy] = useState<string | null>(null);
+  const [billing, setBilling] = useState<BillingRecord[]>([]);
 
   useEffect(() => {
     Promise.all([
@@ -172,6 +173,7 @@ export default function AdminUserDetail() {
         setEnts(m);
       })
       .catch(() => {/* admin/Postgres only */});
+    api.adminWorkspaceBilling(workspace.id).then((r) => setBilling(r.events)).catch(() => {});
   }, [workspace?.id]);
 
   const setProduct = async (sku: string, state: string) => {
@@ -394,6 +396,39 @@ export default function AdminUserDetail() {
               );
             })}
           </div>
+        </section>
+      )}
+
+      {/* Payments (billing ledger) */}
+      {workspace && (
+        <section
+          className="rounded-2xl p-5 space-y-3"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Payments</h2>
+          {billing.length === 0 ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>No payments yet.</p>
+          ) : (
+            <div className="space-y-2">
+              {billing.map((b, i) => (
+                <div
+                  key={i}
+                  className="flex items-center justify-between rounded-xl px-4 py-2.5"
+                  style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
+                >
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                      {b.sku} <span style={{ color: "var(--text-muted)" }}>· {b.kind}{b.period ? ` · ${b.period}` : ""}</span>
+                    </p>
+                    <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{fmtDate(b.created_at)}</p>
+                  </div>
+                  <span className="text-sm font-semibold shrink-0" style={{ color: b.amount_paise > 0 ? "#10b981" : "var(--text-muted)" }}>
+                    {b.amount_paise > 0 ? `₹${Math.round(b.amount_paise / 100).toLocaleString("en-IN")}` : "—"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
         </section>
       )}
 

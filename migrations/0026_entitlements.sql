@@ -47,12 +47,8 @@ create table if not exists product_pricing (
     updated_at    timestamptz not null default now()
 );
 
--- Grandfather every workspace that existed when this shipped (created before the
--- cutoff) with active All-Access, but only if it has no entitlements yet. Idempotent;
--- never touches workspaces created later (those go through the test -> pay flow).
-insert into workspace_products (workspace_id, sku, state)
-select w.id, 'all_access', 'active'
-  from workspaces w
- where w.created_at < timestamptz '2026-06-21 00:00:00+00'
-   and not exists (select 1 from workspace_products wp where wp.workspace_id = w.id)
-on conflict (workspace_id, sku) do nothing;
+-- Grandfathering pre-existing clients is done deliberately by an admin (admin panel
+-- grant), NOT by an automatic backfill. An auto-grant here is dangerous: a date
+-- cutoff is in the future relative to real server time, so it would grant active
+-- All-Access to EVERY workspace — including new signups — letting them go live for
+-- free. New workspaces must start with no entitlement and pay to go live.

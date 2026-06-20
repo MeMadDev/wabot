@@ -157,6 +157,7 @@ function NavItem({
   label,
   badge,
   locked,
+  lockedHref,
   exact,
 }: {
   href: string;
@@ -164,6 +165,7 @@ function NavItem({
   label: string;
   badge?: string;
   locked?: boolean;
+  lockedHref?: string;
   exact?: boolean;
 }) {
   const pathname = usePathname();
@@ -172,7 +174,7 @@ function NavItem({
 
   return (
     <Link
-      href={locked ? "#" : href}
+      href={locked ? lockedHref ?? "#" : href}
       title={label}
       className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group ${
         collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
@@ -184,7 +186,7 @@ function NavItem({
           : "text-slate-400 hover:text-white hover:bg-white/5"
       }`}
       style={active ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : {}}
-      onClick={locked ? (e) => e.preventDefault() : undefined}
+      onClick={locked && !lockedHref ? (e) => e.preventDefault() : undefined}
     >
       <span className={`relative ${active ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500 group-hover:text-slate-300"}`}>
         {icon}
@@ -250,6 +252,7 @@ function NavSection({
   defaultOpen,
   activePrefix,
   locked,
+  lockedHref,
   children,
 }: {
   icon: React.ReactNode;
@@ -257,15 +260,21 @@ function NavSection({
   defaultOpen?: boolean;
   activePrefix?: string;
   locked?: boolean;
+  lockedHref?: string;
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
   const { collapsed, isDesktop, expand } = useSidebar();
   const isActivePath = activePrefix ? pathname.startsWith(activePrefix) : false;
   const [open, setOpen] = useState(defaultOpen || isActivePath);
 
   const onClick = () => {
-    if (locked) return;
+    // A locked pillar is an upsell — clicking it goes to Plans & Products.
+    if (locked) {
+      if (lockedHref) router.push(lockedHref);
+      return;
+    }
     // On the desktop rail there's no room for sub-items — a click expands the
     // sidebar and opens the section instead of toggling in place.
     if (collapsed && isDesktop) {
@@ -314,6 +323,8 @@ export default function Sidebar() {
   const [needsReply, setNeedsReply] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">("dark");
   const [isAdmin, setIsAdmin] = useState(false);
+  // Owned pillars (test or active). null = still loading (don't lock yet, avoids a flash).
+  const [owned, setOwned] = useState<Set<string> | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
@@ -331,6 +342,16 @@ export default function Sidebar() {
     }).catch(() => {});
     api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
+    // Which pillars this workspace owns (test/active). all_access unlocks everything.
+    api.myProducts().then((r) => {
+      const set = new Set<string>();
+      const hasAll = r.entitlements.some((e) => e.sku === "all_access" && (e.state === "active" || e.state === "past_due"));
+      r.entitlements.forEach((e) => {
+        if (e.state === "active" || e.state === "past_due" || e.state === "test") set.add(e.sku);
+      });
+      if (hasAll) ["website", "whatsapp", "reviews"].forEach((s) => set.add(s));
+      setOwned(set);
+    }).catch(() => setOwned(new Set()));
 
     // read saved theme
     try {
@@ -357,6 +378,8 @@ export default function Sidebar() {
   };
 
   const botId = bot?.id;
+  // Lock a pillar only once entitlements have loaded (owned !== null) and it's absent.
+  const locked = (sku: string) => owned !== null && !owned.has(sku);
 
   const Mark = (
     <div
@@ -422,7 +445,7 @@ export default function Sidebar() {
         <NavItem href="/orders" icon={<IconOrders />} label="Orders" exact />
 
         {/* Website (Phase G1) */}
-        <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website">
+        <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website" locked={locked("website")} lockedHref="/billing">
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
           <SubNavItem href="/website/discounts" label="Discounts" />
@@ -430,14 +453,14 @@ export default function Sidebar() {
         </NavSection>
 
         {/* Smart Reviews — Google reputation collection via QR (5th pillar) */}
-        <NavSection icon={<IconReviews />} label="Smart Reviews" activePrefix="/reviews">
+        <NavSection icon={<IconReviews />} label="Smart Reviews" activePrefix="/reviews" locked={locked("reviews")} lockedHref="/billing">
           <SubNavItem href="/reviews" label="Overview" />
           <SubNavItem href="/reviews/feedback" label="Feedback" />
           <SubNavItem href="/reviews/settings" label="Connect Google" />
         </NavSection>
 
         {/* WhatsApp */}
-        <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen activePrefix="/bots">
+        <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen={!locked("whatsapp")} activePrefix="/bots" locked={locked("whatsapp")} lockedHref="/billing">
           {botId ? (
             <>
               <SubNavItem href={`/bots/${botId}`} label="Overview" />
@@ -460,8 +483,8 @@ export default function Sidebar() {
           <div />
         </NavSection>
 
-        {/* Marketing — locked */}
-        <NavItem href="/marketing" icon={<IconMarketing />} label="Marketing" locked />
+        {/* Marketing — locked (coming soon) */}
+        <NavItem href="/marketing" icon={<IconMarketing />} label="Marketing" locked lockedHref="/billing" />
 
         {/* Divider */}
         <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />

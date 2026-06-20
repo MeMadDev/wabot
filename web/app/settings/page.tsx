@@ -1,14 +1,27 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { api, type Workspace } from "@/lib/api";
-import { SUPPORT_EMAIL } from "@/lib/config";
-import { PRODUCTS, ALL_ACCESS, PER_PRODUCT } from "@/lib/products";
+import { api, type Workspace, type ProductPrice } from "@/lib/api";
+import { PRODUCTS } from "@/lib/products";
+
+const STATE_BADGE: Record<string, { label: string; bg: string; text: string }> = {
+  active: { label: "Live", bg: "rgba(16,185,129,0.12)", text: "#10b981" },
+  past_due: { label: "Renewal due", bg: "rgba(234,179,8,0.12)", text: "#eab308" },
+  test: { label: "Testing — free", bg: "rgba(59,130,246,0.12)", text: "#60a5fa" },
+  canceled: { label: "Canceled", bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
+};
+
+function rupees(paise?: number) {
+  return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+}
 
 export default function Settings() {
   const [email, setEmail] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
+  const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
+  const [ents, setEnts] = useState<Record<string, string>>({});
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
@@ -18,12 +31,21 @@ export default function Settings() {
       setEmail(data.session?.user?.email ?? null);
     });
     api.getWorkspace().then(setWorkspace).catch(() => {/* not logged in or file mode */});
+    // Prices come from the admin-managed price book (never hardcoded).
+    api.listProductPrices().then((r) => {
+      const m: Record<string, ProductPrice> = {};
+      r.products.forEach((x) => (m[x.sku] = x));
+      setPrices(m);
+    }).catch(() => {});
+    api.myProducts().then((r) => {
+      const m: Record<string, string> = {};
+      r.entitlements.forEach((e) => (m[e.sku] = e.state));
+      setEnts(m);
+    }).catch(() => {});
   }, []);
 
-  // Per-product entitlements (Settings → Billing) arrive with PRODUCTS_PLAN S1/S4.
-  // Until then everything is free to try; "go live" billing is launching soon.
   void workspace;
-  const planLabel = "Free to try";
+  const allAccessActive = ents["all_access"] === "active" || ents["all_access"] === "past_due";
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,51 +146,46 @@ export default function Settings() {
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
-          <span
-            className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
-            style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
-          >
-            {planLabel}
-          </span>
+          <Link href="/billing" className="text-xs font-semibold" style={{ color: "var(--brand)" }}>
+            Manage in Plans &amp; Products →
+          </Link>
         </div>
 
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Each product is {PER_PRODUCT.monthly}/mo or {PER_PRODUCT.yearly}/yr. Try any of them free —
-          pay only when you go live. All-Access unlocks everything for {ALL_ACCESS.monthly}/mo.
+          Try any product free — pay only when you go live. Prices below are live.
         </p>
 
         <div className="space-y-3">
-          {PRODUCTS.map((p) => (
-            <div
-              key={p.sku}
-              className="flex items-center justify-between rounded-xl px-4 py-3"
-              style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
-            >
-              <div className="flex items-center gap-3">
-                <span className="text-lg" aria-hidden>{p.icon}</span>
-                <div>
-                  <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</p>
-                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
+          {PRODUCTS.map((p) => {
+            const soon = (prices[p.sku]?.status ?? p.status) === "coming_soon";
+            const state = allAccessActive ? "active" : ents[p.sku];
+            const badge = state ? STATE_BADGE[state] : undefined;
+            return (
+              <div
+                key={p.sku}
+                className="flex items-center justify-between rounded-xl px-4 py-3"
+                style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-lg" aria-hidden>{p.icon}</span>
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</p>
+                    <p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  {badge && (
+                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: badge.bg, color: badge.text }}>
+                      {badge.label}
+                    </span>
+                  )}
+                  <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
+                    {soon ? "Coming soon" : `${rupees(prices[p.sku]?.monthly_paise)}/mo`}
+                  </span>
                 </div>
               </div>
-              <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
-                {p.status === "coming_soon" ? "Coming soon" : `${PER_PRODUCT.monthly}/mo`}
-              </span>
-            </div>
-          ))}
-        </div>
-
-        <div
-          className="rounded-xl p-4 text-sm"
-          style={{ backgroundColor: "rgba(249,115,22,0.06)", border: "1px solid rgba(249,115,22,0.15)" }}
-        >
-          <p className="font-semibold mb-1" style={{ color: "var(--brand)" }}>Go-live billing launching soon</p>
-          <p style={{ color: "var(--text-secondary)" }}>
-            Self-serve Razorpay checkout to take a product live is on the way. Questions? Write to us at{" "}
-            <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>
-              {SUPPORT_EMAIL}
-            </a>.
-          </p>
+            );
+          })}
         </div>
       </section>
     </div>

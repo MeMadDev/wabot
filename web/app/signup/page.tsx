@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { PRODUCTS, parseProductSkus, PER_PRODUCT, type ProductSku } from "@/lib/products";
+import { PRODUCTS, parseProductSkus, type ProductSku } from "@/lib/products";
 
 // Auth pages render outside the CRM theme provider, so we use an explicit dark
 // palette here (not theme tokens, which default to light and made text invisible).
@@ -125,7 +125,7 @@ export default function Signup() {
             <div className="rounded-2xl p-6 sm:p-7" style={{ backgroundColor: SURFACE, border: `1px solid ${SURFACE_BORDER}` }}>
               <h1 className="text-xl font-bold text-white">Pick what you want to try</h1>
               <p className="text-sm mt-1" style={{ color: MUTED }}>
-                Every product is free to try. Pay only when you go live — {PER_PRODUCT.monthly}/mo each.
+                Every product is free to try. Pay only when you go live.
               </p>
 
               <div className="mt-5 space-y-2.5">

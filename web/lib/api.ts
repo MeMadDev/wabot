@@ -196,6 +196,15 @@ export interface Entitlement {
   current_period_end?: string; // RFC3339, "" = no expiry
 }
 
+// BillingRecord is one ledger entry (admin view).
+export interface BillingRecord {
+  sku: string;
+  kind: string; // purchase | renewal | refund | adjustment
+  amount_paise: number;
+  period: string;
+  created_at: string;
+}
+
 // TestMessage is one rendered reply from the in-app test chat.
 export interface TestMessage {
   type: string;
@@ -623,6 +632,8 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  adminWorkspaceBilling: (wsID: string) =>
+    req<{ events: BillingRecord[] }>(`/api/admin/workspaces/${wsID}/billing`),
 
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),

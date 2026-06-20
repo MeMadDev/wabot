@@ -350,13 +350,11 @@ create table if not exists product_pricing (
     status        text        not null default 'live',
     updated_at    timestamptz not null default now()
 );
--- Grandfather existing workspaces with active All-Access (live-safety, P-D6).
-insert into workspace_products (workspace_id, sku, state)
-select w.id, 'all_access', 'active'
-  from workspaces w
- where w.created_at < timestamptz '2026-06-21 00:00:00+00'
-   and not exists (select 1 from workspace_products wp where wp.workspace_id = w.id)
-on conflict (workspace_id, sku) do nothing;
+-- NOTE: the one-time grandfather of pre-existing workspaces was applied via
+-- migration 0026 when the feature shipped. It is intentionally NOT here: schemaSQL
+-- runs on every boot, and an auto-grant on boot would silently make NEW signups
+-- live for free (the paywall must require payment to go live). New workspaces start
+-- with no entitlement; admins comp specific clients via the admin panel.
 `
 
 // PostgresStore persists bots in Postgres (Supabase). Templates live in a JSONB

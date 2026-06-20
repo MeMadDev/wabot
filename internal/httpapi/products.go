@@ -185,6 +185,24 @@ func (s *Server) adminGetWorkspaceProducts(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"entitlements": ents})
 }
 
+// GET /api/admin/workspaces/{wsID}/billing — the workspace's payment ledger.
+func (s *Server) adminWorkspaceBilling(w http.ResponseWriter, r *http.Request) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("requires Postgres"))
+		return
+	}
+	recs, err := es.BillingHistory(chi.URLParam(r, "wsID"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if recs == nil {
+		recs = []products.BillingRecord{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"events": recs})
+}
+
 // PUT /api/admin/workspaces/{wsID}/products/{sku}
 // body {state, period?, current_period_end?}. An empty/"none" state revokes (deletes)
 // the row. Every change is logged to billing_events as an admin adjustment.

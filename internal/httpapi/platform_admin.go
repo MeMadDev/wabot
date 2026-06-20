@@ -39,6 +39,7 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Put("/pricing/{sku}", s.adminSetPrice)
 		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
 		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
+		r.Get("/workspaces/{wsID}/billing", s.adminWorkspaceBilling)
 	})
 }
 

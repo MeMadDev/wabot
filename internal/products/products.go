@@ -29,13 +29,15 @@ const (
 	StatusComingSoon Status = "coming_soon"
 )
 
-// Product is one row of the default price book.
+// Product is one row of the price book. JSON tags are REQUIRED — the CRM reads
+// snake_case (sku/name/monthly_paise/...); without them the API would emit Go's
+// PascalCase and every consumer would see undefined fields.
 type Product struct {
-	SKU          SKU
-	Name         string
-	MonthlyPaise int64 // ₹ × 100
-	YearlyPaise  int64
-	Status       Status
+	SKU          SKU    `json:"sku"`
+	Name         string `json:"name"`
+	MonthlyPaise int64  `json:"monthly_paise"` // ₹ × 100
+	YearlyPaise  int64  `json:"yearly_paise"`
+	Status       Status `json:"status"`
 }
 
 // Defaults seeds product_pricing on first boot. ₹99/mo · ₹1,200/yr per pillar;
@@ -111,13 +113,22 @@ type Entitlement struct {
 	RazorpayOrderID        string `json:"-"`
 }
 
-// BillingEvent is one append-only ledger entry.
+// BillingEvent is one append-only ledger entry (write side).
 type BillingEvent struct {
 	SKU         SKU
 	Kind        string // purchase|renewal|refund|adjustment
 	AmountPaise int64
 	Period      string
 	RazorpayRef string
+}
+
+// BillingRecord is a ledger entry as shown to an admin (read side).
+type BillingRecord struct {
+	SKU         string `json:"sku"`
+	Kind        string `json:"kind"`
+	AmountPaise int64  `json:"amount_paise"`
+	Period      string `json:"period"`
+	CreatedAt   string `json:"created_at"`
 }
 
 // Store is the persistence surface for the price book + per-workspace
@@ -145,4 +156,6 @@ type Store interface {
 	EntitledTo(workspaceID string, sku SKU) (bool, error)
 	// LogBilling appends a ledger entry.
 	LogBilling(workspaceID string, ev BillingEvent) error
+	// BillingHistory returns a workspace's ledger, newest first (admin view).
+	BillingHistory(workspaceID string) ([]BillingRecord, error)
 }
