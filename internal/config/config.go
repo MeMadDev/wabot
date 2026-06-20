@@ -98,8 +98,10 @@ func Load() (Config, error) {
 		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),
 		CustomerSessionSecret: os.Getenv("CUSTOMER_SESSION_SECRET"),
 		GooglePlacesKey:       os.Getenv("GOOGLE_PLACES_API_KEY"),
-		RazorpayKeyID:         os.Getenv("RAZORPAY_KEY_ID"),
-		RazorpayKeySecret:     os.Getenv("RAZORPAY_KEY_SECRET"),
+		// Trim whitespace — env values pasted into Render/dashboards often carry a
+		// stray space/newline, which silently makes Razorpay auth fail (401).
+		RazorpayKeyID:     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
+		RazorpayKeySecret: strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
 	}
 
 	var missing []string

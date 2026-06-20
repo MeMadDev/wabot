@@ -63,7 +63,10 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		Ref: ref, Amount: amount, Currency: "INR", Customer: emailFromCtx(r.Context()),
 	})
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, err)
+		// Most often a misconfigured platform key (Razorpay 401). Log the real cause
+		// for the operator; show the user a clean, non-alarming message.
+		s.log.Error("billing checkout: create order failed", "sku", sku, "error", err)
+		writeErr(w, http.StatusBadGateway, errorString("Payment is temporarily unavailable. Please try again in a moment."))
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -140,6 +140,17 @@ func main() {
 	if cfg.RazorpayKeyID != "" && cfg.RazorpayKeySecret != "" {
 		rp := payment.NewRazorpay(cfg.RazorpayKeyID, cfg.RazorpayKeySecret)
 		billingProvider = rp
+		// Validate the platform keys against Razorpay at boot so a wrong/mismatched
+		// key (the #1 cause of a checkout 401) is obvious in the logs, not a surprise
+		// to the first paying customer.
+		vctx, vcancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := rp.Validate(vctx); err != nil {
+			log.Error("RAZORPAY KEYS REJECTED — go-live checkout will 401; fix RAZORPAY_KEY_ID/SECRET",
+				"key_id", cfg.RazorpayKeyID, "error", err)
+		} else {
+			log.Info("razorpay platform keys validated", "key_id", cfg.RazorpayKeyID)
+		}
+		vcancel()
 	}
 	log.Info("subscription billing", "enabled", billingProvider != nil)
 
