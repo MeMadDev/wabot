@@ -280,6 +280,16 @@ func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Mes
 	return msgs, nil
 }
 
+// TestReplyFor is TestReply but driven by an already-loaded config instead of a
+// registry lookup. The authed test chat has already fetched + authorized the bot,
+// so this never returns "bot not found" due to a stale registry (e.g. right after
+// creation, or during a deploy when the instance serving the message rebuilt its
+// registry at a different time than the one that handled the create).
+func (p *Processor) TestReplyFor(ctx context.Context, cfg BotConfig, prior []llm.Message, body string, interactive bool) ([]outbound.Message, error) {
+	msgs, _, _ := p.Reply(ctx, cfg.toBot(), body, interactive, prior)
+	return msgs, nil
+}
+
 // dropRawImages removes raw image messages emitted directly by the LLM. The
 // model has no real image URLs — it hallucinates them (which 404 on send) — so
 // product photos must go through product/catalogue/template indirection, which

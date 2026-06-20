@@ -415,7 +415,11 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
-	msgs, err := s.processor.TestReply(ctx, botID, prior, body.Text, body.Interactive)
+	// Drive the reply from the already-loaded, already-authorized config — not a
+	// registry lookup — so the test chat never errors "bot not found" on a freshly
+	// created bot or during a deploy (registry staleness). cfg is from requireBotInWorkspace.
+	_ = botID
+	msgs, err := s.processor.TestReplyFor(ctx, cfg, prior, body.Text, body.Interactive)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
