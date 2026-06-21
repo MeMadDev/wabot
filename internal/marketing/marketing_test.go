@@ -1,0 +1,97 @@
+package marketing
+
+import (
+	"strings"
+	"testing"
+)
+
+func TestNormalizePhone(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"98765 43210", "919876543210"},     // bare Indian mobile → +91
+		{"9876543210", "919876543210"},       // bare, no spaces
+		{"098765 43210", "919876543210"},      // 0 + 10-digit local
+		{"+91 98765 43210", "919876543210"},   // already international
+		{"91-98765-43210", "919876543210"},    // 91 + dashes
+		{"00971501234567", "971501234567"},    // 00 intl access code stripped
+		{"971501234567", "971501234567"},      // foreign number kept as-is
+		{"  (987) 654-3210 ", "919876543210"}, // punctuation + spaces
+		{"123", ""},                            // too short
+		{"", ""},                               // empty
+		{"12345678901234567", ""},              // too long
+	}
+	for _, c := range cases {
+		if got := NormalizePhone(c.in); got != c.want {
+			t.Errorf("NormalizePhone(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestCleanContactSkipsInvalidPhone(t *testing.T) {
+	if _, ok := CleanContact(Contact{Phone: "abc"}); ok {
+		t.Error("CleanContact accepted an invalid phone")
+	}
+	c, ok := CleanContact(Contact{Phone: "9876543210", Name: "  Priya  ", OptInStatus: "garbage"})
+	if !ok {
+		t.Fatal("CleanContact rejected a valid phone")
+	}
+	if c.Phone != "919876543210" {
+		t.Errorf("phone not normalized: %q", c.Phone)
+	}
+	if c.Name != "Priya" {
+		t.Errorf("name not trimmed: %q", c.Name)
+	}
+	if c.OptInStatus != OptInUnknown {
+		t.Errorf("invalid opt-in not defaulted to unknown: %q", c.OptInStatus)
+	}
+}
+
+func TestParseContactsCSV(t *testing.T) {
+	in := `Name,Phone,first_name,order_id
+Priya,9876543210,Priya,A100
+Ravi,+91 90000 00001,Ravi,
+,8000000002,Anon,B200
+BadRow,12,X,Y
+Dup,9876543210,PriyaUpdated,A999
+`
+	contacts, warnings, err := ParseContactsCSV(strings.NewReader(in), SourceImport, OptedIn)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	// 3 unique valid phones (Priya/Dup collapse), 1 warning for the "12" bad row.
+	if len(contacts) != 3 {
+		t.Fatalf("got %d contacts, want 3 (got: %+v)", len(contacts), contacts)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "row 5") {
+		t.Errorf("expected 1 warning about row 5, got %v", warnings)
+	}
+	// Dedupe: later "Dup" row wins for 919876543210.
+	var priya *Contact
+	for i := range contacts {
+		if contacts[i].Phone == "919876543210" {
+			priya = &contacts[i]
+		}
+	}
+	if priya == nil {
+		t.Fatal("normalized 919876543210 missing")
+	}
+	if priya.Name != "Dup" {
+		t.Errorf("dedupe did not keep the last row: name=%q", priya.Name)
+	}
+	if priya.Attributes["first_name"] != "PriyaUpdated" || priya.Attributes["order_id"] != "A999" {
+		t.Errorf("attributes not mapped: %+v", priya.Attributes)
+	}
+	// defaultStatus applied; phone column excluded from attributes.
+	if priya.OptInStatus != OptedIn {
+		t.Errorf("default opt-in not applied: %q", priya.OptInStatus)
+	}
+	if _, leaked := priya.Attributes["Phone"]; leaked {
+		t.Error("phone column leaked into attributes")
+	}
+}
+
+func TestParseContactsCSV_NoPhoneColumn(t *testing.T) {
+	_, _, err := ParseContactsCSV(strings.NewReader("name,email\nA,a@x.com\n"), SourceImport, OptInUnknown)
+	if err == nil {
+		t.Fatal("expected an error when no phone column is present")
+	}
+}
