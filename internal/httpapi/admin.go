@@ -107,6 +107,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// Website builder (Phase G1) — workspace-scoped.
 		s.websiteRoutes(r)
 
+		// Marketing pillar (M0: contacts + opt-in + CSV import) — workspace-scoped.
+		s.marketingRoutes(r)
+
 		// Orders inbox (Phase G1.5) — workspace-scoped.
 		r.Get("/orders", s.listOrders)
 		r.Post("/orders/preview", s.createPreviewOrder)
