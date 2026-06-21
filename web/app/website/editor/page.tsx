@@ -497,7 +497,7 @@ function ThemeEditor({ config, templates, themes, onChange }: { config: WebsiteC
         <input type="color" value={config.theme.primary ?? "#b45309"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, primary: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
       </Labeled>
         <Labeled label="Accent colour">
-          <input type="color" value={config.theme.accent ?? "#f59e0b"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, accent: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
+          <input type="color" value={config.theme.accent ?? "#7b42e5"} onChange={(e) => onChange({ ...config, theme: { ...config.theme, accent: e.target.value, preset: "" } })} className="h-9 w-full rounded-lg" />
         </Labeled>
       </div>
 

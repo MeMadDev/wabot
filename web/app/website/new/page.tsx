@@ -181,7 +181,7 @@ function BuildingScreen({ businessName, stepIdx }: { businessName: string; stepI
     <div className="grid min-h-screen place-items-center px-6" style={{ backgroundColor: "var(--bg-app)" }}>
       <div className="w-full max-w-lg animate-fade-up text-center">
         <div className="mx-auto mb-8 w-full max-w-xs overflow-hidden rounded-2xl shadow-2xl" style={{ border: "1px solid var(--border)" }}>
-          <div className="h-16 animate-pulse" style={{ background: "linear-gradient(135deg, var(--brand), #f59e0b)" }} />
+          <div className="h-16 animate-pulse" style={{ background: "linear-gradient(135deg, var(--brand), #7b42e5)" }} />
           <div className="space-y-2.5 bg-white p-4">
             <div className="mx-auto h-3 w-2/3 animate-pulse rounded-full bg-slate-200" />
             <div className="mx-auto h-2 w-1/2 animate-pulse rounded-full bg-slate-100" />

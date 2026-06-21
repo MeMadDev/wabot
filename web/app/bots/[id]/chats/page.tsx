@@ -227,14 +227,14 @@ export default function Conversations() {
                   {c.needs_attention && (
                     <span
                       className="shrink-0 rounded-full text-[10px] font-semibold px-1.5 py-0.5"
-                      style={{ backgroundColor: "rgba(249,115,22,0.15)", color: "#f97316" }}
+                      style={{ backgroundColor: "rgba(84, 72, 217,0.15)", color: "#5448d9" }}
                     >
                       needs reply
                     </span>
                   )}
                 </div>
                 {c.needs_attention && c.note && (
-                  <div className="mt-0.5 truncate text-[11px]" style={{ color: "#f97316" }}>
+                  <div className="mt-0.5 truncate text-[11px]" style={{ color: "#5448d9" }}>
                     {c.note}
                   </div>
                 )}
@@ -258,7 +258,7 @@ export default function Conversations() {
             {active && (
               <div
                 className="flex items-center gap-2 px-3 py-2 lg:hidden"
-                style={{ backgroundColor: "#1F2C33", borderBottom: "1px solid #1e3052" }}
+                style={{ backgroundColor: "#1F2C33", borderBottom: "1px solid #2A2440" }}
               >
                 <button
                   onClick={() => setActive(null)}
@@ -312,7 +312,7 @@ export default function Conversations() {
               <div
                 ref={pickerRef}
                 className="relative px-3 pt-2"
-                style={{ backgroundColor: "#0B141A", borderTop: "1px solid #1e3052" }}
+                style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
               >
                 <div className="flex gap-2">
                   {quickReplies.length > 0 && (
@@ -323,7 +323,7 @@ export default function Conversations() {
                       style={{
                         backgroundColor: picker === "replies" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
                         color: picker === "replies" ? "var(--brand)" : "#94a3b8",
-                        border: `1px solid ${picker === "replies" ? "var(--brand)" : "#1e3052"}`,
+                        border: `1px solid ${picker === "replies" ? "var(--brand)" : "#2A2440"}`,
                       }}
                     >
                       ⚡ Quick replies ▾
@@ -337,7 +337,7 @@ export default function Conversations() {
                       style={{
                         backgroundColor: picker === "products" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
                         color: picker === "products" ? "var(--brand)" : "#94a3b8",
-                        border: `1px solid ${picker === "products" ? "var(--brand)" : "#1e3052"}`,
+                        border: `1px solid ${picker === "products" ? "var(--brand)" : "#2A2440"}`,
                       }}
                     >
                       🛍 Products ▾
@@ -390,7 +390,7 @@ export default function Conversations() {
             {/* Reply box */}
             <div
               className="flex items-end gap-2 p-3"
-              style={{ backgroundColor: "#0B141A", borderTop: "1px solid #1e3052" }}
+              style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
             >
               <textarea
                 rows={1}
@@ -407,7 +407,7 @@ export default function Conversations() {
                 style={{
                   backgroundColor: "#2A3942",
                   color: "#ffffff",
-                  border: "1px solid #1e3052",
+                  border: "1px solid #2A2440",
                 }}
               />
               <button

@@ -121,7 +121,7 @@ export default function Billing() {
         name: "SmartSeller",
         description: `${sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku)} · ${period === "monthly" ? "Monthly" : "Yearly"} plan`,
         prefill: { name: buyer.name, email: buyer.email },
-        theme: { color: "#f97316", backdrop_color: "#0D1526" },
+        theme: { color: "#5448d9", backdrop_color: "#110E1C" },
         handler: async (resp: unknown) => {
           const r = resp as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
           try {
@@ -188,7 +188,7 @@ export default function Billing() {
       </div>
 
       {msg && (
-        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(249,115,22,0.08)", border: "1px solid rgba(249,115,22,0.2)", color: "var(--brand)" }}>{msg}</div>
+        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)", color: "var(--brand)" }}>{msg}</div>
       )}
       {loadErr && (
         <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
@@ -205,7 +205,7 @@ export default function Billing() {
       ) : (
         <>
           {/* All-Access bundle */}
-          <div className="overflow-hidden rounded-2xl p-6 sm:p-7" style={{ background: "linear-gradient(135deg, #f97316, #ea580c)" }}>
+          <div className="overflow-hidden rounded-2xl p-6 sm:p-7" style={{ background: "linear-gradient(135deg, #5448d9, #4a3fc4)" }}>
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-xl">
                 <div className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold text-white">BEST VALUE</div>
@@ -307,7 +307,7 @@ export default function Billing() {
                       </button>
                     ) : (
                       <button onClick={() => addProduct(p.sku)} disabled={busy === p.sku}
-                        className="text-xs font-semibold px-4 py-2 rounded-lg transition-all disabled:opacity-60" style={{ color: "var(--brand)", backgroundColor: "rgba(249,115,22,0.12)" }}>
+                        className="text-xs font-semibold px-4 py-2 rounded-lg transition-all disabled:opacity-60" style={{ color: "var(--brand)", backgroundColor: "rgba(84, 72, 217,0.12)" }}>
                         {busy === p.sku ? "…" : "Start free →"}
                       </button>
                     )}

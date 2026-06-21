@@ -138,7 +138,7 @@ export default function Features() {
               >
                 {/* Top accent line for live pillars */}
                 {f.live && (
-                  <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-400 via-orange-500 to-amber-400 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
+                  <span className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-orange-400 via-orange-500 to-violet-500 opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
                 )}
 
                 <div className="mb-6 flex items-start gap-4">

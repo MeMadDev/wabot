@@ -110,7 +110,7 @@ export default function AdminPricing() {
                 className="rounded-2xl p-5"
                 style={{
                   backgroundColor: "var(--bg-card)",
-                  border: `1px solid ${bundle ? "rgba(249,115,22,0.35)" : "var(--border)"}`,
+                  border: `1px solid ${bundle ? "rgba(84, 72, 217,0.35)" : "var(--border)"}`,
                 }}
               >
                 <div className="flex items-center justify-between gap-3 flex-wrap">

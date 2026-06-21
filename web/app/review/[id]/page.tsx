@@ -129,7 +129,7 @@ export default function ReviewLanding() {
                   {suggestions.map((s, i) => (
                     <button key={i} onClick={() => pick(s)}
                       className="block w-full rounded-xl border p-3 text-left text-sm transition-colors animate-fade-up"
-                      style={{ borderColor: picked === s ? "#f97316" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155", animationDelay: `${Math.min(i, 5) * 80}ms` }}>
+                      style={{ borderColor: picked === s ? "#5448d9" : "#e2e8f0", backgroundColor: picked === s ? "#fff7ed" : "#fff", color: "#334155", animationDelay: `${Math.min(i, 5) * 80}ms` }}>
                       {s}
                     </button>
                   ))}
@@ -144,7 +144,7 @@ export default function ReviewLanding() {
                   placeholder="Write your review…" />
                 {copied && <p className="mt-1 text-xs font-medium text-green-600">✓ Copied — just paste it on Google.</p>}
                 <button onClick={submitGoogle} disabled={busy || !picked.trim()}
-                  className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
+                  className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#5448d9" }}>
                   {busy ? "Opening…" : "Post review on Google"}
                 </button>
               </>
@@ -166,7 +166,7 @@ export default function ReviewLanding() {
               className="mt-2 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
               placeholder="Phone or email (optional)" />
             <button onClick={submitFeedback} disabled={busy || !feedback.trim()}
-              className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#f97316" }}>
+              className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#5448d9" }}>
               {busy ? "Sending…" : "Submit review"}
             </button>
           </div>
@@ -182,7 +182,7 @@ export default function ReviewLanding() {
               <Stars value={rating} size={26} />
             </div>
             {landing?.review_url && (
-              <a href={landing.review_url} target="_blank" rel="noreferrer" className="mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "#f97316" }}>Open Google again</a>
+              <a href={landing.review_url} target="_blank" rel="noreferrer" className="mt-4 inline-block rounded-xl px-5 py-2.5 text-sm font-semibold text-white" style={{ backgroundColor: "#5448d9" }}>Open Google again</a>
             )}
           </div>
         )}
@@ -208,7 +208,7 @@ function Generating() {
       <div className="relative h-16 w-16">
         <span className="absolute inset-0 animate-ping rounded-full" style={{ backgroundColor: "#fdba74", opacity: 0.5 }} />
         <span className="absolute inset-0 grid place-items-center rounded-full text-2xl shadow-lg"
-          style={{ background: "linear-gradient(135deg,#fb923c,#f97316)" }}>
+          style={{ background: "linear-gradient(135deg,#6d5ee2,#5448d9)" }}>
           <span className="animate-pulse">✨</span>
         </span>
       </div>

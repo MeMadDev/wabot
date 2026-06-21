@@ -105,8 +105,8 @@ function FilterDropdown<T extends string>({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -150,7 +150,7 @@ function FilterDropdown<T extends string>({
                 <span
                   className="text-xs font-semibold px-2 py-0.5 rounded-full"
                   style={{
-                    backgroundColor: value === o.value ? "rgba(249,115,22,0.2)" : "var(--bg-hover)",
+                    backgroundColor: value === o.value ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)",
                     color: value === o.value ? "var(--brand)" : "var(--text-muted)",
                   }}
                 >
@@ -213,8 +213,8 @@ function DateDropdown({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -480,7 +480,7 @@ export default function Orders() {
             className="rounded-2xl p-4 transition-all"
             style={{
               backgroundColor: "var(--bg-card)",
-              border: `1px solid ${e.status === "new" ? "rgba(249,115,22,0.3)" : "var(--border)"}`,
+              border: `1px solid ${e.status === "new" ? "rgba(84, 72, 217,0.3)" : "var(--border)"}`,
             }}
           >
             <div className="flex items-start justify-between gap-3">
@@ -498,7 +498,7 @@ export default function Orders() {
                   {e.status === "new" && (
                     <span
                       className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                      style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
+                      style={{ backgroundColor: "rgba(84, 72, 217,0.12)", color: "var(--brand)" }}
                     >
                       new
                     </span>

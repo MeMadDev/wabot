@@ -37,8 +37,8 @@ export default function HelpPage() {
       <section
         className="rounded-2xl px-6 py-12 text-center"
         style={{
-          background: "linear-gradient(135deg, rgba(249,115,22,0.12) 0%, rgba(37,211,102,0.08) 100%)",
-          border: "1px solid rgba(249,115,22,0.2)",
+          background: "linear-gradient(135deg, rgba(84, 72, 217,0.12) 0%, rgba(37,211,102,0.08) 100%)",
+          border: "1px solid rgba(84, 72, 217,0.2)",
         }}
       >
         <h1 className="text-3xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>

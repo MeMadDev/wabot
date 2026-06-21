@@ -5,7 +5,7 @@ import { Container, SectionHeading } from "@/components/ui";
 // builder produces. Pure CSS/SVG (no external images), on-brand, fast.
 const items = [
   { emoji: "💄", name: "Bridal Makeup", price: "₹6,999", tint: "from-rose-100 to-orange-100" },
-  { emoji: "💇", name: "Haircut & Style", price: "₹499", tint: "from-amber-100 to-orange-100" },
+  { emoji: "💇", name: "Haircut & Style", price: "₹499", tint: "from-violet-100 to-indigo-100" },
   { emoji: "✨", name: "Facial & Glow", price: "₹899", tint: "from-orange-100 to-pink-100" },
 ];
 
@@ -40,7 +40,7 @@ export default function Showcase() {
 
               {/* Mini storefront */}
               <div>
-                <div className="bg-gradient-to-br from-orange-50 to-amber-50 px-8 py-12 text-center">
+                <div className="bg-gradient-to-br from-indigo-50 to-violet-50 px-8 py-12 text-center">
                   <div className="text-2xl font-extrabold text-slate-900">Glow Family Salon</div>
                   <div className="mt-1 text-sm text-slate-500">
                     Bridal makeup & hair styling in Jaipur — 12 years

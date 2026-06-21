@@ -31,7 +31,7 @@ export default function CheckoutModal({
       <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div className="relative w-full max-w-md rounded-2xl overflow-hidden animate-fade-up" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
         {/* Header */}
-        <div className="px-6 pt-6 pb-5" style={{ background: "linear-gradient(135deg, rgba(249,115,22,0.12), transparent)" }}>
+        <div className="px-6 pt-6 pb-5" style={{ background: "linear-gradient(135deg, rgba(84, 72, 217,0.12), transparent)" }}>
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl grid place-items-center text-2xl" style={{ backgroundColor: "var(--brand-soft)" }}>{item.icon}</div>
             <div>

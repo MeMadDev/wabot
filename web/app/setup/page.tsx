@@ -109,7 +109,7 @@ export default function SetupWizard() {
                 i === step
                   ? "var(--brand)"
                   : i < step
-                  ? "rgba(249,115,22,0.12)"
+                  ? "rgba(84, 72, 217,0.12)"
                   : "var(--bg-hover)",
               color:
                 i === step
@@ -143,7 +143,7 @@ export default function SetupWizard() {
             {/* AI generate box */}
             <div
               className="rounded-xl p-4 space-y-3"
-              style={{ backgroundColor: "rgba(249,115,22,0.06)", border: "1px solid rgba(249,115,22,0.18)" }}
+              style={{ backgroundColor: "rgba(84, 72, 217,0.06)", border: "1px solid rgba(84, 72, 217,0.18)" }}
             >
               <p className="text-sm font-semibold" style={{ color: "var(--brand)" }}>
                 ✨ Generate with AI from a link

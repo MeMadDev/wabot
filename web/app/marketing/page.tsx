@@ -15,7 +15,7 @@ export default function Marketing() {
         {/* Icon */}
         <div
           className="w-14 h-14 rounded-2xl flex items-center justify-center mb-6"
-          style={{ backgroundColor: "rgba(249,115,22,0.12)" }}
+          style={{ backgroundColor: "rgba(84, 72, 217,0.12)" }}
         >
           <svg className="w-7 h-7 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
@@ -26,7 +26,7 @@ export default function Marketing() {
           <h2 className="text-xl font-bold text-white">Google Ads · Meta Ads · Broadcasts</h2>
           <span
             className="text-xs font-semibold px-2.5 py-0.5 rounded-full"
-            style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "var(--brand)" }}
+            style={{ backgroundColor: "rgba(84, 72, 217,0.12)", color: "var(--brand)" }}
           >
             Premium Add-on
           </span>
@@ -54,7 +54,7 @@ export default function Marketing() {
 
         <div
           className="rounded-xl p-4 mb-4"
-          style={{ backgroundColor: "rgba(249,115,22,0.08)", border: "1px solid rgba(249,115,22,0.2)" }}
+          style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)" }}
         >
           <p className="text-sm font-semibold text-orange-300 mb-1">Why this works better than a generic agency</p>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>

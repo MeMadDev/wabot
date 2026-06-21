@@ -1,5 +1,23 @@
 @import "tailwindcss";
 
+/* Brand-ramp override: the old design used Tailwind `orange-*` as the accent.
+   The brand accent is now Indigo→Violet, so we remap the orange utility scale to
+   the brand ramp in ONE place — every existing `*-orange-*` class renders on-brand
+   without touching each call site (solids = Brand Indigo; light tints = indigo).
+   Warnings still use `amber-*` (left untouched). */
+@theme {
+  --color-orange-50:  #f3f1fd;
+  --color-orange-100: #e9e5fc;
+  --color-orange-200: #d8d3f7;
+  --color-orange-300: #bcaef2;
+  --color-orange-400: #6d5ee2;
+  --color-orange-500: #5448d9; /* Brand Indigo */
+  --color-orange-600: #5a3fd8;
+  --color-orange-700: #4a3fc4;
+  --color-orange-800: #3f37a6;
+  --color-orange-900: #342e88;
+}
+
 /* ── SmartSeller CRM — Design tokens ── */
 
 /* ── Brand palette (per SmartSeller Official Brand Guidelines) ──

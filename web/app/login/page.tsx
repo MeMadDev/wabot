@@ -29,7 +29,7 @@ export default function Login() {
       style={{ backgroundColor: "var(--bg-sidebar)" }}
     >
       {/* Background blobs matching site hero */}
-      <div className="absolute top-1/3 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.08)" }} />
+      <div className="absolute top-1/3 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(84, 72, 217,0.08)" }} />
       <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.06)" }} />
 
       <div className="relative w-full max-w-sm">

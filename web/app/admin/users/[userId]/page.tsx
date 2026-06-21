@@ -36,7 +36,7 @@ const PLAN_LABEL_MAP: Record<string, string> = {
 const PLAN_COLORS: Record<string, { bg: string; text: string }> = {
   "Free Trial": { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
   Starter:      { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
-  Growth:       { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
+  Growth:       { bg: "rgba(84, 72, 217,0.12)",  text: "#5448d9" },
   Pro:          { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
 };
 
@@ -66,7 +66,7 @@ function ChannelCard({
     inactive:      { bg: "rgba(234,179,8,0.12)",   text: "#eab308" },
     not_connected: { bg: "rgba(100,116,139,0.10)", text: "#94a3b8" },
     coming_soon:   { bg: "rgba(59,130,246,0.10)",  text: "#60a5fa" },
-    premium:       { bg: "rgba(249,115,22,0.10)",  text: "#f97316" },
+    premium:       { bg: "rgba(84, 72, 217,0.10)",  text: "#5448d9" },
   };
   const sc = statusColors[status] ?? statusColors.not_connected;
 

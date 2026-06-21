@@ -49,7 +49,7 @@ export default async function Image({ params }: { params: Promise<{ slug: string
   const biz = site?.config?.business ?? { name: slug, tagline: "" };
   const theme = site?.config?.theme ?? {};
   const primary = (theme.primary as string) || "#b45309";
-  const accent = (theme.accent as string) || "#f59e0b";
+  const accent = (theme.accent as string) || "#7b42e5";
   const name = biz.name || slug;
   const tagline =
     biz.tagline || site?.config?.seo?.description || biz.about?.slice(0, 110) || "Shop online";

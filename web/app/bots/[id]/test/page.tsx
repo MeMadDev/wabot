@@ -110,7 +110,7 @@ export default function TestChat() {
 
         <div
           className="flex items-end gap-2 p-3"
-          style={{ backgroundColor: "#0B141A", borderTop: "1px solid #1e3052" }}
+          style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
         >
           <textarea
             rows={1}
@@ -124,7 +124,7 @@ export default function TestChat() {
             }}
             placeholder="Message your bot as a customer…"
             className="max-h-32 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
-            style={{ backgroundColor: "#2A3942", color: "#ffffff", border: "1px solid #1e3052" }}
+            style={{ backgroundColor: "#2A3942", color: "#ffffff", border: "1px solid #2A2440" }}
           />
           <button
             onClick={() => send()}
@@ -170,7 +170,7 @@ function BotTurn({
             <div key={i} className="flex justify-center">
               <div
                 className="rounded-full px-3 py-1 text-[11px]"
-                style={{ backgroundColor: "rgba(249,115,22,0.12)", color: "#f97316" }}
+                style={{ backgroundColor: "rgba(84, 72, 217,0.12)", color: "#5448d9" }}
               >
                 🔔 internal: flagged {m.kind || "event"}{m.note ? ` — ${m.note}` : ""} (not sent to customer)
               </div>

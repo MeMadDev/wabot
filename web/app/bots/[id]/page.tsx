@@ -25,8 +25,8 @@ function StatCard({
     <div
       className="rounded-2xl p-4 text-center transition-all"
       style={{
-        backgroundColor: accent ? "rgba(249,115,22,0.08)" : "var(--bg-card)",
-        border: `1px solid ${accent ? "rgba(249,115,22,0.3)" : "var(--border)"}`,
+        backgroundColor: accent ? "rgba(84, 72, 217,0.08)" : "var(--bg-card)",
+        border: `1px solid ${accent ? "rgba(84, 72, 217,0.3)" : "var(--border)"}`,
       }}
     >
       <div
@@ -186,7 +186,7 @@ export default function Overview() {
           {notConnected && (
             <span
               className="rounded-full px-2.5 py-1 text-xs font-medium"
-              style={{ backgroundColor: "rgba(249,115,22,0.1)", color: "#f97316" }}
+              style={{ backgroundColor: "rgba(84, 72, 217,0.1)", color: "#5448d9" }}
             >
               WhatsApp not connected
             </span>
@@ -221,7 +221,7 @@ export default function Overview() {
       {notConnected ? (
         <div
           className="rounded-2xl px-5 py-4 flex items-start gap-3"
-          style={{ backgroundColor: "rgba(249,115,22,0.08)", border: "1px solid rgba(249,115,22,0.2)" }}
+          style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)" }}
         >
           <svg className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
             <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
@@ -335,7 +335,7 @@ export default function Overview() {
             href={`/bots/${id}/settings`}
             title="AI Prompt & Templates"
             desc="Bot name, WhatsApp number, behaviour prompt & canned replies."
-            accent="#f97316"
+            accent="#5448d9"
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />

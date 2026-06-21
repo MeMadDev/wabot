@@ -75,7 +75,7 @@ export default function SiteRenderer({
   googleReviews,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
-  const accent = config.theme?.accent || "#f59e0b";
+  const accent = config.theme?.accent || "#7b42e5";
   const font = config.theme?.font || "Inter";
   const style = templateStyle(config.template);
   const biz = config.business;

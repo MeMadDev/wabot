@@ -25,8 +25,8 @@ function StatCard({
     <div
       className="rounded-2xl p-5 flex items-start justify-between gap-3 transition-all"
       style={{
-        backgroundColor: accent ? "rgba(249,115,22,0.08)" : "var(--bg-card)",
-        border: `1px solid ${accent ? "rgba(249,115,22,0.25)" : "var(--border)"}`,
+        backgroundColor: accent ? "rgba(84, 72, 217,0.08)" : "var(--bg-card)",
+        border: `1px solid ${accent ? "rgba(84, 72, 217,0.25)" : "var(--border)"}`,
       }}
     >
       <div>
@@ -38,7 +38,7 @@ function StatCard({
       </div>
       <div
         className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-        style={{ backgroundColor: accent ? "rgba(249,115,22,0.15)" : "var(--bg-hover)" }}
+        style={{ backgroundColor: accent ? "rgba(84, 72, 217,0.15)" : "var(--bg-hover)" }}
       >
         {icon}
       </div>
@@ -235,7 +235,7 @@ export default function Dashboard() {
         <Link
           href="/admin"
           className="flex items-center justify-between gap-3 rounded-2xl px-5 py-3 transition-all hover:opacity-90"
-          style={{ background: "linear-gradient(135deg, rgba(249,115,22,0.15), rgba(139,92,246,0.10))", border: "1px solid rgba(249,115,22,0.3)" }}
+          style={{ background: "linear-gradient(135deg, rgba(84, 72, 217,0.15), rgba(139,92,246,0.10))", border: "1px solid rgba(84, 72, 217,0.3)" }}
         >
           <div className="flex items-center gap-3">
             <svg className="w-5 h-5 text-orange-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -286,7 +286,7 @@ export default function Dashboard() {
       {bot && notConnected && (
         <div
           className="rounded-2xl px-5 py-4 flex items-center justify-between gap-4 flex-wrap"
-          style={{ backgroundColor: "rgba(249,115,22,0.08)", border: "1px solid rgba(249,115,22,0.2)" }}
+          style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)" }}
         >
           <div className="flex items-center gap-3">
             <span className="text-orange-400">
@@ -501,7 +501,7 @@ export default function Dashboard() {
           <ChannelCard
             label="WhatsApp AI"
             status={isActive ? "Active" : bot ? "Disabled" : "Not set up"}
-            statusColor={isActive ? "#10b981" : bot ? "#f97316" : "#64748b"}
+            statusColor={isActive ? "#10b981" : bot ? "#5448d9" : "#64748b"}
             href={botId ? `/bots/${botId}` : "/setup"}
             icon={
               <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(37,211,102,0.12)" }}>
@@ -514,7 +514,7 @@ export default function Dashboard() {
           <ChannelCard
             label="Website"
             status={site?.published ? "Live" : site?.exists ? "Draft" : "Not set up"}
-            statusColor={site?.published ? "#10b981" : site?.exists ? "#f97316" : "#64748b"}
+            statusColor={site?.published ? "#10b981" : site?.exists ? "#5448d9" : "#64748b"}
             href="/website"
             icon={
               <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(59,130,246,0.12)" }}>
@@ -541,11 +541,11 @@ export default function Dashboard() {
           <ChannelCard
             label="Marketing"
             status="Premium"
-            statusColor="#f97316"
+            statusColor="#5448d9"
             href="/marketing"
             locked
             icon={
-              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(249,115,22,0.12)" }}>
+              <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ backgroundColor: "rgba(84, 72, 217,0.12)" }}>
                 <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                   <path strokeLinecap="round" strokeLinejoin="round" d="M11 5.882V19.24a1.76 1.76 0 01-3.417.592l-2.147-6.15M18 13a3 3 0 100-6M5.436 13.683A4.001 4.001 0 017 6h1.832c4.1 0 7.625-1.234 9.168-3v14c-1.543-1.766-5.067-3-9.168-3H7a3.988 3.988 0 01-1.564-.317z" />
                 </svg>

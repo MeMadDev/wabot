@@ -5,7 +5,7 @@ import { Container, SectionHeading } from "@/components/ui";
 // — they describe what SmartSeller does for the businesses we serve most.
 const cases = [
   { emoji: "💇", title: "Salons & spas", tint: "from-rose-50 to-orange-50", text: "Bookings taken on WhatsApp 24/7, a services page that ranks on Google, and a calendar that fills itself." },
-  { emoji: "🛍️", title: "Boutiques & retail", tint: "from-amber-50 to-orange-50", text: "A real online store with cart and checkout, plus an AI that shares your catalogue and closes orders in chat." },
+  { emoji: "🛍️", title: "Boutiques & retail", tint: "from-violet-50 to-indigo-50", text: "A real online store with cart and checkout, plus an AI that shares your catalogue and closes orders in chat." },
   { emoji: "🍱", title: "Restaurants & home chefs", tint: "from-orange-50 to-pink-50", text: "An appetising menu site, WhatsApp orders with exact prices, and order updates sent to customers automatically." },
   { emoji: "🩺", title: "Clinics & wellness", tint: "from-blue-50 to-cyan-50", text: "Appointment requests handled round the clock, a trustworthy site with your services and hours, and fewer missed calls." },
 ];

@@ -82,7 +82,7 @@ export default function Signup() {
       style={{ backgroundColor: "var(--bg-sidebar)" }}
     >
       {/* Brand background blobs */}
-      <div className="absolute top-1/4 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(249,115,22,0.10)" }} />
+      <div className="absolute top-1/4 -left-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(84, 72, 217,0.10)" }} />
       <div className="absolute bottom-1/4 -right-48 w-96 h-96 rounded-full blur-3xl pointer-events-none" style={{ backgroundColor: "rgba(59,130,246,0.07)" }} />
 
       <div className="relative w-full max-w-5xl py-8">
@@ -138,7 +138,7 @@ export default function Signup() {
                       aria-pressed={on}
                       className="w-full flex items-center gap-3 rounded-xl px-4 py-3 text-left transition-all"
                       style={{
-                        backgroundColor: on ? "rgba(249,115,22,0.14)" : "rgba(255,255,255,0.03)",
+                        backgroundColor: on ? "rgba(84, 72, 217,0.14)" : "rgba(255,255,255,0.03)",
                         border: `1px solid ${on ? "var(--brand)" : SURFACE_BORDER}`,
                         opacity: soon ? 0.45 : 1,
                         cursor: soon ? "not-allowed" : "pointer",

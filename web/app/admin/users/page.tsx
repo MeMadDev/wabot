@@ -7,7 +7,7 @@ import { api, type AdminUser, type AdminWorkspaceDetail } from "@/lib/api";
 const PLAN_COLORS: Record<string, { bg: string; text: string }> = {
   free_trial: { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
   starter:    { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
-  growth:     { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
+  growth:     { bg: "rgba(84, 72, 217,0.12)",  text: "#5448d9" },
   pro:        { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
 };
 const PLAN_LABEL: Record<string, string> = {

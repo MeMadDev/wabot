@@ -9,7 +9,7 @@ import { api, type AdminWorkspaceDetail } from "@/lib/api";
 const PLAN_COLORS: Record<string, { bg: string; text: string }> = {
   free_trial: { bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
   starter:    { bg: "rgba(59,130,246,0.12)",  text: "#60a5fa" },
-  growth:     { bg: "rgba(249,115,22,0.12)",  text: "#f97316" },
+  growth:     { bg: "rgba(84, 72, 217,0.12)",  text: "#5448d9" },
   pro:        { bg: "rgba(139,92,246,0.12)",  text: "#a78bfa" },
 };
 const PLAN_LABELS: Record<string, string> = {
@@ -38,7 +38,7 @@ function ChannelPill({
     inactive:      { bg: "rgba(234,179,8,0.12)",    dot: "#eab308", text: "#eab308", label: "Inactive" },
     not_connected: { bg: "rgba(100,116,139,0.10)",  dot: "#64748b", text: "#64748b", label: "Not connected" },
     coming_soon:   { bg: "rgba(59,130,246,0.10)",   dot: "#3b82f6", text: "#60a5fa", label: "Coming soon" },
-    premium:       { bg: "rgba(249,115,22,0.10)",   dot: "#f97316", text: "#f97316", label: "Premium" },
+    premium:       { bg: "rgba(84, 72, 217,0.10)",   dot: "#5448d9", text: "#5448d9", label: "Premium" },
   };
   const s = styles[status] ?? styles.not_connected;
   return (
@@ -205,7 +205,7 @@ export default function AdminWorkspaces() {
                     <Link
                       href={`/admin/users/${ws.owner_id}`}
                       className="text-xs font-semibold rounded-lg px-3 py-1.5 transition-all"
-                      style={{ backgroundColor: "rgba(249,115,22,0.10)", color: "var(--brand)" }}
+                      style={{ backgroundColor: "rgba(84, 72, 217,0.10)", color: "var(--brand)" }}
                     >
                       Manage →
                     </Link>

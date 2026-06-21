@@ -87,7 +87,7 @@ export default function ReviewsOverview() {
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <Stat label="QR scans" value={stats?.scans ?? 0} />
             <Stat label="Responses" value={stats?.responses ?? 0} />
-            <Stat label="Avg rating" value={stats ? (stats.avg_rating ? stats.avg_rating.toFixed(1) : "—") : "—"} accent="#f59e0b" />
+            <Stat label="Avg rating" value={stats ? (stats.avg_rating ? stats.avg_rating.toFixed(1) : "—") : "—"} accent="#7b42e5" />
             <Stat label="Sent to Google" value={stats?.google_routed ?? 0} accent="var(--emerald)" />
             <Stat label="Private feedback" value={stats?.feedback ?? 0} />
             <Stat label="Conversion" value={stats ? `${Math.round((stats.conversion || 0) * 100)}%` : "—"} />

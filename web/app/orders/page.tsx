@@ -69,8 +69,8 @@ function FilterDropdown<T extends string>({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -86,7 +86,7 @@ function FilterDropdown<T extends string>({
             <button key={o.value} onClick={() => { onChange(o.value); setOpen(false); }} className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left" style={{ backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent", color: value === o.value ? "var(--brand)" : "var(--text-secondary)" }}>
               <span className="font-medium">{o.label}</span>
               {o.count !== undefined && (
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: value === o.value ? "rgba(249,115,22,0.2)" : "var(--bg-hover)", color: value === o.value ? "var(--brand)" : "var(--text-muted)" }}>{o.count}</span>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: value === o.value ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)", color: value === o.value ? "var(--brand)" : "var(--text-muted)" }}>{o.count}</span>
               )}
             </button>
           ))}
@@ -113,7 +113,7 @@ function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: Ac
       <button
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
-        style={{ backgroundColor: isActive ? "rgba(249,115,22,0.1)" : "var(--bg-hover)", border: `1px solid ${isActive ? "rgba(249,115,22,0.4)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
+        style={{ backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)", border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
       >
         <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Date</span>
         <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>{isActive ? dateLabel(value) : "All time"}</span>
@@ -159,7 +159,7 @@ const statusColor: Record<string, string> = {
   pending: "var(--text-muted)",
   confirmed: "#3b82f6",
   packed: "#a78bfa",
-  shipped: "#f59e0b",
+  shipped: "#7b42e5",
   delivered: "var(--emerald)",
   cancelled: "#ef4444",
 };
@@ -168,7 +168,7 @@ const payColor: Record<string, string> = {
   paid: "var(--emerald)",
   unpaid: "var(--text-muted)",
   failed: "#ef4444",
-  refunded: "#f59e0b",
+  refunded: "#7b42e5",
 };
 
 const statusLabel: Record<string, string> = {
