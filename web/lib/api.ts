@@ -460,22 +460,23 @@ export const api = {
   testPaymentAccount: () => req<{ ok: boolean; message?: string }>(`/api/payments/test`, { method: "POST" }),
   deletePaymentAccount: () => req<void>(`/api/payments`, { method: "DELETE" }),
 
-  // Reviews pillar — Google reputation collection via QR.
-  getReputation: () => req<ReputationConfigResp>(`/api/reviews/config`),
+  // Reviews pillar — Google reputation collection via QR. API resource is
+  // "reputation" (the CRM label stays "Reviews"); /api/reviews is product reviews.
+  getReputation: () => req<ReputationConfigResp>(`/api/reputation/config`),
   saveReputation: (body: ReputationInput) =>
-    req<ReputationConfigResp>(`/api/reviews/config`, { method: "PUT", body: JSON.stringify(body) }),
+    req<ReputationConfigResp>(`/api/reputation/config`, { method: "PUT", body: JSON.stringify(body) }),
   listReputation: (route?: string) =>
     req<{ stats: ReputationStats; responses: ReputationResponse[] }>(
-      `/api/reviews${route ? `?route=${route}` : ""}`,
+      `/api/reputation${route ? `?route=${route}` : ""}`,
     ),
   approveReview: (id: string, value: boolean) =>
-    req<void>(`/api/reviews/${id}/approve`, { method: "PUT", body: JSON.stringify({ value }) }),
+    req<void>(`/api/reputation/${id}/approve`, { method: "PUT", body: JSON.stringify({ value }) }),
   handleFeedback: (id: string, value: boolean) =>
-    req<void>(`/api/reviews/${id}/handled`, { method: "PUT", body: JSON.stringify({ value }) }),
+    req<void>(`/api/reputation/${id}/handled`, { method: "PUT", body: JSON.stringify({ value }) }),
   // Validate + fetch business details from a Google Place ID (or writereview URL).
   fetchPlace: (body: { place_id?: string; review_url?: string }) =>
     req<{ found: boolean; name?: string; category?: string; place_id?: string; error?: string }>(
-      `/api/reviews/fetch-place`, { method: "POST", body: JSON.stringify(body) }),
+      `/api/reputation/fetch-place`, { method: "POST", body: JSON.stringify(body) }),
   // Admin override — customise any client's reputation config.
   adminGetReputation: (wsID: string) => req<ReputationConfigResp>(`/api/admin/reputation/${wsID}`),
   adminSaveReputation: (wsID: string, body: ReputationInput) =>

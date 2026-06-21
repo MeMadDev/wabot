@@ -89,7 +89,7 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 | POST `/api/bots/{id}/message` | in-app test chat (free, no entitlement) |
 | GET `/api/website` · POST `/api/website/generate` · PUT `/api/website` | build/edit (free) |
 | POST `/api/website/publish` | **requires Website entitlement (402)** |
-| GET/PUT `/api/reviews/config` | read/save reputation; **PUT with `enabled:true` requires Reviews entitlement (402)** |
+| GET/PUT `/api/reputation/config` | read/save reputation (Reviews pillar); **PUT `enabled:true` requires Reviews entitlement (402)**. `/api/reputation/*` = Google reputation; `/public/site/{slug}/reviews` = storefront product star-ratings (distinct) |
 | GET `/api/orders` · PUT `/api/orders/{id}/status` | orders inbox + status → WhatsApp |
 | GET/PUT/DELETE `/api/payments` | per-merchant storefront Razorpay (DISTINCT from platform billing) |
 

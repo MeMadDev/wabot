@@ -78,12 +78,15 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
 		// Reviews pillar — Google reputation collection via QR (workspace-scoped).
-		r.Get("/reviews/config", s.getReputationConfig)
-		r.Put("/reviews/config", s.putReputationConfig)
-		r.Post("/reviews/fetch-place", s.fetchPlace)
-		r.Get("/reviews", s.listReputation)
-		r.Put("/reviews/{id}/approve", s.setReputationApproved)
-		r.Put("/reviews/{id}/handled", s.setReputationHandled)
+		// Path is /reputation (NOT /reviews) to disambiguate from storefront product
+		// star-ratings (/public/site/{slug}/reviews). The CRM sidebar label stays
+		// "Reviews"; the API resource is "reputation".
+		r.Get("/reputation/config", s.getReputationConfig)
+		r.Put("/reputation/config", s.putReputationConfig)
+		r.Post("/reputation/fetch-place", s.fetchPlace)
+		r.Get("/reputation", s.listReputation)
+		r.Put("/reputation/{id}/approve", s.setReputationApproved)
+		r.Put("/reputation/{id}/handled", s.setReputationHandled)
 
 		// Payments — per-merchant gateway connection (Razorpay).
 		r.Get("/payments", s.getPaymentAccount)
