@@ -451,9 +451,10 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		 from bot_usage bu join bots b on b.id=bu.bot_id
 		 where b.workspace_id=$1`, wsID).Scan(&st.Tokens)
 
+	// Products are workspace-owned (re-parented off bots). Count by workspace_id;
+	// the old join on the now-dead products.bot_id returned 0 (dashboard bug).
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from products p join bots b on b.id=p.bot_id
-		 where b.workspace_id=$1 and p.active`, wsID).Scan(&st.Products)
+		`select count(*) from products where workspace_id=$1 and active`, wsID).Scan(&st.Products)
 
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
 
