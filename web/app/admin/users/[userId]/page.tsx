@@ -144,6 +144,11 @@ export default function AdminUserDetail() {
   const [entBusy, setEntBusy] = useState<string | null>(null);
   const [billing, setBilling] = useState<BillingRecord[]>([]);
 
+  // Danger zone: reset the workspace's content to scratch (type-to-confirm).
+  const [resetText, setResetText] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetMsg, setResetMsg] = useState<{ ok: boolean; text: string } | null>(null);
+
   useEffect(() => {
     Promise.all([
       api.adminListUsers().catch(() => ({ users: [] as AdminUser[], total: 0 })),
@@ -197,6 +202,22 @@ export default function AdminUserDetail() {
 
   const user = users.find((u) => u.id === userId);
   const ps = PLAN_COLORS[plan] ?? PLAN_COLORS["Free Trial"];
+
+  const resetWorkspace = async () => {
+    if (!workspace) return;
+    setResetting(true);
+    setResetMsg(null);
+    try {
+      await api.adminResetWorkspace(workspace.id);
+      setResetText("");
+      setResetMsg({ ok: true, text: "Workspace content reset — the owner starts from scratch." });
+      setWorkspace({ ...workspace, bots: [], bot_count: 0, active_bot_count: 0 });
+    } catch (e) {
+      setResetMsg({ ok: false, text: (e as Error).message });
+    } finally {
+      setResetting(false);
+    }
+  };
 
   // WA channel label
   const waStatusLabel = {
@@ -553,6 +574,47 @@ export default function AdminUserDetail() {
           ))}
         </div>
       </section>
+
+      {/* Danger zone — reset the workspace to scratch (type-to-confirm) */}
+      {workspace && (
+        <section
+          className="rounded-2xl p-5 space-y-4"
+          style={{ backgroundColor: "rgba(248,113,113,0.05)", border: "1px solid rgba(248,113,113,0.25)" }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: "#f87171" }}>Danger zone — reset workspace</h2>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            Permanently deletes this workspace&apos;s <strong>bots, products, website, orders, customers,
+            reviews and payment connection</strong> so the owner can start from scratch. Keeps their{" "}
+            <strong>login, subscription and billing history</strong>. This cannot be undone.
+          </p>
+          <div>
+            <label className="block text-xs font-semibold uppercase tracking-wider mb-1.5" style={{ color: "var(--text-muted)" }}>
+              Type the owner&apos;s email to confirm: <span className="font-mono" style={{ color: "var(--text-secondary)" }}>{user.email}</span>
+            </label>
+            <input
+              value={resetText}
+              onChange={(e) => setResetText(e.target.value)}
+              placeholder={user.email}
+              autoComplete="off"
+              className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none"
+              style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+            />
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={resetWorkspace}
+              disabled={resetting || resetText.trim() !== user.email}
+              className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-40"
+              style={{ backgroundColor: "#dc2626" }}
+            >
+              {resetting ? "Resetting…" : "Reset workspace to scratch"}
+            </button>
+            {resetMsg && (
+              <span className="text-sm" style={{ color: resetMsg.ok ? "#10b981" : "#f87171" }}>{resetMsg.text}</span>
+            )}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

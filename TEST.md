@@ -100,6 +100,7 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 | GET `/api/admin/workspaces/{wsID}/products` | a workspace's entitlements |
 | PUT `/api/admin/workspaces/{wsID}/products/{sku}` `{state,...}` | grant/revoke (state `""`/`none` = remove) |
 | GET `/api/admin/workspaces/{wsID}/billing` | payment ledger |
+| POST `/api/admin/workspaces/{wsID}/reset` | wipe workspace CONTENT (bots/products/website/orders/customers/reviews/categories/payment) — KEEPS workspace + entitlements + billing_events; reloads registry; admin-only |
 | GET `/api/admin/users` · GET `/api/admin/workspaces` | platform lists |
 
 ### Public API (`/public/*`, unauthenticated, rate-limited)

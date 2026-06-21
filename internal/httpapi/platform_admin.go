@@ -40,6 +40,9 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
 		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
 		r.Get("/workspaces/{wsID}/billing", s.adminWorkspaceBilling)
+		// Reset a workspace's CONTENT (bots/products/website/orders/… ) to scratch.
+		// Keeps the workspace, subscription entitlements, and billing history.
+		r.Post("/workspaces/{wsID}/reset", s.adminResetWorkspace)
 	})
 }
 
@@ -133,6 +136,36 @@ func (s *Server) platformListWorkspaces(w http.ResponseWriter, r *http.Request) 
 		"workspaces": details,
 		"total":      len(details),
 	})
+}
+
+// adminResetWorkspace wipes a workspace's content (bots, products, website,
+// orders, customers, reviews, reputation, categories, payment connection) so the
+// owner can start fresh. Keeps the workspace, subscription entitlements, and the
+// billing ledger. Platform-admin only.
+func (s *Server) adminResetWorkspace(w http.ResponseWriter, r *http.Request) {
+	rs, ok := s.store.(interface {
+		ResetWorkspace(context.Context, string) error
+	})
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("reset requires Postgres — set DATABASE_URL"))
+		return
+	}
+	wsID := chi.URLParam(r, "wsID")
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errorString("workspace id required"))
+		return
+	}
+	if err := rs.ResetWorkspace(r.Context(), wsID); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// The deleted bots may still sit in the in-memory registry — reload so the live
+	// webhook and test chat stop routing to them.
+	if err := s.registry.Reload(); err != nil {
+		s.log.Error("registry reload after workspace reset failed", "error", err)
+	}
+	s.log.Info("admin reset workspace", "ws", wsID)
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // errorString is a convenience so we can return plain errors inline.

@@ -635,6 +635,10 @@ export const api = {
     }),
   adminWorkspaceBilling: (wsID: string) =>
     req<{ events: BillingRecord[] }>(`/api/admin/workspaces/${wsID}/billing`),
+  // Wipe a workspace's content (bots/products/website/orders/…) — keeps the
+  // workspace, subscription entitlements, and billing history. Platform admin only.
+  adminResetWorkspace: (wsID: string) =>
+    req<void>(`/api/admin/workspaces/${wsID}/reset`, { method: "POST" }),
 
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
