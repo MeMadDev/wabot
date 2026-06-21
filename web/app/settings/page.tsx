@@ -25,12 +25,16 @@ export default function Settings() {
   const [newPassword, setNewPassword] = useState("");
   const [saving, setSaving] = useState(false);
   const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  // Editable business / workspace name.
+  const [wsName, setWsName] = useState("");
+  const [wsSaving, setWsSaving] = useState(false);
+  const [wsMsg, setWsMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       setEmail(data.session?.user?.email ?? null);
     });
-    api.getWorkspace().then(setWorkspace).catch(() => {/* not logged in or file mode */});
+    api.getWorkspace().then((w) => { setWorkspace(w); setWsName(w.name || ""); }).catch(() => {/* not logged in or file mode */});
     // Prices come from the admin-managed price book (never hardcoded).
     api.listProductPrices().then((r) => {
       const m: Record<string, ProductPrice> = {};
@@ -44,8 +48,23 @@ export default function Settings() {
     }).catch(() => {});
   }, []);
 
-  void workspace;
   const allAccessActive = ents["all_access"] === "active" || ents["all_access"] === "past_due";
+
+  const saveWorkspaceName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = wsName.trim();
+    if (!name) { setWsMsg({ type: "err", text: "Business name can't be empty." }); return; }
+    if (name === (workspace?.name ?? "")) { setWsMsg({ type: "ok", text: "No changes." }); return; }
+    setWsSaving(true); setWsMsg(null);
+    try {
+      const updated = await api.updateWorkspace(name);
+      setWorkspace(updated);
+      setWsName(updated.name);
+      setWsMsg({ type: "ok", text: "Business name updated." });
+    } catch (err) {
+      setWsMsg({ type: "err", text: (err as Error).message });
+    } finally { setWsSaving(false); }
+  };
 
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +96,49 @@ export default function Settings() {
           Manage your account and subscription.
         </p>
       </div>
+
+      {/* Business / workspace name */}
+      <section
+        className="rounded-2xl p-5 space-y-4"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      >
+        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Business name</h2>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Shown across your dashboard and used as the default name for your website and bot. Changing it
+          here is safe — your existing website address and bot links don&apos;t change.
+        </p>
+        <form onSubmit={saveWorkspaceName} className="space-y-3">
+          <input
+            type="text"
+            className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
+            style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+            value={wsName}
+            onChange={(e) => setWsName(e.target.value)}
+            placeholder="e.g. Glow Family Salon"
+            autoComplete="organization"
+          />
+          {wsMsg && (
+            <p
+              className="text-sm rounded-xl px-3 py-2"
+              style={{
+                color: wsMsg.type === "ok" ? "#10b981" : "#f87171",
+                backgroundColor: wsMsg.type === "ok" ? "rgba(16,185,129,0.08)" : "rgba(248,113,113,0.08)",
+                border: `1px solid ${wsMsg.type === "ok" ? "rgba(16,185,129,0.2)" : "rgba(248,113,113,0.2)"}`,
+              }}
+            >
+              {wsMsg.text}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={wsSaving || !wsName.trim()}
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            style={{ backgroundColor: "var(--brand)" }}
+          >
+            {wsSaving ? "Saving…" : "Save name"}
+          </button>
+        </form>
+      </section>
 
       {/* Account info */}
       <section
