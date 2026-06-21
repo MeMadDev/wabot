@@ -36,7 +36,6 @@ create table if not exists bots (
     disabled        boolean     not null default false,
     system_prompt   text        not null default '',
     templates       jsonb       not null default '[]'::jsonb,
-    tenant_id       uuid,
     created_at      timestamptz not null default now(),
     updated_at      timestamptz not null default now()
 );
@@ -68,7 +67,7 @@ create trigger bots_set_updated_at before update on bots
 
 create table if not exists messages (
     id            bigserial primary key,
-    bot_id        text        not null,
+    bot_id        text        not null references bots(id) on delete cascade,
     wa_id         text        not null,           -- the contact (user)
     direction     text        not null,           -- 'in' | 'out'
     body          text        not null default '',
@@ -88,7 +87,7 @@ create index if not exists messages_bot_wa_time on messages (bot_id, wa_id, crea
 
 create table if not exists events (
     id         bigserial   primary key,
-    bot_id     text        not null,
+    bot_id     text        not null references bots(id) on delete cascade,
     wa_id      text        not null,
     kind       text        not null default 'enquiry', -- order | enquiry
     summary    text        not null default '',
@@ -99,7 +98,7 @@ create index if not exists events_bot_status on events (bot_id, status, created_
 create index if not exists events_bot_wa on events (bot_id, wa_id);
 
 create table if not exists bot_usage (
-    bot_id     text        primary key,
+    bot_id     text        primary key references bots(id) on delete cascade,
     tokens     bigint      not null default 0,
     calls      bigint      not null default 0,
     updated_at timestamptz not null default now()
@@ -135,7 +134,7 @@ alter table products add column if not exists variants jsonb not null default '{
 -- per-bot per-day counter for the PUBLIC channel — a durable circuit breaker so
 -- an unauthenticated link/widget can't run up unbounded LLM cost.
 create table if not exists public_usage (
-    bot_id text        not null,
+    bot_id text        not null references bots(id) on delete cascade,
     day    date        not null,
     msgs   bigint      not null default 0,
     tokens bigint      not null default 0,
@@ -305,7 +304,7 @@ create index if not exists reputation_responses_ws_idx
 -- Staff inbox flag: per (bot, contact) "needs a human" + the note (e.g. order
 -- summary). Driven by the LLM `notify` message.
 create table if not exists conversation_state (
-    bot_id          text        not null,
+    bot_id          text        not null references bots(id) on delete cascade,
     wa_id           text        not null,
     needs_attention boolean     not null default false,
     note            text        not null default '',
