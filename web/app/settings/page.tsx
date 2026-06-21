@@ -147,7 +147,7 @@ export default function Settings() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
           <Link href="/billing" className="text-xs font-semibold" style={{ color: "var(--brand)" }}>
-            Manage in Plans &amp; Products →
+            Manage in Subscriptions →
           </Link>
         </div>
 

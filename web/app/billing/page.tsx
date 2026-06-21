@@ -174,7 +174,7 @@ export default function Billing() {
 
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Plans &amp; products</h1>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Subscriptions</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Try any product free. Pay only when you go live.</p>
         </div>
         <div className="inline-flex rounded-xl p-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -192,7 +192,7 @@ export default function Billing() {
       )}
       {loadErr && (
         <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
-          Couldn&apos;t load your plans: {loadErr}. <button onClick={() => location.reload()} className="underline font-semibold">Retry</button>
+          Couldn&apos;t load your subscriptions: {loadErr}. <button onClick={() => location.reload()} className="underline font-semibold">Retry</button>
         </div>
       )}
 

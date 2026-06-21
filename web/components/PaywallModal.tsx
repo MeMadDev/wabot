@@ -46,7 +46,7 @@ export default function PaywallModal() {
           Go live with {name}
         </h2>
         <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
-          You&apos;ve been trying {name} for free. To take it live, activate it from Plans &amp; Products —
+          You&apos;ve been trying {name} for free. To take it live, activate a subscription —
           pay only for what you go live with.
         </p>
 
@@ -56,7 +56,7 @@ export default function PaywallModal() {
             className="flex-1 rounded-xl py-3 text-sm font-semibold text-white transition-all hover:opacity-90"
             style={{ backgroundColor: "var(--brand)" }}
           >
-            View plans &amp; go live →
+            View subscriptions →
           </button>
           <button
             onClick={close}

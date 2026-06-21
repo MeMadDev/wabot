@@ -270,7 +270,7 @@ function NavSection({
   const [open, setOpen] = useState(defaultOpen || isActivePath);
 
   const onClick = () => {
-    // A locked pillar is an upsell — clicking it goes to Plans & Products.
+    // A locked pillar is an upsell — clicking it goes to Subscriptions.
     if (locked) {
       if (lockedHref) router.push(lockedHref);
       return;
@@ -499,7 +499,7 @@ export default function Sidebar() {
           </NavSection>
         )}
 
-        <NavItem href="/billing" icon={<IconBilling />} label="Plans & Products" exact />
+        <NavItem href="/billing" icon={<IconBilling />} label="Subscriptions" exact />
         <NavItem href="/settings" icon={<IconSettings />} label="Settings" />
         <NavItem href="/help" icon={<IconHelp />} label="Help" />
       </nav>

@@ -25,7 +25,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
 
   // Website builder — full-screen immersive flow (auth-guarded, no sidebar).
   // PaywallModal is mounted here too so a 402 on Publish (free trial) opens the
-  // upgrade modal → Plans & Products, instead of silently doing nothing.
+  // upgrade modal → Subscriptions, instead of silently doing nothing.
   if (pathname === "/website/new" || pathname === "/website/editor" || pathname === "/website/preview") {
     return (
       <AuthGuard>
