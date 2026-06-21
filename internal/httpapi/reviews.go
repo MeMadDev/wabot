@@ -90,6 +90,10 @@ func (s *Server) publicCreateReview(w http.ResponseWriter, r *http.Request) {
 
 // publicListReviews returns a product's reviews + its aggregate rating.
 func (s *Server) publicListReviews(w http.ResponseWriter, r *http.Request) {
+	if !publicReviewRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
+		return
+	}
 	ws, ok := s.websiteStore()
 	rs, ok2 := s.reviewStore()
 	if !ok || !ok2 {

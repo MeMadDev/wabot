@@ -38,9 +38,11 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/workspace", s.updateWorkspace)
 
 		// Per-product packaging (PRODUCTS_PLAN.md): the price book + the caller's
-		// per-product entitlement states. NOTE: the price book lives at /plans, NOT
-		// /products — /products is the shared product CATALOGUE (see below), and two
-		// GET handlers on the same path collide (catalogue wins → prices read as 0).
+		// per-product entitlement states. The price book lives at /plans; /products
+		// is the distinct shared product CATALOGUE (see below). These are two
+		// different resources that happen to both concern "products" — do NOT merge
+		// them onto one path (a past regression registered both on /products and the
+		// catalogue silently won, so prices read as 0; see TEST.md §0).
 		r.Get("/plans", s.getProducts)
 		r.Get("/workspace/products", s.getWorkspaceProducts)
 		r.Post("/workspace/products", s.addWorkspaceProducts)

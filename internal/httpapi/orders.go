@@ -263,6 +263,10 @@ func (s *Server) commerceForWorkspace(wsID string) website.Commerce {
 
 // publicStartPayment creates a payment intent for an order (the pay screen).
 func (s *Server) publicStartPayment(w http.ResponseWriter, r *http.Request) {
+	if !publicOrderRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
+		return
+	}
 	os, ok := s.orderStore()
 	if !ok {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
@@ -288,6 +292,10 @@ func (s *Server) publicStartPayment(w http.ResponseWriter, r *http.Request) {
 // flag), marks the order paid idempotently, and notifies the customer on
 // WhatsApp once. The dummy provider reads the sandbox screen's posted outcome.
 func (s *Server) publicConfirmPayment(w http.ResponseWriter, r *http.Request) {
+	if !publicOrderRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
+		return
+	}
 	os, ok := s.orderStore()
 	if !ok {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
@@ -338,6 +346,10 @@ func (s *Server) finalizePaidOrder(order bot.Order) {
 
 // publicOrderStatus returns an order's status for the confirmation page.
 func (s *Server) publicOrderStatus(w http.ResponseWriter, r *http.Request) {
+	if !publicOrderRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
+		return
+	}
 	order, err := s.lookupPublicOrder(r)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)

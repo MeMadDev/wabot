@@ -67,7 +67,8 @@ func (s *Server) priceBook() []products.Product {
 	return products.Defaults
 }
 
-// GET /api/products — the price book (workspace-independent).
+// getProducts serves GET /api/plans — the per-product price book
+// (workspace-independent). NOT /api/products, which is the shared catalogue.
 func (s *Server) getProducts(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"products": s.priceBook()})
 }
