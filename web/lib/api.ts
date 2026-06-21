@@ -128,6 +128,30 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+// ── Marketing pillar (M0: contacts) ──────────────────────────────────────────
+export type OptInStatus = "unknown" | "opted_in" | "opted_out";
+
+export interface MarketingContact {
+  id: string;
+  workspace_id: string;
+  phone: string;
+  name: string;
+  opt_in_status: OptInStatus;
+  opt_in_source: string;
+  tags: string[];
+  attributes: Record<string, string>;
+  last_contacted_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ContactImportResult {
+  added: number;
+  updated: number;
+  skipped: number;
+  warnings?: string[];
+}
+
 export interface ConversationSummary {
   wa_id: string;
   last_message: string;
@@ -671,6 +695,37 @@ export const api = {
     const out = (await res.json()) as { url: string };
     return out.url;
   },
+  // ── Marketing — contacts (M0) ───────────────────────────────────────────────
+  listContacts: () => req<MarketingContact[]>("/api/marketing/contacts"),
+  saveContact: (c: {
+    phone: string;
+    name?: string;
+    opt_in_status?: OptInStatus;
+    tags?: string[];
+    attributes?: Record<string, string>;
+  }) => req<MarketingContact>("/api/marketing/contacts", { method: "POST", body: JSON.stringify(c) }),
+  deleteContact: (id: string) => req<void>(`/api/marketing/contacts/${id}`, { method: "DELETE" }),
+  // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
+  // true means the seller attests these contacts opted in (→ imported opted_in).
+  importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("consent", consent ? "true" : "false");
+    const res = await fetch(`${API_BASE}/api/marketing/contacts/import`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { const b = await res.json(); if (b?.error) msg = b.error; } catch {}
+      throw new Error(msg);
+    }
+    return (await res.json()) as ContactImportResult;
+  },
+
   publishWebsite: (slug?: string) =>
     req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
   unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),

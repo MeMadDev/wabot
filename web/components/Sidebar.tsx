@@ -486,8 +486,11 @@ export default function Sidebar() {
           <div />
         </NavSection>
 
-        {/* Marketing — locked (coming soon) */}
-        <NavItem href="/marketing" icon={<IconMarketing />} label="Marketing" locked lockedHref="/billing" />
+        {/* Marketing — WhatsApp template broadcasts. Rides the WhatsApp entitlement. */}
+        <NavSection icon={<IconMarketing />} label="Marketing" activePrefix="/marketing" locked={locked("whatsapp")} lockedHref="/billing">
+          <SubNavItem href="/marketing" label="Overview" />
+          <SubNavItem href="/marketing/contacts" label="Contacts" />
+        </NavSection>
 
         {/* Divider */}
         <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />

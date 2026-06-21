@@ -17,6 +17,29 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Marketing pillar — M0 contacts foundation (2026-06-21, in progress)** — first build of the
+  Marketing pillar (WhatsApp template/HSM broadcasts). Plan: [MARKETING_PLAN.md](MARKETING_PLAN.md).
+  Decisions locked with founder: templates will support **both** create-and-submit-to-Meta **and**
+  paste-existing-name; audience = **both** CSV import + past customers (M2); the pillar **rides the
+  `whatsapp` entitlement** (not a separate Marketing SKU). Connect MVP reuses `bots.phone_number_id`
+  + encrypted `access_token` (+ a `waba_id` to be added in M1); later swaps to Embedded Signup OAuth
+  with no send-code change. Shipped in small pushed slices (each build/vet/test + web build green):
+  - **M0.1 (`12bd348`):** `migrations/0002_marketing_contacts.sql` (`marketing_contacts` — uuid PK,
+    workspace cascade FK, `(workspace_id, phone)` unique, opt-in index, `set_updated_at` trigger;
+    additive/idempotent, auto-applies on boot). New leaf pkg **`internal/marketing`** (Contact/
+    OptInStatus types, Store iface, pure `NormalizePhone` (India E.164) + `ParseContactsCSV` — unit
+    tested). `bot.PostgresStore` implements `marketing.Store` (`internal/bot/marketing_store.go`):
+    list/upsert/delete/import. **Compliance:** a CSV re-import NEVER re-opts-in an opted-out contact.
+  - **M0.2 (`1c73d7a`):** `internal/httpapi/marketing.go` — workspace-scoped `/api/marketing/contacts`
+    (GET/POST/DELETE) + `/import` (multipart CSV, 5MB; `consent=true` ⇒ imported opted_in). Mounted in
+    the requireWorkspace group. Contact management ungated; the entitlement gate lands on **send** (M2).
+  - **M0.3:** CRM `/marketing` unlocked — **Overview** (audience stats + how-it-works) + **Contacts**
+    page (list, search, opt-in filter, add, CSV import w/ consent + result summary, per-row opt-in/
+    delete). `api.ts` gained `MarketingContact`/`listContacts`/`saveContact`/`deleteContact`/
+    `importContacts`. Sidebar: Marketing is now a NavSection (Overview · Contacts), gated on `whatsapp`.
+  - **Next:** M1 templates (create→submit→status sync + paste-existing + HSM send primitive; needs
+    `bots.waba_id`) → M2 campaigns (template + audience → throttled bulk send → delivery tracking) →
+    M3 transactional automations. Opt-in/STOP + per-number quality rating are non-negotiable (§8).
 - **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
   ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
   small pushed slices (each gated: build/vet/test + boot-against-DB + web build):
