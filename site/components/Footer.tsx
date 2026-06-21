@@ -15,9 +15,9 @@ const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: "Contact", href: SUPPORT_MAILTO },
   ],
   Legal: [
-    { label: "Privacy Policy", href: "#" },
-    { label: "Terms of Service", href: "#" },
-    { label: "Refund Policy", href: "#" },
+    { label: "Privacy Policy", href: "/privacy" },
+    { label: "Terms of Service", href: "/terms" },
+    { label: "Refund Policy", href: "/refund" },
   ],
 };
 
