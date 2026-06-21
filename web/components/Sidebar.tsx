@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, type BotConfig } from "@/lib/api";
 import { useSidebar } from "@/components/SidebarContext";
@@ -326,6 +326,21 @@ export default function Sidebar() {
   // Owned pillars (test or active). null = still loading (don't lock yet, avoids a flash).
   const [owned, setOwned] = useState<Set<string> | null>(null);
 
+  // Which pillars this workspace owns (test/active). all_access unlocks everything.
+  // Re-runnable so a freshly-seeded entitlement (signup ProductBootstrap) or a
+  // go-live purchase unlocks the sidebar WITHOUT a manual refresh.
+  const loadOwned = useCallback(() => {
+    api.myProducts().then((r) => {
+      const set = new Set<string>();
+      const hasAll = r.entitlements.some((e) => e.sku === "all_access" && (e.state === "active" || e.state === "past_due"));
+      r.entitlements.forEach((e) => {
+        if (e.state === "active" || e.state === "past_due" || e.state === "test") set.add(e.sku);
+      });
+      if (hasAll) ["website", "whatsapp", "reviews"].forEach((s) => set.add(s));
+      setOwned(set);
+    }).catch(() => setOwned(new Set()));
+  }, []);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
       setEmail(data.session?.user?.email ?? null)
@@ -342,16 +357,9 @@ export default function Sidebar() {
     }).catch(() => {});
     api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
-    // Which pillars this workspace owns (test/active). all_access unlocks everything.
-    api.myProducts().then((r) => {
-      const set = new Set<string>();
-      const hasAll = r.entitlements.some((e) => e.sku === "all_access" && (e.state === "active" || e.state === "past_due"));
-      r.entitlements.forEach((e) => {
-        if (e.state === "active" || e.state === "past_due" || e.state === "test") set.add(e.sku);
-      });
-      if (hasAll) ["website", "whatsapp", "reviews"].forEach((s) => set.add(s));
-      setOwned(set);
-    }).catch(() => setOwned(new Set()));
+    loadOwned();
+    // Re-fetch entitlements when they change (seed at signup / paid go-live).
+    window.addEventListener("entitlements:updated", loadOwned);
 
     // read saved theme
     try {
@@ -360,8 +368,11 @@ export default function Sidebar() {
       document.documentElement.setAttribute("data-theme", saved);
     } catch {}
 
-    return () => sub.subscription.unsubscribe();
-  }, []);
+    return () => {
+      sub.subscription.unsubscribe();
+      window.removeEventListener("entitlements:updated", loadOwned);
+    };
+  }, [loadOwned]);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";

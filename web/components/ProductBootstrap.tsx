@@ -20,7 +20,12 @@ export default function ProductBootstrap() {
       }
       const skus = (user.user_metadata?.selected_products as string[] | undefined) ?? [];
       try {
-        if (skus.length) await api.seedMyProducts(skus);
+        if (skus.length) {
+          await api.seedMyProducts(skus);
+          // Tell the sidebar (and other entitlement readers) to re-fetch, so the
+          // just-seeded pillars unlock immediately instead of after a refresh.
+          window.dispatchEvent(new Event("entitlements:updated"));
+        }
         localStorage.setItem(flag, "1");
       } catch {
         /* transient — will retry on next load */
