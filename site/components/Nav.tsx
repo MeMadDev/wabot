@@ -5,10 +5,10 @@ import { SIGNUP_URL, LOGIN_URL } from "@/lib/config";
 import Logo from "@/components/Logo";
 
 const navLinks = [
-  { label: "Platform", href: "#features" },
-  { label: "How it works", href: "#how-it-works" },
-  { label: "Pricing", href: "#pricing" },
-  { label: "FAQ", href: "#faq" },
+  { label: "Platform", href: "/#features" },
+  { label: "How it works", href: "/#how-it-works" },
+  { label: "Pricing", href: "/#pricing" },
+  { label: "FAQ", href: "/#faq" },
 ];
 
 export default function Nav() {

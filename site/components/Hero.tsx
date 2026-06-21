@@ -146,7 +146,7 @@ export default function Hero() {
               <a href={SIGNUP_URL} className="btn-primary">
                 Try free →
               </a>
-              <a href="#how-it-works" className="btn-ghost-dark">
+              <a href="/#how-it-works" className="btn-ghost-dark">
                 See how it works
               </a>
             </div>

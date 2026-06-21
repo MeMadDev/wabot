@@ -88,7 +88,7 @@ export default function Problem() {
         <div className="mt-12 text-center">
           <p className="text-lg text-slate-500">
             SmartSeller solves all three.{" "}
-            <a href="#features" className="font-semibold text-orange-600 hover:underline">
+            <a href="/#features" className="font-semibold text-orange-600 hover:underline">
               See how →
             </a>
           </p>
