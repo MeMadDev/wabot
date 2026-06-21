@@ -2,12 +2,12 @@
 
 **Status**: ✅ **BUILT 2026-06-18** (R1–R5 complete; OAuth phase deferred). Migration `0023` applied to
 Supabase + verified; Go build/vet/test + web build green; live smoke-tested (landing, Gemini
-suggestions, both routes, storefront testimonials). See [HANDOFF.md](HANDOFF.md) for the shipped summary.
+suggestions, both routes, storefront testimonials). See [HANDOFF.md](../../HANDOFF.md) for the shipped summary.
 This doc is retained as the design rationale.
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · Security · AI/Token · Docs)
 **Date**: 2026-06-18
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [DESIGN.md](DESIGN.md) ·
-[INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) · [TEAM.md](TEAM.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [DESIGN.md](../../DESIGN.md) ·
+[INTEGRATIONS_PLAN.md](../../INTEGRATIONS_PLAN.md) · [TEAM.md](../../TEAM.md)
 
 ---
 
@@ -134,7 +134,7 @@ one-line fix.
 (a) paste your **Google review link** (from Google Business Profile → "Get more reviews", or a `g.page/.../review`
 short link), or (b) paste your **Place ID** (with a "How do I find this?" helper linking to Google's Place
 ID finder). Either yields a working deep link; no OAuth, no approval gate. OAuth (D1 phase 2) auto-fills
-both and is coordinated with [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) (Google verification is a weeks-long
+both and is coordinated with [INTEGRATIONS_PLAN.md](../../INTEGRATIONS_PLAN.md) (Google verification is a weeks-long
 platform gate — kept off the MVP critical path).
 
 ## 6. Backend APIs
@@ -161,7 +161,7 @@ Guardrails reuse `internal/httpapi/ratelimit.go`: per-IP + per-workspace limiter
 cap than `submit` (it costs tokens); input length caps; disabled workspaces 404. Server decides the
 `route` from `rating` vs `intercept_threshold` (never trust the client).
 
-## 7. AI suggestions (Gemini, token-aware — see [TOKENS.md](TOKENS.md))
+## 7. AI suggestions (Gemini, token-aware — see [TOKENS.md](../../TOKENS.md))
 
 `reputation.Suggest(ctx, provider, businessName, category, rating) → []string` builds a tiny prompt
 ("3 short, natural, first-person reviews for a {category} called {name}, {rating}-star tone; ≤220 chars

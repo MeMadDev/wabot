@@ -5,7 +5,7 @@
 > **⚠️ STATUS UPDATE (2026-06-12):** This is the ORIGINAL CRM shell plan. Since then the **Website
 > pillar is fully BUILT & LIVE** — AI website builder + e-commerce storefront (cart, checkout, sandbox
 > payments, orders → WhatsApp), SEO, and per-store share cards — see [WEBSITE_PLAN.md](WEBSITE_PLAN.md)
-> and [HANDOFF.md](HANDOFF.md). Top-level **Products** and **Orders** are live too. The "coming soon /
+> and [HANDOFF.md](../../HANDOFF.md). Top-level **Products** and **Orders** are live too. The "coming soon /
 > locked" states below now apply ONLY to **Instagram** and **Marketing** — Website is NOT coming soon.
 
 ---

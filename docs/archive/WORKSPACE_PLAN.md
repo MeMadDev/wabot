@@ -2,7 +2,7 @@
 **Status**: Approved for implementation  
 **Decision**: Option B — `workspaces` table (future-proof, team-ready)  
 **Author**: Engineering team  
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md), [HANDOFF.md](HANDOFF.md), [PRD.md](PRD.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md), [HANDOFF.md](../../HANDOFF.md), [PRD.md](../../PRD.md)
 
 ---
 

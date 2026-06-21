@@ -74,7 +74,9 @@ web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,pr
                         app/website, app/instagram, app/marketing — all dark-themed; Sidebar.tsx new
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
-migrations/             0001_init.sql (schema also embedded in postgres.go schemaSQL: bots + messages)
+migrations/             0001_init.sql = THE single schema source (embedded via embed.go, run on
+                        boot by PostgresStore.Migrate). The old `schemaSQL` Go constant + the
+                        drifting 0002–0026 files were collapsed into it (see ARCHITECTURE_AUDIT.md)
 cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
 bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
 web/                    Next.js 16 CRM: dark sidebar shell (Sidebar.tsx, Chrome.tsx), dashboard,
@@ -171,14 +173,14 @@ Working end-to-end in production (Render + Vercel + Supabase):
   rate-limited, 0 LLM). Frontend: `/website` overview, `/website/new` 4-step wizard (🎤 voice),
   `/website/editor` (section editor + live preview + theme + publish), public `/storefront/[slug]`
   (SSR + SEO), shared `SiteRenderer`. Wildcard subdomain + Domain/SEO/Analytics tabs = G2. Next:
-  Phase G1.5 (Orders & Payments, dummy provider) — see [WEBSITE_PLAN.md](WEBSITE_PLAN.md).
+  Phase G1.5 (Orders & Payments, dummy provider) — see [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md).
 - ✅ **Phase F.5 — shared product catalogue** (deployed 2026-06-07, commit `b85922a`; migration
   `0007` applied, live bot verified): products re-parented from bot to **workspace** (`schemaSQL` mirrored).
   Workspace-scoped product CRUD + `ProductWorkspaceLister`; `Processor.loadCatalogue` reads by
   `workspace_id` (bot-scoped fallback in dev). Top-level `/api/products` + `/products` page +
   sidebar **Products** item; WhatsApp Products tab → pointer. Go + web builds green. **Before deploy:
   run 0007 on Supabase, backfill, verify 0 orphans, SET NOT NULL; live-bot gate on
-  `indian-blocks-print`.** Next: Phase G1 (Website Builder MVP) — see [WEBSITE_PLAN.md](WEBSITE_PLAN.md).
+  `indian-blocks-print`.** Next: Phase G1 (Website Builder MVP) — see [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md).
 - ✅ **Phase 3 — token usage** (done): providers return tokens → `bot_usage` → Tokens stat.
 - ✅ **Phase 4 — tabbed workspace** (done): `web/app/bots/[id]/layout.tsx` renders a bot-name
   header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved to
@@ -214,7 +216,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   `site/`). `Sidebar.tsx` + `Chrome.tsx` rewritten. All pages dark-themed. Dashboard redesigned
   (3 stat cards — no cost card; bot link + copy; quick actions; 4 channel status cards). WhatsApp
   chat in WhatsApp dark colors. New pages: /website, /instagram (locked), /marketing (locked).
-  Branded dark login. Build clean. Deployed Vercel commit `ef0038f`. See [CRM_PLAN.md](CRM_PLAN.md).
+  Branded dark login. Build clean. Deployed Vercel commit `ef0038f`. See [CRM_PLAN.md](docs/archive/CRM_PLAN.md).
 - ✅ **Phase F — workspace isolation + signup** (done, 2026-06-07, commits `c916353` + follow-up):
   - `workspaces` table (migration 0006, applied to Supabase); `workspace_id NOT NULL` on `bots`
   - All 5 existing bots backfilled to admin workspace; `requireWorkspace` middleware
@@ -253,4 +255,8 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - Supabase uses **asymmetric (ES256) JWTs** — backend verifies via JWKS (`SUPABASE_URL`), not
   the legacy HS256 shared secret.
 - Render free tier **sleeps after ~15 min idle** → first request cold-starts (~30-60s); Meta
-  retries (now deduped), so no duplicate replies.
+  retries (now deduped), so no duplicate replies. **Mitigated (2026-06-20):** an external
+  **cron-job.org** monitor pings `https://wabot-2v0w.onrender.com/healthz` **every 10 min** to keep the
+  instance warm (also emails on failure = free uptime alerting). `/healthz` is auth/DB/LLM-free
+  (`internal/httpapi/webhook.go`). Always-on ≈ 730 of the free tier's 750 monthly instance-hours, so
+  no headroom for a *second* always-on free service. Redeploys still cause a brief cold window.

@@ -3,7 +3,7 @@
 **Status**: 🟡 DRAFT — for review (plan-first; nothing built until forks in §0 are confirmed). TEAM.md SOP.
 **Author**: Cross-functional team (PM · UX · Frontend · Backend · AI/Token · SEO/Marketing · Security · QA · Senior Reviewer)
 **Date**: 2026-06-13
-**Prereqs**: [CLAUDE.md](CLAUDE.md) · [TEAM.md](TEAM.md) · [PRD.md](PRD.md) · [BUSINESS_IDEA.md](BUSINESS_IDEA.md) · [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md) · [TOKENS.md](TOKENS.md)
+**Prereqs**: [CLAUDE.md](../../CLAUDE.md) · [TEAM.md](../../TEAM.md) · [PRD.md](../../PRD.md) · [BUSINESS_IDEA.md](../../BUSINESS_IDEA.md) · [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md) · [TOKENS.md](../../TOKENS.md)
 
 > Two initiatives from the owner's brief:
 > - **Part A — Website Builder v3:** simpler creation flow, genuinely-distinct templates (+ more), better

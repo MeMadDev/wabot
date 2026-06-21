@@ -2,7 +2,7 @@
 
 **Status**: 🟡 DRAFT — core scope LOCKED (D1/D2/D7/D8 decided 2026-06-07); remaining items for review
 **Author**: Cross-functional team (PM · UX · Frontend · Backend · DB · AI/Token · Security · QA)
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [DESIGN.md](DESIGN.md) · [PRD.md](PRD.md) · [TEAM.md](TEAM.md) · [TOKENS.md](TOKENS.md) · [CRM_PLAN.md](CRM_PLAN.md) · [WORKSPACE_PLAN.md](WORKSPACE_PLAN.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [DESIGN.md](../../DESIGN.md) · [PRD.md](../../PRD.md) · [TEAM.md](../../TEAM.md) · [TOKENS.md](../../TOKENS.md) · [CRM_PLAN.md](CRM_PLAN.md) · [WORKSPACE_PLAN.md](WORKSPACE_PLAN.md)
 
 > This doc covers **two coupled changes**:
 > - **Part 1 (small, ship first): Shared Product Catalogue** — lift Products to a top-level,

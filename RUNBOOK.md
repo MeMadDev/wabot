@@ -173,7 +173,8 @@ These are the planned migrations. Each is written so a future agent can execute 
 
 ### 5.0 Website v2 (W-C/W-D/W-E) deploy steps — 2026-06-13
 
-Backend self-migrates on boot (schemaSQL mirrors every migration), but do these once in prod:
+Backend self-migrates on boot (runs the embedded `migrations/0001_init.sql`, the single schema
+source). Historical note — these one-time prod steps applied when the changes first shipped:
 
 1. **Migration 0015** (`migrations/0015_customers.sql`) — `customers`, `customer_addresses`,
    `orders.customer_id`. Additive/idempotent; the server also applies it via schemaSQL on start.
@@ -198,7 +199,7 @@ The store abstraction and Postgres backend are built. To switch a deployment to 
      a bad/unencoded password gives `SQLSTATE 28P01: password authentication failed`.
 2. Put it in `.env` / Fly secrets as `DATABASE_URL=postgresql://postgres.<ref>:<pw>@...:5432/postgres`.
 3. Start the server. It automatically:
-   - applies the schema (`migrations/0001_init.sql`, mirrored in `bot` `schemaSQL`),
+   - applies the schema (the embedded `migrations/0001_init.sql`, the single source),
    - **seeds** the DB from the file bots if the DB is empty,
    - builds the `Registry` from the store (so the webhook routes from the DB).
 4. **Verify**: `curl /api/bots`, create/update/delete via the API, confirm hot-reload, and

@@ -281,7 +281,7 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
 - **✅ Marketing site** (`site/`): SmartSeller landing page — live in repo.
 - **✅ CRM sidebar shell (done):** dark left-sidebar CRM — Dashboard, WhatsApp (6 sub-tabs),
-  Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](CRM_PLAN.md).
+  Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](docs/archive/CRM_PLAN.md).
 - **Phase F (remaining):** self-serve signup + owner scoping (atomic) + onboarding tour (5-step
   `react-joyride`) + Settings page + "Start Free Trial" on `site/`. See [HANDOFF.md](HANDOFF.md).
 - **Platform later:** billing (Razorpay), custom domain, website builder, Instagram automation,

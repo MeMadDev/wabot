@@ -3,7 +3,7 @@
 **Status**: 🟡 DRAFT — for review (4 owner decisions already taken, see §0). **No code yet** (TEAM.md SOP §1).
 **Author**: Cross-functional team (PM · UX · Frontend · Backend · DB · AI/Token · Security · QA · Senior Reviewer)
 **Date**: 2026-06-13
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [TEAM.md](TEAM.md) · [WEBSITE_PLAN.md](WEBSITE_PLAN.md) (v1, shipped) · [TOKENS.md](TOKENS.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [TEAM.md](../../TEAM.md) · [WEBSITE_PLAN.md](WEBSITE_PLAN.md) (v1, shipped) · [TOKENS.md](../../TOKENS.md) · [RESTRUCTURE_PLAN.md](../../RESTRUCTURE_PLAN.md)
 
 > **What this is.** v1 of the Website Builder shipped (G1/G1.5): pick template → describe → theme →
 > one AI generation → section editor → publish to `<slug>.smartseller.in` with cart/checkout/sandbox

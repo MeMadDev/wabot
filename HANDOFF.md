@@ -5,7 +5,10 @@ done / what's next" so a new session needs no re-explanation.
 
 ## Where everything runs
 - Backend → **Render** `https://wabot-2v0w.onrender.com` (auto-deploys on push to `main`,
-  GitHub `MeMadDev/wabot`). Webhook = `<url>/webhook`.
+  GitHub `MeMadDev/wabot`). Webhook = `<url>/webhook`. **Kept warm** by an external **cron-job.org**
+  monitor hitting `/healthz` **every 10 min** (set up 2026-06-20) — defeats the free-tier 15-min
+  spin-down/cold-start, and emails on failure (free uptime alerting). To change the cadence/target,
+  edit the job in the cron-job.org dashboard (no repo/deploy change). `/healthz` is auth/DB/LLM-free.
 - Frontend (CRM) → **Vercel** at **`https://app.smartseller.in`** (root dir `web/`; old `wabot-sooty.vercel.app` still works). Marketing → **`https://smartseller.in`** (root `site/`). Storefronts → **`<slug>.smartseller.in`** (Vercel wildcard, routed by `web/middleware.ts`). Domain on GoDaddy with **Vercel nameservers** (ns1/ns2.vercel-dns.com). Backend kept on the Render URL (never user-facing; CORS `*` so the new origin works). Supabase auth Site URL/redirects = app.smartseller.in. Migrated 2026-06-12.
 - DB → **Supabase** Postgres (session-pooler in `DATABASE_URL`). Auth via Supabase (JWKS/ES256).
 - WhatsApp test number `+1 555-168-9777` (phone_number_id `909170012289535`), Meta app in Live mode.
@@ -14,8 +17,27 @@ done / what's next" so a new session needs no re-explanation.
   Live tests: `DATABASE_URL=… GEMINI_API_KEY=… go test -run 'TestPostgres|TestLiveGemini' ./internal/bot/ -v`.
 
 ## ✅ DONE (deployed & verified)
+- **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
+  ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
+  small pushed slices (each gated: build/vet/test + boot-against-DB + web build):
+  - **Phase A:** rate-limited 4 open public routes (order-status/pay/confirm, product-review list);
+    fixed stale route-collision comments.
+  - **Slice 1 — schema single source:** the hand-mirrored `schemaSQL` Go constant + the
+    non-self-contained `migrations/0002…0026` files were collapsed into one embedded
+    `migrations/0001_init.sql` (+ `migrations/embed.go`), run on boot. No more drift.
+  - **Slice 2 — referential integrity:** FK `ON DELETE CASCADE` on the 5 bot-scoped tables
+    (messages/events/bot_usage/public_usage/conversation_state → bots); dropped dead `bots.tenant_id`.
+  - **Slice 3 — route naming:** `/api/reviews/*` → `/api/reputation/*` (disambiguated from storefront
+    product star-ratings at `/public/site/{slug}/reviews`); api.ts + TEST.md updated.
+  - **Dashboard bug fix:** product-count stat joined on the dead `products.bot_id` (always 0) → now
+    counts by `workspace_id` (verified: a 42-product workspace now reports 42).
+  - **CRM nav:** reconciled the two disagreeing admin navs to one set; renamed WhatsApp
+    "Orders & Enquiries" → "Enquiries" (no longer collides with commerce Orders).
+  - **Docs:** archived the 6 fully-shipped plans to [docs/archive/](docs/archive/) (history kept).
+  - **Deferred (low value / core-path surgery risk):** dropping `products.bot_id` + `workspaces.plan`;
+    catalogue money text→paise; retiring the legacy `/bots/[id]/*` tree. See the audit's §6 plan.
 - **Reviews pillar — Google reputation collection via QR (2026-06-18)** — NEW 5th pillar. Full plan:
-  [REVIEWS_PLAN.md](REVIEWS_PLAN.md). Built end-to-end (Go build/vet/test + web build green; live
+  [REVIEWS_PLAN.md](docs/archive/REVIEWS_PLAN.md). Built end-to-end (Go build/vet/test + web build green; live
   smoke-tested incl. Gemini suggestions):
   - **Schema:** migration **0023_reputation.sql** (`reputation_config` per-workspace + `reputation_responses`)
     — **applied to Supabase + verified**, mirrored in `schemaSQL`. Distinct from the existing `reviews`
@@ -39,7 +61,7 @@ done / what's next" so a new session needs no re-explanation.
   - **Deferred (later):** Google OAuth connector (D1 phase 2, coordinated with INTEGRATIONS_PLAN
     verification gate); dashboard widget; logging suggest tokens to a workspace-level usage table.
 
-- **Marketing site overhaul + Storefront commerce (2026-06-13, in progress)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Parts B+C. All pushed to `main`:
+- **Marketing site overhaul + Storefront commerce (2026-06-13, in progress)** — [WEBSITE_V3_PLAN.md](docs/archive/WEBSITE_V3_PLAN.md) Parts B+C. All pushed to `main`:
   - **Marketing site (`site/`, Part B):** added **framer-motion** (`Reveal` scroll-ins on Features/Problem/
     Pricing) · **UseCases** ("Made for businesses like yours") · **FAQ** (compact 2-col; `FAQS` also feeds
     FAQ schema) · **Showcase** (browser-framed storefront mockup) · **SEO** (FAQPage + AggregateOffer JSON-LD,
@@ -101,7 +123,7 @@ done / what's next" so a new session needs no re-explanation.
         blog (SEO). (See WEBSITE_V3_PLAN.md Part C.)
     - **Marketing B3 copy polish:** owner said "polish + compact FAQ" — FAQ compacted + hero done; deeper copy
       pass still optional.
-- **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](WEBSITE_V3_PLAN.md) Part A, all pushed:
+- **Website Builder v3 (2026-06-13)** — [WEBSITE_V3_PLAN.md](docs/archive/WEBSITE_V3_PLAN.md) Part A, all pushed:
   - **A1+A4 (`b41f999`):** the creation wizard is now a **single screen** (business name + description +
     🎤 + website link → Generate). Template/colour pickers removed — we auto-recommend the best-fit
     template (`recommendTemplateId`) + a fitting starter colour; the owner refines in the editor. A
@@ -130,7 +152,7 @@ done / what's next" so a new session needs no re-explanation.
     website yet); the other workspace has 0 products. → generating on an empty/other account yields no
     products. Fix: generate while logged into the account that owns the catalogue, or add products there.
   - Go `build/vet/test` + web build green. The new builder wizard redesign (W-F) is **shelved/unstarted**.
-- **Website v2 — Phases W-C/W-D/W-E (2026-06-13)** — three big builds from [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
+- **Website v2 — Phases W-C/W-D/W-E (2026-06-13)** — three big builds from [WEBSITE_V2_PLAN.md](docs/archive/WEBSITE_V2_PLAN.md):
   - **W-C image uploads + section images:** `internal/storage` Supabase Storage `Uploader` (Disabled
     fallback) + authed `POST /api/uploads` (5MB, content-type sniffed, workspace-scoped path). Sections
     gain an optional `image` (sanitised http(s)) rendered as a hero background / split-hero panel / About
@@ -168,7 +190,7 @@ done / what's next" so a new session needs no re-explanation.
   storefront safe). Web build green. Pending in W-B: AI `recommended_template` (W-B2) + new business-type
   templates (W-B3). Visual check on the Vercel preview (local storefront render needs Postgres+auth).
 - **Website v2 — Phase W-A quick wins (2026-06-13, frontend-only, needs Vercel redeploy)** — first slice
-  of [WEBSITE_V2_PLAN.md](WEBSITE_V2_PLAN.md):
+  of [WEBSITE_V2_PLAN.md](docs/archive/WEBSITE_V2_PLAN.md):
   - **W2 cart quantity made visible:** new reusable `web/components/website/QtyStepper.tsx` (premium
     Shopify-style pill — framed track, theme-`primary` glyphs, bold count, hover/press + a11y) replaces
     the tiny grey inline steppers in the cart drawer (`StorefrontApp.tsx`) and product page
@@ -325,7 +347,7 @@ Phase F is fully shipped. All items below are complete:
 
 ### ⭐ NEXT MAJOR WORK — Shared Catalogue + Website Builder + Orders/Payments
 
-**Full plan: [WEBSITE_PLAN.md](WEBSITE_PLAN.md)** (drafted 2026-06-07, core scope LOCKED). A new
+**Full plan: [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md)** (drafted 2026-06-07, core scope LOCKED). A new
 session continuing this work should start here. Two coupled initiatives, in order:
 
 **Phase F.5 — Shared Product Catalogue — ✅ BUILT 2026-06-07 (code complete; deploy gated on migration).**
@@ -419,14 +441,14 @@ every schema change is additive/idempotent + mirrored in `schemaSQL` + carries t
 - Fires on first login (`localStorage` flag `onboarding_complete`)
 - Steps: Dashboard → WhatsApp sidebar → Conversations tab → Test Chat tab → Celebration card
 - Re-launchable from Help page ("Take the tour again")
-- See [CRM_PLAN.md](CRM_PLAN.md) §3 for full step content
+- See [CRM_PLAN.md](docs/archive/CRM_PLAN.md) §3 for full step content
 
 #### 2. Settings page — account name field
 - Allow users to set their workspace name (already backed by `PUT /api/workspace`)
 - Currently only shows email + password change + plan
 
 ### After the website/orders work
-- **Website builder + orders/payments** — see the ⭐ section above + [WEBSITE_PLAN.md](WEBSITE_PLAN.md)
+- **Website builder + orders/payments** — see the ⭐ section above + [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md)
   (this is now the next major build, not deferred).
 - **Per-product packaging + billing** — ⭐ **ACTIVE PLAN: [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)** (signed
   off 2026-06-20). The 5 pillars become 5 sellable products (à la carte **₹99/mo · ₹1,200/yr** each +

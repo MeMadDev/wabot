@@ -164,7 +164,7 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 - **Entitlement = live access:** `active` or in-grace `past_due` → entitled; `test`/`canceled`/none → not. All-Access active ⇒ all pillars entitled.
 - **JSON shape:** every Go struct sent to the CRM has snake_case `json:"..."` tags (the CRM reads snake_case). New struct → add tags AND curl the endpoint.
 - **One handler per path:** dup-route scan (§0.2) empty.
-- **Migrations:** additive + idempotent, mirrored in `schemaSQL`; live bot (`indian-blocks-print`) + a published storefront still work after.
+- **Migrations:** the single source is `migrations/0001_init.sql` (embedded, run on boot); every statement is additive + idempotent. Live bot + a published storefront still work after a boot.
 
 ---
 
@@ -174,7 +174,7 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 |---|---|---|
 | `/billing` prices ₹0 / "—" | wrong endpoint / route collision / missing JSON tags | curl `/api/plans`; dup-route scan |
 | Razorpay `401 Authentication failed` | wrong/rotated/whitespace platform keys | boot log; curl Razorpay with the keys (§1) |
-| Go live without paying | grandfather auto-backfill or entitlement gate missing | check `EntitledTo`; no backfill in `schemaSQL` |
+| Go live without paying | grandfather auto-backfill or entitlement gate missing | check `EntitledTo`; no auto-grant in `migrations/0001_init.sql` |
 | All pillars show for a 1-product user | sidebar not entitlement-aware | `GET /api/workspace/products`; Sidebar gating |
 | Admin pricing blank name / "unknown product" | missing JSON tags on `products.Product` | curl `/api/admin/pricing` |
 | Field shows email/password | browser autofill on a password form | `autoComplete="new-password"` + non-credential `name` |
