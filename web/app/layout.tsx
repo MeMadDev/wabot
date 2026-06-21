@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { Inter } from "next/font/google";
 import "./globals.css";
 import Chrome from "@/components/Chrome";
 import { isStorefrontHost } from "@/lib/host";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
 
 export const metadata: Metadata = {
   title: "SmartSeller — CRM Dashboard",
@@ -20,7 +23,7 @@ export default async function RootLayout({
   const storefront = isStorefrontHost(host);
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning className={inter.variable}>
       <head>
         {/* Anti-flash: apply saved theme before first paint */}
         <script

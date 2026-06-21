@@ -17,7 +17,7 @@ export default function OpengraphImage() {
           flexDirection: "column",
           justifyContent: "center",
           padding: 90,
-          background: "#080E1C",
+          background: "#0C0A16",
           color: "#ffffff",
           fontFamily: "sans-serif",
         }}
@@ -28,7 +28,7 @@ export default function OpengraphImage() {
               width: 60,
               height: 60,
               borderRadius: 16,
-              background: "#f97316",
+              background: "linear-gradient(135deg, #5448D9 0%, #7B42E5 100%)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -41,8 +41,8 @@ export default function OpengraphImage() {
           <div style={{ fontSize: 36, fontWeight: 700 }}>SmartSeller</div>
         </div>
         <div style={{ marginTop: 44, fontSize: 72, fontWeight: 800, lineHeight: 1.05 }}>Grow your business.</div>
-        <div style={{ fontSize: 72, fontWeight: 800, color: "#fb923c", lineHeight: 1.05 }}>Automatically.</div>
-        <div style={{ marginTop: 30, fontSize: 30, color: "#94a3b8", maxWidth: 940 }}>
+        <div style={{ fontSize: 72, fontWeight: 800, color: "#b9a6f5", lineHeight: 1.05 }}>Automatically.</div>
+        <div style={{ marginTop: 30, fontSize: 30, color: "#a39fb8", maxWidth: 940 }}>
           AI website builder · WhatsApp AI · Instagram — one dashboard for India&apos;s small businesses.
         </div>
       </div>

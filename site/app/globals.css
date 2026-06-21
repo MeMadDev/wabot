@@ -8,19 +8,22 @@
    ========================================================================= */
 
 @theme {
-  /* Brand */
-  --color-brand: #f97316; /* orange-500 */
-  --color-brand-light: #fb923c;
-  --color-brand-dark: #ea580c;
+  /* Brand (SmartSeller Official Brand Guidelines): 135° Indigo → Violet gradient,
+     Dark Slate text, Live Green reserved for "always-on" signals only. */
+  --color-brand: #5448d9;        /* Brand Indigo (gradient start) */
+  --color-brand-light: #7b42e5;  /* Brand Violet (gradient end) */
+  --color-brand-dark: #4a3fc4;
+  --color-live: #23b486;         /* Live Green — active/online accent ONLY */
+  --color-slate-ink: #3a4047;    /* Dark Slate — wordmark / body text */
 
-  /* Dark surfaces (hero, how-it-works, CTA) */
-  --color-ink: #080e1c;
-  --color-ink-2: #0b1322;
-  --color-ink-card: #0f1828;
+  /* Dark surfaces (hero, how-it-works, CTA) — indigo-tinted */
+  --color-ink: #0c0a16;
+  --color-ink-2: #110e1c;
+  --color-ink-card: #1a1626;
 
   /* Light surfaces */
   --color-paper: #ffffff;
-  --color-paper-warm: #fbfaf8; /* warm off-white for alternating bands */
+  --color-paper-warm: #faf9fd; /* cool off-white for alternating bands */
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 }
@@ -31,17 +34,17 @@
   }
   body {
     background: var(--color-paper);
-    color: #0f172a; /* slate-900 */
+    color: #3a4047; /* Dark Slate — brand body text */
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
   }
-  /* Tighten big display headings for a premium, considered feel */
+  /* Tighten big display headings for a premium, considered feel (guidelines §7) */
   h1,
   h2 {
     letter-spacing: -0.02em;
   }
   ::selection {
-    background: rgba(249, 115, 22, 0.22);
+    background: rgba(84, 72, 217, 0.22);
   }
 }
 
@@ -63,16 +66,16 @@
   /* --- Buttons ----------------------------------------------------------- */
   .btn-primary {
     @apply inline-flex items-center justify-center gap-2 rounded-xl px-7 py-3.5 text-base font-semibold text-white transition-all duration-200 will-change-transform;
-    background-image: linear-gradient(180deg, #fb923c 0%, #f97316 55%, #ea580c 100%);
+    background-image: linear-gradient(135deg, #5448d9 0%, #7b42e5 100%);
     box-shadow:
       0 1px 0 0 rgba(255, 255, 255, 0.25) inset,
-      0 10px 30px -10px rgba(249, 115, 22, 0.55);
+      0 10px 30px -10px rgba(84, 72, 217, 0.55);
   }
   .btn-primary:hover {
     transform: translateY(-1px);
     box-shadow:
       0 1px 0 0 rgba(255, 255, 255, 0.3) inset,
-      0 18px 40px -12px rgba(249, 115, 22, 0.7);
+      0 18px 40px -12px rgba(123, 66, 229, 0.7);
   }
   .btn-ghost-dark {
     @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-7 py-3.5 text-base font-semibold text-slate-200 backdrop-blur-sm transition-all duration-200;
@@ -93,7 +96,7 @@
     @apply rounded-2xl border border-slate-200/80 bg-white transition-all duration-300;
   }
   .card-light:hover {
-    @apply border-orange-200;
+    border-color: #d8d3f7; /* soft indigo */
     box-shadow: 0 24px 50px -24px rgba(15, 23, 42, 0.18);
     transform: translateY(-2px);
   }
@@ -102,7 +105,7 @@
 @layer utilities {
   /* Gradient ink for emphasis words in headlines */
   .text-gradient {
-    background-image: linear-gradient(120deg, #fb923c 0%, #f97316 45%, #f59e0b 100%);
+    background-image: linear-gradient(120deg, #5448d9 0%, #7b42e5 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;

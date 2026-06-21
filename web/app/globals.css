@@ -2,46 +2,55 @@
 
 /* ── SmartSeller CRM — Design tokens ── */
 
-/* Default: dark mode */
+/* ── Brand palette (per SmartSeller Official Brand Guidelines) ──
+   Primary gradient: 135° Indigo #5448D9 → Violet #7B42E5.
+   Live Green #23B486 is RESERVED for "active / online / always-on" signals only —
+   never a background fill, never the wordmark. Wordmark/body text = Dark Slate #3A4047. */
+
+/* Default: dark mode (indigo-tinted darks to harmonise with the accent) */
 :root {
-  --bg-sidebar:  #080E1C;
-  --bg-app:      #0D1526;
-  --bg-card:     #111d35;
-  --bg-card-alt: #0f1a2e;
-  --bg-hover:    #152040;
-  --border:      #1e3052;
-  --border-soft: #162440;
+  --bg-sidebar:  #0C0A16;
+  --bg-app:      #110E1C;
+  --bg-card:     #1A1626;
+  --bg-card-alt: #15121F;
+  --bg-hover:    #221D33;
+  --border:      #2A2440;
+  --border-soft: #201B30;
   --text-primary:   #ffffff;
-  --text-secondary: #94a3b8;
-  --text-muted:     #64748b;
-  --brand:       #f97316;
-  --brand-hover: #ea6d14;
-  --brand-soft:  rgba(249, 115, 22, 0.12);
-  --brand-glow:  rgba(249, 115, 22, 0.22);
-  --wa-green:    #25D366;
+  --text-secondary: #a39fb8;
+  --text-muted:     #736f86;
+  --brand:        #5448D9;  /* Brand Indigo (primary solid) */
+  --brand-2:      #7B42E5;  /* Brand Violet (gradient end) */
+  --brand-hover:  #4a3fc4;
+  --brand-gradient: linear-gradient(135deg, #5448D9 0%, #7B42E5 100%);
+  --brand-soft:  rgba(84, 72, 217, 0.14);
+  --brand-glow:  rgba(123, 66, 229, 0.30);
+  --wa-green:    #25D366;          /* WhatsApp's own brand colour (chat UI only) */
   --wa-green-bg: rgba(37, 211, 102, 0.10);
-  --emerald:     #10b981;
+  --live-green:  #23B486;          /* "always-on" accent */
+  --emerald:     #23B486;          /* active/online status → brand Live Green */
+  --slate:       #3A4047;          /* Dark Slate (wordmark / body text on light) */
   /* Input styling */
-  --input-bg:    #0a1220;
-  --input-border: #1e3052;
+  --input-bg:    #0F0C1A;
+  --input-border: #2A2440;
 }
 
 /* Light mode overrides */
 [data-theme="light"] {
-  --bg-app:      #f4f7fb;
+  --bg-app:      #f6f5fb;
   --bg-card:     #ffffff;
-  --bg-card-alt: #f8fafc;
-  --bg-hover:    #eef2f8;
-  --border:      #dde3ee;
-  --border-soft: #e8edf5;
-  --text-primary:   #111827;
-  --text-secondary: #374151;
-  --text-muted:     #6b7280;
-  --brand-soft:  rgba(249, 115, 22, 0.10);
-  --brand-glow:  rgba(249, 115, 22, 0.18);
-  --input-bg:    #f8fafc;
-  --input-border: #dde3ee;
-  /* sidebar bg-sidebar stays dark — it's always #080E1C */
+  --bg-card-alt: #faf9fd;
+  --bg-hover:    #f1eefb;
+  --border:      #e6e3f0;
+  --border-soft: #efedf6;
+  --text-primary:   #3A4047;       /* Dark Slate */
+  --text-secondary: #5b636b;
+  --text-muted:     #8a929b;
+  --brand-soft:  rgba(84, 72, 217, 0.10);
+  --brand-glow:  rgba(123, 66, 229, 0.18);
+  --input-bg:    #faf9fd;
+  --input-border: #e6e3f0;
+  /* sidebar stays dark — see --bg-sidebar */
 }
 
 html { scroll-behavior: smooth; }
@@ -49,9 +58,13 @@ html { scroll-behavior: smooth; }
 body {
   background-color: var(--bg-app);
   color: var(--text-primary);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
 }
+
+/* Brand typography: tight tracking on bold display headings (guidelines §7) */
+h1, h2, h3 { letter-spacing: -0.02em; }
 
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
