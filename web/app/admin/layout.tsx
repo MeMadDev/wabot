@@ -11,6 +11,7 @@ const TABS = [
   { href: "/admin/workspaces", label: "Workspaces" },
   { href: "/admin/bots", label: "Bots" },
   { href: "/admin/pricing", label: "Pricing" },
+  { href: "/admin/reviews", label: "Reviews" },
 ];
 
 function AdminTabs() {

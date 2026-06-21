@@ -469,7 +469,7 @@ export default function Sidebar() {
                 label="Conversations"
                 badge={needsReply > 0 ? String(needsReply) : undefined}
               />
-              <SubNavItem href={`/bots/${botId}/orders`} label="Orders & Enquiries" />
+              <SubNavItem href={`/bots/${botId}/orders`} label="Enquiries" />
               <SubNavItem href={`/bots/${botId}/settings`} label="AI Prompt & Templates" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
@@ -494,7 +494,9 @@ export default function Sidebar() {
           <NavSection icon={<IconAdmin />} label="Platform Admin" activePrefix="/admin">
             <SubNavItem href="/admin" label="Overview" />
             <SubNavItem href="/admin/users" label="All Users" />
+            <SubNavItem href="/admin/workspaces" label="Workspaces" />
             <SubNavItem href="/admin/bots" label="All Bots" />
+            <SubNavItem href="/admin/pricing" label="Pricing" />
             <SubNavItem href="/admin/reviews" label="Reviews (per client)" />
           </NavSection>
         )}
