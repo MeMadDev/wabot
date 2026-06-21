@@ -23,9 +23,16 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  // Website builder — full-screen immersive flow (auth-guarded, no sidebar)
+  // Website builder — full-screen immersive flow (auth-guarded, no sidebar).
+  // PaywallModal is mounted here too so a 402 on Publish (free trial) opens the
+  // upgrade modal → Plans & Products, instead of silently doing nothing.
   if (pathname === "/website/new" || pathname === "/website/editor" || pathname === "/website/preview") {
-    return <AuthGuard>{children}</AuthGuard>;
+    return (
+      <AuthGuard>
+        <PaywallModal />
+        {children}
+      </AuthGuard>
+    );
   }
 
   // CRM shell — collapsible sidebar (desktop) / drawer (mobile) + content area
