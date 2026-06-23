@@ -548,6 +548,9 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderStatusMessage(order))
+	// Marketing automation (M3): if the merchant enabled a template for this status,
+	// fire it too (default off; best-effort, never blocks the status update).
+	go s.fireOrderAutomation(context.Background(), order)
 	writeJSON(w, http.StatusOK, order)
 }
 

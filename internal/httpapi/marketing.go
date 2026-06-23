@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/whatsapp"
@@ -61,6 +62,16 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
 	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign) // entitlement-gated; launches the bg worker
+
+	// Automations (M3) — order-event → template. Default off; toggled in settings.
+	r.Get("/marketing/automations", s.listAutomations)
+	r.Put("/marketing/automations/{event}", s.saveAutomation)
+}
+
+// marketingAutomationStore returns the automations persistence if supported.
+func (s *Server) marketingAutomationStore() (marketing.AutomationStore, bool) {
+	a, ok := s.store.(marketing.AutomationStore)
+	return a, ok
 }
 
 // marketingCampaignStore returns the campaign persistence if supported (Postgres).
@@ -754,27 +765,7 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 	}
 	// Load the template for its header media + button params (same for everyone).
 	tpl, _ := ms.GetMarketingTemplate(wsID, camp.TemplateID)
-	base := whatsapp.TemplateMessage{Name: camp.TemplateName, Language: camp.Language}
-	switch tpl.HeaderFormat {
-	case marketing.HeaderImage:
-		base.HeaderImageURL = tpl.HeaderMediaURL
-	case marketing.HeaderVideo:
-		base.HeaderVideoURL = tpl.HeaderMediaURL
-	case marketing.HeaderDocument:
-		base.HeaderDocURL = tpl.HeaderMediaURL
-	case marketing.HeaderText:
-		if marketing.TemplateVariableCount(tpl.Header) == 1 {
-			base.HeaderTextParam = tpl.HeaderSample
-		}
-	}
-	for _, b := range tpl.Buttons {
-		if b.Type == marketing.ButtonURL && marketing.TemplateVariableCount(b.URL) == 1 {
-			base.URLButtonParam = b.URLExample
-		}
-		if b.Type == marketing.ButtonCopyCode {
-			base.CopyCode = b.Code
-		}
-	}
+	base := buildBaseTemplateMessage(camp.TemplateName, camp.Language, tpl)
 
 	ctx := context.Background()
 	for _, c := range audience {
@@ -801,4 +792,176 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 	}
 	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
 	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience))
+}
+
+// buildBaseTemplateMessage builds a TemplateMessage with the header media + button
+// params from a template (everything except per-recipient body params). Shared by
+// campaign sends and order automations.
+func buildBaseTemplateMessage(metaName, language string, tpl marketing.Template) whatsapp.TemplateMessage {
+	m := whatsapp.TemplateMessage{Name: metaName, Language: language}
+	switch tpl.HeaderFormat {
+	case marketing.HeaderImage:
+		m.HeaderImageURL = tpl.HeaderMediaURL
+	case marketing.HeaderVideo:
+		m.HeaderVideoURL = tpl.HeaderMediaURL
+	case marketing.HeaderDocument:
+		m.HeaderDocURL = tpl.HeaderMediaURL
+	case marketing.HeaderText:
+		if marketing.TemplateVariableCount(tpl.Header) == 1 {
+			m.HeaderTextParam = tpl.HeaderSample
+		}
+	}
+	for _, b := range tpl.Buttons {
+		if b.Type == marketing.ButtonURL && marketing.TemplateVariableCount(b.URL) == 1 {
+			m.URLButtonParam = b.URLExample
+		}
+		if b.Type == marketing.ButtonCopyCode {
+			m.CopyCode = b.Code
+		}
+	}
+	return m
+}
+
+func templateMetaName(t marketing.Template) string {
+	if t.MetaTemplateName != "" {
+		return t.MetaTemplateName
+	}
+	return t.Name
+}
+
+// ── Automations (M3) ─────────────────────────────────────────────────────────
+
+// listAutomations returns one entry per event (AutomationEvents), merging any saved
+// config so unconfigured events show as disabled defaults.
+func (s *Server) listAutomations(w http.ResponseWriter, r *http.Request) {
+	as, ok := s.marketingAutomationStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, []marketing.Automation{})
+		return
+	}
+	saved, err := as.ListMarketingAutomations(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	byEvent := make(map[string]marketing.Automation, len(saved))
+	for _, a := range saved {
+		byEvent[a.Event] = a
+	}
+	out := make([]marketing.Automation, 0, len(marketing.AutomationEvents))
+	for _, ev := range marketing.AutomationEvents {
+		if a, found := byEvent[ev]; found {
+			out = append(out, a)
+		} else {
+			out = append(out, marketing.Automation{WorkspaceID: wsID, Event: ev, Enabled: false, Variables: []marketing.VariableBinding{}})
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type automationReq struct {
+	Enabled    bool                        `json:"enabled"`
+	TemplateID string                      `json:"template_id"`
+	Variables  []marketing.VariableBinding `json:"variables"`
+}
+
+// saveAutomation upserts one event's automation. When enabling, the chosen template
+// must be approved and its variable count must match the bindings.
+func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
+	as, ok := s.marketingAutomationStore()
+	ms, ok2 := s.marketingStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	event := chi.URLParam(r, "event")
+	valid := false
+	for _, ev := range marketing.AutomationEvents {
+		if ev == event {
+			valid = true
+		}
+	}
+	if !valid {
+		writeErr(w, http.StatusBadRequest, errors.New("unknown automation event"))
+		return
+	}
+	var body automationReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if body.Enabled {
+		if body.TemplateID == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("pick a template to enable this automation"))
+			return
+		}
+		tpl, err := ms.GetMarketingTemplate(wsID, body.TemplateID)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, errors.New("template not found"))
+			return
+		}
+		if tpl.MetaStatus != marketing.TemplateApproved {
+			writeErr(w, http.StatusBadRequest, errors.New("the template must be approved first"))
+			return
+		}
+		if need := marketing.TemplateVariableCount(tpl.Body); len(body.Variables) != need {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf("this template needs %d variable value(s)", need))
+			return
+		}
+	}
+	if err := as.SaveMarketingAutomation(wsID, marketing.Automation{
+		Event: event, Enabled: body.Enabled, TemplateID: body.TemplateID, Variables: body.Variables,
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	a, _ := as.GetMarketingAutomation(wsID, event)
+	writeJSON(w, http.StatusOK, a)
+}
+
+// fireOrderAutomation sends the enabled UTILITY template for an order's new status
+// (if any). Best-effort + detached — never blocks or fails the status update.
+func (s *Server) fireOrderAutomation(ctx context.Context, order bot.Order) {
+	event := marketing.StatusToEvent(order.Status)
+	if event == "" {
+		return
+	}
+	as, ok := s.marketingAutomationStore()
+	ms, ok2 := s.marketingStore()
+	conn, ok3 := s.marketingConn()
+	client := s.waClient()
+	if !ok || !ok2 || !ok3 || client == nil || order.CustomerPhone == "" {
+		return
+	}
+	auto, err := as.GetMarketingAutomation(order.WorkspaceID, event)
+	if err != nil || !auto.Enabled || auto.TemplateID == "" {
+		return
+	}
+	tpl, err := ms.GetMarketingTemplate(order.WorkspaceID, auto.TemplateID)
+	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
+		return
+	}
+	phoneNumberID, token, _, connected := conn.MarketingCreds(order.WorkspaceID)
+	if !connected {
+		return
+	}
+	orderNo := order.ID
+	if len(orderNo) > 8 {
+		orderNo = orderNo[:8]
+	}
+	octx := marketing.OrderContext{
+		CustomerName: order.CustomerName,
+		OrderNumber:  strings.ToUpper(orderNo),
+		Amount:       formatINR(order.Amount),
+		Status:       order.Status,
+	}
+	msg := buildBaseTemplateMessage(templateMetaName(tpl), tpl.Language, tpl)
+	msg.BodyParams = marketing.ResolveOrderVariables(auto.Variables, octx)
+	if _, serr := client.SendTemplate(ctx, token, phoneNumberID, order.CustomerPhone, msg); serr != nil {
+		s.log.Warn("order automation send failed", "event", event, "order", order.ID, "error", serr)
+		return
+	}
+	s.log.Info("order automation sent", "event", event, "order", order.ID)
 }
