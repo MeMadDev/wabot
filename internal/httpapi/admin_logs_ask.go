@@ -20,6 +20,15 @@ type logQueryRunner interface {
 	RunReadOnlyLogQuery(ctx context.Context, sql string) (bot.QueryResult, error)
 }
 
+// clip truncates s to n runes for compact prompt context.
+func clip(s string, n int) string {
+	s = strings.TrimSpace(s)
+	if len(s) > n {
+		return s[:n] + "…"
+	}
+	return s
+}
+
 // sqlSystemPrompt teaches the model our product + log schema + how common
 // questions map onto the tables, so it can write a correct Postgres SELECT.
 const sqlSystemPrompt = `You are the data analyst for SmartSeller, an all-in-one growth platform for Indian
@@ -69,6 +78,10 @@ HOW COMMON QUESTIONS MAP (use these patterns):
   failures using the 'error' text column (error <> '') — that column is only filled for a few
   special cases and is EMPTY for most 4xx/5xx responses, so it under-counts badly. ALWAYS use
   status >= 400. (The Overview "error rate" card uses status >= 400, so match it.)
+- "LIST the failing requests / show their error / what went wrong": SELECT ts, method, path,
+  status, response_body FROM request_logs WHERE status >= 400 ORDER BY ts DESC. The actual error
+  detail is in response_body (the response we returned) and the request payload is in body — NOT
+  in the 'error' column (usually empty). For outbound failures use outbound_logs with response_body.
 - "user journey / what did a user do": SELECT ts, kind, method, path, status FROM request_logs
   WHERE email = '<their email>' (or ip = '<ip>') ORDER BY ts. This reconstructs the sequence of
   actions (e.g. opened website, used WhatsApp, then logged out). Webhook/public rows have no email.
@@ -77,6 +90,13 @@ TIME: "today" => ts >= current_date. "last 24 hours" => ts >= now() - interval '
 "this week" => ts >= current_date - interval '7 days'. If the question gives NO timeframe,
 default to the last 24 hours (ts >= now() - interval '24 hours') so the answer matches the
 Overview dashboard, UNLESS the user clearly wants all-time ("ever", "in total", "all time").
+
+CONVERSATION: you may be given the earlier turns of this chat. USE them to resolve references
+like "these", "them", "their error", "list it", "and the failed ones". A follow-up almost always
+refers to the SAME rows as the previous question — reuse the previous query's filters/time window
+(e.g. if the previous question found 14 errors via status >= 400, then "list these" must be
+SELECT ... FROM request_logs WHERE status >= 400 ... over the same window). Never answer a
+follow-up with a different filter that contradicts the previous turn.
 
 RULES:
 - Output ONLY JSON: {"sql": "<a single SELECT statement>"}. No prose, no markdown.
@@ -149,6 +169,11 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		Question string `json:"question"`
+		History  []struct {
+			Question string `json:"question"`
+			SQL      string `json:"sql"`
+			Answer   string `json:"answer"`
+		} `json:"history"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -163,10 +188,29 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 		q = q[:500]
 	}
 
+	// Build a compact conversation preamble (last few turns) so follow-ups like
+	// "list these" resolve against the prior question/query.
+	var convo strings.Builder
+	hist := body.History
+	if len(hist) > 5 {
+		hist = hist[len(hist)-5:]
+	}
+	if len(hist) > 0 {
+		convo.WriteString("Earlier in this conversation (oldest first):\n")
+		for _, h := range hist {
+			convo.WriteString("Q: " + clip(h.Question, 200) + "\n")
+			if h.SQL != "" {
+				convo.WriteString("SQL used: " + clip(h.SQL, 300) + "\n")
+			}
+			convo.WriteString("Answer: " + clip(h.Answer, 300) + "\n\n")
+		}
+	}
+	userMsg := convo.String() + "Current question: " + q
+
 	ctx := obs.WithAIMeta(r.Context(), obs.AIMeta{Purpose: "logs_ask"})
 
-	// Step 1 — natural language → SQL.
-	raw, _, err := s.provider.GenerateJSON(ctx, sqlSystemPrompt, nil, q)
+	// Step 1 — natural language → SQL (with conversation context).
+	raw, _, err := s.provider.GenerateJSON(ctx, sqlSystemPrompt, nil, userMsg)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -207,7 +251,7 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 		feed = bot.QueryResult{Columns: res.Columns, Rows: res.Rows[:50]}
 	}
 	resultJSON, _ := json.Marshal(feed)
-	prompt := "Question: " + q + "\n\nSQL run:\n" + sql + "\n\nResult (JSON, columns + rows):\n" + string(resultJSON)
+	prompt := convo.String() + "Question: " + q + "\n\nSQL run:\n" + sql + "\n\nResult (JSON, columns + rows):\n" + string(resultJSON)
 	answer, _, err := s.provider.Generate(ctx, answerSystemPrompt, nil, prompt)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)

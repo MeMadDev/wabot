@@ -142,10 +142,15 @@ function AskAI() {
     if (!text || busy) return;
     setBusy(true);
     setQ("");
+    // Carry recent completed turns so follow-ups ("list these") have context.
+    const history = turns
+      .filter((t) => !t.loading && t.answer)
+      .slice(-5)
+      .map((t) => ({ question: t.q, sql: t.sql, answer: t.answer }));
     setTurns((t) => [...t, { q: text, answer: "", sql: "", loading: true }]);
     const last = (t: AskTurn[]) => t.length - 1;
     try {
-      const r = await api.adminLogsAsk(text);
+      const r = await api.adminLogsAsk(text, history);
       setTurns((t) => t.map((x, i) => (i === last(t) ? { q: text, answer: r.answer, sql: r.sql, result: r.result } : x)));
     } catch (e) {
       setTurns((t) => t.map((x, i) => (i === last(t) ? { q: text, answer: e instanceof Error ? e.message : "Failed", sql: "" } : x)));

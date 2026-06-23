@@ -794,8 +794,9 @@ export const api = {
   adminLogAI: (limit = 100) =>
     req<{ rows: AICallLogRow[]; total: number }>(`/api/admin/logs/ai?limit=${limit}`),
   // Ask-AI over the logs: NL question → answer (+ the SQL used and a result table).
-  adminLogsAsk: (question: string) =>
-    req<LogAskResult>("/api/admin/logs/ask", { method: "POST", body: JSON.stringify({ question }) }),
+  // history carries prior turns so follow-ups ("list these") resolve in context.
+  adminLogsAsk: (question: string, history: { question: string; sql: string; answer: string }[] = []) =>
+    req<LogAskResult>("/api/admin/logs/ask", { method: "POST", body: JSON.stringify({ question, history }) }),
 
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
