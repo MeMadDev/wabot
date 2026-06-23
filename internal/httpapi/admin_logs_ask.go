@@ -64,13 +64,19 @@ HOW COMMON QUESTIONS MAP (use these patterns):
 - "payments made/received / successful payments": request_logs where (path LIKE '%/pay%' OR path LIKE '%/confirm%')
   AND status < 400; or webhook source IN ('razorpay','cashfree','billing'). Treat status<400 as success.
 - "AI calls / tokens / cost": ai_call_logs (count(*), sum(total_tokens), sum(cost_micros)).
-- "errors / failures": status >= 400 (request_logs/outbound_logs) or success=false (ai_call_logs).
+- "errors / failures / failed requests / API errors": COUNT rows where status >= 400 for
+  request_logs and outbound_logs; success = false for ai_call_logs. CRITICAL: do NOT count
+  failures using the 'error' text column (error <> '') — that column is only filled for a few
+  special cases and is EMPTY for most 4xx/5xx responses, so it under-counts badly. ALWAYS use
+  status >= 400. (The Overview "error rate" card uses status >= 400, so match it.)
 - "user journey / what did a user do": SELECT ts, kind, method, path, status FROM request_logs
   WHERE email = '<their email>' (or ip = '<ip>') ORDER BY ts. This reconstructs the sequence of
   actions (e.g. opened website, used WhatsApp, then logged out). Webhook/public rows have no email.
 
 TIME: "today" => ts >= current_date. "last 24 hours" => ts >= now() - interval '24 hours'.
-"this week" => ts >= current_date - interval '7 days'.
+"this week" => ts >= current_date - interval '7 days'. If the question gives NO timeframe,
+default to the last 24 hours (ts >= now() - interval '24 hours') so the answer matches the
+Overview dashboard, UNLESS the user clearly wants all-time ("ever", "in total", "all time").
 
 RULES:
 - Output ONLY JSON: {"sql": "<a single SELECT statement>"}. No prose, no markdown.

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   api,
   type LogStats,
@@ -133,6 +133,9 @@ function AskAI() {
   const [turns, setTurns] = useState<AskTurn[]>([]);
   const [busy, setBusy] = useState(false);
   const [listening, setListening] = useState(false);
+  /* eslint-disable @typescript-eslint/no-explicit-any */
+  const recRef = useRef<any>(null);
+  const stopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   async function ask(question: string) {
     const text = question.trim();
@@ -151,22 +154,41 @@ function AskAI() {
   }
 
   // Voice input via Web Speech API (graceful if unsupported). The API isn't in
-  // the standard TS DOM lib, so we treat it loosely.
-  function startVoice() {
-    /* eslint-disable @typescript-eslint/no-explicit-any */
+  // the standard TS DOM lib, so we treat it loosely. Listens continuously for up
+  // to 20s; clicking the mic again stops early.
+  function toggleVoice() {
+    if (listening) { stopVoice(); return; }
     const w = window as any;
     const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!Ctor) { alert("Voice input isn't supported in this browser."); return; }
     const rec = new Ctor();
     rec.lang = "en-IN";
-    rec.interimResults = false;
-    rec.onresult = (e: any) => setQ(e.results[0][0].transcript);
-    rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.continuous = true;
+    rec.interimResults = true;
+    let finalText = "";
+    rec.onresult = (e: any) => {
+      let interim = "";
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        const seg = e.results[i][0].transcript;
+        if (e.results[i].isFinal) finalText += seg + " "; else interim += seg;
+      }
+      setQ((finalText + interim).trim());
+    };
+    rec.onend = () => { setListening(false); recRef.current = null; if (stopTimer.current) clearTimeout(stopTimer.current); };
+    rec.onerror = () => { setListening(false); };
+    recRef.current = rec;
     setListening(true);
     rec.start();
-    /* eslint-enable @typescript-eslint/no-explicit-any */
+    stopTimer.current = setTimeout(() => stopVoice(), 20000); // keep open ~20s
   }
+  function stopVoice() {
+    if (stopTimer.current) { clearTimeout(stopTimer.current); stopTimer.current = null; }
+    try { recRef.current?.stop(); } catch { /* ignore */ }
+    setListening(false);
+  }
+  // Stop listening if the panel unmounts.
+  useEffect(() => () => stopVoice(), []);
+  /* eslint-enable @typescript-eslint/no-explicit-any */
 
   return (
     <div className="space-y-4">
@@ -186,10 +208,10 @@ function AskAI() {
             className="flex-1 rounded-xl px-3 py-2.5 text-sm focus:outline-none resize-none"
             style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
           />
-          <button onClick={startVoice} title="Voice input"
-            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
-            style={{ backgroundColor: listening ? "#f8717122" : "var(--bg-app)", color: listening ? "#f87171" : "var(--text-muted)", border: "1px solid var(--border)" }}>
-            🎤
+          <button onClick={toggleVoice} title={listening ? "Stop listening" : "Voice input (listens ~20s)"}
+            className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${listening ? "animate-pulse" : ""}`}
+            style={{ backgroundColor: listening ? "#f8717122" : "var(--bg-app)", color: listening ? "#f87171" : "var(--text-muted)", border: `1px solid ${listening ? "#f87171" : "var(--border)"}` }}>
+            {listening ? "⏹" : "🎤"}
           </button>
           <button onClick={() => ask(q)} disabled={busy || !q.trim()}
             className="h-10 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50"
