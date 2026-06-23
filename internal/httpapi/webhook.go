@@ -16,6 +16,7 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/reputation"
 	"github.com/memaddev/wabot/internal/storage"
@@ -146,8 +147,14 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 
 	// Delivery/read status updates (sent → delivered → read/failed).
 	if statuses, serr := whatsapp.ParseStatuses(body); serr == nil {
+		campaigns, hasCampaigns := s.store.(marketing.CampaignStore)
 		for _, st := range statuses {
 			s.processor.UpdateStatus(st.MessageID, st.Status, st.Reason)
+			// A wamid may belong to a marketing campaign send; advance its status too
+			// (no-op when the id is a normal bot message).
+			if hasCampaigns {
+				campaigns.UpdateCampaignSendByWAMID(st.MessageID, st.Status, st.Reason)
+			}
 		}
 	}
 }

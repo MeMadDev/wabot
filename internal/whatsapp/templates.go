@@ -132,6 +132,67 @@ func (c *Client) ListTemplates(ctx context.Context, token, wabaID string, limit 
 	return out.Data, nil
 }
 
+// SendTemplate sends an APPROVED template message to one recipient, filling the
+// body variables ({{1}}..{{n}}) from bodyParams in order. Returns the wamid for
+// delivery-status correlation. token falls back to the global token when empty.
+// This is the only way to message a contact outside the 24h session window.
+func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to, templateName, language string, bodyParams []string) (string, error) {
+	if token == "" {
+		token = c.token
+	}
+	tmpl := map[string]any{
+		"name":     templateName,
+		"language": map[string]string{"code": language},
+	}
+	if len(bodyParams) > 0 {
+		params := make([]map[string]string, 0, len(bodyParams))
+		for _, p := range bodyParams {
+			params = append(params, map[string]string{"type": "text", "text": p})
+		}
+		tmpl["components"] = []map[string]any{
+			{"type": "body", "parameters": params},
+		}
+	}
+	payload := map[string]any{
+		"messaging_product": "whatsapp",
+		"recipient_type":    "individual",
+		"to":                to,
+		"type":              "template",
+		"template":          tmpl,
+	}
+	buf, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	endpoint := fmt.Sprintf("https://graph.facebook.com/%s/%s/messages", graphAPIVersion, phoneNumberID)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(buf))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+token)
+
+	resp, err := c.http.Do(httpReq)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		return "", fmt.Errorf("%s", metaErrorMessage(body, resp.StatusCode))
+	}
+	var out struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	_ = json.Unmarshal(body, &out)
+	if len(out.Messages) > 0 {
+		return out.Messages[0].ID, nil
+	}
+	return "", nil
+}
+
 // metaErrorMessage extracts a human-friendly reason from a Graph API error body,
 // preferring Meta's user-facing message and falling back to the status code.
 func metaErrorMessage(body []byte, status int) string {

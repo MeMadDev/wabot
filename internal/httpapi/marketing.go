@@ -1,16 +1,24 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
+
+// campaignSendInterval throttles broadcast sends to protect the number's quality
+// rating (≈3 messages/sec). MVP background worker; a queue comes later if needed.
+const campaignSendInterval = 300 * time.Millisecond
 
 // maxContactsCSV bounds a contact import. The whole request is capped (memory +
 // abuse); ParseContactsCSV further caps at marketing.MaxImportRows.
@@ -46,6 +54,19 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Get("/marketing/templates/{id}", s.getTemplate)
 	r.Delete("/marketing/templates/{id}", s.deleteTemplate)
 	r.Post("/marketing/templates/{id}/submit", s.submitTemplate)    // submit a draft to Meta
+
+	// Campaigns (M2)
+	r.Get("/marketing/campaigns", s.listCampaigns)
+	r.Post("/marketing/campaigns", s.createCampaign)
+	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
+	r.Get("/marketing/campaigns/{id}", s.getCampaign)
+	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign) // entitlement-gated; launches the bg worker
+}
+
+// marketingCampaignStore returns the campaign persistence if supported (Postgres).
+func (s *Server) marketingCampaignStore() (marketing.CampaignStore, bool) {
+	c, ok := s.store.(marketing.CampaignStore)
+	return c, ok
 }
 
 // marketingConn returns the WhatsApp-creds resolver if supported (Postgres).
@@ -502,4 +523,208 @@ func mapMetaStatus(metaStatus string) string {
 	default:
 		return marketing.TemplatePending
 	}
+}
+
+// ── Campaigns ────────────────────────────────────────────────────────────────
+
+func (s *Server) listCampaigns(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, []marketing.Campaign{})
+		return
+	}
+	camps, err := cs.ListMarketingCampaigns(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if camps == nil {
+		camps = []marketing.Campaign{}
+	}
+	writeJSON(w, http.StatusOK, camps)
+}
+
+func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	sends, _ := cs.ListCampaignSends(wsID, camp.ID)
+	if sends == nil {
+		sends = []marketing.CampaignSend{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"campaign": camp, "sends": sends})
+}
+
+func (s *Server) previewAudience(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeJSON(w, http.StatusOK, map[string]int{"count": 0})
+		return
+	}
+	var body struct {
+		Tags []string `json:"tags"`
+	}
+	_ = json.NewDecoder(r.Body).Decode(&body)
+	contacts, err := cs.ListOptedInContacts(wsID, body.Tags)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"count": len(contacts)})
+}
+
+type campaignReq struct {
+	Name       string                      `json:"name"`
+	TemplateID string                      `json:"template_id"`
+	Tags       []string                    `json:"tags"`
+	Variables  []marketing.VariableBinding `json:"variables"`
+}
+
+// createCampaign drafts a campaign against an APPROVED template. The variable
+// bindings must match the template's variable count.
+func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	ms, ok2 := s.marketingStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	var body campaignReq
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	tpl, err := ms.GetMarketingTemplate(wsID, body.TemplateID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("pick a template"))
+		return
+	}
+	if tpl.MetaStatus != marketing.TemplateApproved {
+		writeErr(w, http.StatusBadRequest, errors.New("the template must be approved before you can send it"))
+		return
+	}
+	need := marketing.TemplateVariableCount(tpl.Body)
+	if len(body.Variables) != need {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("this template needs %d variable value(s)", need))
+		return
+	}
+	metaName := tpl.MetaTemplateName
+	if metaName == "" {
+		metaName = tpl.Name
+	}
+	saved, err := cs.CreateMarketingCampaign(wsID, marketing.Campaign{
+		Name:         strings.TrimSpace(body.Name),
+		TemplateID:   tpl.ID,
+		TemplateName: metaName,
+		Language:     tpl.Language,
+		Variables:    body.Variables,
+		Audience:     marketing.AudienceFilter{Tags: body.Tags},
+		Status:       marketing.CampaignDraft,
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, saved)
+}
+
+// sendCampaign starts a broadcast. This is the paid go-live action, so it's gated
+// on the WhatsApp entitlement. It resolves the opted-in audience, marks the
+// campaign 'sending', and launches the throttled background worker, returning 202.
+func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	conn, ok2 := s.marketingConn()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	// Entitlement gate — sending real messages is the paid action (rides WhatsApp).
+	if !s.requireEntitlement(w, wsID, products.WhatsApp) {
+		return
+	}
+	client := s.waClient()
+	if client == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		return
+	}
+	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if camp.Status == marketing.CampaignSending {
+		writeErr(w, http.StatusBadRequest, errors.New("this campaign is already sending"))
+		return
+	}
+	if camp.Status == marketing.CampaignDone {
+		writeErr(w, http.StatusBadRequest, errors.New("this campaign has already been sent"))
+		return
+	}
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	if !connected {
+		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
+		return
+	}
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if len(audience) == 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("no opted-in contacts match this audience"))
+		return
+	}
+	if err := cs.SetMarketingCampaignSending(wsID, camp.ID, len(audience)); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	go s.runCampaign(wsID, phoneNumberID, token, camp, audience)
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": marketing.CampaignSending, "total": len(audience)})
+}
+
+// runCampaign is the detached send worker: for each opted-in contact it records a
+// send, fills the template variables, sends the approved template (throttled), and
+// records the per-recipient outcome. Delivery/read updates arrive later via the
+// status webhook. Uses a fresh context (the request's is cancelled on return).
+func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact) {
+	cs, ok := s.marketingCampaignStore()
+	client := s.waClient()
+	if !ok || client == nil {
+		return
+	}
+	ctx := context.Background()
+	for _, c := range audience {
+		snd, err := cs.CreateCampaignSend(marketing.CampaignSend{
+			CampaignID: camp.ID, WorkspaceID: wsID, ContactID: c.ID, Phone: c.Phone, Status: marketing.SendQueued,
+		})
+		if err != nil {
+			continue
+		}
+		params := marketing.ResolveVariables(camp.Variables, c)
+		if marketing.HasEmptyParam(params) {
+			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, "missing a personalisation value for this contact")
+			continue
+		}
+		wamid, serr := client.SendTemplate(ctx, token, phoneNumberID, c.Phone, camp.TemplateName, camp.Language, params)
+		if serr != nil {
+			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error())
+		} else {
+			_ = cs.SetCampaignSendResult(snd.ID, wamid, marketing.SendSent, "")
+		}
+		time.Sleep(campaignSendInterval)
+	}
+	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
+	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience))
 }

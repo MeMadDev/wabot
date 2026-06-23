@@ -1,0 +1,242 @@
+package bot
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/memaddev/wabot/internal/marketing"
+)
+
+// PostgresStore implements marketing.CampaignStore — the Marketing pillar's
+// campaigns + per-recipient send records (M2). Separate file so the campaign
+// concern is grouped and marketing_store.go stays focused (TEAM R2).
+var _ marketing.CampaignStore = (*PostgresStore)(nil)
+
+const marketingCampaignCols = `id::text, workspace_id::text, name, coalesce(template_id::text,''), template_name, language,
+	variables, audience, status, total_count, sent_count, delivered_count, read_count, failed_count, created_at, updated_at`
+
+func scanCampaign(row interface{ Scan(...any) error }) (marketing.Campaign, error) {
+	var c marketing.Campaign
+	var vars, aud []byte
+	var created, updated time.Time
+	if err := row.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.TemplateID, &c.TemplateName, &c.Language,
+		&vars, &aud, &c.Status, &c.TotalCount, &c.SentCount, &c.DeliveredCount, &c.ReadCount, &c.FailedCount,
+		&created, &updated); err != nil {
+		return marketing.Campaign{}, err
+	}
+	if len(vars) > 0 {
+		_ = json.Unmarshal(vars, &c.Variables)
+	}
+	if len(aud) > 0 {
+		_ = json.Unmarshal(aud, &c.Audience)
+	}
+	c.CreatedAt = created.Format(time.RFC3339)
+	c.UpdatedAt = updated.Format(time.RFC3339)
+	return c, nil
+}
+
+func (s *PostgresStore) ListMarketingCampaigns(wsID string) ([]marketing.Campaign, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select `+marketingCampaignCols+` from marketing_campaigns where workspace_id=$1 order by created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []marketing.Campaign
+	for rows.Next() {
+		c, err := scanCampaign(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) GetMarketingCampaign(wsID, id string) (marketing.Campaign, error) {
+	row := s.pool.QueryRow(context.Background(),
+		`select `+marketingCampaignCols+` from marketing_campaigns where id=$1 and workspace_id=$2`, id, wsID)
+	c, err := scanCampaign(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return marketing.Campaign{}, errors.New("campaign not found")
+	}
+	return c, err
+}
+
+func (s *PostgresStore) CreateMarketingCampaign(wsID string, c marketing.Campaign) (marketing.Campaign, error) {
+	row := s.pool.QueryRow(context.Background(),
+		`insert into marketing_campaigns
+		   (workspace_id, name, template_id, template_name, language, variables, audience, status, total_count)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+		 returning `+marketingCampaignCols,
+		wsID, c.Name, nullUUID(c.TemplateID), c.TemplateName, c.Language,
+		marshalBindings(c.Variables), marshalAudience(c.Audience), nz(c.Status, marketing.CampaignDraft), c.TotalCount)
+	return scanCampaign(row)
+}
+
+func (s *PostgresStore) SetMarketingCampaignStatus(wsID, id, status string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update marketing_campaigns set status=$3 where id=$1 and workspace_id=$2`, id, wsID, status)
+	return err
+}
+
+func (s *PostgresStore) SetMarketingCampaignSending(wsID, id string, total int) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update marketing_campaigns set status='sending', total_count=$3 where id=$1 and workspace_id=$2`,
+		id, wsID, total)
+	return err
+}
+
+// ListOptedInContacts returns opted-in contacts, optionally narrowed to any of the
+// given tags (filtered in Go to keep the query simple; audiences are small).
+func (s *PostgresStore) ListOptedInContacts(wsID string, tags []string) ([]marketing.Contact, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select `+marketingContactCols+` from marketing_contacts
+		  where workspace_id=$1 and opt_in_status='opted_in' order by created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []marketing.Contact
+	for rows.Next() {
+		c, err := scanMarketingContact(rows)
+		if err != nil {
+			return nil, err
+		}
+		if len(tags) == 0 || hasAnyTag(c.Tags, tags) {
+			out = append(out, c)
+		}
+	}
+	return out, rows.Err()
+}
+
+func hasAnyTag(have, want []string) bool {
+	set := make(map[string]bool, len(have))
+	for _, t := range have {
+		set[t] = true
+	}
+	for _, t := range want {
+		if set[t] {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *PostgresStore) CreateCampaignSend(snd marketing.CampaignSend) (marketing.CampaignSend, error) {
+	var id string
+	var created time.Time
+	err := s.pool.QueryRow(context.Background(),
+		`insert into marketing_campaign_sends (campaign_id, workspace_id, contact_id, phone, status)
+		 values ($1,$2,$3,$4,$5) returning id::text, created_at`,
+		snd.CampaignID, snd.WorkspaceID, nullUUID(snd.ContactID), snd.Phone, nz(snd.Status, marketing.SendQueued)).
+		Scan(&id, &created)
+	if err != nil {
+		return marketing.CampaignSend{}, err
+	}
+	snd.ID = id
+	snd.CreatedAt = created.Format(time.RFC3339)
+	if snd.Status == "" {
+		snd.Status = marketing.SendQueued
+	}
+	return snd, nil
+}
+
+// SetCampaignSendResult records a send attempt's outcome and refreshes the parent
+// campaign's counters.
+func (s *PostgresStore) SetCampaignSendResult(sendID, wamid, status, reason string) error {
+	var campaignID string
+	err := s.pool.QueryRow(context.Background(),
+		`update marketing_campaign_sends set wa_message_id=nullif($2,''), status=$3, error_reason=$4
+		 where id=$1 returning campaign_id::text`, sendID, wamid, status, reason).Scan(&campaignID)
+	if err != nil {
+		return err
+	}
+	return s.recomputeCampaignCounters(campaignID)
+}
+
+// sendRank orders the delivery lifecycle so the webhook never downgrades a status.
+var sendRank = map[string]int{
+	marketing.SendQueued: 0, marketing.SendSent: 1, marketing.SendDelivered: 2,
+	marketing.SendRead: 3, marketing.SendFailed: 3,
+}
+
+// UpdateCampaignSendByWAMID advances a send's status from a delivery webhook
+// (no-downgrade) and refreshes counters. ok=false when no send matches the wamid.
+func (s *PostgresStore) UpdateCampaignSendByWAMID(wamid, status, reason string) bool {
+	var id, campaignID, cur string
+	err := s.pool.QueryRow(context.Background(),
+		`select id::text, campaign_id::text, status from marketing_campaign_sends where wa_message_id=$1`, wamid).
+		Scan(&id, &campaignID, &cur)
+	if err != nil {
+		return false // not a campaign send (likely a normal bot message)
+	}
+	if sendRank[status] <= sendRank[cur] && status != marketing.SendFailed {
+		return true // matched, but this status doesn't advance — no change
+	}
+	if _, err := s.pool.Exec(context.Background(),
+		`update marketing_campaign_sends set status=$2, error_reason=case when $2='failed' then $3 else error_reason end
+		 where id=$1`, id, status, reason); err != nil {
+		return true
+	}
+	_ = s.recomputeCampaignCounters(campaignID)
+	return true
+}
+
+// recomputeCampaignCounters recomputes a campaign's roll-up counts from its sends.
+func (s *PostgresStore) recomputeCampaignCounters(campaignID string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update marketing_campaigns c set
+		   sent_count      = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status in ('sent','delivered','read')),
+		   delivered_count = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status in ('delivered','read')),
+		   read_count      = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status='read'),
+		   failed_count    = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status='failed')
+		 where c.id=$1`, campaignID)
+	return err
+}
+
+func (s *PostgresStore) ListCampaignSends(wsID, campaignID string) ([]marketing.CampaignSend, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id::text, campaign_id::text, workspace_id::text, coalesce(contact_id::text,''), phone,
+		        coalesce(wa_message_id,''), status, error_reason, created_at
+		   from marketing_campaign_sends where workspace_id=$1 and campaign_id=$2 order by created_at`, wsID, campaignID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []marketing.CampaignSend
+	for rows.Next() {
+		var snd marketing.CampaignSend
+		var created time.Time
+		if err := rows.Scan(&snd.ID, &snd.CampaignID, &snd.WorkspaceID, &snd.ContactID, &snd.Phone,
+			&snd.WAMessageID, &snd.Status, &snd.ErrorReason, &created); err != nil {
+			return nil, err
+		}
+		snd.CreatedAt = created.Format(time.RFC3339)
+		out = append(out, snd)
+	}
+	return out, rows.Err()
+}
+
+func marshalBindings(b []marketing.VariableBinding) []byte {
+	if b == nil {
+		b = []marketing.VariableBinding{}
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		return []byte("[]")
+	}
+	return out
+}
+
+func marshalAudience(a marketing.AudienceFilter) []byte {
+	out, err := json.Marshal(a)
+	if err != nil {
+		return []byte("{}")
+	}
+	return out
+}
