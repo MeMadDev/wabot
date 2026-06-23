@@ -45,7 +45,7 @@ func (s *Server) adminLogRequests(w http.ResponseWriter, r *http.Request) {
 		r.URL.Query().Get("kind"),
 		r.URL.Query().Get("errors") == "1",
 		r.URL.Query().Get("q"),
-		qint(r, "limit", 200))
+		qint(r, "limit", 100))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -65,7 +65,7 @@ func (s *Server) adminLogOutbound(w http.ResponseWriter, r *http.Request) {
 	rows, err := ls.QueryOutboundLogs(r.Context(),
 		r.URL.Query().Get("provider"),
 		r.URL.Query().Get("errors") == "1",
-		qint(r, "limit", 200))
+		qint(r, "limit", 100))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -82,7 +82,7 @@ func (s *Server) adminLogAI(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	rows, err := ls.QueryAICalls(r.Context(), qint(r, "limit", 200))
+	rows, err := ls.QueryAICalls(r.Context(), qint(r, "limit", 100))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

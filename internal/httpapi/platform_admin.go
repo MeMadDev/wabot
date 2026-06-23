@@ -56,6 +56,7 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/logs/outbound", s.adminLogOutbound)
 		r.Get("/logs/ai", s.adminLogAI)
 		r.Get("/logs/stats", s.adminLogStats)
+		r.Post("/logs/ask", s.adminLogsAsk)
 	})
 }
 

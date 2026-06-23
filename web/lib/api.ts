@@ -791,8 +791,11 @@ export const api = {
         ...(p.errors ? { errors: "1" } : {}),
         ...(p.limit ? { limit: String(p.limit) } : {}),
       })}`),
-  adminLogAI: (limit = 200) =>
+  adminLogAI: (limit = 100) =>
     req<{ rows: AICallLogRow[]; total: number }>(`/api/admin/logs/ai?limit=${limit}`),
+  // Ask-AI over the logs: NL question → answer (+ the SQL used and a result table).
+  adminLogsAsk: (question: string) =>
+    req<LogAskResult>("/api/admin/logs/ask", { method: "POST", body: JSON.stringify({ question }) }),
 
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
@@ -1181,6 +1184,12 @@ export interface AICallLogRow {
 
 export interface TimeBucket { hour: string; value: number; value2: number }
 export interface CountRow { label: string; count: number }
+
+export interface LogAskResult {
+  answer: string;
+  sql: string;
+  result?: { columns: string[]; rows: unknown[][] };
+}
 
 export interface LogStats {
   window_hours: number;

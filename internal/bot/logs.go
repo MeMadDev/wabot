@@ -336,6 +336,59 @@ func (s *PostgresStore) topCounts(ctx context.Context, sql string) ([]CountRow, 
 	return out, rows.Err()
 }
 
+// QueryResult is the generic shape returned by the Ask-AI read-only runner.
+type QueryResult struct {
+	Columns []string `json:"columns"`
+	Rows    [][]any  `json:"rows"`
+}
+
+// RunReadOnlyLogQuery executes a single validated SELECT in a READ ONLY
+// transaction with a short statement timeout, and returns the rows generically.
+// Validation/allow-listing happens in the caller (httpapi); the read-only tx is
+// the DB-level backstop so a generated query can never mutate data.
+func (s *PostgresStore) RunReadOnlyLogQuery(ctx context.Context, sql string) (QueryResult, error) {
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return QueryResult{}, err
+	}
+	defer tx.Rollback(ctx)
+
+	if _, err := tx.Exec(ctx, "SET LOCAL statement_timeout = 5000"); err != nil {
+		return QueryResult{}, err
+	}
+	rows, err := tx.Query(ctx, sql)
+	if err != nil {
+		return QueryResult{}, fmt.Errorf("run query: %w", err)
+	}
+	defer rows.Close()
+
+	var res QueryResult
+	for _, fd := range rows.FieldDescriptions() {
+		res.Columns = append(res.Columns, string(fd.Name))
+	}
+	const maxRows = 1000
+	for rows.Next() {
+		vals, err := rows.Values()
+		if err != nil {
+			return QueryResult{}, err
+		}
+		res.Rows = append(res.Rows, vals)
+		if len(res.Rows) >= maxRows {
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return QueryResult{}, err
+	}
+	if res.Columns == nil {
+		res.Columns = []string{}
+	}
+	if res.Rows == nil {
+		res.Rows = [][]any{}
+	}
+	return res, nil
+}
+
 // PruneLogs deletes rows older than keepDays from all three log tables. Run on a
 // schedule (default 30 days). Always keeps error rows? No — uniform retention.
 func (s *PostgresStore) PruneLogs(ctx context.Context, keepDays int) error {

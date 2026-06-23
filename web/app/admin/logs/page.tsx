@@ -112,13 +112,146 @@ function StatusPill({ status }: { status: number }) {
   );
 }
 
-const TABS = ["Overview", "API", "Webhooks", "Outbound", "AI calls"] as const;
+const TABS = ["Ask AI", "Overview", "API", "Webhooks", "Outbound", "AI calls"] as const;
 type Tab = (typeof TABS)[number];
+
+// ── Ask-AI panel ───────────────────────────────────────────────────────────────
+
+const SUGGESTIONS = [
+  "How many users visited the website in the last 24 hours?",
+  "How many WhatsApp messages did we send today?",
+  "How many payment API calls did we make today, and how many succeeded?",
+  "How many times was the admin panel opened today?",
+  "How many AI calls and tokens did we use today, and the cost?",
+  "Show the journey of the most active user today.",
+];
+
+type AskTurn = { q: string; answer: string; sql: string; result?: { columns: string[]; rows: unknown[][] }; loading?: boolean; showSql?: boolean };
+
+function AskAI() {
+  const [q, setQ] = useState("");
+  const [turns, setTurns] = useState<AskTurn[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [listening, setListening] = useState(false);
+
+  async function ask(question: string) {
+    const text = question.trim();
+    if (!text || busy) return;
+    setBusy(true);
+    setQ("");
+    setTurns((t) => [{ q: text, answer: "", sql: "", loading: true }, ...t]);
+    try {
+      const r = await api.adminLogsAsk(text);
+      setTurns((t) => t.map((x, i) => (i === 0 ? { q: text, answer: r.answer, sql: r.sql, result: r.result } : x)));
+    } catch (e) {
+      setTurns((t) => t.map((x, i) => (i === 0 ? { q: text, answer: e instanceof Error ? e.message : "Failed", sql: "" } : x)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Voice input via Web Speech API (graceful if unsupported). The API isn't in
+  // the standard TS DOM lib, so we treat it loosely.
+  function startVoice() {
+    /* eslint-disable @typescript-eslint/no-explicit-any */
+    const w = window as any;
+    const Ctor = w.SpeechRecognition || w.webkitSpeechRecognition;
+    if (!Ctor) { alert("Voice input isn't supported in this browser."); return; }
+    const rec = new Ctor();
+    rec.lang = "en-IN";
+    rec.interimResults = false;
+    rec.onresult = (e: any) => setQ(e.results[0][0].transcript);
+    rec.onend = () => setListening(false);
+    rec.onerror = () => setListening(false);
+    setListening(true);
+    rec.start();
+    /* eslint-enable @typescript-eslint/no-explicit-any */
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Composer */}
+      <div className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+        <div className="flex items-center gap-2 mb-2">
+          <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ backgroundColor: "var(--brand-soft)" }}>✨</span>
+          <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Ask your logs anything</p>
+        </div>
+        <div className="flex items-end gap-2">
+          <textarea
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(q); } }}
+            rows={2}
+            placeholder="e.g. How many payments did we receive today? Or trace a user's journey…"
+            className="flex-1 rounded-xl px-3 py-2.5 text-sm focus:outline-none resize-none"
+            style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+          />
+          <button onClick={startVoice} title="Voice input"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl"
+            style={{ backgroundColor: listening ? "#f8717122" : "var(--bg-app)", color: listening ? "#f87171" : "var(--text-muted)", border: "1px solid var(--border)" }}>
+            🎤
+          </button>
+          <button onClick={() => ask(q)} disabled={busy || !q.trim()}
+            className="h-10 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50"
+            style={{ backgroundColor: "var(--brand)" }}>
+            {busy ? "…" : "Ask"}
+          </button>
+        </div>
+        {turns.length === 0 && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            {SUGGESTIONS.map((s) => (
+              <button key={s} onClick={() => ask(s)} className="rounded-full px-3 py-1.5 text-xs transition-colors"
+                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                {s}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Conversation */}
+      {turns.map((t, i) => (
+        <div key={i} className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <p className="text-sm font-semibold mb-2" style={{ color: "var(--text-primary)" }}>{t.q}</p>
+          {t.loading ? (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>Analysing the logs…</p>
+          ) : (
+            <>
+              <p className="text-sm whitespace-pre-wrap leading-relaxed" style={{ color: "var(--text-secondary)" }}>{t.answer}</p>
+              {t.result && t.result.rows.length > 0 && (
+                <div className="mt-3 overflow-x-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
+                  <table className="w-full text-xs">
+                    <thead><tr style={{ backgroundColor: "var(--bg-app)" }}>
+                      {t.result.columns.map((c) => <th key={c} className="text-left px-2.5 py-1.5 font-semibold" style={{ color: "var(--text-muted)" }}>{c}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {t.result.rows.slice(0, 30).map((row, ri) => (
+                        <tr key={ri} style={{ borderTop: "1px solid var(--border)" }}>
+                          {row.map((cell, ci) => <td key={ci} className="px-2.5 py-1.5 font-mono" style={{ color: "var(--text-secondary)" }}>{cell === null ? "—" : String(cell)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {t.sql && (
+                <details className="mt-2">
+                  <summary className="text-xs cursor-pointer" style={{ color: "var(--text-muted)" }}>View SQL</summary>
+                  <pre className="text-[11px] mt-1 whitespace-pre-wrap" style={{ color: "var(--text-muted)" }}>{t.sql}</pre>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 // ── Page ──────────────────────────────────────────────────────────────────────
 
 export default function AdminLogs() {
-  const [tab, setTab] = useState<Tab>("Overview");
+  const [tab, setTab] = useState<Tab>("Ask AI");
   const [hours, setHours] = useState(24);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [search, setSearch] = useState("");
@@ -135,14 +268,15 @@ export default function AdminLogs() {
     if (tab === "Overview") {
       api.adminLogStats(hours).then(setStats).catch((e) => setError(e.message));
     } else if (tab === "API") {
-      api.adminLogRequests({ kind: "api", errors: errorsOnly, q: search, limit: 300 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogRequests({ kind: "api", errors: errorsOnly, q: search, limit: 100 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
     } else if (tab === "Webhooks") {
-      api.adminLogRequests({ kind: "webhook", errors: errorsOnly, q: search, limit: 300 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogRequests({ kind: "webhook", errors: errorsOnly, q: search, limit: 100 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
     } else if (tab === "Outbound") {
-      api.adminLogOutbound({ errors: errorsOnly, limit: 300 }).then((r) => setOutRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogOutbound({ errors: errorsOnly, limit: 100 }).then((r) => setOutRows(r.rows)).catch((e) => setError(e.message));
     } else if (tab === "AI calls") {
-      api.adminLogAI(300).then((r) => setAiRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogAI(100).then((r) => setAiRows(r.rows)).catch((e) => setError(e.message));
     }
+    // "Ask AI" tab loads nothing up-front.
   }, [tab, hours, errorsOnly, search]);
 
   useEffect(() => { refresh(); }, [refresh]);
@@ -187,6 +321,9 @@ export default function AdminLogs() {
       {error && (
         <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>{error}</div>
       )}
+
+      {/* Ask AI */}
+      {tab === "Ask AI" && <AskAI />}
 
       {/* Overview */}
       {tab === "Overview" && stats && (
