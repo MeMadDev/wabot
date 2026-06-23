@@ -46,6 +46,15 @@ done / what's next" so a new session needs no re-explanation.
     `/connection` (waba_id). CRM `/marketing/templates` (list, create/edit draft w/ live variable
     samples, submit-to-Meta, add-approved, sync, WABA-connect card). Approved/pending templates are
     immutable. Both create-and-submit + paste-existing paths shipped.
+  - **Template builder v2 — REBUILT proper (`c75c262` backend + frontend, 2026-06-23):** the first
+    builder was too basic. Now Meta-accurate: **header** = none/text(≤60,≤1 var)/**image (upload)**/
+    video/document; **buttons** = quick-reply/URL(≤2, optional dynamic var)/phone(≤1)/copy-code(≤1),
+    ≤10 total, text ≤25; **body** rules enforced (≤1024, sequential vars, no two adjacent, can't
+    start/end with a var, sample per var); footer ≤60 no vars. Media headers submit via the Graph
+    **Resumable Upload API** → header handle (needs `META_APP_ID`; set it in Render for image headers).
+    `whatsapp.SendTemplate` now sends header media + body + button params. CRM builder is a two-pane
+    editor with **live WhatsApp preview**, image upload, per-variable samples, and a buttons builder
+    with live limit enforcement. Migration `0005` (header columns). **⚠️ set `META_APP_ID` on Render.**
   - **M2 campaigns — SHIPPED (`e2acff4` backend + frontend):** migration `0004_marketing_campaigns.sql`
     (`marketing_campaigns` + `marketing_campaign_sends`, wamid-indexed). `internal/marketing/campaigns.go`
     (Campaign/CampaignSend + variable bindings literal/name/phone/attribute + `ResolveVariables`,

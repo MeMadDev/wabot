@@ -155,10 +155,16 @@ export interface ContactImportResult {
 export type TemplateStatus = "draft" | "pending" | "approved" | "rejected";
 export type TemplateCategory = "marketing" | "utility" | "authentication";
 
+export type ButtonType = "quick_reply" | "url" | "phone_number" | "copy_code";
+export type HeaderFormat = "" | "text" | "image" | "video" | "document";
+
 export interface TemplateButton {
-  type: "quick_reply" | "url";
-  text: string;
+  type: ButtonType;
+  text?: string;
   url?: string;
+  url_example?: string;
+  phone_number?: string;
+  code?: string;
 }
 
 export interface MarketingTemplate {
@@ -167,7 +173,10 @@ export interface MarketingTemplate {
   name: string;
   category: TemplateCategory;
   language: string;
-  header?: string;
+  header_format?: HeaderFormat;
+  header?: string; // header text (when header_format = text)
+  header_sample?: string; // sample for a header text variable
+  header_media_url?: string; // sample/sent media (when header_format is media)
   body: string;
   footer?: string;
   buttons?: TemplateButton[];
