@@ -9,58 +9,93 @@ import (
 	"strings"
 )
 
-// WhatsApp template component limits (Cloud API). Bodies/headers/footers over
-// these are rejected by Meta, so we validate before submit.
+// WhatsApp template component limits (Cloud API), enforced before submit so Meta
+// doesn't reject. Sourced from Meta's template-components reference.
 const (
-	MaxTemplateBody    = 1024
-	MaxTemplateHeader  = 60
-	MaxTemplateFooter  = 60
-	MaxTemplateNameLen = 200
-	MaxTemplateButtons = 3
+	MaxTemplateName    = 512
+	MaxHeaderText      = 60
+	MaxBodyText        = 1024
+	MaxFooterText      = 60
+	MaxButtonText      = 25
+	MaxButtonURL       = 2000
+	MaxButtons         = 10
+	MaxURLButtons      = 2
+	MaxPhoneButtons    = 1
+	MaxCopyCodeButtons = 1
+	MaxQuickReplies    = 10
+	MaxHeaderVars      = 1
 )
 
-// Template approval status — mirrors Meta's lifecycle. A template can only be sent
-// once Approved.
+// Template approval status — mirrors Meta's lifecycle. Sendable only when Approved.
 const (
-	TemplateDraft    = "draft"    // created here, not yet submitted to Meta
-	TemplatePending  = "pending"  // submitted, awaiting Meta review
-	TemplateApproved = "approved" // usable in campaigns
-	TemplateRejected = "rejected" // Meta declined (see MetaRejectReason)
+	TemplateDraft    = "draft"
+	TemplatePending  = "pending"
+	TemplateApproved = "approved"
+	TemplateRejected = "rejected"
 )
 
-// Template categories — Meta prices/permits these differently (see MARKETING_PLAN §1).
+// Template categories.
 const (
 	CategoryMarketing      = "marketing"
 	CategoryUtility        = "utility"
 	CategoryAuthentication = "authentication"
 )
 
-// TemplateButton is an optional call-to-action on a template.
+// Header formats. Empty = no header.
+const (
+	HeaderNone     = ""
+	HeaderText     = "text"
+	HeaderImage    = "image"
+	HeaderVideo    = "video"
+	HeaderDocument = "document"
+)
+
+// Button types.
+const (
+	ButtonQuickReply = "quick_reply"
+	ButtonURL        = "url"
+	ButtonPhone      = "phone_number"
+	ButtonCopyCode   = "copy_code"
+)
+
+// TemplateButton is one button. Fields used depend on Type:
+//   - quick_reply: Text
+//   - url:         Text + URL (URL may end with {{1}} for a dynamic link; URLExample then required)
+//   - phone_number:Text + PhoneNumber
+//   - copy_code:   Text + Code (the coupon/offer code)
 type TemplateButton struct {
-	Type string `json:"type"`          // quick_reply | url
-	Text string `json:"text"`          // button label
-	URL  string `json:"url,omitempty"` // url buttons only
+	Type        string `json:"type"`
+	Text        string `json:"text"`
+	URL         string `json:"url,omitempty"`
+	URLExample  string `json:"url_example,omitempty"`
+	PhoneNumber string `json:"phone_number,omitempty"`
+	Code        string `json:"code,omitempty"`
 }
 
-// Template is a WhatsApp message template (HSM). Body carries {{1}},{{2}} variable
-// placeholders filled per-recipient at send time; VariableSamples are the example
-// values Meta requires when submitting for approval.
+// Template is a WhatsApp message template (HSM).
 type Template struct {
-	ID               string           `json:"id"`
-	WorkspaceID      string           `json:"workspace_id"`
-	Name             string           `json:"name"`     // Meta name ([a-z0-9_])
-	Category         string           `json:"category"` // marketing|utility|authentication
-	Language         string           `json:"language"` // e.g. "en", "en_US"
-	Header           string           `json:"header,omitempty"`
-	Body             string           `json:"body"`
-	Footer           string           `json:"footer,omitempty"`
-	Buttons          []TemplateButton `json:"buttons,omitempty"`
-	VariableSamples  []string         `json:"variable_samples,omitempty"`
-	MetaTemplateName string           `json:"meta_template_name,omitempty"`
-	MetaStatus       string           `json:"meta_status"`
-	MetaRejectReason string           `json:"meta_reject_reason,omitempty"`
-	CreatedAt        string           `json:"created_at"`
-	UpdatedAt        string           `json:"updated_at"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspace_id"`
+	Name        string `json:"name"`
+	Category    string `json:"category"`
+	Language    string `json:"language"`
+
+	// Header (optional). HeaderFormat selects the kind; only the matching field is used.
+	HeaderFormat   string `json:"header_format"`              // "" | text | image | video | document
+	Header         string `json:"header,omitempty"`           // header TEXT (when format=text)
+	HeaderSample   string `json:"header_sample,omitempty"`    // example for a header text {{1}}
+	HeaderMediaURL string `json:"header_media_url,omitempty"` // sample/sent media (when format is media)
+
+	Body            string           `json:"body"`
+	Footer          string           `json:"footer,omitempty"`
+	Buttons         []TemplateButton `json:"buttons,omitempty"`
+	VariableSamples []string         `json:"variable_samples,omitempty"`
+
+	MetaTemplateName string `json:"meta_template_name,omitempty"`
+	MetaStatus       string `json:"meta_status"`
+	MetaRejectReason string `json:"meta_reject_reason,omitempty"`
+	CreatedAt        string `json:"created_at"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 var (
@@ -68,10 +103,8 @@ var (
 	templateNameRe = regexp.MustCompile(`[^a-z0-9_]+`)
 )
 
-// NormalizeTemplateName converts a display name to Meta's required format:
-// lowercase, letters/digits/underscores only, no leading/trailing/repeated "_".
-//
-//	"Diwali Offer 2026!" -> "diwali_offer_2026"
+// NormalizeTemplateName converts a display name to Meta's format: lowercase,
+// letters/digits/underscores only, no leading/trailing/repeated "_".
 func NormalizeTemplateName(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	s = templateNameRe.ReplaceAllString(s, "_")
@@ -79,15 +112,15 @@ func NormalizeTemplateName(s string) string {
 		s = strings.ReplaceAll(s, "__", "_")
 	}
 	s = strings.Trim(s, "_")
-	if len(s) > MaxTemplateNameLen {
-		s = s[:MaxTemplateNameLen]
+	if len(s) > MaxTemplateName {
+		s = s[:MaxTemplateName]
 	}
 	return s
 }
 
-// templateVarIndices returns the distinct {{n}} indices in body, sorted ascending.
-func templateVarIndices(body string) []int {
-	matches := templateVarRe.FindAllStringSubmatch(body, -1)
+// templateVarIndices returns the distinct {{n}} indices in text, sorted ascending.
+func templateVarIndices(text string) []int {
+	matches := templateVarRe.FindAllStringSubmatch(text, -1)
 	seen := map[int]bool{}
 	var idx []int
 	for _, m := range matches {
@@ -105,7 +138,6 @@ func templateVarIndices(body string) []int {
 // TemplateVariableCount is the number of distinct variables in a body.
 func TemplateVariableCount(body string) int { return len(templateVarIndices(body)) }
 
-// validCategory reports whether c is a Meta template category.
 func validCategory(c string) bool {
 	switch c {
 	case CategoryMarketing, CategoryUtility, CategoryAuthentication:
@@ -114,9 +146,16 @@ func validCategory(c string) bool {
 	return false
 }
 
-// CleanTemplate normalizes a template for storage (name, language/category
-// defaults, trimmed/bounded text). It does NOT validate — call ValidateTemplate
-// for that (so the API can return a precise error).
+func validHeaderFormat(f string) bool {
+	switch f {
+	case HeaderNone, HeaderText, HeaderImage, HeaderVideo, HeaderDocument:
+		return true
+	}
+	return false
+}
+
+// CleanTemplate normalizes a template for storage (name, defaults, trimmed/bounded
+// text). It does NOT validate — call ValidateTemplate for that.
 func CleanTemplate(t Template) Template {
 	t.Name = NormalizeTemplateName(t.Name)
 	if t.Language == "" {
@@ -125,18 +164,33 @@ func CleanTemplate(t Template) Template {
 	if !validCategory(t.Category) {
 		t.Category = CategoryMarketing
 	}
-	t.Header = capString(strings.TrimSpace(t.Header), MaxTemplateHeader)
+	if !validHeaderFormat(t.HeaderFormat) {
+		t.HeaderFormat = HeaderNone
+	}
+	t.Header = strings.TrimSpace(t.Header)
+	t.HeaderSample = strings.TrimSpace(t.HeaderSample)
+	t.HeaderMediaURL = strings.TrimSpace(t.HeaderMediaURL)
 	t.Body = strings.TrimSpace(t.Body)
-	t.Footer = capString(strings.TrimSpace(t.Footer), MaxTemplateFooter)
-	if len(t.Buttons) > MaxTemplateButtons {
-		t.Buttons = t.Buttons[:MaxTemplateButtons]
+	t.Footer = strings.TrimSpace(t.Footer)
+	// Clear header fields that don't apply to the chosen format.
+	switch t.HeaderFormat {
+	case HeaderNone:
+		t.Header, t.HeaderSample, t.HeaderMediaURL = "", "", ""
+	case HeaderText:
+		t.HeaderMediaURL = ""
+	default: // media
+		t.Header, t.HeaderSample = "", ""
+	}
+	for i := range t.Buttons {
+		t.Buttons[i].Text = capString(strings.TrimSpace(t.Buttons[i].Text), MaxButtonText)
+		t.Buttons[i].URL = strings.TrimSpace(t.Buttons[i].URL)
+		t.Buttons[i].PhoneNumber = strings.TrimSpace(t.Buttons[i].PhoneNumber)
+		t.Buttons[i].Code = strings.TrimSpace(t.Buttons[i].Code)
 	}
 	return t
 }
 
-// ValidateTemplate checks a (cleaned) template is submittable: name + body present
-// and within limits, category valid, variables numbered {{1}}..{{n}} with no gaps,
-// and one sample value per variable (Meta requires samples to approve).
+// ValidateTemplate enforces Meta's component rules so a submit isn't rejected.
 func ValidateTemplate(t Template) error {
 	if NormalizeTemplateName(t.Name) == "" {
 		return errors.New("a template name is required")
@@ -144,21 +198,150 @@ func ValidateTemplate(t Template) error {
 	if !validCategory(t.Category) {
 		return errors.New("category must be marketing, utility, or authentication")
 	}
+	if err := validateHeader(t); err != nil {
+		return err
+	}
+	if err := validateBody(t); err != nil {
+		return err
+	}
+	if len(t.Footer) > MaxFooterText {
+		return fmt.Errorf("the footer exceeds %d characters", MaxFooterText)
+	}
+	if templateVarRe.MatchString(t.Footer) {
+		return errors.New("the footer can't contain variables")
+	}
+	return validateButtons(t.Buttons)
+}
+
+func validateHeader(t Template) error {
+	switch t.HeaderFormat {
+	case HeaderNone:
+		return nil
+	case HeaderText:
+		if t.Header == "" {
+			return errors.New("the header text is empty")
+		}
+		if len([]rune(t.Header)) > MaxHeaderText {
+			return fmt.Errorf("the header exceeds %d characters", MaxHeaderText)
+		}
+		vars := templateVarIndices(t.Header)
+		if len(vars) > MaxHeaderVars {
+			return errors.New("the header can have at most one variable")
+		}
+		if len(vars) == 1 && (vars[0] != 1 || strings.TrimSpace(t.HeaderSample) == "") {
+			return errors.New("a header variable must be {{1}} with a sample value")
+		}
+		return nil
+	case HeaderImage, HeaderVideo, HeaderDocument:
+		if t.HeaderMediaURL == "" {
+			return errors.New("upload a sample file for the media header")
+		}
+		return nil
+	default:
+		return errors.New("invalid header type")
+	}
+}
+
+func validateBody(t Template) error {
 	body := strings.TrimSpace(t.Body)
 	if body == "" {
 		return errors.New("the message body is required")
 	}
-	if len(body) > MaxTemplateBody {
-		return fmt.Errorf("the body exceeds %d characters", MaxTemplateBody)
+	if len([]rune(body)) > MaxBodyText {
+		return fmt.Errorf("the body exceeds %d characters", MaxBodyText)
 	}
+	// Variables must be sequential {{1}}..{{n}}.
 	idx := templateVarIndices(body)
 	for i, n := range idx {
 		if n != i+1 {
 			return errors.New("variables must be numbered {{1}}, {{2}}, … in order with no gaps")
 		}
 	}
+	// Body can't start or end with a variable, and two variables can't be adjacent
+	// (Meta rejects these). Check positions of the matches in the trimmed body.
+	if locs := templateVarRe.FindAllStringIndex(body, -1); len(locs) > 0 {
+		if locs[0][0] == 0 {
+			return errors.New("the body can't start with a variable — add text before {{1}}")
+		}
+		if locs[len(locs)-1][1] == len(body) {
+			return errors.New("the body can't end with a variable — add text after the last variable")
+		}
+		for i := 1; i < len(locs); i++ {
+			between := body[locs[i-1][1]:locs[i][0]]
+			if strings.TrimSpace(between) == "" {
+				return errors.New("two variables can't be next to each other — put text between them")
+			}
+		}
+	}
 	if len(t.VariableSamples) != len(idx) {
-		return fmt.Errorf("provide a sample value for each of the %d variable(s)", len(idx))
+		return fmt.Errorf("provide a sample value for each of the %d body variable(s)", len(idx))
+	}
+	for _, s := range t.VariableSamples {
+		if strings.TrimSpace(s) == "" {
+			return errors.New("every variable needs a non-empty sample value")
+		}
+	}
+	return nil
+}
+
+func validateButtons(buttons []TemplateButton) error {
+	if len(buttons) == 0 {
+		return nil
+	}
+	if len(buttons) > MaxButtons {
+		return fmt.Errorf("a template can have at most %d buttons", MaxButtons)
+	}
+	var url, phone, copyCode, quick int
+	for _, b := range buttons {
+		if strings.TrimSpace(b.Text) == "" {
+			return errors.New("every button needs a label")
+		}
+		if len([]rune(b.Text)) > MaxButtonText {
+			return fmt.Errorf("button text exceeds %d characters", MaxButtonText)
+		}
+		switch b.Type {
+		case ButtonQuickReply:
+			quick++
+		case ButtonURL:
+			url++
+			if b.URL == "" {
+				return errors.New("a URL button needs a link")
+			}
+			if len(b.URL) > MaxButtonURL {
+				return fmt.Errorf("a button URL exceeds %d characters", MaxButtonURL)
+			}
+			vars := templateVarIndices(b.URL)
+			if len(vars) > 1 || (len(vars) == 1 && !strings.HasSuffix(strings.TrimSpace(b.URL), "}}")) {
+				return errors.New("a URL button may have one variable, only at the end of the link")
+			}
+			if len(vars) == 1 && strings.TrimSpace(b.URLExample) == "" {
+				return errors.New("a dynamic URL button needs a sample URL")
+			}
+		case ButtonPhone:
+			phone++
+			if strings.TrimSpace(b.PhoneNumber) == "" {
+				return errors.New("a call button needs a phone number")
+			}
+		case ButtonCopyCode:
+			copyCode++
+			if strings.TrimSpace(b.Code) == "" {
+				return errors.New("a copy-code button needs a code")
+			}
+		default:
+			return fmt.Errorf("unknown button type %q", b.Type)
+		}
+	}
+	if url > MaxURLButtons {
+		return fmt.Errorf("at most %d URL buttons", MaxURLButtons)
+	}
+	if phone > MaxPhoneButtons {
+		return fmt.Errorf("at most %d call button", MaxPhoneButtons)
+	}
+	if copyCode > MaxCopyCodeButtons {
+		return fmt.Errorf("at most %d copy-code button", MaxCopyCodeButtons)
+	}
+	if quick > MaxQuickReplies {
+		return fmt.Errorf("at most %d quick-reply buttons", MaxQuickReplies)
 	}
 	return nil
 }

@@ -74,6 +74,7 @@ func main() {
 	}
 
 	sender := whatsapp.NewClient(cfg.GraphToken)
+	sender.SetAppID(cfg.MetaAppID) // enables media-header template submits (resumable upload)
 
 	// Conversation log: Postgres persists messages + dedupes inbound retries;
 	// file mode keeps recent turns in memory.

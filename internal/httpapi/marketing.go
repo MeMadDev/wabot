@@ -243,7 +243,10 @@ type templateReq struct {
 	Name            string                     `json:"name"`
 	Category        string                     `json:"category"`
 	Language        string                     `json:"language"`
+	HeaderFormat    string                     `json:"header_format"`
 	Header          string                     `json:"header"`
+	HeaderSample    string                     `json:"header_sample"`
+	HeaderMediaURL  string                     `json:"header_media_url"`
 	Body            string                     `json:"body"`
 	Footer          string                     `json:"footer"`
 	Buttons         []marketing.TemplateButton `json:"buttons"`
@@ -253,7 +256,8 @@ type templateReq struct {
 func (r templateReq) toTemplate() marketing.Template {
 	return marketing.CleanTemplate(marketing.Template{
 		ID: r.ID, Name: r.Name, Category: r.Category, Language: r.Language,
-		Header: r.Header, Body: r.Body, Footer: r.Footer,
+		HeaderFormat: r.HeaderFormat, Header: r.Header, HeaderSample: r.HeaderSample, HeaderMediaURL: r.HeaderMediaURL,
+		Body: r.Body, Footer: r.Footer,
 		Buttons: r.Buttons, VariableSamples: r.VariableSamples,
 	})
 }
@@ -406,7 +410,16 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("connect your WhatsApp Business Account ID before submitting templates"))
 		return
 	}
-	res, err := client.CreateTemplate(r.Context(), token, wabaID, toMetaTemplate(t))
+	// Media headers need a Meta "handle" (uploaded sample) in the create example.
+	headerHandle := ""
+	if t.HeaderFormat == marketing.HeaderImage || t.HeaderFormat == marketing.HeaderVideo || t.HeaderFormat == marketing.HeaderDocument {
+		headerHandle, err = client.UploadResumableFromURL(r.Context(), token, t.HeaderMediaURL)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+	}
+	res, err := client.CreateTemplate(r.Context(), token, wabaID, toMetaTemplate(t, headerHandle))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -483,28 +496,62 @@ func (s *Server) waClient() *whatsapp.Client {
 	return s.processor.Sender()
 }
 
-// toMetaTemplate maps our Template into Meta's create-template request (component
-// shape; category + button types upper-cased). Samples become the body example.
-func toMetaTemplate(t marketing.Template) whatsapp.CreateTemplateRequest {
+// toMetaTemplate maps our Template into Meta's create-template request. headerHandle
+// is the uploaded sample handle for a media header (empty for text/none). Button
+// types are grouped/upper-cased; examples carry the required sample values.
+func toMetaTemplate(t marketing.Template, headerHandle string) whatsapp.CreateTemplateRequest {
 	var comps []whatsapp.TemplateComponent
-	if strings.TrimSpace(t.Header) != "" {
-		comps = append(comps, whatsapp.TemplateComponent{Type: "HEADER", Format: "TEXT", Text: t.Header})
+
+	// Header.
+	switch t.HeaderFormat {
+	case marketing.HeaderText:
+		h := whatsapp.TemplateComponent{Type: "HEADER", Format: "TEXT", Text: t.Header}
+		if marketing.TemplateVariableCount(t.Header) == 1 && t.HeaderSample != "" {
+			h.Example = &whatsapp.TemplateExample{HeaderText: []string{t.HeaderSample}}
+		}
+		comps = append(comps, h)
+	case marketing.HeaderImage, marketing.HeaderVideo, marketing.HeaderDocument:
+		h := whatsapp.TemplateComponent{Type: "HEADER", Format: strings.ToUpper(t.HeaderFormat)}
+		if headerHandle != "" {
+			h.Example = &whatsapp.TemplateExample{HeaderHandle: []string{headerHandle}}
+		}
+		comps = append(comps, h)
 	}
+
+	// Body.
 	bodyComp := whatsapp.TemplateComponent{Type: "BODY", Text: t.Body}
 	if len(t.VariableSamples) > 0 {
 		bodyComp.Example = &whatsapp.TemplateExample{BodyText: [][]string{t.VariableSamples}}
 	}
 	comps = append(comps, bodyComp)
+
+	// Footer.
 	if strings.TrimSpace(t.Footer) != "" {
 		comps = append(comps, whatsapp.TemplateComponent{Type: "FOOTER", Text: t.Footer})
 	}
+
+	// Buttons — grouped CTA-then-quick-reply (Meta requires same-type grouping).
 	if len(t.Buttons) > 0 {
-		var bs []whatsapp.TemplateButton
+		var cta, quick []whatsapp.TemplateButton
 		for _, b := range t.Buttons {
-			bs = append(bs, whatsapp.TemplateButton{Type: strings.ToUpper(b.Type), Text: b.Text, URL: b.URL})
+			switch b.Type {
+			case marketing.ButtonQuickReply:
+				quick = append(quick, whatsapp.TemplateButton{Type: "QUICK_REPLY", Text: b.Text})
+			case marketing.ButtonURL:
+				wb := whatsapp.TemplateButton{Type: "URL", Text: b.Text, URL: b.URL}
+				if marketing.TemplateVariableCount(b.URL) == 1 && b.URLExample != "" {
+					wb.Example = []string{b.URLExample}
+				}
+				cta = append(cta, wb)
+			case marketing.ButtonPhone:
+				cta = append(cta, whatsapp.TemplateButton{Type: "PHONE_NUMBER", Text: b.Text, PhoneNumber: b.PhoneNumber})
+			case marketing.ButtonCopyCode:
+				cta = append(cta, whatsapp.TemplateButton{Type: "COPY_CODE", Example: []string{b.Code}})
+			}
 		}
-		comps = append(comps, whatsapp.TemplateComponent{Type: "BUTTONS", Buttons: bs})
+		comps = append(comps, whatsapp.TemplateComponent{Type: "BUTTONS", Buttons: append(cta, quick...)})
 	}
+
 	return whatsapp.CreateTemplateRequest{
 		Name:       t.Name,
 		Language:   t.Language,
@@ -700,10 +747,35 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 // status webhook. Uses a fresh context (the request's is cancelled on return).
 func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact) {
 	cs, ok := s.marketingCampaignStore()
+	ms, ok2 := s.marketingStore()
 	client := s.waClient()
-	if !ok || client == nil {
+	if !ok || !ok2 || client == nil {
 		return
 	}
+	// Load the template for its header media + button params (same for everyone).
+	tpl, _ := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	base := whatsapp.TemplateMessage{Name: camp.TemplateName, Language: camp.Language}
+	switch tpl.HeaderFormat {
+	case marketing.HeaderImage:
+		base.HeaderImageURL = tpl.HeaderMediaURL
+	case marketing.HeaderVideo:
+		base.HeaderVideoURL = tpl.HeaderMediaURL
+	case marketing.HeaderDocument:
+		base.HeaderDocURL = tpl.HeaderMediaURL
+	case marketing.HeaderText:
+		if marketing.TemplateVariableCount(tpl.Header) == 1 {
+			base.HeaderTextParam = tpl.HeaderSample
+		}
+	}
+	for _, b := range tpl.Buttons {
+		if b.Type == marketing.ButtonURL && marketing.TemplateVariableCount(b.URL) == 1 {
+			base.URLButtonParam = b.URLExample
+		}
+		if b.Type == marketing.ButtonCopyCode {
+			base.CopyCode = b.Code
+		}
+	}
+
 	ctx := context.Background()
 	for _, c := range audience {
 		snd, err := cs.CreateCampaignSend(marketing.CampaignSend{
@@ -717,7 +789,9 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, "missing a personalisation value for this contact")
 			continue
 		}
-		wamid, serr := client.SendTemplate(ctx, token, phoneNumberID, c.Phone, camp.TemplateName, camp.Language, params)
+		msg := base
+		msg.BodyParams = params
+		wamid, serr := client.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
 		if serr != nil {
 			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error())
 		} else {

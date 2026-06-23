@@ -24,6 +24,7 @@ type Config struct {
 	VerifyToken string // arbitrary string we set in the Meta webhook config
 	AppSecret   string // Meta app secret, used to verify X-Hub-Signature-256
 	GraphToken  string // access token used to call the Graph API (send messages)
+	MetaAppID   string // Meta App ID — needed for resumable upload of media-header template samples (optional)
 
 	// LLM
 	Provider    LLMProvider
@@ -86,6 +87,7 @@ func Load() (Config, error) {
 		VerifyToken:  os.Getenv("WHATSAPP_VERIFY_TOKEN"),
 		AppSecret:    os.Getenv("WHATSAPP_APP_SECRET"),
 		GraphToken:   os.Getenv("WHATSAPP_GRAPH_TOKEN"),
+		MetaAppID:    os.Getenv("META_APP_ID"),
 		Provider:     LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
 		GeminiKey:    os.Getenv("GEMINI_API_KEY"),
 		GeminiModel:  getenv("GEMINI_MODEL", "gemini-2.5-flash"),

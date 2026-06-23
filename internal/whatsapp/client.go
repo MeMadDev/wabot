@@ -118,6 +118,7 @@ const graphAPIVersion = "v21.0"
 // Client sends messages via the Cloud API.
 type Client struct {
 	token string
+	appID string // Meta App ID — for resumable upload of media-header template samples
 	http  *http.Client
 }
 
@@ -125,6 +126,10 @@ type Client struct {
 func NewClient(token string) *Client {
 	return &Client{token: token, http: &http.Client{Timeout: 15 * time.Second}}
 }
+
+// SetAppID sets the Meta App ID used by the Resumable Upload API (media-header
+// template samples). Optional — only media-header template submits need it.
+func (c *Client) SetAppID(id string) { c.appID = id }
 
 // Send posts a message using the client's default (global) token.
 func (c *Client) Send(ctx context.Context, phoneNumberID, to string, msg outbound.Message) (string, error) {

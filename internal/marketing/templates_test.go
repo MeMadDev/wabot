@@ -1,6 +1,9 @@
 package marketing
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestNormalizeTemplateName(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -76,6 +79,91 @@ func TestValidateTemplate(t *testing.T) {
 		tpl.Body = "hello"
 		if err := ValidateTemplate(tpl); err == nil {
 			t.Error("expected error for invalid category")
+		}
+	})
+
+	t.Run("cannot start with a variable", func(t *testing.T) {
+		tpl := base
+		tpl.Body = "{{1}} welcome!"
+		tpl.VariableSamples = []string{"Priya"}
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: body starts with a variable")
+		}
+	})
+
+	t.Run("cannot end with a variable", func(t *testing.T) {
+		tpl := base
+		tpl.Body = "Your code is {{1}}"
+		tpl.VariableSamples = []string{"1234"}
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: body ends with a variable")
+		}
+	})
+
+	t.Run("adjacent variables rejected", func(t *testing.T) {
+		tpl := base
+		tpl.Body = "Hi {{1}} {{2}} there"
+		tpl.VariableSamples = []string{"a", "b"}
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: two adjacent variables")
+		}
+	})
+}
+
+func TestValidateTemplate_Header(t *testing.T) {
+	ok := Template{Name: "p", Category: CategoryMarketing, Language: "en", Body: "Hello there"}
+
+	t.Run("text header too long", func(t *testing.T) {
+		tpl := ok
+		tpl.HeaderFormat = HeaderText
+		tpl.Header = strings.Repeat("a", 61)
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: header over 60 chars")
+		}
+	})
+	t.Run("media header needs a sample", func(t *testing.T) {
+		tpl := ok
+		tpl.HeaderFormat = HeaderImage
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: media header without a media URL")
+		}
+		tpl.HeaderMediaURL = "https://x/y.jpg"
+		if err := ValidateTemplate(tpl); err != nil {
+			t.Errorf("media header with a URL should pass: %v", err)
+		}
+	})
+}
+
+func TestValidateButtons(t *testing.T) {
+	ok := Template{Name: "p", Category: CategoryMarketing, Language: "en", Body: "Hello there"}
+
+	t.Run("too many URL buttons", func(t *testing.T) {
+		tpl := ok
+		tpl.Buttons = []TemplateButton{
+			{Type: ButtonURL, Text: "A", URL: "https://a.com"},
+			{Type: ButtonURL, Text: "B", URL: "https://b.com"},
+			{Type: ButtonURL, Text: "C", URL: "https://c.com"},
+		}
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: more than 2 URL buttons")
+		}
+	})
+	t.Run("phone needs a number", func(t *testing.T) {
+		tpl := ok
+		tpl.Buttons = []TemplateButton{{Type: ButtonPhone, Text: "Call"}}
+		if err := ValidateTemplate(tpl); err == nil {
+			t.Error("expected error: phone button without a number")
+		}
+	})
+	t.Run("valid mix passes", func(t *testing.T) {
+		tpl := ok
+		tpl.Buttons = []TemplateButton{
+			{Type: ButtonURL, Text: "Shop", URL: "https://shop.com"},
+			{Type: ButtonPhone, Text: "Call", PhoneNumber: "+919876543210"},
+			{Type: ButtonQuickReply, Text: "Stop"},
+		}
+		if err := ValidateTemplate(tpl); err != nil {
+			t.Errorf("valid button mix should pass: %v", err)
 		}
 	})
 }

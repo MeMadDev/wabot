@@ -18,14 +18,18 @@ import (
 
 // TemplateButton is a CTA on a template (Meta wire shape; types are UPPER-CASE).
 type TemplateButton struct {
-	Type string `json:"type"`          // QUICK_REPLY | URL
-	Text string `json:"text"`          // button label
-	URL  string `json:"url,omitempty"` // URL buttons only
+	Type        string   `json:"type"`                   // QUICK_REPLY | URL | PHONE_NUMBER | COPY_CODE
+	Text        string   `json:"text,omitempty"`         // button label
+	URL         string   `json:"url,omitempty"`          // URL buttons (may end with {{1}})
+	PhoneNumber string   `json:"phone_number,omitempty"` // PHONE_NUMBER buttons
+	Example     []string `json:"example,omitempty"`      // URL dynamic example / COPY_CODE sample
 }
 
 // TemplateExample carries the sample values Meta requires to review a template.
 type TemplateExample struct {
-	BodyText [][]string `json:"body_text,omitempty"` // one example row: [["Priya","20%"]]
+	BodyText     [][]string `json:"body_text,omitempty"`     // one example row: [["Priya","20%"]]
+	HeaderText   []string   `json:"header_text,omitempty"`   // header text variable sample
+	HeaderHandle []string   `json:"header_handle,omitempty"` // media-header sample (from resumable upload)
 }
 
 // TemplateComponent is one part of a template (HEADER/BODY/FOOTER/BUTTONS).
@@ -132,26 +136,61 @@ func (c *Client) ListTemplates(ctx context.Context, token, wabaID string, limit 
 	return out.Data, nil
 }
 
-// SendTemplate sends an APPROVED template message to one recipient, filling the
-// body variables ({{1}}..{{n}}) from bodyParams in order. Returns the wamid for
-// delivery-status correlation. token falls back to the global token when empty.
-// This is the only way to message a contact outside the 24h session window.
-func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to, templateName, language string, bodyParams []string) (string, error) {
+// TemplateMessage is a fully-resolved approved-template send for one recipient.
+// Only the fields the template actually uses need be set.
+type TemplateMessage struct {
+	Name           string
+	Language       string
+	HeaderImageURL string   // media header (image)
+	HeaderVideoURL string   // media header (video)
+	HeaderDocURL   string   // media header (document)
+	HeaderTextParam string  // value for a header text {{1}}
+	BodyParams     []string // values for body {{1}}..{{n}}
+	URLButtonParam string   // dynamic-URL button suffix value (first URL button)
+	CopyCode       string   // value for a copy-code button
+}
+
+// SendTemplate sends an APPROVED template message to one recipient, resolving the
+// header, body, and button parameters. Returns the wamid for delivery-status
+// correlation. token falls back to the global token when empty. This is the only
+// way to message a contact outside the 24h session window.
+func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to string, m TemplateMessage) (string, error) {
 	if token == "" {
 		token = c.token
 	}
-	tmpl := map[string]any{
-		"name":     templateName,
-		"language": map[string]string{"code": language},
+	var components []map[string]any
+	// Header component (media or text variable).
+	switch {
+	case m.HeaderImageURL != "":
+		components = append(components, map[string]any{"type": "header", "parameters": []map[string]any{{"type": "image", "image": map[string]string{"link": m.HeaderImageURL}}}})
+	case m.HeaderVideoURL != "":
+		components = append(components, map[string]any{"type": "header", "parameters": []map[string]any{{"type": "video", "video": map[string]string{"link": m.HeaderVideoURL}}}})
+	case m.HeaderDocURL != "":
+		components = append(components, map[string]any{"type": "header", "parameters": []map[string]any{{"type": "document", "document": map[string]string{"link": m.HeaderDocURL}}}})
+	case m.HeaderTextParam != "":
+		components = append(components, map[string]any{"type": "header", "parameters": []map[string]any{{"type": "text", "text": m.HeaderTextParam}}})
 	}
-	if len(bodyParams) > 0 {
-		params := make([]map[string]string, 0, len(bodyParams))
-		for _, p := range bodyParams {
+	// Body parameters.
+	if len(m.BodyParams) > 0 {
+		params := make([]map[string]string, 0, len(m.BodyParams))
+		for _, p := range m.BodyParams {
 			params = append(params, map[string]string{"type": "text", "text": p})
 		}
-		tmpl["components"] = []map[string]any{
-			{"type": "body", "parameters": params},
-		}
+		components = append(components, map[string]any{"type": "body", "parameters": params})
+	}
+	// Button parameters (dynamic URL suffix / copy code), indexed in button order.
+	if m.URLButtonParam != "" {
+		components = append(components, map[string]any{"type": "button", "sub_type": "url", "index": "0", "parameters": []map[string]string{{"type": "text", "text": m.URLButtonParam}}})
+	}
+	if m.CopyCode != "" {
+		components = append(components, map[string]any{"type": "button", "sub_type": "copy_code", "index": "0", "parameters": []map[string]string{{"type": "coupon_code", "coupon_code": m.CopyCode}}})
+	}
+	tmpl := map[string]any{
+		"name":     m.Name,
+		"language": map[string]string{"code": m.Language},
+	}
+	if len(components) > 0 {
+		tmpl["components"] = components
 	}
 	payload := map[string]any{
 		"messaging_product": "whatsapp",
@@ -191,6 +230,88 @@ func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to, tem
 		return out.Messages[0].ID, nil
 	}
 	return "", nil
+}
+
+// UploadResumableFromURL downloads a media URL and uploads it via Meta's Resumable
+// Upload API, returning a header handle to use as a media-header template's example.
+// Requires the App ID (SetAppID). token falls back to the global token when empty.
+func (c *Client) UploadResumableFromURL(ctx context.Context, token, mediaURL string) (string, error) {
+	if token == "" {
+		token = c.token
+	}
+	if c.appID == "" {
+		return "", fmt.Errorf("media-header templates need META_APP_ID configured on the server")
+	}
+	// 1. Download the sample bytes.
+	dreq, err := http.NewRequestWithContext(ctx, http.MethodGet, mediaURL, nil)
+	if err != nil {
+		return "", err
+	}
+	dresp, err := c.http.Do(dreq)
+	if err != nil {
+		return "", err
+	}
+	defer dresp.Body.Close()
+	data, err := io.ReadAll(io.LimitReader(dresp.Body, maxMediaBytes+1))
+	if err != nil {
+		return "", err
+	}
+	if len(data) == 0 || int64(len(data)) > maxMediaBytes {
+		return "", fmt.Errorf("sample media is empty or larger than the %dMB limit", maxMediaBytes>>20)
+	}
+	mime := dresp.Header.Get("Content-Type")
+	if mime == "" {
+		mime = http.DetectContentType(data)
+	}
+
+	// 2. Open a resumable upload session.
+	startURL := fmt.Sprintf("https://graph.facebook.com/%s/%s/uploads?file_length=%d&file_type=%s",
+		graphAPIVersion, c.appID, len(data), url.QueryEscape(mime))
+	sreq, err := http.NewRequestWithContext(ctx, http.MethodPost, startURL, nil)
+	if err != nil {
+		return "", err
+	}
+	sreq.Header.Set("Authorization", "OAuth "+token)
+	sresp, err := c.http.Do(sreq)
+	if err != nil {
+		return "", err
+	}
+	defer sresp.Body.Close()
+	sbody, _ := io.ReadAll(sresp.Body)
+	if sresp.StatusCode >= 300 {
+		return "", fmt.Errorf("start upload: %s", metaErrorMessage(sbody, sresp.StatusCode))
+	}
+	var session struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(sbody, &session); err != nil || session.ID == "" {
+		return "", fmt.Errorf("start upload: no session id")
+	}
+
+	// 3. Upload the bytes; the response carries the handle.
+	upURL := fmt.Sprintf("https://graph.facebook.com/%s/%s", graphAPIVersion, session.ID)
+	ureq, err := http.NewRequestWithContext(ctx, http.MethodPost, upURL, bytes.NewReader(data))
+	if err != nil {
+		return "", err
+	}
+	ureq.Header.Set("Authorization", "OAuth "+token)
+	ureq.Header.Set("file_offset", "0")
+	uresp, err := c.http.Do(ureq)
+	if err != nil {
+		return "", err
+	}
+	defer uresp.Body.Close()
+	ubody, _ := io.ReadAll(uresp.Body)
+	if uresp.StatusCode >= 300 {
+		return "", fmt.Errorf("upload media: %s", metaErrorMessage(ubody, uresp.StatusCode))
+	}
+	var out struct {
+		H string `json:"h"`
+	}
+	if err := json.Unmarshal(ubody, &out); err != nil || out.H == "" {
+		return "", fmt.Errorf("upload media: no handle returned")
+	}
+	return out.H, nil
 }
 
 // metaErrorMessage extracts a human-friendly reason from a Graph API error body,

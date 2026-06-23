@@ -186,14 +186,16 @@ func marshalJSONObject(in map[string]string) []byte {
 
 // ── Marketing templates (M1) ────────────────────────────────────────────────
 
-const marketingTemplateCols = `id::text, workspace_id::text, name, category, language, header, body, footer,
+const marketingTemplateCols = `id::text, workspace_id::text, name, category, language,
+	header_format, header, header_sample, header_media_url, body, footer,
 	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason, created_at, updated_at`
 
 func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Template, error) {
 	var t marketing.Template
 	var buttons, samples []byte
 	var created, updated time.Time
-	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Category, &t.Language, &t.Header, &t.Body, &t.Footer,
+	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Category, &t.Language,
+		&t.HeaderFormat, &t.Header, &t.HeaderSample, &t.HeaderMediaURL, &t.Body, &t.Footer,
 		&buttons, &samples, &t.MetaTemplateName, &t.MetaStatus, &t.MetaRejectReason, &created, &updated); err != nil {
 		return marketing.Template{}, err
 	}
@@ -245,20 +247,21 @@ func (s *PostgresStore) SaveMarketingTemplate(wsID string, t marketing.Template)
 	if t.ID == "" {
 		row := s.pool.QueryRow(context.Background(),
 			`insert into marketing_templates
-			   (workspace_id, name, category, language, header, body, footer, buttons, variable_samples)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			   (workspace_id, name, category, language, header_format, header, header_sample, header_media_url,
+			    body, footer, buttons, variable_samples)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
 			 returning `+marketingTemplateCols,
-			wsID, t.Name, t.Category, t.Language, t.Header, t.Body, t.Footer,
-			marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+			wsID, t.Name, t.Category, t.Language, t.HeaderFormat, t.Header, t.HeaderSample, t.HeaderMediaURL,
+			t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
 		return scanMarketingTemplate(row)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`update marketing_templates set name=$3, category=$4, language=$5, header=$6, body=$7, footer=$8,
-		   buttons=$9, variable_samples=$10
+		`update marketing_templates set name=$3, category=$4, language=$5, header_format=$6, header=$7,
+		   header_sample=$8, header_media_url=$9, body=$10, footer=$11, buttons=$12, variable_samples=$13
 		 where id=$1 and workspace_id=$2
 		 returning `+marketingTemplateCols,
-		t.ID, wsID, t.Name, t.Category, t.Language, t.Header, t.Body, t.Footer,
-		marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+		t.ID, wsID, t.Name, t.Category, t.Language, t.HeaderFormat, t.Header, t.HeaderSample, t.HeaderMediaURL,
+		t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
 	tpl, err := scanMarketingTemplate(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return marketing.Template{}, errors.New("template not found")
