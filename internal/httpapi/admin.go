@@ -97,6 +97,10 @@ func (s *Server) adminRoutes(r chi.Router) {
 			r.Put("/payments", s.savePaymentAccount)
 			r.Post("/payments/test", s.testPaymentAccount)
 			r.Delete("/payments", s.deletePaymentAccount)
+			// Delivery (logistics aggregator) — same admin-only group.
+			r.Get("/delivery", s.getDeliveryAccount)
+			r.Put("/delivery", s.saveDeliveryAccount)
+			r.Delete("/delivery", s.deleteDeliveryAccount)
 		})
 
 		// Categories — the optional, ordered top layer for products.
