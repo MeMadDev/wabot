@@ -98,8 +98,7 @@ export default function Pricing() {
         {/* Per-product à la carte */}
         <Reveal>
           <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-slate-400">
-            Or pick what you need — <CountUp value={prices.perProductMonthly} />/mo ·{" "}
-            <CountUp value={prices.perProductYearly} />/yr each
+            Or pick only the products you need — pay per product
           </p>
         </Reveal>
         <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -120,7 +119,7 @@ export default function Pricing() {
                       </span>
                     ) : (
                       <span className="text-sm font-semibold text-slate-500">
-                        <CountUp value={prices.perProductMonthly} />
+                        <CountUp value={prices.bySku[p.sku].monthly} />
                         <span className="text-slate-400">/mo</span>
                       </span>
                     )}

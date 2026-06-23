@@ -21,15 +21,11 @@ export type SiteProduct = {
   features: string[];
 };
 
-/** Per-product price (every pillar is the same à la carte price). */
-export const PER_PRODUCT = { monthly: "₹99", yearly: "₹1,200" } as const;
-
-/** The discounted bundle. */
+/** The discounted bundle — copy only. Its PRICE comes from the backend price book
+ *  (sku "all_access"), the single source of truth shared with the admin editor. */
 export const ALL_ACCESS = {
   name: "All-Access",
   tagline: "Every product, one price — best value",
-  monthly: "₹299",
-  yearly: "₹2,999",
   features: [
     "All five pillars unlocked",
     "Website + WhatsApp + Reviews live",
@@ -38,24 +34,36 @@ export const ALL_ACCESS = {
   ],
 } as const;
 
-/** Numeric range for SEO structured data (AggregateOffer), kept in one place. */
-export const PRICE_RANGE = { low: "99", high: "299" } as const;
+/** Numeric range for SEO structured data (AggregateOffer). Static fallback; the
+ *  live figures come from the backend at runtime (see LivePrices). */
+export const PRICE_RANGE = { low: "99", high: "1999" } as const;
 
-// ── Live pricing (loaded from the backend price book) ─────────────────────────
+// ── Live pricing — single source of truth: the backend price book ─────────────
+// The admin sets prices per product in product_pricing (admin/pricing page); the
+// backend serves them at GET /public/plans; this site reads the SAME data so the
+// website and the admin can never disagree. Prices are stored per product (each
+// pillar has its own ₹ price), so we keep a per-SKU map — never one shared number.
 
-/** Numeric ₹ prices. Defaults mirror the code price book and act as the fallback
- *  before the live fetch resolves (or if the backend is unreachable) — so the page
- *  never renders a bare ₹0. */
+export type Money = { monthly: number; yearly: number };
+
 export type LivePrices = {
-  perProductMonthly: number;
-  perProductYearly: number;
+  /** Per-pillar ₹ price, keyed by SKU. */
+  bySku: Record<ProductSku, Money>;
+  /** The All-Access bundle ₹ price. */
   allAccessMonthly: number;
   allAccessYearly: number;
 };
 
+/** Fallback used only until the live fetch resolves (or if the backend is down) —
+ *  so the page never flashes a bare ₹0. Mirrors the code defaults. */
 export const DEFAULT_PRICES: LivePrices = {
-  perProductMonthly: 99,
-  perProductYearly: 1200,
+  bySku: {
+    website: { monthly: 99, yearly: 1200 },
+    whatsapp: { monthly: 99, yearly: 1200 },
+    reviews: { monthly: 99, yearly: 1200 },
+    instagram: { monthly: 99, yearly: 1200 },
+    marketing: { monthly: 99, yearly: 1200 },
+  },
   allAccessMonthly: 299,
   allAccessYearly: 2999,
 };
@@ -67,23 +75,27 @@ type PlanRow = {
   status: string;
 };
 
-/** Fetch the live, admin-editable price book (GET /public/plans) and reduce it to
- *  the four numbers the pricing section shows. Every pillar shares one à-la-carte
- *  price, so we read it off the first live pillar; the bundle comes from all_access.
- *  Falls back to DEFAULT_PRICES on any error. */
+const toRupees = (paise: number) => Math.round(paise / 100);
+
+/** Fetch the live, admin-editable price book (GET /public/plans) and keep EACH
+ *  product's own price. Falls back to DEFAULT_PRICES on any error. */
 export async function fetchLivePrices(): Promise<LivePrices> {
   try {
     const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = (await res.json()) as { products?: PlanRow[] };
     const rows = data.products ?? [];
-    const toRupees = (paise: number) => Math.round(paise / 100);
-    const pillar =
-      rows.find((p) => p.sku === "website") ?? rows.find((p) => p.status === "live" && p.sku !== "all_access");
+
+    // Start from defaults, then overlay every SKU the backend returns.
+    const bySku: Record<ProductSku, Money> = { ...DEFAULT_PRICES.bySku };
+    for (const r of rows) {
+      if (r.sku in bySku) {
+        bySku[r.sku as ProductSku] = { monthly: toRupees(r.monthly_paise), yearly: toRupees(r.yearly_paise) };
+      }
+    }
     const bundle = rows.find((p) => p.sku === "all_access");
     return {
-      perProductMonthly: pillar ? toRupees(pillar.monthly_paise) : DEFAULT_PRICES.perProductMonthly,
-      perProductYearly: pillar ? toRupees(pillar.yearly_paise) : DEFAULT_PRICES.perProductYearly,
+      bySku,
       allAccessMonthly: bundle ? toRupees(bundle.monthly_paise) : DEFAULT_PRICES.allAccessMonthly,
       allAccessYearly: bundle ? toRupees(bundle.yearly_paise) : DEFAULT_PRICES.allAccessYearly,
     };
