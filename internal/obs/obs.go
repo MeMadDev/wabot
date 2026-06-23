@@ -204,12 +204,21 @@ func (w *Writer) run() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if len(reqs) > 0 {
+			// Redact here (background), not on the request hot path.
+			for i := range reqs {
+				reqs[i].Body = Redact(reqs[i].Body)
+				reqs[i].RespBody = Redact(reqs[i].RespBody)
+			}
 			if err := w.store.InsertRequestLogs(ctx, reqs); err != nil {
 				w.log.Warn("flush request logs", "error", err, "rows", len(reqs))
 			}
 			reqs = reqs[:0]
 		}
 		if len(outs) > 0 {
+			for i := range outs {
+				outs[i].ReqBody = Redact(outs[i].ReqBody)
+				outs[i].RespBody = Redact(outs[i].RespBody)
+			}
 			if err := w.store.InsertOutboundLogs(ctx, outs); err != nil {
 				w.log.Warn("flush outbound logs", "error", err, "rows", len(outs))
 			}
@@ -261,7 +270,9 @@ func Redact(s string) string {
 	return secretRe.ReplaceAllString(s, `"$1":"[redacted]"`)
 }
 
-// CapBody truncates to BodyCap and redacts. Returns "" for empty input.
+// CapBody truncates to BodyCap. Redaction is deliberately NOT done here — it runs
+// later in the background consumer (Writer.run), keeping the request hot path to
+// just a slice + enqueue. Returns "" for empty input.
 func CapBody(b []byte) string {
 	if len(b) == 0 {
 		return ""
@@ -269,7 +280,7 @@ func CapBody(b []byte) string {
 	if len(b) > BodyCap {
 		b = b[:BodyCap]
 	}
-	return Redact(string(b))
+	return string(b)
 }
 
 // CaptureContentType reports whether a body of this content-type is worth storing

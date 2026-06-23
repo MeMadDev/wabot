@@ -82,7 +82,7 @@ func (s *Server) logInbound(next http.Handler, w http.ResponseWriter, r *http.Re
 		Body:      reqBody,
 	}
 	if respCap != nil {
-		rec.RespBody = obs.Redact(respCap.String())
+		rec.RespBody = respCap.String() // redacted later in the background consumer
 	}
 	if rec.Status == 0 {
 		rec.Status = http.StatusOK // WrapResponseWriter reports 0 when WriteHeader wasn't called
