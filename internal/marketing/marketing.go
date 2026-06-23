@@ -91,6 +91,30 @@ type Store interface {
 	// ImportMarketingContacts upserts a batch (CSV import); existing phones are
 	// updated, new ones added. Returns the add/update/skip counts.
 	ImportMarketingContacts(wsID string, contacts []Contact) (ImportResult, error)
+
+	// ── Templates (M1) ──────────────────────────────────────────────────────
+	ListMarketingTemplates(wsID string) ([]Template, error)
+	GetMarketingTemplate(wsID, id string) (Template, error)
+	// SaveMarketingTemplate inserts (empty id) or updates a template, returning it.
+	SaveMarketingTemplate(wsID string, t Template) (Template, error)
+	DeleteMarketingTemplate(wsID, id string) error
+	// SetMarketingTemplateMeta records the Meta registration + review state after a
+	// submit or a status sync.
+	SetMarketingTemplateMeta(wsID, id, metaName, status, reason string) error
+}
+
+// Connection resolves a workspace's WhatsApp sending credentials (from its
+// connected bot) and lets the owner attach the WABA id needed to manage templates.
+// Kept separate from Store because MarketingCreds returns a DECRYPTED token — a
+// narrow, internal-only surface that must never be serialized to a client.
+type Connection interface {
+	// MarketingCreds returns the workspace's connected number's phone_number_id,
+	// decrypted access token (may be "" → caller falls back to the global token),
+	// and WABA id. ok=false when no WhatsApp number is connected.
+	MarketingCreds(wsID string) (phoneNumberID, token, wabaID string, ok bool)
+	// SetMarketingWABA attaches the WhatsApp Business Account id to the workspace's
+	// connected bot (needed before templates can be submitted to Meta).
+	SetMarketingWABA(wsID, wabaID string) error
 }
 
 // NormalizePhone reduces a raw phone string to WhatsApp's wire format: digits

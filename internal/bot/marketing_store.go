@@ -3,14 +3,49 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/memaddev/wabot/internal/marketing"
 )
 
-// PostgresStore implements marketing.Store — the Marketing pillar's contact
-// audience (M0). Kept in its own file so postgres.go stays focused (TEAM R2).
-var _ marketing.Store = (*PostgresStore)(nil)
+// PostgresStore implements marketing.Store (contacts + templates) and
+// marketing.Connection (WhatsApp creds for a workspace's connected number). Kept
+// in its own file so postgres.go stays focused (TEAM R2).
+var (
+	_ marketing.Store      = (*PostgresStore)(nil)
+	_ marketing.Connection = (*PostgresStore)(nil)
+)
+
+// MarketingCreds returns the WhatsApp sending credentials for a workspace's
+// connected number: phone_number_id, decrypted access token (or "" → caller falls
+// back to the global token), and WABA id. Picks the most recently updated bot that
+// has a phone_number_id. ok=false when nothing is connected.
+func (s *PostgresStore) MarketingCreds(wsID string) (phoneNumberID, token, wabaID string, ok bool) {
+	var enc *string
+	err := s.pool.QueryRow(context.Background(),
+		`select coalesce(phone_number_id,''), access_token, coalesce(waba_id,'')
+		   from bots
+		  where workspace_id=$1 and phone_number_id is not null and phone_number_id <> ''
+		  order by updated_at desc limit 1`, wsID).Scan(&phoneNumberID, &enc, &wabaID)
+	if err != nil {
+		return "", "", "", false
+	}
+	if enc != nil && *enc != "" {
+		token, _ = decryptSecret(*enc)
+	}
+	return phoneNumberID, token, wabaID, phoneNumberID != ""
+}
+
+// SetMarketingWABA attaches the WABA id to the workspace's connected bot(s).
+func (s *PostgresStore) SetMarketingWABA(wsID, wabaID string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update bots set waba_id=$2
+		   where workspace_id=$1 and phone_number_id is not null and phone_number_id <> ''`, wsID, wabaID)
+	return err
+}
 
 const marketingContactCols = `id::text, workspace_id::text, phone, name, opt_in_status, opt_in_source,
 	tags, attributes, last_contacted_at, created_at, updated_at`
@@ -147,4 +182,114 @@ func marshalJSONObject(in map[string]string) []byte {
 		return []byte("{}")
 	}
 	return b
+}
+
+// ── Marketing templates (M1) ────────────────────────────────────────────────
+
+const marketingTemplateCols = `id::text, workspace_id::text, name, category, language, header, body, footer,
+	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason, created_at, updated_at`
+
+func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Template, error) {
+	var t marketing.Template
+	var buttons, samples []byte
+	var created, updated time.Time
+	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Category, &t.Language, &t.Header, &t.Body, &t.Footer,
+		&buttons, &samples, &t.MetaTemplateName, &t.MetaStatus, &t.MetaRejectReason, &created, &updated); err != nil {
+		return marketing.Template{}, err
+	}
+	if len(buttons) > 0 {
+		_ = json.Unmarshal(buttons, &t.Buttons)
+	}
+	if len(samples) > 0 {
+		_ = json.Unmarshal(samples, &t.VariableSamples)
+	}
+	t.CreatedAt = created.Format(time.RFC3339)
+	t.UpdatedAt = updated.Format(time.RFC3339)
+	return t, nil
+}
+
+// ListMarketingTemplates returns the workspace's templates, newest first.
+func (s *PostgresStore) ListMarketingTemplates(wsID string) ([]marketing.Template, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select `+marketingTemplateCols+` from marketing_templates where workspace_id=$1 order by created_at desc`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []marketing.Template
+	for rows.Next() {
+		t, err := scanMarketingTemplate(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// GetMarketingTemplate fetches one template (workspace-scoped).
+func (s *PostgresStore) GetMarketingTemplate(wsID, id string) (marketing.Template, error) {
+	row := s.pool.QueryRow(context.Background(),
+		`select `+marketingTemplateCols+` from marketing_templates where id=$1 and workspace_id=$2`, id, wsID)
+	t, err := scanMarketingTemplate(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return marketing.Template{}, errors.New("template not found")
+	}
+	return t, err
+}
+
+// SaveMarketingTemplate inserts (empty id) or updates the editable fields of an
+// existing template, returning the stored row. Meta status/name are managed
+// separately by SetMarketingTemplateMeta (submit/sync), not here.
+func (s *PostgresStore) SaveMarketingTemplate(wsID string, t marketing.Template) (marketing.Template, error) {
+	if t.ID == "" {
+		row := s.pool.QueryRow(context.Background(),
+			`insert into marketing_templates
+			   (workspace_id, name, category, language, header, body, footer, buttons, variable_samples)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+			 returning `+marketingTemplateCols,
+			wsID, t.Name, t.Category, t.Language, t.Header, t.Body, t.Footer,
+			marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+		return scanMarketingTemplate(row)
+	}
+	row := s.pool.QueryRow(context.Background(),
+		`update marketing_templates set name=$3, category=$4, language=$5, header=$6, body=$7, footer=$8,
+		   buttons=$9, variable_samples=$10
+		 where id=$1 and workspace_id=$2
+		 returning `+marketingTemplateCols,
+		t.ID, wsID, t.Name, t.Category, t.Language, t.Header, t.Body, t.Footer,
+		marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+	tpl, err := scanMarketingTemplate(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return marketing.Template{}, errors.New("template not found")
+	}
+	return tpl, err
+}
+
+// DeleteMarketingTemplate removes one template (workspace-scoped).
+func (s *PostgresStore) DeleteMarketingTemplate(wsID, id string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`delete from marketing_templates where id=$1 and workspace_id=$2`, id, wsID)
+	return err
+}
+
+// SetMarketingTemplateMeta records Meta registration + review state after a submit
+// or a status sync.
+func (s *PostgresStore) SetMarketingTemplateMeta(wsID, id, metaName, status, reason string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update marketing_templates set meta_template_name=$3, meta_status=$4, meta_reject_reason=$5
+		 where id=$1 and workspace_id=$2`, id, wsID, metaName, status, reason)
+	return err
+}
+
+// marshalButtons serialises template buttons to JSONB ("[]" when empty/nil).
+func marshalButtons(b []marketing.TemplateButton) []byte {
+	if b == nil {
+		b = []marketing.TemplateButton{}
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		return []byte("[]")
+	}
+	return out
 }

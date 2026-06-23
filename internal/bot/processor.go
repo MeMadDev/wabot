@@ -36,6 +36,11 @@ type Processor struct {
 	log      *slog.Logger
 }
 
+// Sender exposes the WhatsApp client for non-messaging API operations (e.g.
+// Marketing template management). The token is passed per call, so sharing the
+// stateless client is safe; may be nil in file/dev mode.
+func (p *Processor) Sender() *whatsapp.Client { return p.sender }
+
 // NewProcessor wires the dependencies needed to handle a message. products and
 // tokens may be nil (file mode has no product catalogue or per-bot tokens).
 func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, log *slog.Logger) *Processor {
