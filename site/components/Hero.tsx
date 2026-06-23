@@ -1,13 +1,34 @@
 import { SIGNUP_URL } from "@/lib/config";
 import { Container } from "@/components/ui";
 
-const chatMessages = [
-  { type: "in" as const, text: "Hi! 👋 Price for a hair spa?" },
-  { type: "out" as const, text: "Hi Priya! ✨ Hair Spa starts at ₹799. Book today or tomorrow?" },
-  { type: "in" as const, text: "Tomorrow at 3pm please!" },
-  { type: "out" as const, text: "✅ Confirmed for tomorrow, 3PM! See you then 🎉" },
-  { type: "in" as const, text: "Any offers this week?" },
-  { type: "out" as const, text: "Yes! 🎊 20% off all services — applied to your booking." },
+// A small, readable story: customer asks → bot sends a catalogue card (with a
+// product photo) → customer shares address → bot confirms the order. Kept short so
+// every bubble stays fully visible (the proof cards float OFF the chat, see below).
+type ChatItem =
+  | { type: "in"; text: string }
+  | { type: "out"; text: string }
+  | {
+      type: "card";
+      image: string;
+      title: string;
+      price: string;
+      meta: string;
+      cta: string;
+    };
+
+const chatMessages: ChatItem[] = [
+  { type: "in", text: "Hi! 👋 Do you do a hair spa at home?" },
+  {
+    type: "card",
+    image:
+      "https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=240&q=70",
+    title: "Hair Spa · At Home",
+    price: "₹799",
+    meta: "60 min · with Seema",
+    cta: "Book now",
+  },
+  { type: "in", text: "Perfect! Tomorrow 3 PM 🙏\n12 Green Park, New Delhi" },
+  { type: "out", text: "✅ Booked! Tomorrow, 3 PM at 12 Green Park. See you then 🎉" },
 ];
 
 function CheckIcon() {
@@ -53,18 +74,42 @@ function PhoneMockup() {
 
           {/* Chat */}
           <div className="space-y-2 overflow-hidden bg-[#0B141A] p-3">
-            {chatMessages.map((m, i) => (
-              <div
-                key={i}
-                className={`max-w-[82%] rounded-xl px-3 py-2 text-xs leading-relaxed text-white ${
-                  m.type === "in"
-                    ? "rounded-tl-none bg-[#202C33]"
-                    : "ml-auto rounded-tr-none bg-[#005C4B]"
-                }`}
-              >
-                {m.text}
-              </div>
-            ))}
+            {chatMessages.map((m, i) =>
+              m.type === "card" ? (
+                <div
+                  key={i}
+                  className="ml-auto w-[78%] overflow-hidden rounded-xl rounded-tr-none bg-[#005C4B] p-1.5"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={m.image}
+                    alt={m.title}
+                    className="h-24 w-full rounded-lg object-cover"
+                  />
+                  <div className="px-1.5 pb-1 pt-2 text-white">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <p className="text-xs font-semibold">{m.title}</p>
+                      <p className="text-xs font-bold text-emerald-200">{m.price}</p>
+                    </div>
+                    <p className="mt-0.5 text-[10px] text-emerald-100/70">{m.meta}</p>
+                    <div className="mt-2 rounded-md bg-white/15 py-1 text-center text-[11px] font-semibold text-white">
+                      {m.cta}
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div
+                  key={i}
+                  className={`max-w-[82%] whitespace-pre-line rounded-xl px-3 py-2 text-xs leading-relaxed text-white ${
+                    m.type === "in"
+                      ? "rounded-tl-none bg-[#202C33]"
+                      : "ml-auto rounded-tr-none bg-[#005C4B]"
+                  }`}
+                >
+                  {m.text}
+                </div>
+              ),
+            )}
           </div>
 
           {/* Input bar */}
@@ -84,8 +129,9 @@ function PhoneMockup() {
         </div>
       </div>
 
-      {/* Floating proof badges */}
-      <div className="absolute -right-5 top-[28%] flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl">
+      {/* Floating proof badges — hover at the phone's corners, clear of the chat
+          so the conversation stays fully readable. */}
+      <div className="absolute -right-4 -top-4 z-10 flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl sm:-right-8">
         <span className="flex h-6 w-6 items-center justify-center rounded-full bg-emerald-100 text-xs text-emerald-600">
           ✓
         </span>
@@ -95,7 +141,7 @@ function PhoneMockup() {
         </div>
       </div>
 
-      <div className="absolute -left-5 bottom-[26%] flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl">
+      <div className="absolute -bottom-4 -left-4 z-10 flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl sm:-left-8">
         <span className="text-lg">🛍️</span>
         <div className="text-xs">
           <p className="font-semibold text-slate-900">New order · ₹799</p>
@@ -119,14 +165,6 @@ export default function Hero() {
         <div className="flex flex-col items-center gap-14 lg:flex-row lg:gap-20">
           {/* Copy */}
           <div className="flex-1 text-center lg:text-left">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-xs font-medium text-slate-300 backdrop-blur">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-400" />
-              </span>
-              Website · Online store · WhatsApp AI — one platform
-            </div>
-
             <h1 className="text-5xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl xl:text-7xl">
               Grow your
               <br />

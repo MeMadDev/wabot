@@ -3,7 +3,7 @@
 // web/lib/products.ts (separate Next app — keep in sync). Code prices are the
 // public defaults; the CRM serves the live, admin-editable prices. See
 // PRODUCTS_PLAN.md and TEAM.md R1.
-import { SIGNUP_URL } from "./config";
+import { API_BASE, SIGNUP_URL } from "./config";
 
 export type ProductSku =
   | "website"
@@ -40,6 +40,57 @@ export const ALL_ACCESS = {
 
 /** Numeric range for SEO structured data (AggregateOffer), kept in one place. */
 export const PRICE_RANGE = { low: "99", high: "299" } as const;
+
+// ── Live pricing (loaded from the backend price book) ─────────────────────────
+
+/** Numeric ₹ prices. Defaults mirror the code price book and act as the fallback
+ *  before the live fetch resolves (or if the backend is unreachable) — so the page
+ *  never renders a bare ₹0. */
+export type LivePrices = {
+  perProductMonthly: number;
+  perProductYearly: number;
+  allAccessMonthly: number;
+  allAccessYearly: number;
+};
+
+export const DEFAULT_PRICES: LivePrices = {
+  perProductMonthly: 99,
+  perProductYearly: 1200,
+  allAccessMonthly: 299,
+  allAccessYearly: 2999,
+};
+
+type PlanRow = {
+  sku: string;
+  monthly_paise: number;
+  yearly_paise: number;
+  status: string;
+};
+
+/** Fetch the live, admin-editable price book (GET /public/plans) and reduce it to
+ *  the four numbers the pricing section shows. Every pillar shares one à-la-carte
+ *  price, so we read it off the first live pillar; the bundle comes from all_access.
+ *  Falls back to DEFAULT_PRICES on any error. */
+export async function fetchLivePrices(): Promise<LivePrices> {
+  try {
+    const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { products?: PlanRow[] };
+    const rows = data.products ?? [];
+    const toRupees = (paise: number) => Math.round(paise / 100);
+    const pillar =
+      rows.find((p) => p.sku === "website") ?? rows.find((p) => p.status === "live" && p.sku !== "all_access");
+    const bundle = rows.find((p) => p.sku === "all_access");
+    return {
+      perProductMonthly: pillar ? toRupees(pillar.monthly_paise) : DEFAULT_PRICES.perProductMonthly,
+      perProductYearly: pillar ? toRupees(pillar.yearly_paise) : DEFAULT_PRICES.perProductYearly,
+      allAccessMonthly: bundle ? toRupees(bundle.monthly_paise) : DEFAULT_PRICES.allAccessMonthly,
+      allAccessYearly: bundle ? toRupees(bundle.yearly_paise) : DEFAULT_PRICES.allAccessYearly,
+    };
+  } catch {
+    return DEFAULT_PRICES;
+  }
+}
 
 export const PRODUCTS: SiteProduct[] = [
   {

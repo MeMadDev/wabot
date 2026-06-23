@@ -1,6 +1,17 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import { SUPPORT_MAILTO } from "@/lib/config";
-import { PRODUCTS, ALL_ACCESS, PER_PRODUCT, tryHref } from "@/lib/products";
+import {
+  PRODUCTS,
+  ALL_ACCESS,
+  tryHref,
+  fetchLivePrices,
+  DEFAULT_PRICES,
+  type LivePrices,
+} from "@/lib/products";
 import Reveal from "@/components/Reveal";
+import CountUp from "@/components/CountUp";
 import { Container, SectionHeading } from "@/components/ui";
 
 function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" }) {
@@ -16,6 +27,21 @@ function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" }) {
 }
 
 export default function Pricing() {
+  // Seed with the code defaults (so SSR / pre-fetch shows real numbers, never ₹0),
+  // then swap in the live, admin-editable price book from the backend. CountUp rolls
+  // each figure up from 0, and re-animates if the live value differs from the default.
+  const [prices, setPrices] = useState<LivePrices>(DEFAULT_PRICES);
+
+  useEffect(() => {
+    let alive = true;
+    fetchLivePrices().then((p) => {
+      if (alive) setPrices(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
   return (
     <section id="pricing" className="bg-white py-24">
       <Container>
@@ -49,10 +75,15 @@ export default function Pricing() {
               </div>
               <div className="shrink-0 text-center">
                 <div className="flex items-baseline justify-center gap-1">
-                  <span className="text-5xl font-bold tracking-tight text-white">{ALL_ACCESS.monthly}</span>
+                  <CountUp
+                    value={prices.allAccessMonthly}
+                    className="text-5xl font-bold tracking-tight text-white"
+                  />
                   <span className="text-orange-200">/mo</span>
                 </div>
-                <p className="mt-1 text-sm text-orange-100">or {ALL_ACCESS.yearly}/year</p>
+                <p className="mt-1 text-sm text-orange-100">
+                  or <CountUp value={prices.allAccessYearly} />/year
+                </p>
                 <a
                   href={tryHref(...PRODUCTS.filter((p) => p.status === "live").map((p) => p.sku))}
                   className="mt-5 block rounded-xl bg-white px-8 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
@@ -67,7 +98,8 @@ export default function Pricing() {
         {/* Per-product à la carte */}
         <Reveal>
           <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-slate-400">
-            Or pick what you need — {PER_PRODUCT.monthly}/mo · {PER_PRODUCT.yearly}/yr each
+            Or pick what you need — <CountUp value={prices.perProductMonthly} />/mo ·{" "}
+            <CountUp value={prices.perProductYearly} />/yr each
           </p>
         </Reveal>
         <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -88,7 +120,8 @@ export default function Pricing() {
                       </span>
                     ) : (
                       <span className="text-sm font-semibold text-slate-500">
-                        {PER_PRODUCT.monthly}<span className="text-slate-400">/mo</span>
+                        <CountUp value={prices.perProductMonthly} />
+                        <span className="text-slate-400">/mo</span>
                       </span>
                     )}
                   </div>

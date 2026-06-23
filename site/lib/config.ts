@@ -16,6 +16,11 @@ export const APP_URL = `https://app.${ROOT_DOMAIN}`;
 export const SIGNUP_URL = `${APP_URL}/signup`;
 export const LOGIN_URL = `${APP_URL}/login`;
 
+/** Backend API base — serves the live, admin-editable price book at /public/plans.
+ *  Override per-environment with NEXT_PUBLIC_API_BASE (baked in at build time). */
+export const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE ?? "https://wabot-2v0w.onrender.com";
+
 /** Customer-facing support email + ready-to-use mailto link (dedicated product inbox). */
 export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
