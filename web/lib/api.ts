@@ -186,6 +186,40 @@ export interface MarketingConnection {
   has_token: boolean;
 }
 
+export type CampaignStatus = "draft" | "sending" | "done" | "failed";
+export type VariableKind = "literal" | "name" | "phone" | "attribute";
+export interface VariableBinding {
+  kind: VariableKind;
+  value?: string;
+}
+export interface Campaign {
+  id: string;
+  workspace_id: string;
+  name: string;
+  template_id: string;
+  template_name: string;
+  language: string;
+  variables: VariableBinding[];
+  audience: { tags?: string[] };
+  status: CampaignStatus;
+  total_count: number;
+  sent_count: number;
+  delivered_count: number;
+  read_count: number;
+  failed_count: number;
+  created_at: string;
+  updated_at: string;
+}
+export interface CampaignSend {
+  id: string;
+  campaign_id: string;
+  phone: string;
+  wa_message_id?: string;
+  status: "queued" | "sent" | "delivered" | "read" | "failed";
+  error_reason?: string;
+  created_at: string;
+}
+
 export interface ConversationSummary {
   wa_id: string;
   last_message: string;
@@ -699,6 +733,13 @@ export const api = {
   adminResetWorkspace: (wsID: string) =>
     req<void>(`/api/admin/workspaces/${wsID}/reset`, { method: "POST" }),
 
+  // Delete workspaces whose owner was removed from auth.users (orphans → "—" bot
+  // rows). Cascades to their bots + content. Platform admin only.
+  adminCleanupOrphanWorkspaces: () =>
+    req<{ workspaces: number; bots: string[] }>("/api/admin/workspaces/cleanup-orphans", {
+      method: "POST",
+    }),
+
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
   websiteTemplates: () =>
@@ -755,6 +796,17 @@ export const api = {
   submitTemplate: (id: string) =>
     req<MarketingTemplate>(`/api/marketing/templates/${id}/submit`, { method: "POST" }),
   syncTemplates: () => req<MarketingTemplate[]>("/api/marketing/templates/sync", { method: "POST" }),
+
+  // ── Marketing — campaigns (M2) ──────────────────────────────────────────────
+  listCampaigns: () => req<Campaign[]>("/api/marketing/campaigns"),
+  getCampaign: (id: string) =>
+    req<{ campaign: Campaign; sends: CampaignSend[] }>(`/api/marketing/campaigns/${id}`),
+  createCampaign: (body: { name: string; template_id: string; tags?: string[]; variables: VariableBinding[] }) =>
+    req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  previewAudience: (tags: string[]) =>
+    req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify({ tags }) }),
+  sendCampaign: (id: string) =>
+    req<{ status: string; total: number }>(`/api/marketing/campaigns/${id}/send`, { method: "POST" }),
   // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
   // true means the seller attests these contacts opted in (→ imported opted_in).
   importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {

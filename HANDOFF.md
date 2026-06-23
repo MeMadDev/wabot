@@ -46,9 +46,22 @@ done / what's next" so a new session needs no re-explanation.
     `/connection` (waba_id). CRM `/marketing/templates` (list, create/edit draft w/ live variable
     samples, submit-to-Meta, add-approved, sync, WABA-connect card). Approved/pending templates are
     immutable. Both create-and-submit + paste-existing paths shipped.
-  - **Next:** M2 campaigns (template + audience → throttled bulk send → per-recipient delivery
-    tracking; the HSM **send** primitive + the entitlement gate land here) → M3 transactional
-    automations. Opt-in/STOP + per-number quality rating are non-negotiable (§8).
+  - **M2 campaigns — SHIPPED (`e2acff4` backend + frontend):** migration `0004_marketing_campaigns.sql`
+    (`marketing_campaigns` + `marketing_campaign_sends`, wamid-indexed). `internal/marketing/campaigns.go`
+    (Campaign/CampaignSend + variable bindings literal/name/phone/attribute + `ResolveVariables`,
+    unit-tested; `CampaignStore`). `whatsapp.SendTemplate` sends an approved template with body params.
+    API `/api/marketing/campaigns` (list/create/get) + `/preview` (audience count) + `/{id}/send` —
+    **entitlement-gated on `products.WhatsApp`**, resolves opted-in audience, launches a **throttled
+    (~3/sec) background worker** (founder's chosen send model); empty-variable recipients recorded
+    failed, not sent. The **status webhook now also advances `campaign_sends`** (delivered/read/failed)
+    → live counters. CRM `/marketing/campaigns` (list w/ live progress, new-campaign modal: approved
+    template → variable mapping → audience tags + live count → Save draft / Send now, detail modal w/
+    per-recipient delivery). Sidebar gains Campaigns. **MVP caveat:** a mid-send restart leaves a
+    partial campaign (no resume yet); durable queue deferred.
+  - **The 2 live pillars (WhatsApp AI + Website) + 3 marketing phases (M0 contacts, M1 templates,
+    M2 campaigns) are now all live.** **Next:** M3 transactional automations (order/cart triggers →
+    UTILITY templates). Opt-in/STOP + per-number quality rating remain non-negotiable (§8); STOP→opt-out
+    inbound handling is still a TODO (contacts can be opted out manually/at import today).
 - **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
   ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
   small pushed slices (each gated: build/vet/test + boot-against-DB + web build):

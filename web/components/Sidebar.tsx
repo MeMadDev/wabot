@@ -491,6 +491,7 @@ export default function Sidebar() {
           <SubNavItem href="/marketing" label="Overview" />
           <SubNavItem href="/marketing/contacts" label="Contacts" />
           <SubNavItem href="/marketing/templates" label="Templates" />
+          <SubNavItem href="/marketing/campaigns" label="Campaigns" />
         </NavSection>
 
         {/* Divider */}
