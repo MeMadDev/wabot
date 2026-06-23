@@ -3,6 +3,8 @@ package httpapi
 import (
 	"encoding/json"
 	"net/http"
+	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -71,6 +73,38 @@ func (s *Server) priceBook() []products.Product {
 // (workspace-independent). NOT /api/products, which is the shared catalogue.
 func (s *Server) getProducts(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"products": s.priceBook()})
+}
+
+// Public price-book guardrails. The data is PUBLIC (the same prices render on the
+// marketing site), so this endpoint is intentionally unauthenticated — auth is not
+// possible there (no login) and would protect nothing. Instead we apply the same
+// guardrail every other /public endpoint uses: a per-IP rate limit, plus a short
+// in-memory cache so an open, DB-backed endpoint can't be hammered into load.
+var (
+	publicPlansRL = newRateLimiter(60, time.Minute) // per client IP
+	plansCacheMu  sync.Mutex
+	plansCache    []products.Product
+	plansCacheAt  time.Time
+)
+
+const plansCacheTTL = time.Minute
+
+// publicPlans serves GET /public/plans for the unauthenticated marketing site.
+func (s *Server) publicPlans(w http.ResponseWriter, r *http.Request) {
+	if !publicPlansRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errorString("rate limit exceeded — try again shortly"))
+		return
+	}
+	plansCacheMu.Lock()
+	if plansCache == nil || time.Since(plansCacheAt) > plansCacheTTL {
+		plansCache = s.priceBook()
+		plansCacheAt = time.Now()
+	}
+	book := plansCache
+	plansCacheMu.Unlock()
+
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	writeJSON(w, http.StatusOK, map[string]any{"products": book})
 }
 
 // GET /api/workspace/products — the caller's per-product entitlement states.

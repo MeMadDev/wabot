@@ -40,7 +40,9 @@ func (s *Server) publicRoutes(r chi.Router) {
 	r.Get("/bots/{id}", s.publicBotInfo)
 	r.Post("/chat/{id}", s.publicChat)
 	// Public price book for the marketing site (live, admin-editable prices).
-	r.Get("/plans", s.getProducts)
+	// Unauthenticated by design (public data, no login on the site) but rate-limited
+	// + cached — see publicPlans.
+	r.Get("/plans", s.publicPlans)
 	// Platform subscription billing webhook (Razorpay order.paid → activate product).
 	// Authoritative confirmation independent of the browser. Signature-verified.
 	r.Post("/billing/webhook", s.billingWebhook)
