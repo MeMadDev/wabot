@@ -110,9 +110,32 @@ NimbusPost ship behind it; the seller picks one and connects (per-merchant crede
 
 ---
 
+## B3a-0. TARGET = embedded onboarding (seller never leaves SmartSeller) — owner-confirmed
+The end state: a seller **configures payments + delivery from our CRM** — no separate login to Razorpay/
+Cashfree/Shiprocket, no copy-pasting keys. They fill business + bank + KYC details in our UI; we call the
+provider's **onboarding API** to create them as a **sub-merchant/seller** under our **partner** umbrella;
+money/shipments are attributed to them. This is **Model B** (§A0b) and it is the product requirement.
+
+**What embedded onboarding REQUIRES (the real "accounts" to open now — these are the long lead):**
+| Provider | Apply for (partner/onboarding program) | Embedded onboarding maturity |
+|---|---|---|
+| **Cashfree** | **Cashfree Partner / Easy-Onboarding API** (create sub-merchants + embedded KYC). | ✅ Strong — built for this; our lead provider. |
+| **Razorpay** | **Razorpay Partners** (aggregator) or **Route Linked Accounts** (create accounts + KYC via API). | ✅ Good (partner approval needed). |
+| **Shiprocket** | **Shiprocket channel/partner / seller-onboarding API**. | ⚠️ Less standardised — confirm embedded multi-seller onboarding is available; else fall back to seller-connect. |
+| **NimbusPost** | **NimbusPost reseller/partner API**. | ⚠️ Confirm embedded onboarding scope. |
+
+**How we get there without being blocked (two-step):**
+1. **Build the PLUMBING now (Model A, your TEST merchant accounts).** Create your own test merchant on each
+   provider, give me the **test keys**, and I build + verify the actual pay/ship flow (create order, checkout,
+   webhook / create shipment, AWB, tracking). The transaction code is the **same** under embedded onboarding.
+2. **Layer EMBEDDED onboarding (Model B) after partner approval.** Once each partner program is approved, we
+   swap "paste keys" for "our CRM onboarding form → provider onboarding API → sub-merchant created + KYC", and
+   the verified plumbing keeps working. So the test keys below are **not throwaway** — they de-risk Model B.
+
 ## B3a. Partner account setup — how to get TEST credentials (do these one by one)
-> Use **TEST / sandbox** keys for now (no KYC). Paste each set into the matching CRM setup page (or to
-> me) and I wire + verify. Exact menu labels may differ slightly as dashboards change.
+> Step 1 above. Use **TEST / sandbox** keys (no KYC). Paste each set into the matching CRM setup page (or to
+> me) and I wire + verify. Also **apply to each partner program in parallel** (the table above) — that's the
+> gate for the embedded experience. Exact menu labels may differ slightly as dashboards change.
 
 **1) Razorpay (payments) — integration already built, do this first.**
 1. Sign up at **razorpay.com** (business email). Dashboard opens in **Test Mode**.
