@@ -93,31 +93,68 @@ func clampLimit(limit int) int {
 	return limit
 }
 
-// QueryRequestLogs returns recent inbound rows. kind filters api|webhook|public
-// ("" = all); errorsOnly restricts to status >= 400; q is a path/email substring.
-func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, errorsOnly bool, q string, limit int) ([]obs.RequestLog, error) {
-	sql := `SELECT id, ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip,
-	               user_agent, email, owner_id, workspace_id, source, error,
-	               coalesce(body,''), coalesce(response_body,'')
-	        FROM request_logs WHERE 1=1`
+func maxInt(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+
+// statusClause returns a status WHERE fragment for a class: 2xx/3xx/4xx/5xx,
+// "error" (>=400, plus status 0 for outbound), "success" (<400, status>0). "" = no filter.
+func statusClause(class string, includeZeroErr bool) string {
+	switch class {
+	case "2xx":
+		return " AND status BETWEEN 200 AND 299"
+	case "3xx":
+		return " AND status BETWEEN 300 AND 399"
+	case "4xx":
+		return " AND status BETWEEN 400 AND 499"
+	case "5xx":
+		return " AND status >= 500"
+	case "error":
+		if includeZeroErr {
+			return " AND (status = 0 OR status >= 400)"
+		}
+		return " AND status >= 400"
+	case "success":
+		return " AND status >= 200 AND status < 400"
+	default:
+		return ""
+	}
+}
+
+// QueryRequestLogs returns a page of inbound rows + the total matching count.
+// kind filters api|webhook|public ("" = all); statusClass filters by status class;
+// q is a path/email substring; limit/offset paginate.
+func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind, statusClass, q string, limit, offset int) ([]obs.RequestLog, int, error) {
+	where := "WHERE 1=1"
 	args := []any{}
 	if kind != "" {
 		args = append(args, kind)
-		sql += fmt.Sprintf(" AND kind=$%d", len(args))
+		where += fmt.Sprintf(" AND kind=$%d", len(args))
 	}
-	if errorsOnly {
-		sql += " AND status >= 400"
-	}
+	where += statusClause(statusClass, false)
 	if q != "" {
 		args = append(args, "%"+q+"%")
-		sql += fmt.Sprintf(" AND (path ILIKE $%d OR email ILIKE $%d)", len(args), len(args))
+		where += fmt.Sprintf(" AND (path ILIKE $%d OR email ILIKE $%d)", len(args), len(args))
 	}
-	args = append(args, clampLimit(limit))
-	sql += fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d", len(args))
+
+	var total int
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM request_logs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count request logs: %w", err)
+	}
+
+	args = append(args, clampLimit(limit), maxInt(offset, 0))
+	sql := `SELECT id, ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip,
+	               user_agent, email, owner_id, workspace_id, source, error,
+	               coalesce(body,''), coalesce(response_body,'')
+	        FROM request_logs ` + where +
+		fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query request logs: %w", err)
+		return nil, 0, fmt.Errorf("query request logs: %w", err)
 	}
 	defer rows.Close()
 	var out []obs.RequestLog
@@ -126,32 +163,37 @@ func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, error
 		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Kind, &r.Method, &r.Path, &r.Status,
 			&r.LatencyMS, &r.BytesOut, &r.IP, &r.UserAgent, &r.Email, &r.OwnerID, &r.WorkspaceID,
 			&r.Source, &r.Error, &r.Body, &r.RespBody); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
-// QueryOutboundLogs returns recent outbound calls. provider "" = all.
-func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider string, errorsOnly bool, limit int) ([]obs.OutboundLog, error) {
-	sql := `SELECT id, ts, request_id, provider, host, method, path, status, latency_ms, error,
-	               coalesce(request_body,''), coalesce(response_body,'')
-	        FROM outbound_logs WHERE 1=1`
+// QueryOutboundLogs returns a page of outbound calls + the total. provider "" = all.
+func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider, statusClass string, limit, offset int) ([]obs.OutboundLog, int, error) {
+	where := "WHERE 1=1"
 	args := []any{}
 	if provider != "" {
 		args = append(args, provider)
-		sql += fmt.Sprintf(" AND provider=$%d", len(args))
+		where += fmt.Sprintf(" AND provider=$%d", len(args))
 	}
-	if errorsOnly {
-		sql += " AND (status = 0 OR status >= 400)"
+	where += statusClause(statusClass, true)
+
+	var total int
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM outbound_logs "+where, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count outbound logs: %w", err)
 	}
-	args = append(args, clampLimit(limit))
-	sql += fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d", len(args))
+
+	args = append(args, clampLimit(limit), maxInt(offset, 0))
+	sql := `SELECT id, ts, request_id, provider, host, method, path, status, latency_ms, error,
+	               coalesce(request_body,''), coalesce(response_body,'')
+	        FROM outbound_logs ` + where +
+		fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d OFFSET $%d", len(args)-1, len(args))
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
-		return nil, fmt.Errorf("query outbound logs: %w", err)
+		return nil, 0, fmt.Errorf("query outbound logs: %w", err)
 	}
 	defer rows.Close()
 	var out []obs.OutboundLog
@@ -159,21 +201,34 @@ func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider string, 
 		var r obs.OutboundLog
 		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Provider, &r.Host, &r.Method,
 			&r.Path, &r.Status, &r.LatencyMS, &r.Error, &r.ReqBody, &r.RespBody); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
-// QueryAICalls returns recent AI/LLM calls.
-func (s *PostgresStore) QueryAICalls(ctx context.Context, limit int) ([]obs.AICallLog, error) {
+// QueryAICalls returns a page of AI/LLM calls + the total. success: ""=all|"ok"|"fail".
+func (s *PostgresStore) QueryAICalls(ctx context.Context, success string, limit, offset int) ([]obs.AICallLog, int, error) {
+	where := "WHERE 1=1"
+	switch success {
+	case "ok":
+		where += " AND success = true"
+	case "fail":
+		where += " AND success = false"
+	}
+
+	var total int
+	if err := s.pool.QueryRow(ctx, "SELECT count(*) FROM ai_call_logs "+where).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("count ai logs: %w", err)
+	}
+
 	rows, err := s.pool.Query(ctx, `
 		SELECT id, ts, request_id, provider, model, purpose, bot_id, workspace_id,
 		       prompt_tokens, output_tokens, total_tokens, cost_micros, latency_ms, success, error
-		FROM ai_call_logs ORDER BY ts DESC LIMIT $1`, clampLimit(limit))
+		FROM ai_call_logs `+where+` ORDER BY ts DESC LIMIT $1 OFFSET $2`, clampLimit(limit), maxInt(offset, 0))
 	if err != nil {
-		return nil, fmt.Errorf("query ai logs: %w", err)
+		return nil, 0, fmt.Errorf("query ai logs: %w", err)
 	}
 	defer rows.Close()
 	var out []obs.AICallLog
@@ -182,11 +237,11 @@ func (s *PostgresStore) QueryAICalls(ctx context.Context, limit int) ([]obs.AICa
 		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Provider, &r.Model, &r.Purpose,
 			&r.BotID, &r.WorkspaceID, &r.PromptTokens, &r.OutputTokens, &r.TotalTokens,
 			&r.CostMicros, &r.LatencyMS, &r.Success, &r.Error); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	return out, total, rows.Err()
 }
 
 // ── Stats (for the Overview charts) ─────────────────────────────────────────────

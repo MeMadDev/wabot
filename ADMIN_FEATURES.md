@@ -153,12 +153,13 @@ boot via `PostgresStore.Migrate`.
 **Tasks**
 - `GET    /tasks` · `POST /tasks` · `PUT /tasks/{id}` · `DELETE /tasks/{id}`
 
-**Logs**
+**Logs** (tables are paginated — `page` 1-based + `page_size` 1–200, default 25; responses
+return `{ rows, total }`)
 - `GET  /logs/stats?hours=24` — Overview aggregates (headline counts, hourly series, breakdowns)
-- `GET  /logs/requests?kind=api|webhook&errors=1&q=&limit=100`
-- `GET  /logs/outbound?provider=&errors=1&limit=100`
-- `GET  /logs/ai?limit=100`
-- `POST /logs/ask` — `{ "question": "…" }` → `{ answer, sql, result }`
+- `GET  /logs/requests?kind=api|webhook&status=2xx|3xx|4xx|5xx|error&q=&page=&page_size=`
+- `GET  /logs/outbound?provider=&status=&page=&page_size=`
+- `GET  /logs/ai?success=ok|fail&page=&page_size=`
+- `POST /logs/ask` — `{ "question": "…", "history": [...] }` → `{ answer, sql, result }`
 
 ---
 

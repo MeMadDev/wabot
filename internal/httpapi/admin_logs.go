@@ -11,9 +11,9 @@ import (
 
 // logStore is the subset of PostgresStore the Logs & Analytics section needs.
 type logStore interface {
-	QueryRequestLogs(ctx context.Context, kind string, errorsOnly bool, q string, limit int) ([]obs.RequestLog, error)
-	QueryOutboundLogs(ctx context.Context, provider string, errorsOnly bool, limit int) ([]obs.OutboundLog, error)
-	QueryAICalls(ctx context.Context, limit int) ([]obs.AICallLog, error)
+	QueryRequestLogs(ctx context.Context, kind, statusClass, q string, limit, offset int) ([]obs.RequestLog, int, error)
+	QueryOutboundLogs(ctx context.Context, provider, statusClass string, limit, offset int) ([]obs.OutboundLog, int, error)
+	QueryAICalls(ctx context.Context, success string, limit, offset int) ([]obs.AICallLog, int, error)
 	LogStats(ctx context.Context, hours int) (bot.LogStats, error)
 }
 
@@ -35,17 +35,35 @@ func qint(r *http.Request, key string, def int) int {
 	return def
 }
 
-// adminLogRequests — GET /api/admin/logs/requests?kind=&errors=1&q=&limit=
+// pageParams reads page (1-based) + page_size and returns (limit, offset). page_size
+// is clamped to [1,200].
+func pageParams(r *http.Request) (limit, offset int) {
+	size := qint(r, "page_size", 25)
+	if size < 1 {
+		size = 1
+	}
+	if size > 200 {
+		size = 200
+	}
+	page := qint(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	return size, (page - 1) * size
+}
+
+// adminLogRequests — GET /api/admin/logs/requests?kind=&status=&q=&page=&page_size=
 func (s *Server) adminLogRequests(w http.ResponseWriter, r *http.Request) {
 	ls, ok := s.logStoreOr503(w)
 	if !ok {
 		return
 	}
-	rows, err := ls.QueryRequestLogs(r.Context(),
+	limit, offset := pageParams(r)
+	rows, total, err := ls.QueryRequestLogs(r.Context(),
 		r.URL.Query().Get("kind"),
-		r.URL.Query().Get("errors") == "1",
+		r.URL.Query().Get("status"),
 		r.URL.Query().Get("q"),
-		qint(r, "limit", 100))
+		limit, offset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -53,19 +71,20 @@ func (s *Server) adminLogRequests(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []obs.RequestLog{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": len(rows)})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": total})
 }
 
-// adminLogOutbound — GET /api/admin/logs/outbound?provider=&errors=1&limit=
+// adminLogOutbound — GET /api/admin/logs/outbound?provider=&status=&page=&page_size=
 func (s *Server) adminLogOutbound(w http.ResponseWriter, r *http.Request) {
 	ls, ok := s.logStoreOr503(w)
 	if !ok {
 		return
 	}
-	rows, err := ls.QueryOutboundLogs(r.Context(),
+	limit, offset := pageParams(r)
+	rows, total, err := ls.QueryOutboundLogs(r.Context(),
 		r.URL.Query().Get("provider"),
-		r.URL.Query().Get("errors") == "1",
-		qint(r, "limit", 100))
+		r.URL.Query().Get("status"),
+		limit, offset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -73,16 +92,17 @@ func (s *Server) adminLogOutbound(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []obs.OutboundLog{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": len(rows)})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": total})
 }
 
-// adminLogAI — GET /api/admin/logs/ai?limit=
+// adminLogAI — GET /api/admin/logs/ai?success=&page=&page_size=
 func (s *Server) adminLogAI(w http.ResponseWriter, r *http.Request) {
 	ls, ok := s.logStoreOr503(w)
 	if !ok {
 		return
 	}
-	rows, err := ls.QueryAICalls(r.Context(), qint(r, "limit", 100))
+	limit, offset := pageParams(r)
+	rows, total, err := ls.QueryAICalls(r.Context(), r.URL.Query().Get("success"), limit, offset)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -90,7 +110,7 @@ func (s *Server) adminLogAI(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []obs.AICallLog{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": len(rows)})
+	writeJSON(w, http.StatusOK, map[string]any{"rows": rows, "total": total})
 }
 
 // adminLogStats — GET /api/admin/logs/stats?hours=24

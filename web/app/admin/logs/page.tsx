@@ -20,6 +20,17 @@ const RANGES = [
   { label: "30d", hours: 720 },
 ];
 
+const STATUS_OPTS = [
+  { value: "", label: "All statuses" },
+  { value: "2xx", label: "2xx — Success" },
+  { value: "3xx", label: "3xx — Redirect" },
+  { value: "4xx", label: "4xx — Client error" },
+  { value: "5xx", label: "5xx — Server error" },
+  { value: "error", label: "Any error (4xx/5xx)" },
+];
+const PROVIDERS = ["whatsapp", "gemini", "openai", "razorpay", "cashfree", "shiprocket", "nimbuspost", "google_places", "supabase"];
+const PAGE_SIZES = [10, 25, 50, 100];
+
 function rupees(micros: number) {
   return "₹" + (micros / 1_000_000).toLocaleString("en-IN", { maximumFractionDigits: 2 });
 }
@@ -332,8 +343,13 @@ function AskAI() {
 export default function AdminLogs() {
   const [tab, setTab] = useState<Tab>("Ask AI");
   const [hours, setHours] = useState(24);
-  const [errorsOnly, setErrorsOnly] = useState(false);
   const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const [provider, setProvider] = useState("");
+  const [aiSuccess, setAiSuccess] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(25);
+  const [total, setTotal] = useState(0);
 
   const [stats, setStats] = useState<LogStats | null>(null);
   const [reqRows, setReqRows] = useState<RequestLogRow[]>([]);
@@ -346,19 +362,24 @@ export default function AdminLogs() {
     setError(null);
     if (tab === "Overview") {
       api.adminLogStats(hours).then(setStats).catch((e) => setError(e.message));
-    } else if (tab === "API") {
-      api.adminLogRequests({ kind: "api", errors: errorsOnly, q: search, limit: 100 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
-    } else if (tab === "Webhooks") {
-      api.adminLogRequests({ kind: "webhook", errors: errorsOnly, q: search, limit: 100 }).then((r) => setReqRows(r.rows)).catch((e) => setError(e.message));
+    } else if (tab === "API" || tab === "Webhooks") {
+      api.adminLogRequests({ kind: tab === "API" ? "api" : "webhook", status: statusFilter, q: search, page, pageSize })
+        .then((r) => { setReqRows(r.rows); setTotal(r.total); }).catch((e) => setError(e.message));
     } else if (tab === "Outbound") {
-      api.adminLogOutbound({ errors: errorsOnly, limit: 100 }).then((r) => setOutRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogOutbound({ provider, status: statusFilter, page, pageSize })
+        .then((r) => { setOutRows(r.rows); setTotal(r.total); }).catch((e) => setError(e.message));
     } else if (tab === "AI calls") {
-      api.adminLogAI(100).then((r) => setAiRows(r.rows)).catch((e) => setError(e.message));
+      api.adminLogAI({ success: aiSuccess, page, pageSize })
+        .then((r) => { setAiRows(r.rows); setTotal(r.total); }).catch((e) => setError(e.message));
     }
     // "Ask AI" tab loads nothing up-front.
-  }, [tab, hours, errorsOnly, search]);
+  }, [tab, hours, statusFilter, search, provider, aiSuccess, page, pageSize]);
 
   useEffect(() => { refresh(); }, [refresh]);
+  // Any filter/tab/page-size change resets to page 1.
+  useEffect(() => { setPage(1); }, [tab, statusFilter, search, provider, aiSuccess, pageSize]);
+
+  const currentCount = tab === "Outbound" ? outRows.length : tab === "AI calls" ? aiRows.length : reqRows.length;
 
   const errRate = stats && stats.requests ? Math.round((stats.request_errors / stats.requests) * 100) : 0;
 
@@ -426,19 +447,56 @@ export default function AdminLogs() {
         </div>
       )}
 
-      {/* Filters for table tabs */}
-      {tab !== "Overview" && (
-        <div className="flex items-center gap-2 flex-wrap">
-          {(tab === "API" || tab === "Webhooks") && (
-            <input className="rounded-xl px-3 py-2 text-sm flex-1 min-w-[160px] sm:flex-none sm:w-64 focus:outline-none"
-              style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-              placeholder="Search path or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
-          )}
-          <label className="flex items-center gap-1.5 text-xs cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-            <input type="checkbox" checked={errorsOnly} onChange={(e) => setErrorsOnly(e.target.checked)} /> Errors only
-          </label>
-        </div>
-      )}
+      {/* Filters + pagination for table tabs */}
+      {tab !== "Overview" && tab !== "Ask AI" && (() => {
+        const selectStyle = { backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" };
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const start = total === 0 ? 0 : (page - 1) * pageSize + 1;
+        const end = (page - 1) * pageSize + currentCount;
+        return (
+          <div className="flex items-center gap-2 flex-wrap">
+            {(tab === "API" || tab === "Webhooks") && (
+              <input className="rounded-xl px-3 py-2 text-sm flex-1 min-w-[150px] sm:flex-none sm:w-56 focus:outline-none"
+                style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                placeholder="Search path or email…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            )}
+            {tab === "Outbound" && (
+              <select value={provider} onChange={(e) => setProvider(e.target.value)} className="rounded-xl px-3 py-2 text-sm focus:outline-none" style={selectStyle}>
+                <option value="">All providers</option>
+                {PROVIDERS.map((p) => <option key={p} value={p}>{p}</option>)}
+              </select>
+            )}
+            {tab !== "AI calls" && (
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} className="rounded-xl px-3 py-2 text-sm focus:outline-none" style={selectStyle}>
+                {STATUS_OPTS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              </select>
+            )}
+            {tab === "AI calls" && (
+              <select value={aiSuccess} onChange={(e) => setAiSuccess(e.target.value)} className="rounded-xl px-3 py-2 text-sm focus:outline-none" style={selectStyle}>
+                <option value="">All</option>
+                <option value="ok">Success only</option>
+                <option value="fail">Failed only</option>
+              </select>
+            )}
+
+            {/* Pagination (right) */}
+            <div className="flex items-center gap-2 ml-auto">
+              <select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="rounded-xl px-2 py-2 text-xs focus:outline-none" style={selectStyle} title="Rows per page">
+                {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / page</option>)}
+              </select>
+              <span className="text-xs whitespace-nowrap" style={{ color: "var(--text-muted)" }}>
+                {start}–{end} of {num(total)}
+              </span>
+              <div className="flex rounded-xl overflow-hidden" style={{ border: "1px solid var(--border)" }}>
+                <button onClick={() => setPage((p) => Math.max(1, p - 1))} disabled={page <= 1}
+                  className="px-2.5 py-2 text-xs disabled:opacity-40" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)" }}>‹ Prev</button>
+                <button onClick={() => setPage((p) => Math.min(totalPages, p + 1))} disabled={page >= totalPages}
+                  className="px-2.5 py-2 text-xs disabled:opacity-40" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", borderLeft: "1px solid var(--border)" }}>Next ›</button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* API / Webhooks table */}
       {(tab === "API" || tab === "Webhooks") && (

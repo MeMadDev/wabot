@@ -776,23 +776,30 @@ export const api = {
   // ── Logs & Analytics (ADMIN_TASKS_LOGGING_PLAN.md Part B) ───────────────────
   adminLogStats: (hours: number) =>
     req<LogStats>(`/api/admin/logs/stats?hours=${hours}`),
-  adminLogRequests: (p: { kind?: string; errors?: boolean; q?: string; limit?: number } = {}) =>
+  adminLogRequests: (p: { kind?: string; status?: string; q?: string; page?: number; pageSize?: number } = {}) =>
     req<{ rows: RequestLogRow[]; total: number }>(
       `/api/admin/logs/requests?${new URLSearchParams({
         ...(p.kind ? { kind: p.kind } : {}),
-        ...(p.errors ? { errors: "1" } : {}),
+        ...(p.status ? { status: p.status } : {}),
         ...(p.q ? { q: p.q } : {}),
-        ...(p.limit ? { limit: String(p.limit) } : {}),
+        ...(p.page ? { page: String(p.page) } : {}),
+        ...(p.pageSize ? { page_size: String(p.pageSize) } : {}),
       })}`),
-  adminLogOutbound: (p: { provider?: string; errors?: boolean; limit?: number } = {}) =>
+  adminLogOutbound: (p: { provider?: string; status?: string; page?: number; pageSize?: number } = {}) =>
     req<{ rows: OutboundLogRow[]; total: number }>(
       `/api/admin/logs/outbound?${new URLSearchParams({
         ...(p.provider ? { provider: p.provider } : {}),
-        ...(p.errors ? { errors: "1" } : {}),
-        ...(p.limit ? { limit: String(p.limit) } : {}),
+        ...(p.status ? { status: p.status } : {}),
+        ...(p.page ? { page: String(p.page) } : {}),
+        ...(p.pageSize ? { page_size: String(p.pageSize) } : {}),
       })}`),
-  adminLogAI: (limit = 100) =>
-    req<{ rows: AICallLogRow[]; total: number }>(`/api/admin/logs/ai?limit=${limit}`),
+  adminLogAI: (p: { success?: string; page?: number; pageSize?: number } = {}) =>
+    req<{ rows: AICallLogRow[]; total: number }>(
+      `/api/admin/logs/ai?${new URLSearchParams({
+        ...(p.success ? { success: p.success } : {}),
+        ...(p.page ? { page: String(p.page) } : {}),
+        ...(p.pageSize ? { page_size: String(p.pageSize) } : {}),
+      })}`),
   // Ask-AI over the logs: NL question → answer (+ the SQL used and a result table).
   // history carries prior turns so follow-ups ("list these") resolve in context.
   adminLogsAsk: (question: string, history: { question: string; sql: string; answer: string }[] = []) =>
