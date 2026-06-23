@@ -375,7 +375,7 @@ export default function AdminLogs() {
             <tbody>
               {reqRows.map((r) => (
                 <RowGroup key={r.id} expanded={expanded === r.id} onClick={() => setExpanded(expanded === r.id ? null : r.id)}
-                  detail={tab === "Webhooks" && (r.body || r.error) ? (r.error || r.body) : r.error}>
+                  detail={<BodyDetail sections={[{ label: "Request body", text: r.body }, { label: "Response body", text: r.response_body }, { label: "Error", text: r.error }]} />}>
                   <td className="px-3 py-2 whitespace-nowrap" style={{ color: "var(--text-muted)" }}>{fmtTime(r.ts)}</td>
                   <td className="px-3 py-2 font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{r.method}</td>
                   <td className="px-3 py-2 font-mono text-xs truncate max-w-[280px]" style={{ color: "var(--text-primary)" }}>{r.path}</td>
@@ -403,7 +403,8 @@ export default function AdminLogs() {
             </thead>
             <tbody>
               {outRows.map((r) => (
-                <RowGroup key={r.id} expanded={expanded === r.id} onClick={() => setExpanded(expanded === r.id ? null : r.id)} detail={r.error}>
+                <RowGroup key={r.id} expanded={expanded === r.id} onClick={() => setExpanded(expanded === r.id ? null : r.id)}
+                  detail={<BodyDetail sections={[{ label: "Request body", text: r.request_body }, { label: "Response body", text: r.response_body }, { label: "Error", text: r.error }]} />}>
                   <td className="px-3 py-2 whitespace-nowrap" style={{ color: "var(--text-muted)" }}>{fmtTime(r.ts)}</td>
                   <td className="px-3 py-2 text-xs font-semibold" style={{ color: "var(--text-primary)" }}>{r.provider}</td>
                   <td className="px-3 py-2 font-mono text-xs" style={{ color: "var(--text-secondary)" }}>{r.method}</td>
@@ -450,8 +451,8 @@ export default function AdminLogs() {
   );
 }
 
-// RowGroup renders a clickable row + an expandable detail row (body/error).
-function RowGroup({ children, detail, expanded, onClick }: { children: React.ReactNode; detail?: string; expanded: boolean; onClick: () => void }) {
+// RowGroup renders a clickable row + an expandable detail row.
+function RowGroup({ children, detail, expanded, onClick }: { children: React.ReactNode; detail?: React.ReactNode; expanded: boolean; onClick: () => void }) {
   return (
     <>
       <tr onClick={onClick} className="cursor-pointer transition-colors hover:opacity-90"
@@ -460,11 +461,26 @@ function RowGroup({ children, detail, expanded, onClick }: { children: React.Rea
       </tr>
       {expanded && detail && (
         <tr style={{ backgroundColor: "var(--bg-card)" }}>
-          <td colSpan={7} className="px-3 py-3">
-            <pre className="text-[11px] whitespace-pre-wrap break-all max-h-64 overflow-auto" style={{ color: "var(--text-secondary)" }}>{detail}</pre>
-          </td>
+          <td colSpan={7} className="px-3 py-3">{detail}</td>
         </tr>
       )}
     </>
+  );
+}
+
+// BodyDetail renders labeled request/response/error sections; null if all empty.
+function BodyDetail({ sections }: { sections: { label: string; text?: string }[] }) {
+  const shown = sections.filter((s) => s.text && s.text.trim());
+  if (shown.length === 0) return null;
+  return (
+    <div className="space-y-2">
+      {shown.map((s) => (
+        <div key={s.label}>
+          <p className="text-[10px] font-semibold uppercase tracking-wider mb-0.5" style={{ color: "var(--text-muted)" }}>{s.label}</p>
+          <pre className="text-[11px] whitespace-pre-wrap break-all max-h-56 overflow-auto rounded-lg p-2"
+            style={{ color: "var(--text-secondary)", backgroundColor: "var(--bg-app)" }}>{s.text}</pre>
+        </div>
+      ))}
+    </div>
   );
 }

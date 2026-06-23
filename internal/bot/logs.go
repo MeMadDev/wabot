@@ -15,6 +15,14 @@ import (
 
 var _ obs.Store = (*PostgresStore)(nil)
 
+// nullIfEmpty stores NULL instead of '' so empty bodies don't waste a row's space.
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
 // ── Batch inserts (called by the async obs.Writer) ──────────────────────────────
 
 func (s *PostgresStore) InsertRequestLogs(ctx context.Context, rows []obs.RequestLog) error {
@@ -23,15 +31,12 @@ func (s *PostgresStore) InsertRequestLogs(ctx context.Context, rows []obs.Reques
 	}
 	b := &pgx.Batch{}
 	for _, r := range rows {
-		var body any
-		if r.Body != "" {
-			body = r.Body
-		}
 		b.Queue(`INSERT INTO request_logs
-			(ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip, user_agent, email, owner_id, workspace_id, source, error, body)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			(ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip, user_agent, email, owner_id, workspace_id, source, error, body, response_body)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
 			r.TS, r.RequestID, r.Kind, r.Method, r.Path, r.Status, r.LatencyMS, r.BytesOut,
-			r.IP, r.UserAgent, r.Email, r.OwnerID, r.WorkspaceID, r.Source, r.Error, body)
+			r.IP, r.UserAgent, r.Email, r.OwnerID, r.WorkspaceID, r.Source, r.Error,
+			nullIfEmpty(r.Body), nullIfEmpty(r.RespBody))
 	}
 	return s.sendBatch(ctx, b, len(rows), "request logs")
 }
@@ -43,9 +48,10 @@ func (s *PostgresStore) InsertOutboundLogs(ctx context.Context, rows []obs.Outbo
 	b := &pgx.Batch{}
 	for _, r := range rows {
 		b.Queue(`INSERT INTO outbound_logs
-			(ts, request_id, provider, host, method, path, status, latency_ms, error)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
-			r.TS, r.RequestID, r.Provider, r.Host, r.Method, r.Path, r.Status, r.LatencyMS, r.Error)
+			(ts, request_id, provider, host, method, path, status, latency_ms, error, request_body, response_body)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			r.TS, r.RequestID, r.Provider, r.Host, r.Method, r.Path, r.Status, r.LatencyMS, r.Error,
+			nullIfEmpty(r.ReqBody), nullIfEmpty(r.RespBody))
 	}
 	return s.sendBatch(ctx, b, len(rows), "outbound logs")
 }
@@ -91,7 +97,8 @@ func clampLimit(limit int) int {
 // ("" = all); errorsOnly restricts to status >= 400; q is a path/email substring.
 func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, errorsOnly bool, q string, limit int) ([]obs.RequestLog, error) {
 	sql := `SELECT id, ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip,
-	               user_agent, email, owner_id, workspace_id, source, error, coalesce(body,'')
+	               user_agent, email, owner_id, workspace_id, source, error,
+	               coalesce(body,''), coalesce(response_body,'')
 	        FROM request_logs WHERE 1=1`
 	args := []any{}
 	if kind != "" {
@@ -118,7 +125,7 @@ func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, error
 		var r obs.RequestLog
 		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Kind, &r.Method, &r.Path, &r.Status,
 			&r.LatencyMS, &r.BytesOut, &r.IP, &r.UserAgent, &r.Email, &r.OwnerID, &r.WorkspaceID,
-			&r.Source, &r.Error, &r.Body); err != nil {
+			&r.Source, &r.Error, &r.Body, &r.RespBody); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -128,7 +135,8 @@ func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, error
 
 // QueryOutboundLogs returns recent outbound calls. provider "" = all.
 func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider string, errorsOnly bool, limit int) ([]obs.OutboundLog, error) {
-	sql := `SELECT id, ts, request_id, provider, host, method, path, status, latency_ms, error
+	sql := `SELECT id, ts, request_id, provider, host, method, path, status, latency_ms, error,
+	               coalesce(request_body,''), coalesce(response_body,'')
 	        FROM outbound_logs WHERE 1=1`
 	args := []any{}
 	if provider != "" {
@@ -150,7 +158,7 @@ func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider string, 
 	for rows.Next() {
 		var r obs.OutboundLog
 		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Provider, &r.Host, &r.Method,
-			&r.Path, &r.Status, &r.LatencyMS, &r.Error); err != nil {
+			&r.Path, &r.Status, &r.LatencyMS, &r.Error, &r.ReqBody, &r.RespBody); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

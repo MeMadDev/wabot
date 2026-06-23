@@ -41,12 +41,17 @@ type Server struct {
 	allowOrigin      string             // CORS origin for the management UI ("" => "*")
 	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	obslog           *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
+	captureBodies    bool               // store inbound request + response bodies (redacted, capped)
 	log              *slog.Logger
 }
 
 // SetObsLog attaches the observability writer (Logs & Analytics, Part B). Called
 // from main after the store + writer are built; nil leaves logging off.
-func (s *Server) SetObsLog(w *obs.Writer) { s.obslog = w }
+// captureBodies stores inbound request + response bodies (redacted, capped).
+func (s *Server) SetObsLog(w *obs.Writer, captureBodies bool) {
+	s.obslog = w
+	s.captureBodies = captureBodies
+}
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
 // JWTs (from the project's JWKS); pass nil to leave the API open (dev only).

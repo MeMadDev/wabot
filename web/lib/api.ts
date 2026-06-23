@@ -1149,6 +1149,7 @@ export interface RequestLogRow {
   source: string;
   error: string;
   body: string;
+  response_body: string;
 }
 
 export interface OutboundLogRow {
@@ -1162,6 +1163,8 @@ export interface OutboundLogRow {
   status: number;
   latency_ms: number;
   error: string;
+  request_body: string;
+  response_body: string;
 }
 
 export interface AICallLogRow {

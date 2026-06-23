@@ -35,12 +35,15 @@ TABLES (these are the ONLY tables you may query):
    method text, path text, status int, latency_ms int, bytes_out int, ip text, user_agent text,
    email text (the signed-in caller, set for /api requests), owner_id text, workspace_id text,
    source text (webhook source: 'meta'|'razorpay'|'cashfree'|'shiprocket'|'nimbuspost'|'billing'),
-   error text, body text (redacted webhook payload).
+   error text, body text (the inbound request payload — redacted, ~8KB cap),
+   response_body text (what we returned — redacted, ~8KB cap).
 
 2) outbound_logs — every outbound call FROM our backend to a third party.
    columns: id bigint, ts timestamptz, request_id text, provider text
    ('whatsapp'|'gemini'|'openai'|'razorpay'|'cashfree'|'shiprocket'|'nimbuspost'|'google_places'|'supabase'),
-   host text, method text, path text, status int, latency_ms int, error text.
+   host text, method text, path text, status int, latency_ms int, error text,
+   request_body text (what we SENT — e.g. the WhatsApp message JSON, payment payload — redacted, ~8KB cap),
+   response_body text (what they returned — redacted, ~8KB cap).
 
 3) ai_call_logs — every LLM call.
    columns: id bigint, ts timestamptz, request_id text, provider text, model text, purpose text,
@@ -53,8 +56,9 @@ HOW COMMON QUESTIONS MAP (use these patterns):
   admin page load), or path LIKE '/api/admin/%' for admin activity.
 - "website visits / storefront views": request_logs where kind='public' AND path LIKE '/public/site/%'.
 - "WhatsApp messages we sent": outbound_logs where provider='whatsapp' AND path LIKE '%/messages%' AND status=200.
-  (We do NOT store message bodies, so template vs plain-text sends cannot be distinguished from logs —
-  if asked specifically for template messages, answer with the total WhatsApp sends and note the limitation.)
+- "template messages we sent": as above AND request_body ILIKE '%"type":"template"%'. "plain text messages":
+  request_body ILIKE '%"type":"text"%'. The request_body holds the exact message JSON we sent (template
+  name, body text, recipient), so you can filter/count by its content.
 - "incoming WhatsApp messages from customers": request_logs where kind='webhook' AND source='meta'.
 - "payment API calls": outbound_logs where provider IN ('razorpay','cashfree').
 - "payments made/received / successful payments": request_logs where (path LIKE '%/pay%' OR path LIKE '%/confirm%')

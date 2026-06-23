@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"io"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -22,8 +21,6 @@ import (
 //
 // obsAPI runs inside adminRoutes after requireAuth, so it can attach the caller's
 // email / owner / workspace to each /api row.
-
-const webhookBodyCap = 8 * 1024 // 8 KB redacted-payload cap
 
 func (s *Server) obsBase(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -59,9 +56,13 @@ func (s *Server) logInbound(next http.Handler, w http.ResponseWriter, r *http.Re
 
 	kind, source := classify(r.URL.Path)
 
-	var body string
-	if kind == "webhook" {
-		body = captureBody(r)
+	// Capture the request body + tee the response body (redacted, capped).
+	var reqBody string
+	var respCap *obs.CapWriter
+	if s.captureBodies {
+		reqBody = captureBody(r)
+		respCap = &obs.CapWriter{}
+		ww.Tee(respCap)
 	}
 
 	next.ServeHTTP(ww, r)
@@ -78,7 +79,10 @@ func (s *Server) logInbound(next http.Handler, w http.ResponseWriter, r *http.Re
 		IP:        clientIP(r),
 		UserAgent: trim(r.UserAgent(), 256),
 		Source:    source,
-		Body:      body,
+		Body:      reqBody,
+	}
+	if respCap != nil {
+		rec.RespBody = obs.Redact(respCap.String())
 	}
 	if rec.Status == 0 {
 		rec.Status = http.StatusOK // WrapResponseWriter reports 0 when WriteHeader wasn't called
@@ -125,9 +129,9 @@ func sourceFromPath(path string) string {
 }
 
 // captureBody reads the request body (so the handler still sees it), and returns
-// a size-capped, redacted copy for the log.
+// a size-capped, redacted copy for the log. Binary content-types are skipped.
 func captureBody(r *http.Request) string {
-	if r.Body == nil {
+	if r.Body == nil || !obs.CaptureContentType(r.Header.Get("Content-Type")) {
 		return ""
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20)) // 1 MB safety read
@@ -136,19 +140,7 @@ func captureBody(r *http.Request) string {
 	if err != nil {
 		return ""
 	}
-	b := raw
-	if len(b) > webhookBodyCap {
-		b = b[:webhookBodyCap]
-	}
-	return redactSecrets(string(b))
-}
-
-// redactSecrets masks values of obviously-sensitive JSON keys (token/secret/
-// password/key/signature) so stored webhook payloads never leak credentials.
-var secretRe = regexp.MustCompile(`(?i)"([^"]*(?:token|secret|password|signature|api[_-]?key|auth)[^"]*)"\s*:\s*"[^"]*"`)
-
-func redactSecrets(s string) string {
-	return secretRe.ReplaceAllString(s, `"$1":"[redacted]"`)
+	return obs.CapBody(raw)
 }
 
 func trim(s string, n int) string {

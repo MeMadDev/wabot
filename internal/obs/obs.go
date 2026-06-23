@@ -7,9 +7,12 @@
 package obs
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -34,7 +37,8 @@ type RequestLog struct {
 	WorkspaceID string    `json:"workspace_id"`
 	Source      string    `json:"source"` // webhook source: meta|razorpay|...
 	Error       string    `json:"error"`
-	Body        string    `json:"body"` // webhook payload (redacted, capped); "" for normal api
+	Body        string    `json:"body"`          // inbound request body (redacted, capped)
+	RespBody    string    `json:"response_body"` // our response body (redacted, capped)
 }
 
 // OutboundLog is one outbound third-party HTTP call.
@@ -49,6 +53,8 @@ type OutboundLog struct {
 	Status    int       `json:"status"`
 	LatencyMS int       `json:"latency_ms"`
 	Error     string    `json:"error"`
+	ReqBody   string    `json:"request_body"`  // what we sent (redacted, capped)
+	RespBody  string    `json:"response_body"` // what they returned (redacted, capped)
 }
 
 // AICallLog is one LLM call (per-call detail; complements aggregate bot_usage).
@@ -240,27 +246,86 @@ func (w *Writer) run() {
 	}
 }
 
+// ── Body capture helpers (shared by inbound middleware + outbound RoundTripper) ──
+
+// BodyCap is the max stored size of any captured request/response body. The full
+// body is still read (so it can be forwarded); only the STORED copy is truncated.
+const BodyCap = 8 * 1024
+
+// secretRe masks values of obviously-sensitive JSON keys so stored bodies never
+// leak credentials (tokens, secrets, passwords, signatures, api keys).
+var secretRe = regexp.MustCompile(`(?i)"([^"]*(?:token|secret|password|signature|api[_-]?key|authorization)[^"]*)"\s*:\s*"[^"]*"`)
+
+// Redact masks sensitive values in a (likely JSON) body string.
+func Redact(s string) string {
+	return secretRe.ReplaceAllString(s, `"$1":"[redacted]"`)
+}
+
+// CapBody truncates to BodyCap and redacts. Returns "" for empty input.
+func CapBody(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	if len(b) > BodyCap {
+		b = b[:BodyCap]
+	}
+	return Redact(string(b))
+}
+
+// CaptureContentType reports whether a body of this content-type is worth storing
+// (skip binary uploads/downloads — images, video, octet-stream, multipart).
+func CaptureContentType(ct string) bool {
+	ct = strings.ToLower(ct)
+	if ct == "" {
+		return true // many JSON posts omit it; capture and let the cap bound it
+	}
+	for _, skip := range []string{"multipart/form-data", "application/octet-stream", "image/", "video/", "audio/", "application/pdf", "application/zip"} {
+		if strings.Contains(ct, skip) {
+			return false
+		}
+	}
+	return true
+}
+
+// CapWriter is an io.Writer that retains only the first BodyCap bytes (used to Tee
+// a response without buffering the whole thing). Writes never fail.
+type CapWriter struct{ buf bytes.Buffer }
+
+func (c *CapWriter) Write(p []byte) (int, error) {
+	if remaining := BodyCap - c.buf.Len(); remaining > 0 {
+		if len(p) > remaining {
+			c.buf.Write(p[:remaining])
+		} else {
+			c.buf.Write(p)
+		}
+	}
+	return len(p), nil // report full length so the real writer isn't shortchanged
+}
+func (c *CapWriter) String() string { return c.buf.String() }
+
 // ── Outbound RoundTripper ────────────────────────────────────────────────────────
 
 // RoundTripper wraps a base transport and logs every outbound call to the Writer.
 // Install it once on http.DefaultTransport in main so all packages that build a
 // client with a nil Transport are instrumented without code changes.
 type RoundTripper struct {
-	base http.RoundTripper
-	w    *Writer
+	base          http.RoundTripper
+	w             *Writer
+	captureBodies bool
 }
 
 // NewRoundTripper wraps base (defaults to http.DefaultTransport) with logging.
-func NewRoundTripper(base http.RoundTripper, w *Writer) *RoundTripper {
+// When captureBodies is true, the request + response bodies are stored (capped,
+// redacted, binary content-types skipped).
+func NewRoundTripper(base http.RoundTripper, w *Writer, captureBodies bool) *RoundTripper {
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	return &RoundTripper{base: base, w: w}
+	return &RoundTripper{base: base, w: w, captureBodies: captureBodies}
 }
 
 func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	start := time.Now()
-	resp, err := rt.base.RoundTrip(req)
 	rec := OutboundLog{
 		TS:        start,
 		RequestID: RequestIDFrom(req.Context()),
@@ -268,12 +333,33 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		Host:      req.URL.Host,
 		Method:    req.Method,
 		Path:      req.URL.Path,
-		LatencyMS: int(time.Since(start).Milliseconds()),
 	}
+
+	// Capture the request body (read fully so we can forward it, store a capped copy).
+	if rt.captureBodies && req.Body != nil && CaptureContentType(req.Header.Get("Content-Type")) {
+		if raw, err := io.ReadAll(req.Body); err == nil {
+			_ = req.Body.Close()
+			req.Body = io.NopCloser(bytes.NewReader(raw))
+			req.ContentLength = int64(len(raw))
+			req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
+			rec.ReqBody = CapBody(raw)
+		}
+	}
+
+	resp, err := rt.base.RoundTrip(req)
+	rec.LatencyMS = int(time.Since(start).Milliseconds())
 	if err != nil {
 		rec.Error = err.Error()
 	} else {
 		rec.Status = resp.StatusCode
+		// Capture the response body — read fully + restore so the caller still parses it.
+		if rt.captureBodies && resp.Body != nil && CaptureContentType(resp.Header.Get("Content-Type")) {
+			if raw, rerr := io.ReadAll(resp.Body); rerr == nil {
+				_ = resp.Body.Close()
+				resp.Body = io.NopCloser(bytes.NewReader(raw))
+				rec.RespBody = CapBody(raw)
+			}
+		}
 	}
 	rt.w.WriteOutbound(rec)
 	return resp, err

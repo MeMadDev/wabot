@@ -64,9 +64,12 @@ func main() {
 	// http.DefaultTransport per request, so wrapping it here covers them all).
 	// Postgres-only; nil in file mode (logging then no-ops everywhere).
 	var obslog *obs.Writer
+	// Capture request/response bodies (redacted, capped) so the logs show what was
+	// actually sent/received. Disable with LOG_CAPTURE_BODIES=0.
+	captureBodies := os.Getenv("LOG_CAPTURE_BODIES") != "0"
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		obslog = obs.NewWriter(pg, log, 2048)
-		http.DefaultTransport = obs.NewRoundTripper(http.DefaultTransport, obslog)
+		http.DefaultTransport = obs.NewRoundTripper(http.DefaultTransport, obslog, captureBodies)
 		// 30-day retention: prune on boot then daily.
 		go func() {
 			prune := func() {
@@ -191,7 +194,7 @@ func main() {
 	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
 
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
-	srv.SetObsLog(obslog) // attach the inbound request logger (Part B)
+	srv.SetObsLog(obslog, captureBodies) // attach the inbound request logger (Part B)
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
 
 	httpServer := &http.Server{
