@@ -7,6 +7,7 @@ const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none trans
 const inputStyle = { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" };
 
 export default function Payments() {
+  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [acc, setAcc] = useState<PaymentAccount | null>(null);
   const [slug, setSlug] = useState<string>("");
   const [keyId, setKeyId] = useState("");
@@ -25,9 +26,27 @@ export default function Payments() {
     } catch (e) { setMsg({ ok: false, text: (e as Error).message }); }
     try { const site = await api.getWebsite(); if (site.exists) setSlug(site.slug); } catch {}
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    api.adminMe().then((me) => {
+      setIsAdmin(me.is_admin);
+      if (me.is_admin) load();
+    }).catch(() => setIsAdmin(false));
+  }, []);
 
   const webhookUrl = slug ? `${API_BASE}/public/site/${slug}/razorpay/webhook` : "";
+
+  if (isAdmin === false) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto animate-fade-up">
+        <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <p className="text-2xl mb-2">🔒</p>
+          <h1 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Payments — coming soon</h1>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>We&apos;re finishing payment-provider onboarding. You&apos;ll be able to connect your gateway here shortly.</p>
+        </div>
+      </div>
+    );
+  }
+  if (isAdmin === null) return <div className="p-8 text-sm" style={{ color: "var(--text-muted)" }}>Loading…</div>;
 
   const save = async (nextEnabled = enabled) => {
     setBusy(true); setMsg(null);

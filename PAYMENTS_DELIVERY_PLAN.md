@@ -1,23 +1,36 @@
-# PAYMENTS_DELIVERY_PLAN.md — per-merchant Razorpay + in-house delivery
+# PAYMENTS_DELIVERY_PLAN.md — payments (Cashfree + Razorpay) + delivery (Shiprocket + NimbusPost)
 
-**Status**: 🟡 DRAFT for sign-off (plan-first per [TEAM.md](TEAM.md) — build starts after §6 decisions).
-**Date**: 2026-06-16. **Prereqs**: [PILLARS_PLAN.md](PILLARS_PLAN.md) · [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [TEAM.md](TEAM.md).
+**Status**: 🟢 ACTIVE — Razorpay payments shipped; provider abstraction + delivery in progress. The
+**single** plan for both pillars (no per-feature MD sprawl). Decisions in §D.
+**Date**: 2026-06-16 (revamped post owner-research). **Prereqs**: [PILLARS_PLAN.md](PILLARS_PLAN.md) · [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [TEAM.md](TEAM.md).
 **Author**: cross-functional team (PM · Architect · Backend · DB · Frontend · UI/UX · Security · QA · Senior Reviewer).
 
-> Brief: (1) a **"Set up your payment channel"** flow where each shop connects **their own Razorpay**
-> (guide + API keys) so customers pay the shop directly; (2) a **delivery** module with **multiple
-> delivery agents** — assign an order to an agent, who delivers to the address and updates the status.
+> SmartSeller is becoming a Shopify-lite + CRM + Payments + Logistics platform for Indian sellers:
+> store on `seller.smartseller.in` → customer orders → **payment to the seller's bank** → order in the
+> CRM → **shipping label/AWB auto-generated** → courier picks up & delivers → seller **tracks everything**.
+> This needs **platform/marketplace-grade** payment + logistics integrations, provider-abstracted, with
+> **two providers each** for V1 and an **admin-only** initial rollout (partner approvals are the critical path).
 
 ---
 
-## PART A — PAYMENTS: per-merchant Razorpay
+## PART A — PAYMENTS: two providers (Cashfree + Razorpay), provider-abstracted
 
-### A0. Research — the three ways to do Razorpay in a multi-tenant SaaS
-| Model | How | Verdict |
+> **Owner research (2026-06-16):** V1 integrates **Cashfree** (best for platforms/marketplaces) **and
+> Razorpay** (best brand). Both behind one `payment.Provider` abstraction; the seller picks one and
+> connects. PayU is V2.
+
+### A0. Provider research → which two for V1
+| Provider | Why | V1? |
 |---|---|---|
-| **A. Per-merchant API keys** (Standard Checkout) | Each owner creates their **own** Razorpay account, generates a **Key ID + Secret**, pastes them into our "Payments" setup. We store them **encrypted per workspace** and create orders on **their** account. Money lands in **their** bank. | ✅ **Chosen.** No platform KYC, no Razorpay partnership, owner owns the funds + relationship. Matches the brief ("take API key"). |
-| **B. Razorpay Route (marketplace)** | Platform collects centrally, **splits** to linked sub-accounts. | ❌ Overkill now — needs platform KYC + Route + we touch other people's money (liability). |
-| **C. Partner OAuth** ("Connect with Razorpay") | Owner clicks → OAuth → no key pasting. | ⏳ Nicer UX but needs **Razorpay Partner** approval (lead time). Revisit later; keys-first ships now. |
+| **Cashfree** | Built for **platforms/marketplaces**: merchant-onboarding APIs, **embedded KYC inside our app**, easy sub-merchant creation, strong payouts. Best for our "seller activates inside SmartSeller" vision. | ✅ Primary |
+| **Razorpay** | Most-trusted brand, best Checkout UX, UPI/cards/netbanking/wallets; supports sub-merchant onboarding via **Partner APIs**. | ✅ Secondary |
+| **PayU** | RBI-approved, enterprise, good success rates; weaker DX + marketplace tooling. | ⏳ V2 backup |
+
+### A0b. Two connection MODELS (build A now, B after partner approval)
+| Model | How | When |
+|---|---|---|
+| **A. Per-merchant keys** | Seller creates their own gateway account, pastes **API keys** into our setup; we store them encrypted per workspace and transact on their account. **No partner approval needed.** | ✅ **Ships now** (Razorpay built; Cashfree adapter next). |
+| **B. Platform onboarding** ("create merchant" / embedded KYC) | We're the **partner**; sellers are onboarded as **sub-merchants** via the gateway's onboarding API (Cashfree embedded KYC, Razorpay Partner) — no key pasting, KYC inside SmartSeller. | ⏳ **After partner approval** — develop the integration now, flip on when approved. Cashfree is the lead here. |
 
 ### A1. The flow we build (Model A, Standard Checkout — server-authoritative)
 1. **Owner setup** (CRM → Payments): a guided page (how to make a Razorpay account + get test keys) + inputs for **Key ID**, **Key Secret**, **Webhook Secret**; **"Test connection"** validates the keys against Razorpay; toggle **Enable**.
@@ -50,15 +63,18 @@ Create a **razorpay.com** account → **Test Mode** → **Settings → API Keys 
 > scheduled for pickup/delivery, and the **provider's tracking updates** flow back to us → the order
 > status + the customer's WhatsApp. Same shape as per-merchant payments.
 
-### B0. Research — which delivery provider(s) for Indian SMBs
-| Provider | What it is | Fit |
-|---|---|---|
-| **Shiprocket** | The leading **aggregator** — one API, **many couriers** (Delhivery, Bluedart, Ekart…), COD, label, pickup scheduling, **tracking webhooks**. Sellers self-onboard. | ✅ **First adapter.** One integration ⇒ many couriers; exactly our SMB segment; per-merchant account fits. |
-| **Delhivery / Bluedart (direct)** | A single courier's API. | ⏳ Add later for sellers who use them directly (the interface allows it). |
-| **Porter / Dunzo / Shadowfax (hyperlocal)** | Same-city, on-demand. | ⏳ Later, for local same-day stores. |
+### B0. Provider research → which two for V1 (aggregators, NOT direct couriers)
+> **Do NOT** integrate Delhivery/BlueDart/DTDC/Xpressbees directly (months of carrier management).
+> Integrate **aggregators** — one API ⇒ many couriers. V1 = **Shiprocket + NimbusPost**.
 
-**Design once, plug many:** a `delivery.Provider` interface (mirrors `payment.Provider`) so Shiprocket
-ships now and Delhivery/Porter slot in without touching the order flow.
+| Provider | Why | V1? |
+|---|---|---|
+| **Shiprocket** | Leading aggregator — **many couriers** (Delhivery, BlueDart, DTDC, Xpressbees, Ecom, Shadowfax), AWB, pickup scheduling, COD, **tracking APIs/webhooks**, seller onboarding. | ✅ Primary |
+| **NimbusPost** | Often **cheaper**, strong COD performance + API; popular with D2C. | ✅ Secondary |
+| **Pickrr / Delhivery-direct / Porter (hyperlocal)** | Multi-carrier or single-courier / same-day. | ⏳ V2/V3 |
+
+**Design once, plug many:** a `delivery.Provider` interface (mirrors `payment.Provider`) — Shiprocket +
+NimbusPost ship behind it; the seller picks one and connects (per-merchant credentials).
 
 ### B1. The flow we build (Shiprocket first, provider-abstracted)
 1. **Owner setup** (CRM → Delivery): a **guide** to create/connect their provider account + inputs for
@@ -94,30 +110,51 @@ ships now and Delhivery/Porter slot in without touching the order flow.
 
 ---
 
-## C. Build order (small, reviewable slices)
-**Payments first** (clearest, unblocks real money, owner can start the Razorpay account now):
-- **A-1** `payment_accounts` storage + encryption + admin API (connect/test/disable). Migration additive.
-- **A-2** `internal/payment/razorpay.go` adapter + per-workspace resolver in `httpapi`.
-- **A-3** Storefront Razorpay Checkout.js + confirm; **webhook** endpoint (signature-verified, idempotent).
-- **A-4** CRM **Payments** setup page (guide + keys + test) — production-grade UI.
+## B4. Rollout gating — admin-only in the initial phase (owner-confirmed)
+Payments + Delivery setup are **shown only to admin users** at first (not normal sellers), because they
+depend on **partner approvals** (Cashfree/Razorpay partner, Shiprocket/NimbusPost accounts) and the
+platform-onboarding (Model B) isn't approved yet.
+- **Gate (both layers):** frontend hides the nav + page for non-admins (`api.adminMe().is_admin`); backend
+  `/api/payments*` + `/api/delivery*` return 403 for non-admins (`isAdminFromCtx`). One `adminGate`
+  middleware so it's a **single toggle to unlock** for everyone later.
+- **Per-merchant keys (Model A) work today** for the admin's own stores; nothing customer-facing breaks
+  for normal sellers (their checkout stays sandbox until we unlock + they connect).
+- **Approval-gated go-live:** we **build + test** all adapters now (sandbox/test keys); real money + real
+  shipments switch on per provider as each approval/account lands.
 
-**Then delivery (3rd-party, Shiprocket first):**
-- **B-1** `delivery_accounts` storage (encrypted) + `orders` shipment columns + admin connect/test/disable API + extend `OrderStatuses` (`out_for_delivery`/`returned`).
-- **B-2** `internal/delivery` pkg + `shiprocket.go` adapter + per-workspace resolver + `POST /api/orders/{id}/ship` (approve & create shipment, schedule pickup).
-- **B-3** Provider **webhook** (signature-verified, idempotent) → status mapping → customer WhatsApp; CRM Delivery setup page + order-detail Ship action + tracking display. (Later: Delhivery/Porter adapters.)
+## C. Build order (small, reviewable slices)
+**Payments (✅ A-1…A-4 shipped for Razorpay; provider-abstracted):**
+- **A-1** ✅ `payment_accounts` storage + encryption + admin API. (migration 0022)
+- **A-2** ✅ `internal/payment/razorpay.go` + per-workspace resolver.
+- **A-3** ✅ Storefront Checkout + per-merchant webhook (signature-verified, idempotent).
+- **A-4** ✅ CRM Payments setup page.
+- **A-5** **Admin-gate** the Payments nav/page/routes (initial phase).
+- **A-6** **Cashfree** adapter (`internal/payment/cashfree.go`) + provider field on the setup page (seller
+  picks Cashfree or Razorpay). Model A (per-merchant keys) now; **Cashfree Model B onboarding** after partner approval.
+
+**Delivery (Shiprocket + NimbusPost, provider-abstracted; admin-gated):**
+- **B-1** `delivery_accounts` storage (encrypted, `provider` field) + `orders` shipment columns + extend
+  `OrderStatuses` (`out_for_delivery`/`returned`) + admin connect/test/disable API.
+- **B-2** `internal/delivery` pkg + `Provider` interface + `shiprocket.go` **and** `nimbuspost.go` adapters
+  + per-workspace resolver + `POST /api/orders/{id}/ship` (approve & create shipment, schedule pickup).
+- **B-3** Provider **webhook** (verified, idempotent) → status mapping → customer WhatsApp; CRM Delivery
+  setup page (provider picker + guide + creds + test) + order-detail Ship action + AWB/tracking display.
 
 Each slice: additive/idempotent migration mirrored once (R1), `go build/vet/test` + `npm run build` green, live-bot + storefront safe, senior-reviewed.
 
 ---
 
-## D. Decisions taken (2026-06-16)
-1. **Payments = per-merchant Razorpay keys** (each shop's money → their own Razorpay). ✔
-2. **Delivery = 3rd-party provider integration, per-merchant** (seller connects their own provider
-   account; approved orders pushed to the provider API; provider tracking → status → customer).
-   **Shiprocket** is the first adapter (aggregator = many couriers), provider-abstracted for
-   Delhivery/Porter later. ✔
+## D. Decisions taken (updated 2026-06-16, post-research)
+1. **Payments = two providers: Cashfree + Razorpay**, behind one `payment.Provider` abstraction; seller
+   picks one + connects. **Model A (per-merchant keys) ships now** (Razorpay done, Cashfree next);
+   **Model B (Cashfree platform onboarding / embedded KYC) after partner approval.** PayU = V2. ✔
+2. **Delivery = two aggregators: Shiprocket + NimbusPost** (NOT direct couriers), per-merchant, behind
+   one `delivery.Provider` abstraction; approved orders pushed to the provider → tracking → customer. ✔
 3. **Status model = extend the existing order status** (`out_for_delivery` + `returned`). ✔
-4. **Build order:** Payments (A-1…A-4) → Delivery (B-1…B-3). ✔
+4. **Initial-phase rollout = admin-only** (nav + page + routes), one `adminGate` toggle to unlock later. ✔
+5. **Approval-gated go-live:** build + test all adapters now (sandbox/test); switch on per provider as
+   partner approvals / accounts land. ✔
+6. **One plan doc** for both pillars (this file) — no per-feature MD sprawl. ✔
 
-*Owner external actions in parallel: (a) Razorpay account + test keys; (b) Shiprocket account + API
-credentials. Building starts at A-1.*
+*Owner external actions in parallel: Cashfree + Razorpay partner/accounts (+ test keys); Shiprocket +
+NimbusPost accounts (+ API credentials). Next build slices: A-5 admin-gate, A-6 Cashfree, then B-1…B-3.*

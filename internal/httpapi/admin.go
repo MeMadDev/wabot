@@ -88,11 +88,16 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/reputation/{id}/approve", s.setReputationApproved)
 		r.Put("/reputation/{id}/handled", s.setReputationHandled)
 
-		// Payments — per-merchant gateway connection (Razorpay).
-		r.Get("/payments", s.getPaymentAccount)
-		r.Put("/payments", s.savePaymentAccount)
-		r.Post("/payments/test", s.testPaymentAccount)
-		r.Delete("/payments", s.deletePaymentAccount)
+		// Payments (+ Delivery, when added) — partner integrations, ADMIN-ONLY in
+		// the initial phase. Remove s.adminGate to open to all sellers later
+		// (one toggle — PAYMENTS_DELIVERY_PLAN §B4).
+		r.Group(func(r chi.Router) {
+			r.Use(s.adminGate)
+			r.Get("/payments", s.getPaymentAccount)
+			r.Put("/payments", s.savePaymentAccount)
+			r.Post("/payments/test", s.testPaymentAccount)
+			r.Delete("/payments", s.deletePaymentAccount)
+		})
 
 		// Categories — the optional, ordered top layer for products.
 		r.Get("/categories", s.listCategories)
@@ -117,6 +122,19 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/orders/preview/{id}/confirm", s.confirmPreviewOrder)
 		r.Get("/orders/{id}", s.getOrder)
 		r.Put("/orders/{id}/status", s.updateOrderStatus)
+	})
+}
+
+// adminGate restricts a route group to admin users — used for partner
+// integrations (payments/delivery) during the initial, admin-only rollout.
+// Removing `.Use(s.adminGate)` opens the group to all sellers (one toggle).
+func (s *Server) adminGate(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isAdminFromCtx(r.Context()) {
+			writeErr(w, http.StatusForbidden, errors.New("available to admins only during the initial phase"))
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

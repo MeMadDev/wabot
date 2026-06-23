@@ -452,7 +452,8 @@ export default function Sidebar() {
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
           <SubNavItem href="/website/discounts" label="Discounts" />
-          <SubNavItem href="/payments" label="Payments" />
+          {/* Payments + Delivery: partner integrations, admin-only in the initial phase. */}
+          {isAdmin && <SubNavItem href="/payments" label="Payments" />}
         </NavSection>
 
         {/* Smart Reviews — Google reputation collection via QR (5th pillar) */}
