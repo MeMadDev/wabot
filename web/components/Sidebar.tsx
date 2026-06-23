@@ -506,6 +506,7 @@ export default function Sidebar() {
             <SubNavItem href="/admin/users" label="All Users" />
             <SubNavItem href="/admin/workspaces" label="Workspaces" />
             <SubNavItem href="/admin/bots" label="All Bots" />
+            <SubNavItem href="/admin/tasks" label="Tasks" />
             <SubNavItem href="/admin/pricing" label="Pricing" />
             <SubNavItem href="/admin/reviews" label="Reviews (per client)" />
           </NavSection>

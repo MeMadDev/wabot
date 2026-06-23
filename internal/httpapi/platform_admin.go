@@ -46,6 +46,11 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		// Reset a workspace's CONTENT (bots/products/website/orders/… ) to scratch.
 		// Keeps the workspace, subscription entitlements, and billing history.
 		r.Post("/workspaces/{wsID}/reset", s.adminResetWorkspace)
+		// Admin task board (ADMIN_TASKS_LOGGING_PLAN.md Part A).
+		r.Get("/tasks", s.adminListTasks)
+		r.Post("/tasks", s.adminCreateTask)
+		r.Put("/tasks/{id}", s.adminUpdateTask)
+		r.Delete("/tasks/{id}", s.adminDeleteTask)
 	})
 }
 

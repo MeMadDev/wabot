@@ -196,6 +196,10 @@ func openStore(cfg config.Config, log *slog.Logger) (bot.Store, error) {
 	if err := pg.SeedPricing(products.Defaults); err != nil {
 		log.Warn("seed product pricing failed", "error", err)
 	}
+	// Pre-load the admin task board from the roadmap (idempotent; only when empty).
+	if err := pg.SeedTasksIfEmpty(ctx); err != nil {
+		log.Warn("seed admin tasks failed", "error", err)
+	}
 
 	// Seed an empty database from the file bots so the first switch to Postgres
 	// keeps existing bots.

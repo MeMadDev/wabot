@@ -763,6 +763,16 @@ export const api = {
       method: "POST",
     }),
 
+  // ── Admin task board (ADMIN_TASKS_LOGGING_PLAN.md Part A) ───────────────────
+  adminListTasks: () =>
+    req<{ tasks: AdminTask[]; total: number }>("/api/admin/tasks"),
+  adminCreateTask: (body: AdminTaskInput) =>
+    req<AdminTask>("/api/admin/tasks", { method: "POST", body: JSON.stringify(body) }),
+  adminUpdateTask: (id: string, body: AdminTaskInput) =>
+    req<void>(`/api/admin/tasks/${id}`, { method: "PUT", body: JSON.stringify(body) }),
+  adminDeleteTask: (id: string) =>
+    req<void>(`/api/admin/tasks/${id}`, { method: "DELETE" }),
+
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
   websiteTemplates: () =>
@@ -1059,6 +1069,40 @@ export interface AdminWorkspaceDetail {
   instagram_status: string;
   // always "premium"
   marketing_status: string;
+}
+
+// ── Admin task board ──────────────────────────────────────────────────────────
+
+export type TaskCategory = "development" | "integration" | "uiux" | "partnership" | "marketing" | "infra";
+export type TaskStatus = "backlog" | "todo" | "in_progress" | "blocked" | "done";
+export type TaskPriority = "p0" | "p1" | "p2" | "medium" | "low";
+
+export interface AdminTask {
+  id: string;
+  parent_id?: string;
+  title: string;
+  detail: string;
+  category: TaskCategory;
+  status: TaskStatus;
+  priority: TaskPriority;
+  source_doc: string;
+  sort_order: number;
+  due_date?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Fields accepted on create/update (server fills id/timestamps).
+export interface AdminTaskInput {
+  parent_id?: string;
+  title: string;
+  detail?: string;
+  category: TaskCategory;
+  status: TaskStatus;
+  priority: TaskPriority;
+  source_doc?: string;
+  sort_order?: number;
+  due_date?: string | null;
 }
 
 // ── Admin types ─────────────────────────────────────────────────────────────
