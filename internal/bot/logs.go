@@ -278,6 +278,25 @@ func (s *PostgresStore) LogStats(ctx context.Context, hours int) (LogStats, erro
 		GROUP BY model ORDER BY c DESC LIMIT 10`); err != nil {
 		return st, err
 	}
+	// Never return JSON null for the arrays — the charts map over them.
+	if st.RequestSeries == nil {
+		st.RequestSeries = []TimeBucket{}
+	}
+	if st.AISeries == nil {
+		st.AISeries = []TimeBucket{}
+	}
+	if st.TopPaths == nil {
+		st.TopPaths = []CountRow{}
+	}
+	if st.ByProvider == nil {
+		st.ByProvider = []CountRow{}
+	}
+	if st.BySource == nil {
+		st.BySource = []CountRow{}
+	}
+	if st.ByModel == nil {
+		st.ByModel = []CountRow{}
+	}
 	return st, nil
 }
 

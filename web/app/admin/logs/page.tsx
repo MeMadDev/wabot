@@ -198,14 +198,14 @@ export default function AdminLogs() {
             <StatCard label="AI calls" value={num(stats.ai_calls)} sub={`${num(stats.ai_tokens)} tokens · ${rupees(stats.ai_cost_micros)}`} />
           </div>
           <div className="grid lg:grid-cols-2 gap-4">
-            <BarChart data={stats.request_series} label="Requests / hour (red = errors)" />
-            <BarChart data={stats.ai_series} label="AI tokens / hour" />
+            <BarChart data={stats.request_series ?? []} label="Requests / hour (red = errors)" />
+            <BarChart data={stats.ai_series ?? []} label="AI tokens / hour" />
           </div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            <Breakdown title="Top paths" rows={stats.top_paths} />
-            <Breakdown title="Outbound by provider" rows={stats.by_provider} accent="#a78bfa" />
-            <Breakdown title="Webhooks by source" rows={stats.by_source} accent="#34d399" />
-            <Breakdown title="AI by model" rows={stats.by_model} accent="#fbbf24" />
+            <Breakdown title="Top paths" rows={stats.top_paths ?? []} />
+            <Breakdown title="Outbound by provider" rows={stats.by_provider ?? []} accent="#a78bfa" />
+            <Breakdown title="Webhooks by source" rows={stats.by_source ?? []} accent="#34d399" />
+            <Breakdown title="AI by model" rows={stats.by_model ?? []} accent="#fbbf24" />
           </div>
         </div>
       )}
