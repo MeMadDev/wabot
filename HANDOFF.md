@@ -67,10 +67,18 @@ done / what's next" so a new session needs no re-explanation.
     template → variable mapping → audience tags + live count → Save draft / Send now, detail modal w/
     per-recipient delivery). Sidebar gains Campaigns. **MVP caveat:** a mid-send restart leaves a
     partial campaign (no resume yet); durable queue deferred.
-  - **The 2 live pillars (WhatsApp AI + Website) + 3 marketing phases (M0 contacts, M1 templates,
-    M2 campaigns) are now all live.** **Next:** M3 transactional automations (order/cart triggers →
-    UTILITY templates). Opt-in/STOP + per-number quality rating remain non-negotiable (§8); STOP→opt-out
-    inbound handling is still a TODO (contacts can be opted out manually/at import today).
+  - **M3 order automations — SHIPPED (`ba8e5d7` backend + frontend):** migration `0006_marketing_
+    automations.sql` (`marketing_automations`, one row per workspace+event, **enabled default false**).
+    Events = order_confirmed / order_shipped / order_delivered (mapped from the order status).
+    `marketing.Automation` + `ResolveOrderVariables` (order-field bindings: customer_name/order_number/
+    amount/status/literal). API `/api/marketing/automations` (GET list + PUT /{event}); enabling
+    requires an approved template + matching variable count. `fireOrderAutomation` is hooked into
+    `updateOrderStatus` (best-effort, detached; reuses `buildBaseTemplateMessage`). CRM `/marketing/
+    automations` — per-event toggle (default OFF) + approved-template picker + order-field mapping.
+    **Abandoned-cart deferred** (needs cart-session tracking we don't have).
+  - **WhatsApp marketing pillar is feature-complete (M0–M3 + proper template builder).** **Still TODO:**
+    inbound **STOP→opt-out** handler (today opt-out is manual/at-import); set **`META_APP_ID`** on Render
+    for image-header template submits. Opt-in + per-number quality rating remain non-negotiable (§8).
 - **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
   ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
   small pushed slices (each gated: build/vet/test + boot-against-DB + web build):

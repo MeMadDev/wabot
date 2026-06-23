@@ -196,7 +196,10 @@ export interface MarketingConnection {
 }
 
 export type CampaignStatus = "draft" | "sending" | "done" | "failed";
-export type VariableKind = "literal" | "name" | "phone" | "attribute";
+// Campaign kinds (contact-sourced) + automation kinds (order-sourced).
+export type VariableKind =
+  | "literal" | "name" | "phone" | "attribute"
+  | "customer_name" | "order_number" | "amount" | "status";
 export interface VariableBinding {
   kind: VariableKind;
   value?: string;
@@ -227,6 +230,17 @@ export interface CampaignSend {
   status: "queued" | "sent" | "delivered" | "read" | "failed";
   error_reason?: string;
   created_at: string;
+}
+
+export type AutomationEvent = "order_confirmed" | "order_shipped" | "order_delivered";
+export interface Automation {
+  workspace_id: string;
+  event: AutomationEvent;
+  enabled: boolean;
+  template_id: string;
+  variables: VariableBinding[];
+  created_at?: string;
+  updated_at?: string;
 }
 
 export interface ConversationSummary {
@@ -816,6 +830,11 @@ export const api = {
     req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify({ tags }) }),
   sendCampaign: (id: string) =>
     req<{ status: string; total: number }>(`/api/marketing/campaigns/${id}/send`, { method: "POST" }),
+
+  // ── Marketing — automations (M3) ────────────────────────────────────────────
+  listAutomations: () => req<Automation[]>("/api/marketing/automations"),
+  saveAutomation: (event: string, body: { enabled: boolean; template_id: string; variables: VariableBinding[] }) =>
+    req<Automation>(`/api/marketing/automations/${event}`, { method: "PUT", body: JSON.stringify(body) }),
   // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
   // true means the seller attests these contacts opted in (→ imported opted_in).
   importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {
