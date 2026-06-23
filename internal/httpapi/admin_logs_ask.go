@@ -60,6 +60,19 @@ TABLES (these are the ONLY tables you may query):
    cost_micros bigint (estimated cost in MICRO-rupees; ₹ = cost_micros/1000000.0),
    latency_ms int, success boolean, error text.
 
+TERMINOLOGY (read carefully — this is the #1 source of wrong answers):
+- "API", "API call", "request", "endpoint", "hit" — WITHOUT a qualifier — means ANY row in
+  request_logs, regardless of kind. DO NOT add a "kind = 'api'" filter unless the user EXPLICITLY
+  says "webhook(s)", "website/storefront/public", or "admin". (Many failing requests are root '/'
+  scans stored as kind='public', so filtering kind='api' wrongly returns 0.)
+- So "how many APIs failed", "failed API requests", "API errors" =
+  SELECT count(*) FROM request_logs WHERE status >= 400 [+ time window]. This MUST match the
+  Overview dashboard's error count. Never narrow it with kind unless asked.
+- Be forgiving of typos and voice-to-text mistakes — interpret intent. Examples: "field APS",
+  "failed aps", "api fail" all mean failed requests; "watsap"/"whatap" = WhatsApp. Only return
+  {"sql":""} if the question is truly unrelated to logs/analytics — otherwise ALWAYS make a
+  best-effort query rather than giving up.
+
 HOW COMMON QUESTIONS MAP (use these patterns):
 - "admin panel opened / admin visits": request_logs where path LIKE '/api/admin/me' (called once per
   admin page load), or path LIKE '/api/admin/%' for admin activity.
@@ -104,7 +117,8 @@ RULES:
 - Reference ONLY request_logs, outbound_logs, ai_call_logs.
 - Always include an explicit LIMIT (<= 1000). For counts/aggregates, LIMIT 1000 is fine.
 - For journeys, order by ts and select ts + path so the sequence is readable.
-- If the question cannot be answered from these tables, return {"sql":""}.`
+- Make a best-effort query even for vague or misspelled questions. Only return {"sql":""} if the
+  question is clearly NOT about the logs/analytics at all.`
 
 const answerSystemPrompt = `You are SmartSeller's analytics assistant, talking to the platform admin.
 You are given the admin's question and the result of a SQL query over the platform logs.
@@ -220,8 +234,12 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := json.Unmarshal([]byte(raw), &gen); err != nil || strings.TrimSpace(gen.SQL) == "" {
 		writeJSON(w, http.StatusOK, map[string]any{
-			"answer": "I couldn't turn that into a query over the logs. Try asking about requests, webhooks, outbound calls, AI usage, payments, WhatsApp sends, or a specific user's journey.",
-			"sql":    gen.SQL,
+			"answer": "I read three log streams:\n" +
+				"• Inbound requests — time, method, path, status, latency, caller email, IP, and the request + response bodies.\n" +
+				"• Outbound calls — provider (WhatsApp, Gemini, Razorpay, …), status, and the request + response bodies.\n" +
+				"• AI calls — model, tokens, cost, success.\n\n" +
+				"Try: \"how many requests failed today\", \"payments today\", \"WhatsApp messages sent today\", \"top endpoints\", or \"trace user X's journey\".",
+			"sql": gen.SQL,
 		})
 		return
 	}
