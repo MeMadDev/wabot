@@ -110,6 +110,46 @@ NimbusPost ship behind it; the seller picks one and connects (per-merchant crede
 
 ---
 
+## B3a. Partner account setup — how to get TEST credentials (do these one by one)
+> Use **TEST / sandbox** keys for now (no KYC). Paste each set into the matching CRM setup page (or to
+> me) and I wire + verify. Exact menu labels may differ slightly as dashboards change.
+
+**1) Razorpay (payments) — integration already built, do this first.**
+1. Sign up at **razorpay.com** (business email). Dashboard opens in **Test Mode**.
+2. **Settings → API Keys → Generate Test Key** → copy **Key ID** (`rzp_test_…`) + **Key Secret** (shown once).
+3. **Settings → Webhooks → Add New Webhook** → URL = the one on our Payments page
+   (`…/public/site/<slug>/razorpay/webhook`) → set a **Secret** → tick events `order.paid` + `payment.captured`.
+4. Give me: **Key ID, Key Secret, Webhook Secret.** Test card: `4111 1111 1111 1111`, any future expiry/CVV.
+
+**2) Cashfree (payments).**
+1. Sign up at **cashfree.com** → Merchant Dashboard → switch the environment toggle to **Test / Sandbox**.
+2. **Developers → API Keys** (Payment Gateway) → copy **App ID** (`x-client-id`) + **Secret Key** (`x-client-secret`).
+3. **Developers → Webhooks** → add our webhook URL → note the signing secret.
+4. Give me: **App ID + Secret Key (sandbox).** Flow: server creates a PG Order → `payment_session_id` →
+   storefront opens **Cashfree JS SDK** → verify via order status / webhook. Sandbox base `sandbox.cashfree.com/pg`.
+
+**3) Shiprocket (delivery aggregator).**
+1. Sign up at **shiprocket.in** (free). Add a **Pickup Address**: **Settings → Pickup Addresses** — note the
+   **pickup nickname** (used when creating shipments).
+2. Create an **API user**: **Settings → API → Create an API User** (a dedicated email + password). Shiprocket
+   has **no static API key** — we call `POST /v1/external/auth/login` with that email+password → a **Bearer
+   token** (auto-refreshed by us).
+3. Give me: **API-user email + password** + **pickup nickname.** Flow: auth → create order → assign courier
+   (AWB) → schedule pickup → track (webhook/API). *Note: real pickups need wallet recharge + seller KYC; API
+   + cancellable test orders work without it.*
+
+**4) NimbusPost (delivery aggregator).**
+1. Sign up at **nimbuspost.com** (seller account).
+2. **Settings → API / Integrations** → get the **API key** (or email+password we exchange for a token via
+   `POST /api/v1/users/login`).
+3. Give me: **API key (or email + password).** Flow mirrors Shiprocket (create shipment → AWB → track).
+   *Same KYC/wallet caveat for live pickups.*
+
+**Reality check (be honest):** payment gateways have clean sandboxes (no money moves). Logistics aggregators
+usually test against the **live** API with **cancellable test orders** and may gate real label generation
+behind **KYC + wallet** — so we build + verify the API flow now, and real AWBs switch on after the seller's
+account is fully set up.
+
 ## B4. Rollout gating — admin-only in the initial phase (owner-confirmed)
 Payments + Delivery setup are **shown only to admin users** at first (not normal sellers), because they
 depend on **partner approvals** (Cashfree/Razorpay partner, Shiprocket/NimbusPost accounts) and the
