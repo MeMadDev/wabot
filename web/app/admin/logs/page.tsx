@@ -142,12 +142,13 @@ function AskAI() {
     if (!text || busy) return;
     setBusy(true);
     setQ("");
-    setTurns((t) => [{ q: text, answer: "", sql: "", loading: true }, ...t]);
+    setTurns((t) => [...t, { q: text, answer: "", sql: "", loading: true }]);
+    const last = (t: AskTurn[]) => t.length - 1;
     try {
       const r = await api.adminLogsAsk(text);
-      setTurns((t) => t.map((x, i) => (i === 0 ? { q: text, answer: r.answer, sql: r.sql, result: r.result } : x)));
+      setTurns((t) => t.map((x, i) => (i === last(t) ? { q: text, answer: r.answer, sql: r.sql, result: r.result } : x)));
     } catch (e) {
-      setTurns((t) => t.map((x, i) => (i === 0 ? { q: text, answer: e instanceof Error ? e.message : "Failed", sql: "" } : x)));
+      setTurns((t) => t.map((x, i) => (i === last(t) ? { q: text, answer: e instanceof Error ? e.message : "Failed", sql: "" } : x)));
     } finally {
       setBusy(false);
     }
@@ -190,82 +191,133 @@ function AskAI() {
   useEffect(() => () => stopVoice(), []);
   /* eslint-enable @typescript-eslint/no-explicit-any */
 
-  return (
-    <div className="space-y-4">
-      {/* Composer */}
-      <div className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-        <div className="flex items-center gap-2 mb-2">
-          <span className="grid h-7 w-7 place-items-center rounded-lg" style={{ backgroundColor: "var(--brand-soft)" }}>✨</span>
-          <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Ask your logs anything</p>
-        </div>
-        <div className="flex items-end gap-2">
-          <textarea
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(q); } }}
-            rows={2}
-            placeholder="e.g. How many payments did we receive today? Or trace a user's journey…"
-            className="flex-1 rounded-xl px-3 py-2.5 text-sm focus:outline-none resize-none"
-            style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-          />
-          <button onClick={toggleVoice} title={listening ? "Stop listening" : "Voice input (listens ~20s)"}
-            className={`grid h-10 w-10 shrink-0 place-items-center rounded-xl ${listening ? "animate-pulse" : ""}`}
-            style={{ backgroundColor: listening ? "#f8717122" : "var(--bg-app)", color: listening ? "#f87171" : "var(--text-muted)", border: `1px solid ${listening ? "#f87171" : "var(--border)"}` }}>
-            {listening ? "⏹" : "🎤"}
-          </button>
-          <button onClick={() => ask(q)} disabled={busy || !q.trim()}
-            className="h-10 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: "var(--brand)" }}>
-            {busy ? "…" : "Ask"}
-          </button>
-        </div>
-        {turns.length === 0 && (
-          <div className="flex flex-wrap gap-2 mt-3">
-            {SUGGESTIONS.map((s) => (
-              <button key={s} onClick={() => ask(s)} className="rounded-full px-3 py-1.5 text-xs transition-colors"
-                style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+  // Auto-scroll to the newest message.
+  const endRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [turns]);
 
-      {/* Conversation */}
-      {turns.map((t, i) => (
-        <div key={i} className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          <p className="text-sm font-semibold mb-2" style={{ color: "var(--text-primary)" }}>{t.q}</p>
-          {t.loading ? (
-            <p className="text-sm" style={{ color: "var(--text-muted)" }}>Analysing the logs…</p>
-          ) : (
-            <>
-              <p className="text-sm whitespace-pre-wrap leading-relaxed" style={{ color: "var(--text-secondary)" }}>{t.answer}</p>
-              {t.result && t.result.rows.length > 0 && (
-                <div className="mt-3 overflow-x-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
-                  <table className="w-full text-xs">
-                    <thead><tr style={{ backgroundColor: "var(--bg-app)" }}>
-                      {t.result.columns.map((c) => <th key={c} className="text-left px-2.5 py-1.5 font-semibold" style={{ color: "var(--text-muted)" }}>{c}</th>)}
-                    </tr></thead>
-                    <tbody>
-                      {t.result.rows.slice(0, 30).map((row, ri) => (
-                        <tr key={ri} style={{ borderTop: "1px solid var(--border)" }}>
-                          {row.map((cell, ci) => <td key={ci} className="px-2.5 py-1.5 font-mono" style={{ color: "var(--text-secondary)" }}>{cell === null ? "—" : String(cell)}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              {t.sql && (
-                <details className="mt-2">
-                  <summary className="text-xs cursor-pointer" style={{ color: "var(--text-muted)" }}>View SQL</summary>
-                  <pre className="text-[11px] mt-1 whitespace-pre-wrap" style={{ color: "var(--text-muted)" }}>{t.sql}</pre>
-                </details>
-              )}
-            </>
+  return (
+    <div className="mx-auto w-full max-w-3xl">
+      <div className="flex flex-col rounded-3xl overflow-hidden h-[72vh] min-h-[480px] max-h-[820px]"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 30px rgba(0,0,0,0.18)" }}>
+
+        {/* Header */}
+        <div className="flex items-center gap-3 px-4 py-3 shrink-0" style={{ borderBottom: "1px solid var(--border)" }}>
+          <span className="grid h-9 w-9 place-items-center rounded-xl text-base"
+            style={{ background: "linear-gradient(135deg, var(--brand), #8b5cf6)", color: "#fff" }}>✨</span>
+          <div className="min-w-0">
+            <p className="text-sm font-bold leading-tight" style={{ color: "var(--text-primary)" }}>Log Assistant</p>
+            <p className="text-[11px] leading-tight" style={{ color: "var(--text-muted)" }}>Ask anything about your logs — in plain English</p>
+          </div>
+          {turns.length > 0 && (
+            <button onClick={() => setTurns([])} className="ml-auto text-xs font-medium rounded-lg px-2.5 py-1.5"
+              style={{ color: "var(--text-muted)", border: "1px solid var(--border)" }}>Clear</button>
           )}
         </div>
-      ))}
+
+        {/* Messages */}
+        <div className="flex-1 overflow-y-auto px-4 py-5 space-y-4">
+          {turns.length === 0 ? (
+            <div className="h-full flex flex-col items-center justify-center text-center px-4">
+              <span className="grid h-14 w-14 place-items-center rounded-2xl text-2xl mb-3"
+                style={{ background: "linear-gradient(135deg, var(--brand), #8b5cf6)", color: "#fff" }}>✨</span>
+              <p className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Hi! Ask me about your logs</p>
+              <p className="text-sm mt-1 mb-4 max-w-sm" style={{ color: "var(--text-muted)" }}>
+                I can read the request, webhook, outbound and AI logs and answer in plain language — counts, payments, WhatsApp sends, even a user&apos;s journey.
+              </p>
+              <div className="flex flex-wrap gap-2 justify-center">
+                {SUGGESTIONS.map((s) => (
+                  <button key={s} onClick={() => ask(s)}
+                    className="rounded-full px-3 py-1.5 text-xs transition-colors hover:opacity-80"
+                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                    {s}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
+            turns.map((t, i) => (
+              <div key={i} className="space-y-3">
+                {/* User bubble */}
+                <div className="flex justify-end">
+                  <div className="max-w-[82%] rounded-2xl rounded-br-md px-3.5 py-2.5 text-sm font-medium"
+                    style={{ backgroundColor: "var(--brand)", color: "#fff" }}>{t.q}</div>
+                </div>
+                {/* Assistant bubble */}
+                <div className="flex gap-2.5">
+                  <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg text-xs"
+                    style={{ background: "linear-gradient(135deg, var(--brand), #8b5cf6)", color: "#fff" }}>✨</span>
+                  <div className="max-w-[85%] rounded-2xl rounded-tl-md px-3.5 py-3"
+                    style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+                    {t.loading ? (
+                      <div className="flex items-center gap-1.5 py-0.5">
+                        <span className="h-1.5 w-1.5 rounded-full animate-bounce" style={{ backgroundColor: "var(--text-muted)", animationDelay: "0ms" }} />
+                        <span className="h-1.5 w-1.5 rounded-full animate-bounce" style={{ backgroundColor: "var(--text-muted)", animationDelay: "150ms" }} />
+                        <span className="h-1.5 w-1.5 rounded-full animate-bounce" style={{ backgroundColor: "var(--text-muted)", animationDelay: "300ms" }} />
+                      </div>
+                    ) : (
+                      <>
+                        <p className="text-sm whitespace-pre-wrap leading-relaxed" style={{ color: "var(--text-primary)" }}>{t.answer}</p>
+                        {t.result && t.result.rows.length > 0 && (
+                          <div className="mt-3 overflow-x-auto rounded-xl" style={{ border: "1px solid var(--border)" }}>
+                            <table className="w-full text-xs">
+                              <thead><tr style={{ backgroundColor: "var(--bg-card)" }}>
+                                {t.result.columns.map((c) => <th key={c} className="text-left px-2.5 py-1.5 font-semibold" style={{ color: "var(--text-muted)" }}>{c}</th>)}
+                              </tr></thead>
+                              <tbody>
+                                {t.result.rows.slice(0, 30).map((row, ri) => (
+                                  <tr key={ri} style={{ borderTop: "1px solid var(--border)" }}>
+                                    {row.map((cell, ci) => <td key={ci} className="px-2.5 py-1.5 font-mono" style={{ color: "var(--text-secondary)" }}>{cell === null ? "—" : String(cell)}</td>)}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                        {t.sql && (
+                          <details className="mt-2">
+                            <summary className="text-xs cursor-pointer" style={{ color: "var(--text-muted)" }}>View SQL</summary>
+                            <pre className="text-[11px] mt-1 whitespace-pre-wrap" style={{ color: "var(--text-muted)" }}>{t.sql}</pre>
+                          </details>
+                        )}
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+            ))
+          )}
+          <div ref={endRef} />
+        </div>
+
+        {/* Composer */}
+        <div className="px-3 py-3 shrink-0" style={{ borderTop: "1px solid var(--border)" }}>
+          <div className="flex items-end gap-2 rounded-2xl px-2 py-1.5" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+            <textarea
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); ask(q); } }}
+              rows={1}
+              placeholder="Ask anything… e.g. how many payments today?"
+              className="flex-1 bg-transparent resize-none px-2 py-2 text-sm focus:outline-none max-h-32"
+              style={{ color: "var(--text-primary)" }}
+            />
+            <button onClick={toggleVoice} title={listening ? "Stop listening" : "Voice input (listens ~20s)"}
+              className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${listening ? "animate-pulse" : ""}`}
+              style={{ backgroundColor: listening ? "#f8717122" : "var(--bg-card)", color: listening ? "#f87171" : "var(--text-muted)", border: `1px solid ${listening ? "#f87171" : "var(--border)"}` }}>
+              {listening ? "⏹" : "🎤"}
+            </button>
+            <button onClick={() => ask(q)} disabled={busy || !q.trim()}
+              title="Send"
+              className="grid h-9 w-9 shrink-0 place-items-center rounded-xl text-white disabled:opacity-40 transition-opacity"
+              style={{ backgroundColor: "var(--brand)" }}>
+              {busy ? "…" : "➤"}
+            </button>
+          </div>
+          <p className="text-[10px] text-center mt-1.5" style={{ color: "var(--text-muted)" }}>
+            Enter to send · Shift+Enter for a new line
+          </p>
+        </div>
+      </div>
     </div>
   );
 }
