@@ -8,6 +8,7 @@ import PaywallModal from "@/components/PaywallModal";
 import RenewBanner from "@/components/RenewBanner";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
+import AdminShell from "@/components/AdminShell";
 
 // Chrome renders the CRM shell. Public /chat/* pages bypass it entirely.
 // /login and /signup render full-screen without the sidebar.
@@ -18,6 +19,11 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   if (pathname?.startsWith("/chat/")) return <>{children}</>;
   if (pathname?.startsWith("/storefront/")) return <>{children}</>;
   if (pathname?.startsWith("/review/")) return <>{children}</>;
+
+  // Platform admin — its own dedicated panel with a separate left sidebar
+  // (opened in its own tab from the CRM). The is_admin gate lives in
+  // app/admin/layout.tsx. See AdminShell + ADMIN_TASKS_LOGGING_PLAN.md.
+  if (pathname?.startsWith("/admin")) return <AdminShell>{children}</AdminShell>;
 
   // Auth pages — centered full-screen, no sidebar, no auth-guard
   if (pathname === "/login" || pathname === "/signup") {

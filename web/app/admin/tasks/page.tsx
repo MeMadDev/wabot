@@ -393,7 +393,7 @@ export default function AdminTasks() {
   const blocked = tasks.filter((t) => t.status === "blocked").length;
 
   return (
-    <div className="animate-fade-up" style={{ height: "calc(100vh - 132px)" }}>
+    <div className="animate-fade-up" style={{ height: "calc(100vh - 4px)" }}>
       <div style={{ width: "100%", height: "100%" }}>
         <ReactFlow
           nodes={nodes}

@@ -18,6 +18,7 @@ import (
 	"github.com/memaddev/wabot/internal/config"
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/storage"
@@ -57,19 +58,49 @@ func main() {
 		log.Info("loaded bot", "name", b.Name, "phone_number_id", b.PhoneNumberID, "templates", len(b.Templates))
 	}
 
+	// Observability (Logs & Analytics — ADMIN_TASKS_LOGGING_PLAN.md Part B): an
+	// async batched logger over Postgres, plus an outbound RoundTripper that
+	// instruments EVERY third-party HTTP call (clients with a nil Transport read
+	// http.DefaultTransport per request, so wrapping it here covers them all).
+	// Postgres-only; nil in file mode (logging then no-ops everywhere).
+	var obslog *obs.Writer
+	if pg, ok := botStore.(*bot.PostgresStore); ok {
+		obslog = obs.NewWriter(pg, log, 2048)
+		http.DefaultTransport = obs.NewRoundTripper(http.DefaultTransport, obslog)
+		// 30-day retention: prune on boot then daily.
+		go func() {
+			prune := func() {
+				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+				defer cancel()
+				if err := pg.PruneLogs(ctx, 30); err != nil {
+					log.Warn("prune logs", "error", err)
+				}
+			}
+			prune()
+			t := time.NewTicker(24 * time.Hour)
+			defer t.Stop()
+			for range t.C {
+				prune()
+			}
+		}()
+		log.Info("observability logging", "enabled", true, "retention_days", 30)
+	}
+
 	var provider llm.Provider
 	// websiteProvider powers the low-volume website builder + chat-to-edit. For
 	// Gemini we use the stronger model (Pro) for better copy/design judgment; the
 	// high-volume WhatsApp bot stays on `provider` (flash) for cost. (V-3.)
+	// Each provider is wrapped by the logging decorator so AI calls + tokens land
+	// in ai_call_logs (no-op pass-through when obslog is nil).
 	var websiteProvider llm.Provider
 	switch cfg.Provider {
 	case config.ProviderOpenAI:
-		provider = llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel)
+		provider = llm.NewLogging(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), obslog, "openai", cfg.OpenAIModel, bot.CostPerMillionTokens)
 		websiteProvider = provider // same vendor for the builder
 		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
 	default: // gemini
-		provider = llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel)
-		websiteProvider = llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel)
+		provider = llm.NewLogging(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), obslog, "gemini", cfg.GeminiModel, bot.CostPerMillionTokens)
+		websiteProvider = llm.NewLogging(llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel), obslog, "gemini", cfg.WebsiteModel, bot.CostPerMillionTokens)
 		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel)
 	}
 
@@ -160,6 +191,7 @@ func main() {
 	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
 
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
+	srv.SetObsLog(obslog) // attach the inbound request logger (Part B)
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
 
 	httpServer := &http.Server{

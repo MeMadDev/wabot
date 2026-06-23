@@ -51,6 +51,11 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Post("/tasks", s.adminCreateTask)
 		r.Put("/tasks/{id}", s.adminUpdateTask)
 		r.Delete("/tasks/{id}", s.adminDeleteTask)
+		// Logs & Analytics (ADMIN_TASKS_LOGGING_PLAN.md Part B).
+		r.Get("/logs/requests", s.adminLogRequests)
+		r.Get("/logs/outbound", s.adminLogOutbound)
+		r.Get("/logs/ai", s.adminLogAI)
+		r.Get("/logs/stats", s.adminLogStats)
 	})
 }
 

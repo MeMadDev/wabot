@@ -1,0 +1,333 @@
+package bot
+
+import (
+	"context"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/memaddev/wabot/internal/obs"
+)
+
+// This file implements obs.Store (batch inserts) plus the admin query/stats/prune
+// methods for the Logs & Analytics section (ADMIN_TASKS_LOGGING_PLAN.md Part B).
+
+var _ obs.Store = (*PostgresStore)(nil)
+
+// ── Batch inserts (called by the async obs.Writer) ──────────────────────────────
+
+func (s *PostgresStore) InsertRequestLogs(ctx context.Context, rows []obs.RequestLog) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for _, r := range rows {
+		var body any
+		if r.Body != "" {
+			body = r.Body
+		}
+		b.Queue(`INSERT INTO request_logs
+			(ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip, user_agent, email, owner_id, workspace_id, source, error, body)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+			r.TS, r.RequestID, r.Kind, r.Method, r.Path, r.Status, r.LatencyMS, r.BytesOut,
+			r.IP, r.UserAgent, r.Email, r.OwnerID, r.WorkspaceID, r.Source, r.Error, body)
+	}
+	return s.sendBatch(ctx, b, len(rows), "request logs")
+}
+
+func (s *PostgresStore) InsertOutboundLogs(ctx context.Context, rows []obs.OutboundLog) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for _, r := range rows {
+		b.Queue(`INSERT INTO outbound_logs
+			(ts, request_id, provider, host, method, path, status, latency_ms, error)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			r.TS, r.RequestID, r.Provider, r.Host, r.Method, r.Path, r.Status, r.LatencyMS, r.Error)
+	}
+	return s.sendBatch(ctx, b, len(rows), "outbound logs")
+}
+
+func (s *PostgresStore) InsertAICallLogs(ctx context.Context, rows []obs.AICallLog) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	b := &pgx.Batch{}
+	for _, r := range rows {
+		b.Queue(`INSERT INTO ai_call_logs
+			(ts, request_id, provider, model, purpose, bot_id, workspace_id, prompt_tokens, output_tokens, total_tokens, cost_micros, latency_ms, success, error)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+			r.TS, r.RequestID, r.Provider, r.Model, r.Purpose, r.BotID, r.WorkspaceID,
+			r.PromptTokens, r.OutputTokens, r.TotalTokens, r.CostMicros, r.LatencyMS, r.Success, r.Error)
+	}
+	return s.sendBatch(ctx, b, len(rows), "ai logs")
+}
+
+func (s *PostgresStore) sendBatch(ctx context.Context, b *pgx.Batch, n int, label string) error {
+	br := s.pool.SendBatch(ctx, b)
+	defer br.Close()
+	for i := 0; i < n; i++ {
+		if _, err := br.Exec(); err != nil {
+			return fmt.Errorf("insert %s: %w", label, err)
+		}
+	}
+	return nil
+}
+
+// ── Queries (admin tables) ──────────────────────────────────────────────────────
+
+const maxLogRows = 500
+
+func clampLimit(limit int) int {
+	if limit <= 0 || limit > maxLogRows {
+		return maxLogRows
+	}
+	return limit
+}
+
+// QueryRequestLogs returns recent inbound rows. kind filters api|webhook|public
+// ("" = all); errorsOnly restricts to status >= 400; q is a path/email substring.
+func (s *PostgresStore) QueryRequestLogs(ctx context.Context, kind string, errorsOnly bool, q string, limit int) ([]obs.RequestLog, error) {
+	sql := `SELECT id, ts, request_id, kind, method, path, status, latency_ms, bytes_out, ip,
+	               user_agent, email, owner_id, workspace_id, source, error, coalesce(body,'')
+	        FROM request_logs WHERE 1=1`
+	args := []any{}
+	if kind != "" {
+		args = append(args, kind)
+		sql += fmt.Sprintf(" AND kind=$%d", len(args))
+	}
+	if errorsOnly {
+		sql += " AND status >= 400"
+	}
+	if q != "" {
+		args = append(args, "%"+q+"%")
+		sql += fmt.Sprintf(" AND (path ILIKE $%d OR email ILIKE $%d)", len(args), len(args))
+	}
+	args = append(args, clampLimit(limit))
+	sql += fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d", len(args))
+
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query request logs: %w", err)
+	}
+	defer rows.Close()
+	var out []obs.RequestLog
+	for rows.Next() {
+		var r obs.RequestLog
+		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Kind, &r.Method, &r.Path, &r.Status,
+			&r.LatencyMS, &r.BytesOut, &r.IP, &r.UserAgent, &r.Email, &r.OwnerID, &r.WorkspaceID,
+			&r.Source, &r.Error, &r.Body); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// QueryOutboundLogs returns recent outbound calls. provider "" = all.
+func (s *PostgresStore) QueryOutboundLogs(ctx context.Context, provider string, errorsOnly bool, limit int) ([]obs.OutboundLog, error) {
+	sql := `SELECT id, ts, request_id, provider, host, method, path, status, latency_ms, error
+	        FROM outbound_logs WHERE 1=1`
+	args := []any{}
+	if provider != "" {
+		args = append(args, provider)
+		sql += fmt.Sprintf(" AND provider=$%d", len(args))
+	}
+	if errorsOnly {
+		sql += " AND (status = 0 OR status >= 400)"
+	}
+	args = append(args, clampLimit(limit))
+	sql += fmt.Sprintf(" ORDER BY ts DESC LIMIT $%d", len(args))
+
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query outbound logs: %w", err)
+	}
+	defer rows.Close()
+	var out []obs.OutboundLog
+	for rows.Next() {
+		var r obs.OutboundLog
+		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Provider, &r.Host, &r.Method,
+			&r.Path, &r.Status, &r.LatencyMS, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// QueryAICalls returns recent AI/LLM calls.
+func (s *PostgresStore) QueryAICalls(ctx context.Context, limit int) ([]obs.AICallLog, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, ts, request_id, provider, model, purpose, bot_id, workspace_id,
+		       prompt_tokens, output_tokens, total_tokens, cost_micros, latency_ms, success, error
+		FROM ai_call_logs ORDER BY ts DESC LIMIT $1`, clampLimit(limit))
+	if err != nil {
+		return nil, fmt.Errorf("query ai logs: %w", err)
+	}
+	defer rows.Close()
+	var out []obs.AICallLog
+	for rows.Next() {
+		var r obs.AICallLog
+		if err := rows.Scan(&r.ID, &r.TS, &r.RequestID, &r.Provider, &r.Model, &r.Purpose,
+			&r.BotID, &r.WorkspaceID, &r.PromptTokens, &r.OutputTokens, &r.TotalTokens,
+			&r.CostMicros, &r.LatencyMS, &r.Success, &r.Error); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ── Stats (for the Overview charts) ─────────────────────────────────────────────
+
+// LogStats aggregates the last `hours` window into headline numbers, hourly time
+// series, and top breakdowns — everything the Overview tab charts.
+type LogStats struct {
+	WindowHours   int             `json:"window_hours"`
+	Requests      int             `json:"requests"`
+	RequestErrors int             `json:"request_errors"`
+	Webhooks      int             `json:"webhooks"`
+	Outbound      int             `json:"outbound"`
+	OutboundErr   int             `json:"outbound_errors"`
+	AICalls       int             `json:"ai_calls"`
+	AITokens      int64           `json:"ai_tokens"`
+	AICostMicros  int64           `json:"ai_cost_micros"`
+	RequestSeries []TimeBucket    `json:"request_series"` // hourly: total + errors
+	AISeries      []TimeBucket    `json:"ai_series"`      // hourly: tokens
+	TopPaths      []CountRow      `json:"top_paths"`
+	ByProvider    []CountRow      `json:"by_provider"`
+	BySource      []CountRow      `json:"by_source"`
+	ByModel       []CountRow      `json:"by_model"`
+}
+
+// TimeBucket is one hourly point. Value2 is the secondary metric (errors/—).
+type TimeBucket struct {
+	Hour   string `json:"hour"`
+	Value  int64  `json:"value"`
+	Value2 int64  `json:"value2"`
+}
+
+// CountRow is one labelled count (top-N breakdown).
+type CountRow struct {
+	Label string `json:"label"`
+	Count int64  `json:"count"`
+}
+
+func (s *PostgresStore) LogStats(ctx context.Context, hours int) (LogStats, error) {
+	if hours <= 0 {
+		hours = 24
+	}
+	st := LogStats{WindowHours: hours}
+	win := fmt.Sprintf("now() - interval '%d hours'", hours)
+
+	// Headline request + webhook counts.
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*),
+		       count(*) FILTER (WHERE status >= 400),
+		       count(*) FILTER (WHERE kind = 'webhook')
+		FROM request_logs WHERE ts >= `+win).
+		Scan(&st.Requests, &st.RequestErrors, &st.Webhooks); err != nil {
+		return st, fmt.Errorf("request stats: %w", err)
+	}
+	// Outbound.
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*), count(*) FILTER (WHERE status = 0 OR status >= 400)
+		FROM outbound_logs WHERE ts >= `+win).
+		Scan(&st.Outbound, &st.OutboundErr); err != nil {
+		return st, fmt.Errorf("outbound stats: %w", err)
+	}
+	// AI.
+	if err := s.pool.QueryRow(ctx, `
+		SELECT count(*), coalesce(sum(total_tokens),0), coalesce(sum(cost_micros),0)
+		FROM ai_call_logs WHERE ts >= `+win).
+		Scan(&st.AICalls, &st.AITokens, &st.AICostMicros); err != nil {
+		return st, fmt.Errorf("ai stats: %w", err)
+	}
+
+	var err error
+	if st.RequestSeries, err = s.hourlySeries(ctx, `
+		SELECT date_trunc('hour', ts) h, count(*), count(*) FILTER (WHERE status >= 400)
+		FROM request_logs WHERE ts >= `+win+` GROUP BY h ORDER BY h`); err != nil {
+		return st, err
+	}
+	if st.AISeries, err = s.hourlySeries(ctx, `
+		SELECT date_trunc('hour', ts) h, coalesce(sum(total_tokens),0), 0
+		FROM ai_call_logs WHERE ts >= `+win+` GROUP BY h ORDER BY h`); err != nil {
+		return st, err
+	}
+	if st.TopPaths, err = s.topCounts(ctx, `
+		SELECT path, count(*) c FROM request_logs WHERE ts >= `+win+`
+		GROUP BY path ORDER BY c DESC LIMIT 10`); err != nil {
+		return st, err
+	}
+	if st.ByProvider, err = s.topCounts(ctx, `
+		SELECT provider, count(*) c FROM outbound_logs WHERE ts >= `+win+`
+		GROUP BY provider ORDER BY c DESC LIMIT 10`); err != nil {
+		return st, err
+	}
+	if st.BySource, err = s.topCounts(ctx, `
+		SELECT source, count(*) c FROM request_logs WHERE ts >= `+win+` AND kind='webhook'
+		GROUP BY source ORDER BY c DESC LIMIT 10`); err != nil {
+		return st, err
+	}
+	if st.ByModel, err = s.topCounts(ctx, `
+		SELECT model, count(*) c FROM ai_call_logs WHERE ts >= `+win+`
+		GROUP BY model ORDER BY c DESC LIMIT 10`); err != nil {
+		return st, err
+	}
+	return st, nil
+}
+
+func (s *PostgresStore) hourlySeries(ctx context.Context, sql string) ([]TimeBucket, error) {
+	rows, err := s.pool.Query(ctx, sql)
+	if err != nil {
+		return nil, fmt.Errorf("series: %w", err)
+	}
+	defer rows.Close()
+	var out []TimeBucket
+	for rows.Next() {
+		var b TimeBucket
+		var hour time.Time
+		if err := rows.Scan(&hour, &b.Value, &b.Value2); err != nil {
+			return nil, err
+		}
+		b.Hour = hour.UTC().Format(time.RFC3339)
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+func (s *PostgresStore) topCounts(ctx context.Context, sql string) ([]CountRow, error) {
+	rows, err := s.pool.Query(ctx, sql)
+	if err != nil {
+		return nil, fmt.Errorf("counts: %w", err)
+	}
+	defer rows.Close()
+	var out []CountRow
+	for rows.Next() {
+		var c CountRow
+		if err := rows.Scan(&c.Label, &c.Count); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// PruneLogs deletes rows older than keepDays from all three log tables. Run on a
+// schedule (default 30 days). Always keeps error rows? No — uniform retention.
+func (s *PostgresStore) PruneLogs(ctx context.Context, keepDays int) error {
+	if keepDays <= 0 {
+		keepDays = 30
+	}
+	cutoff := fmt.Sprintf("now() - interval '%d days'", keepDays)
+	for _, tbl := range []string{"request_logs", "outbound_logs", "ai_call_logs"} {
+		if _, err := s.pool.Exec(ctx, "DELETE FROM "+tbl+" WHERE ts < "+cutoff); err != nil {
+			return fmt.Errorf("prune %s: %w", tbl, err)
+		}
+	}
+	return nil
+}

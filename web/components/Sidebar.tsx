@@ -499,17 +499,21 @@ export default function Sidebar() {
         {/* Divider */}
         <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
 
-        {/* Platform Admin — only shown to admin users */}
+        {/* Platform Admin — opens the dedicated admin panel in its own tab */}
         {isAdmin && (
-          <NavSection icon={<IconAdmin />} label="Platform Admin" activePrefix="/admin">
-            <SubNavItem href="/admin" label="Overview" />
-            <SubNavItem href="/admin/users" label="All Users" />
-            <SubNavItem href="/admin/workspaces" label="Workspaces" />
-            <SubNavItem href="/admin/bots" label="All Bots" />
-            <SubNavItem href="/admin/tasks" label="Tasks" />
-            <SubNavItem href="/admin/pricing" label="Pricing" />
-            <SubNavItem href="/admin/reviews" label="Reviews (per client)" />
-          </NavSection>
+          <a
+            href="/admin"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Admin Panel"
+            className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-slate-400 hover:text-white hover:bg-white/5 ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""}`}
+          >
+            <span className="text-slate-500 group-hover:text-slate-300"><IconAdmin /></span>
+            <span className={`flex-1 ${collapsed ? "lg:hidden" : ""}`}>Admin Panel</span>
+            <svg className={`w-3.5 h-3.5 text-slate-600 group-hover:text-slate-400 ${collapsed ? "lg:hidden" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M10 6H6a2 2 0 00-2 2v10a2 2 0 002 2h10a2 2 0 002-2v-4M14 4h6m0 0v6m0-6L10 14" />
+            </svg>
+          </a>
         )}
 
         <NavItem href="/billing" icon={<IconBilling />} label="Subscriptions" exact />

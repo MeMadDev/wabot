@@ -773,6 +773,27 @@ export const api = {
   adminDeleteTask: (id: string) =>
     req<void>(`/api/admin/tasks/${id}`, { method: "DELETE" }),
 
+  // ── Logs & Analytics (ADMIN_TASKS_LOGGING_PLAN.md Part B) ───────────────────
+  adminLogStats: (hours: number) =>
+    req<LogStats>(`/api/admin/logs/stats?hours=${hours}`),
+  adminLogRequests: (p: { kind?: string; errors?: boolean; q?: string; limit?: number } = {}) =>
+    req<{ rows: RequestLogRow[]; total: number }>(
+      `/api/admin/logs/requests?${new URLSearchParams({
+        ...(p.kind ? { kind: p.kind } : {}),
+        ...(p.errors ? { errors: "1" } : {}),
+        ...(p.q ? { q: p.q } : {}),
+        ...(p.limit ? { limit: String(p.limit) } : {}),
+      })}`),
+  adminLogOutbound: (p: { provider?: string; errors?: boolean; limit?: number } = {}) =>
+    req<{ rows: OutboundLogRow[]; total: number }>(
+      `/api/admin/logs/outbound?${new URLSearchParams({
+        ...(p.provider ? { provider: p.provider } : {}),
+        ...(p.errors ? { errors: "1" } : {}),
+        ...(p.limit ? { limit: String(p.limit) } : {}),
+      })}`),
+  adminLogAI: (limit = 200) =>
+    req<{ rows: AICallLogRow[]; total: number }>(`/api/admin/logs/ai?limit=${limit}`),
+
   // ── Website builder (Phase G1) ──────────────────────────────────────────────
   getWebsite: () => req<Site>("/api/website"),
   websiteTemplates: () =>
@@ -1103,6 +1124,80 @@ export interface AdminTaskInput {
   source_doc?: string;
   sort_order?: number;
   due_date?: string | null;
+}
+
+// ── Logs & Analytics ──────────────────────────────────────────────────────────
+
+export interface RequestLogRow {
+  id: number;
+  ts: string;
+  request_id: string;
+  kind: string; // api | webhook | public
+  method: string;
+  path: string;
+  status: number;
+  latency_ms: number;
+  bytes_out: number;
+  ip: string;
+  user_agent: string;
+  email: string;
+  owner_id: string;
+  workspace_id: string;
+  source: string;
+  error: string;
+  body: string;
+}
+
+export interface OutboundLogRow {
+  id: number;
+  ts: string;
+  request_id: string;
+  provider: string;
+  host: string;
+  method: string;
+  path: string;
+  status: number;
+  latency_ms: number;
+  error: string;
+}
+
+export interface AICallLogRow {
+  id: number;
+  ts: string;
+  request_id: string;
+  provider: string;
+  model: string;
+  purpose: string;
+  bot_id: string;
+  workspace_id: string;
+  prompt_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cost_micros: number;
+  latency_ms: number;
+  success: boolean;
+  error: string;
+}
+
+export interface TimeBucket { hour: string; value: number; value2: number }
+export interface CountRow { label: string; count: number }
+
+export interface LogStats {
+  window_hours: number;
+  requests: number;
+  request_errors: number;
+  webhooks: number;
+  outbound: number;
+  outbound_errors: number;
+  ai_calls: number;
+  ai_tokens: number;
+  ai_cost_micros: number;
+  request_series: TimeBucket[];
+  ai_series: TimeBucket[];
+  top_paths: CountRow[];
+  by_provider: CountRow[];
+  by_source: CountRow[];
+  by_model: CountRow[];
 }
 
 // ── Admin types ─────────────────────────────────────────────────────────────

@@ -25,6 +25,9 @@ import (
 func (s *Server) adminRoutes(r chi.Router) {
 	r.Use(s.cors)
 	r.Use(s.requireAuth)
+	// Log /api calls with the caller's identity (runs after requireAuth so
+	// email/owner/workspace are on the context). Part B.
+	r.Use(s.obsAPI)
 	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 
 	// Platform admin (me = any auth, rest = admin only; no workspace filter).

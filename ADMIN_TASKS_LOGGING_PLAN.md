@@ -280,4 +280,22 @@ excluded, and request latency is unaffected (async writer).
   `web/app/admin/tasks/page.tsx` (theme-grouped board, status dropdowns, create/edit modal,
   filters, progress bars); nav added to admin `layout.tsx` TABS + `Sidebar.tsx`.
   `go build/vet/test` + `npm run build` all green.
-- ⏳ **Part B — Logs & Analytics:** next.
+- ✅ **Tasks UI redesigned** → interactive **React Flow** mind-map (theme nodes →
+  sub-task nodes, status-coloured, notes on nodes, zoom/pan/minimap, on-canvas
+  filters + legend, click-to-edit). `@xyflow/react`. Pushed `17c3c5e`.
+- ✅ **Part B — Logs & Analytics: BUILT** (2026-06-24). Leaf `internal/obs`
+  (RequestLog/OutboundLog/AICallLog, async batching `Writer`, outbound
+  `RoundTripper`, ctx correlation + AI-meta helpers); `migrations/0008_logs.sql`
+  (request_logs/outbound_logs/ai_call_logs); `internal/bot/logs.go` (batch insert
+  + query + `LogStats` time-series/breakdowns + `PruneLogs`); `internal/llm/logging.go`
+  (provider decorator → tokens+cost per call); `internal/httpapi/requestlog.go`
+  (obsBase global + obsAPI identity-aware middleware, webhook body capture +
+  secret redaction, 8 KB cap); `internal/httpapi/admin_logs.go` (+routes);
+  `cmd/server/main.go` wires the RoundTripper onto http.DefaultTransport, builds
+  the Writer (Postgres-only), wraps both LLM providers, runs the daily 30-day
+  prune, and `srv.SetObsLog`. Frontend `/admin/logs` (Overview charts + API /
+  Webhooks / Outbound / AI tables) + api client.
+- ✅ **Admin restructure**: dedicated `AdminShell` (own left sidebar with a per-
+  section icon + back-to-CRM), rendered via `Chrome` for `/admin*`; admin
+  `layout.tsx` reduced to the is_admin gate; CRM `Sidebar` admin sub-section
+  replaced by a single **Admin Panel** button that opens the panel in its own tab.

@@ -17,6 +17,7 @@ import (
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/reputation"
 	"github.com/memaddev/wabot/internal/storage"
@@ -39,8 +40,13 @@ type Server struct {
 	customerSessions *customer.Sessions // signs storefront customer bearer tokens (W-E)
 	allowOrigin      string             // CORS origin for the management UI ("" => "*")
 	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	obslog           *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
 	log              *slog.Logger
 }
+
+// SetObsLog attaches the observability writer (Logs & Analytics, Part B). Called
+// from main after the store + writer are built; nil leaves logging off.
+func (s *Server) SetObsLog(w *obs.Writer) { s.obslog = w }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth
 // JWTs (from the project's JWKS); pass nil to leave the API open (dev only).
@@ -84,6 +90,10 @@ func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	r.Use(middleware.Recoverer)
+	// Observability: sets the correlation id on the context and logs inbound
+	// webhooks/public calls. /api requests are logged with caller identity inside
+	// adminRoutes (after auth). Logs & Analytics — ADMIN_TASKS_LOGGING_PLAN.md Part B.
+	r.Use(s.obsBase)
 
 	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
