@@ -34,8 +34,10 @@ export default function AdminBots() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [sort, setSort] = useState<"name" | "active" | "connected">("name");
+  const [cleaning, setCleaning] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
 
-  useEffect(() => {
+  const load = () =>
     Promise.all([
       api.adminListBots().catch(() => [] as BotConfig[]),
       api.adminListWorkspaces().catch(() => ({ workspaces: [] as AdminWorkspaceDetail[], total: 0 })),
@@ -44,7 +46,34 @@ export default function AdminBots() {
       setWorkspaces(w.workspaces);
       setLoading(false);
     }).catch(() => setLoading(false));
+
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  async function cleanupOrphans() {
+    if (!confirm(
+      `Delete ${orphanCount} orphan workspace${orphanCount !== 1 ? "s" : ""} ` +
+      "whose owner account no longer exists? This cascade-removes their bots and all content.",
+    )) return;
+    setCleaning(true);
+    setNotice(null);
+    try {
+      const res = await api.adminCleanupOrphanWorkspaces();
+      setNotice(
+        res.workspaces === 0
+          ? "No orphan workspaces found."
+          : `Removed ${res.workspaces} orphan workspace${res.workspaces !== 1 ? "s" : ""}` +
+            (res.bots.length ? ` and ${res.bots.length} bot${res.bots.length !== 1 ? "s" : ""}.` : "."),
+      );
+      await load();
+    } catch (e) {
+      setNotice(e instanceof Error ? e.message : "Cleanup failed.");
+    } finally {
+      setCleaning(false);
+    }
+  }
 
   // workspace_id → owner email
   const ownerMap = useMemo(
@@ -78,16 +107,39 @@ export default function AdminBots() {
 
   const active = bots.filter((b) => !b.disabled).length;
   const connected = bots.filter((b) => b.whatsapp_connected).length;
+  // Orphans: bots whose workspace owner can't be resolved (owner deleted from auth).
+  const orphanCount = bots.filter((b) => !ownerFor(b)).length;
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Bots</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          {loading ? "Loading…" : `${bots.length} total · ${active} active · ${connected} WhatsApp-connected`}
-        </p>
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Bots</h1>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+            {loading ? "Loading…" : `${bots.length} total · ${active} active · ${connected} WhatsApp-connected`}
+          </p>
+        </div>
+        {!loading && orphanCount > 0 && (
+          <button
+            onClick={cleanupOrphans}
+            disabled={cleaning}
+            className="text-xs font-semibold rounded-lg px-3 py-2 transition-all disabled:opacity-60"
+            style={{ backgroundColor: "rgba(248,113,113,0.10)", color: "#f87171", border: "1px solid rgba(248,113,113,0.2)" }}
+          >
+            {cleaning ? "Cleaning…" : `Clean up ${orphanCount} orphan${orphanCount !== 1 ? "s" : ""}`}
+          </button>
+        )}
       </div>
+
+      {notice && (
+        <div
+          className="rounded-xl px-4 py-3 text-sm"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}
+        >
+          {notice}
+        </div>
+      )}
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">

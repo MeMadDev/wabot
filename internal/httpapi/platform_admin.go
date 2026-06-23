@@ -30,6 +30,9 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Put("/users/{uid}/plan", s.platformUpdatePlan)
 		r.Get("/bots", s.platformListBots)
 		r.Get("/workspaces", s.platformListWorkspaces)
+		// Remove workspaces whose owner was deleted from auth.users (leftover
+		// orphans → "—" rows on the bots list). Cascades to their bots + content.
+		r.Post("/workspaces/cleanup-orphans", s.adminCleanupOrphanWorkspaces)
 		// Reviews pillar — admin can customise any client's reputation config.
 		r.Get("/reputation/{wsID}", s.adminGetReputation)
 		r.Put("/reputation/{wsID}", s.adminSaveReputation)
@@ -166,6 +169,34 @@ func (s *Server) adminResetWorkspace(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("admin reset workspace", "ws", wsID)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// adminCleanupOrphanWorkspaces deletes workspaces whose owner no longer exists in
+// auth.users (left behind when a Supabase auth user is deleted). The cascade also
+// removes their bots + content, so the bots list stops showing owner-less "—" rows.
+// Platform-admin only.
+func (s *Server) adminCleanupOrphanWorkspaces(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.store.(interface {
+		DeleteOrphanWorkspaces(context.Context) (bot.OrphanCleanupResult, error)
+	})
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("cleanup requires Postgres — set DATABASE_URL"))
+		return
+	}
+	res, err := cs.DeleteOrphanWorkspaces(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// Cascade-deleted bots may still sit in the in-memory registry — reload so the
+	// live webhook and test chat stop routing to them.
+	if res.Workspaces > 0 {
+		if err := s.registry.Reload(); err != nil {
+			s.log.Error("registry reload after orphan cleanup failed", "error", err)
+		}
+	}
+	s.log.Info("admin cleaned up orphan workspaces", "workspaces", res.Workspaces, "bots", res.Bots)
+	writeJSON(w, http.StatusOK, res)
 }
 
 // errorString is a convenience so we can return plain errors inline.
