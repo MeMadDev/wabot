@@ -490,6 +490,7 @@ export default function Sidebar() {
         <NavSection icon={<IconMarketing />} label="Marketing" activePrefix="/marketing" locked={locked("whatsapp")} lockedHref="/billing">
           <SubNavItem href="/marketing" label="Overview" />
           <SubNavItem href="/marketing/contacts" label="Contacts" />
+          <SubNavItem href="/marketing/templates" label="Templates" />
         </NavSection>
 
         {/* Divider */}

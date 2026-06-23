@@ -152,6 +152,40 @@ export interface ContactImportResult {
   warnings?: string[];
 }
 
+export type TemplateStatus = "draft" | "pending" | "approved" | "rejected";
+export type TemplateCategory = "marketing" | "utility" | "authentication";
+
+export interface TemplateButton {
+  type: "quick_reply" | "url";
+  text: string;
+  url?: string;
+}
+
+export interface MarketingTemplate {
+  id: string;
+  workspace_id: string;
+  name: string;
+  category: TemplateCategory;
+  language: string;
+  header?: string;
+  body: string;
+  footer?: string;
+  buttons?: TemplateButton[];
+  variable_samples?: string[];
+  meta_template_name?: string;
+  meta_status: TemplateStatus;
+  meta_reject_reason?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MarketingConnection {
+  connected: boolean;
+  phone_number_id: string;
+  waba_id: string;
+  has_token: boolean;
+}
+
 export interface ConversationSummary {
   wa_id: string;
   last_message: string;
@@ -705,6 +739,22 @@ export const api = {
     attributes?: Record<string, string>;
   }) => req<MarketingContact>("/api/marketing/contacts", { method: "POST", body: JSON.stringify(c) }),
   deleteContact: (id: string) => req<void>(`/api/marketing/contacts/${id}`, { method: "DELETE" }),
+
+  // ── Marketing — connection (WABA id) ────────────────────────────────────────
+  getMarketingConnection: () => req<MarketingConnection>("/api/marketing/connection"),
+  setMarketingConnection: (waba_id: string) =>
+    req<MarketingConnection>("/api/marketing/connection", { method: "PUT", body: JSON.stringify({ waba_id }) }),
+
+  // ── Marketing — templates (M1) ──────────────────────────────────────────────
+  listTemplates: () => req<MarketingTemplate[]>("/api/marketing/templates"),
+  saveTemplate: (t: Partial<MarketingTemplate>) =>
+    req<MarketingTemplate>("/api/marketing/templates", { method: "POST", body: JSON.stringify(t) }),
+  registerExistingTemplate: (t: Partial<MarketingTemplate>) =>
+    req<MarketingTemplate>("/api/marketing/templates/existing", { method: "POST", body: JSON.stringify(t) }),
+  deleteTemplate: (id: string) => req<void>(`/api/marketing/templates/${id}`, { method: "DELETE" }),
+  submitTemplate: (id: string) =>
+    req<MarketingTemplate>(`/api/marketing/templates/${id}/submit`, { method: "POST" }),
+  syncTemplates: () => req<MarketingTemplate[]>("/api/marketing/templates/sync", { method: "POST" }),
   // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
   // true means the seller attests these contacts opted in (→ imported opted_in).
   importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {

@@ -68,7 +68,7 @@ export default function MarketingOverview() {
         <ol className="space-y-3">
           {[
             { n: 1, done: true, t: "Build your contact list", d: "Import a CSV (numbers + details) or add contacts. Capture opt-in consent." },
-            { n: 2, done: false, t: "Create a message template", d: "Design a template and submit it to WhatsApp for approval (or paste an approved one)." },
+            { n: 2, done: true, t: "Create a message template", d: "Design a template and submit it to WhatsApp for approval (or paste an approved one)." },
             { n: 3, done: false, t: "Send a campaign", d: "Pick a template, choose your audience, and send — with delivery tracking." },
           ].map((step) => (
             <li key={step.n} className="flex items-start gap-3">

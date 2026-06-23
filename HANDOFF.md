@@ -37,9 +37,18 @@ done / what's next" so a new session needs no re-explanation.
     page (list, search, opt-in filter, add, CSV import w/ consent + result summary, per-row opt-in/
     delete). `api.ts` gained `MarketingContact`/`listContacts`/`saveContact`/`deleteContact`/
     `importContacts`. Sidebar: Marketing is now a NavSection (Overview · Contacts), gated on `whatsapp`.
-  - **Next:** M1 templates (create→submit→status sync + paste-existing + HSM send primitive; needs
-    `bots.waba_id`) → M2 campaigns (template + audience → throttled bulk send → delivery tracking) →
-    M3 transactional automations. Opt-in/STOP + per-number quality rating are non-negotiable (§8).
+  - **M1 templates — SHIPPED (`6f5a937` backend + frontend):** migration `0003_marketing_templates.sql`
+    (`bots.waba_id` + `marketing_templates`, status draft|pending|approved|rejected). `internal/marketing`
+    Template + validators (variables must be `{{1}}..{{n}}` w/ a sample each); `internal/whatsapp/
+    templates.go` `CreateTemplate`/`ListTemplates` (Graph `/{WABA_ID}/message_templates`); `Connection`
+    iface resolves a workspace's creds (phone_number_id/decrypted token/waba_id) from its connected bot.
+    API `/api/marketing/templates` CRUD + `/{id}/submit` + `/sync` + `/existing` (paste-approved) +
+    `/connection` (waba_id). CRM `/marketing/templates` (list, create/edit draft w/ live variable
+    samples, submit-to-Meta, add-approved, sync, WABA-connect card). Approved/pending templates are
+    immutable. Both create-and-submit + paste-existing paths shipped.
+  - **Next:** M2 campaigns (template + audience → throttled bulk send → per-recipient delivery
+    tracking; the HSM **send** primitive + the entitlement gate land here) → M3 transactional
+    automations. Opt-in/STOP + per-number quality rating are non-negotiable (§8).
 - **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
   ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
   small pushed slices (each gated: build/vet/test + boot-against-DB + web build):
