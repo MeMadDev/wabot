@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
 
-// FlowScene — the signature scroll-driven beat. As you scroll one pinned screen,
-// the website's whole meaning plays out: scattered customer messages from every
-// channel get pulled into ONE SmartSeller hub, the AI fires back orders & bookings,
-// and the owner ends up free + growing. Built on framer-motion useScroll/useTransform
-// (no new dependency), and falls back to a static composed state for reduced motion.
+// FlowScene — the signature scroll beat. Three clean acts as you scroll one pinned
+// screen: (1) customer messages scattered across every channel, (2) they converge
+// into one SmartSeller hub, (3) the FINALE — the hub stays big and the cross-channel
+// results cluster around it: "every channel, one platform". Built on framer-motion
+// useScroll/useTransform (no new dep); static fallback for reduced motion.
 
 const CHANNELS = [
   { key: "wa", label: "WhatsApp", emoji: "💬", color: "#25D366", sx: -280, sy: -10, msg: "Do you deliver?" },
@@ -17,18 +17,14 @@ const CHANNELS = [
 ];
 
 function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number>; factor: number }) {
-  // Each channel flies from its scattered spot into the centre as you scroll. The
-  // scatter scales down on smaller screens (factor) so nothing flies off a phone.
-  const x = useTransform(p, [0.1, 0.44], [ch.sx * factor, 0]);
-  const y = useTransform(p, [0.1, 0.44], [ch.sy * factor, 0]);
-  // Visible from the very first frame, then fully merge INTO the hub well before the
-  // end (gone by 0.4) so no channel panels are left overlapping.
-  const opacity = useTransform(p, [0, 0.3, 0.4], [1, 1, 0]);
-  const scale = useTransform(p, [0.1, 0.42], [1, 0.3]);
+  // Visible from frame 0, then fly INTO the hub and vanish (gone by 54%) — nothing
+  // is left overlapping. Scatter scales to the screen so chips never fly off a phone.
+  const x = useTransform(p, [0.18, 0.5], [ch.sx * factor, 0]);
+  const y = useTransform(p, [0.18, 0.5], [ch.sy * factor, 0]);
+  const opacity = useTransform(p, [0, 0.42, 0.54], [1, 1, 0]);
+  const scale = useTransform(p, [0.18, 0.5], [1, 0.3]);
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
-      {/* Compact on phones (smaller text/padding) but the label + message stay, so the
-          "every channel" glimpse reads on mobile too. */}
       <div className="flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2 py-1.5 backdrop-blur sm:gap-2 sm:px-3 sm:py-2">
         <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs sm:h-7 sm:w-7 sm:text-sm" style={{ backgroundColor: `${ch.color}22` }}>{ch.emoji}</span>
         <div className="whitespace-nowrap text-left">
@@ -40,13 +36,18 @@ function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: Moti
   );
 }
 
+const RESULTS = [
+  { t: "📸→💬 IG comment → WhatsApp", c: "border-pink-400/30 bg-pink-500/15 text-pink-200" },
+  { t: "🛒 Cart recovered · ₹799", c: "border-amber-400/30 bg-amber-500/15 text-amber-200" },
+  { t: "✓ Booking · 3 PM", c: "border-blue-400/30 bg-blue-500/15 text-blue-200" },
+];
+
 export default function FlowScene() {
   const ref = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ["start start", "end end"] });
 
-  // Scale the channel scatter to the screen so chips never fly off a phone.
   const [factor, setFactor] = useState(1);
   useEffect(() => {
     const compute = () => setFactor(window.innerWidth < 640 ? 0.5 : window.innerWidth < 1024 ? 0.78 : 1);
@@ -55,8 +56,7 @@ export default function FlowScene() {
     return () => window.removeEventListener("resize", compute);
   }, []);
 
-  // Hide the site nav while this section is pinned (full-screen immersive), restore
-  // it as soon as you scroll out.
+  // Hide the site nav while this section is pinned (full-screen immersive).
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return;
@@ -71,28 +71,21 @@ export default function FlowScene() {
     };
   }, []);
 
-  // Act captions — crisp crossfade (minimal overlap so two lines never sit on top of
-  // each other). cap1 is visible from frame 0 so the section never pins on a blank.
-  const cap1 = useTransform(p, [0, 0.18, 0.22], [1, 1, 0]);
-  const cap2 = useTransform(p, [0.22, 0.26, 0.42, 0.46], [0, 1, 1, 0]);
-  const cap3 = useTransform(p, [0.46, 0.5, 0.62, 0.66], [0, 1, 1, 0]);
-  const cap4 = useTransform(p, [0.66, 0.7, 1, 1], [0, 1, 1, 1]);
+  // 3 captions — strictly sequential (a gap between bands) so two lines NEVER overlap.
+  const cap1 = useTransform(p, [0, 0.22, 0.27], [1, 1, 0]);
+  const cap2 = useTransform(p, [0.31, 0.36, 0.55, 0.6], [0, 1, 1, 0]);
+  const cap3 = useTransform(p, [0.64, 0.7, 1, 1], [0, 1, 1, 1]);
 
-  // Hub: appears as the channels converge and STAYS as the clean final image.
-  const hubScale = useTransform(p, [0.18, 0.46], [0.5, 1]);
-  const hubOpacity = useTransform(p, [0.16, 0.32], [0, 1]);
-  const hubGlow = useTransform(p, [0.3, 0.55], [0.15, 0.5]);
-  const linesOpacity = useTransform(p, [0.2, 0.34, 0.44, 0.5], [0, 0.6, 0.6, 0]);
+  // Hub grows as the channels converge, then STAYS as the centrepiece.
+  const hubScale = useTransform(p, [0.25, 0.55], [0.55, 1]);
+  const hubOpacity = useTransform(p, [0.22, 0.4], [0, 1]);
+  const hubGlow = useTransform(p, [0.35, 0.62], [0.12, 0.5]);
+  const linesOpacity = useTransform(p, [0.28, 0.42, 0.52, 0.58], [0, 0.6, 0.6, 0]);
 
-  // Act 3 — AI fires back results (gone before growth, so nothing overlaps).
-  const resultOpacity = useTransform(p, [0.5, 0.57, 0.66, 0.72], [0, 1, 1, 0]);
-  const resultScale = useTransform(p, [0.5, 0.57], [0.85, 1]);
+  // Finale — the cross-channel results cluster around the hub and stay to the end.
+  const resultOpacity = useTransform(p, [0.64, 0.74], [0, 1]);
+  const resultY = useTransform(p, [0.64, 0.74], [18, 0]);
 
-  // Act 4 — growth + Meera thriving.
-  const growthOpacity = useTransform(p, [0.75, 0.84], [0, 1]);
-  const growthY = useTransform(p, [0.75, 0.86], [24, 0]);
-
-  // Reduced motion / no-JS: a clean static composition that still tells the story.
   if (reduce) {
     return (
       <section id="how-it-works" className="grain relative isolate overflow-hidden bg-ink py-24">
@@ -101,8 +94,8 @@ export default function FlowScene() {
           <p className="eyebrow mb-4 justify-center text-orange-400">How it works</p>
           <h2 className="text-3xl font-bold text-white sm:text-4xl">Every channel, into one platform.</h2>
           <p className="mx-auto mt-4 max-w-xl text-slate-400">
-            WhatsApp, Instagram and your website all flow into SmartSeller — the AI answers, takes
-            orders and books appointments, so you grow while you focus on your craft.
+            WhatsApp, Instagram, your website and ads all flow into SmartSeller — the AI replies,
+            recovers carts, takes orders and books appointments, so you grow while you focus on your craft.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
             {CHANNELS.map((c) => (
@@ -115,25 +108,22 @@ export default function FlowScene() {
   }
 
   return (
-    <section ref={ref} id="how-it-works" className="relative" style={{ height: "200vh" }}>
-      {/* pinned stage */}
+    <section ref={ref} id="how-it-works" className="relative" style={{ height: "240vh" }}>
       <div ref={stageRef} className="grain sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-ink">
         <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-40" />
         <div className="pointer-events-none absolute -left-40 top-1/4 h-[26rem] w-[26rem] rounded-full bg-orange-500/10 blur-[120px]" />
         <div className="pointer-events-none absolute -right-40 bottom-1/4 h-[26rem] w-[26rem] rounded-full bg-blue-600/10 blur-[120px]" />
 
-        {/* eyebrow */}
         <p className="eyebrow absolute top-[12%] left-1/2 -translate-x-1/2 text-orange-400">How it works</p>
 
-        {/* captions (stacked, crossfaded) */}
-        <div className="absolute top-[18%] left-1/2 w-full max-w-xl -translate-x-1/2 px-6 text-center">
+        {/* captions (one at a time) */}
+        <div className="absolute top-[17%] left-1/2 w-full max-w-xl -translate-x-1/2 px-6 text-center">
           {[
-            { mv: cap1, t: "Customers find you everywhere.", s: "Instagram, your website, WhatsApp, your ads — leads scattered across every channel." },
-            { mv: cap2, t: "SmartSeller connects every channel into one brain.", s: "One platform sees it all — and never lets a lead slip away." },
-            { mv: cap3, t: "It replies, recovers carts, books and sells — for you.", s: "An Instagram comment becomes a WhatsApp order. A forgotten cart gets recovered. Automatically." },
-            { mv: cap4, t: "Then it learns from your data and grows you.", s: "Smarter ads, better-timed messages, more orders — you just list your products." },
+            { mv: cap1, t: "Customers find you everywhere.", s: "WhatsApp, your website, Instagram, your ads — leads scattered across every channel." },
+            { mv: cap2, t: "SmartSeller pulls them into one brain.", s: "Every channel converges into a single platform — nothing slips away." },
+            { mv: cap3, t: "One platform does it all — for you.", s: "Replies, recovered carts, orders, bookings. You just list your products." },
           ].map((c, i) => (
-            <motion.div key={i} style={{ opacity: c.mv }} className="absolute inset-x-0">
+            <motion.div key={i} style={{ opacity: c.mv }} className="absolute inset-x-0 px-6">
               <h2 className="text-2xl font-bold text-white sm:text-3xl">{c.t}</h2>
               <p className="mx-auto mt-3 max-w-md text-sm text-slate-400 sm:text-base">{c.s}</p>
             </motion.div>
@@ -141,8 +131,7 @@ export default function FlowScene() {
         </div>
 
         {/* central stage */}
-        <div className="relative grid h-72 w-72 place-items-center">
-          {/* connector lines (fade in as channels converge) */}
+        <div className="relative mt-10 grid h-72 w-72 place-items-center">
           <motion.svg style={{ opacity: linesOpacity }} className="pointer-events-none absolute overflow-visible" width="1" height="1">
             {CHANNELS.map((c) => (
               <line key={c.key} x1="0" y1="0" x2={c.sx * factor} y2={c.sy * factor} stroke="url(#g)" strokeWidth="2" strokeDasharray="4 5" />
@@ -155,36 +144,28 @@ export default function FlowScene() {
             </defs>
           </motion.svg>
 
-          {/* channels flying in */}
           {CHANNELS.map((c) => (
             <ChannelNode key={c.key} ch={c} p={p} factor={factor} />
           ))}
 
-          {/* the hub */}
+          {/* the hub — the clean centrepiece, stays to the end */}
           <motion.div style={{ scale: hubScale, opacity: hubOpacity }} className="relative">
             <motion.div style={{ opacity: hubGlow }} className="absolute -inset-8 rounded-[2rem] bg-[#6a47e1] blur-2xl" />
-            <div className="relative flex flex-col items-center gap-1 rounded-3xl border border-white/15 bg-gradient-to-br from-[#5448d9] to-[#7b42e5] px-7 py-5 shadow-2xl">
-              <span className="text-2xl">⚡</span>
-              <p className="text-sm font-bold text-white">SmartSeller</p>
-              <p className="text-[10px] uppercase tracking-wider text-white/70">One dashboard</p>
+            <div className="relative flex flex-col items-center gap-1 rounded-3xl border border-white/15 bg-gradient-to-br from-[#5448d9] to-[#7b42e5] px-8 py-6 shadow-2xl">
+              <span className="text-3xl">⚡</span>
+              <p className="text-base font-bold text-white">SmartSeller</p>
+              <p className="text-[10px] uppercase tracking-wider text-white/70">One platform · every channel</p>
             </div>
           </motion.div>
 
-          {/* AI results — the cross-channel funnels firing */}
-          <motion.div style={{ opacity: resultOpacity, scale: resultScale }} className="absolute -bottom-28 flex flex-wrap justify-center gap-2 w-80">
-            <div className="flex items-center gap-1.5 rounded-xl border border-pink-400/30 bg-pink-500/15 px-3 py-2 text-xs font-semibold text-pink-200">📸→💬 IG comment → WhatsApp</div>
-            <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200">🛒 Cart recovered · ₹799</div>
-            <div className="flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2 text-xs font-semibold text-blue-200">✓ Booking · 3 PM</div>
-          </motion.div>
-
-          {/* clean finish — just the SmartSeller hub + one line, nothing overlapping */}
-          <motion.div style={{ opacity: growthOpacity, y: growthY }} className="absolute -bottom-16 w-72 text-center">
-            <p className="text-sm font-semibold text-white">Every channel. <span className="text-gradient">One platform.</span></p>
-            <p className="mt-1 text-xs text-slate-400">You list your products — we do everything else.</p>
+          {/* finale results cluster below the hub */}
+          <motion.div style={{ opacity: resultOpacity, y: resultY }} className="absolute -bottom-24 flex w-[19rem] flex-wrap justify-center gap-2 sm:w-80">
+            {RESULTS.map((r) => (
+              <div key={r.t} className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${r.c}`}>{r.t}</div>
+            ))}
           </motion.div>
         </div>
 
-        {/* scroll hint */}
         <motion.div style={{ opacity: cap1 }} className="absolute bottom-8 left-1/2 -translate-x-1/2 text-xs text-slate-500">
           ↓ scroll
         </motion.div>
