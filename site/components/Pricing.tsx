@@ -56,8 +56,45 @@ export default function Pricing() {
 
         {/* All-Access bundle — the headline offer */}
         <Reveal>
-          <div className="mb-10 overflow-hidden rounded-3xl bg-gradient-to-br from-orange-500 to-orange-600 p-8 shadow-2xl shadow-orange-500/30 sm:p-10">
-            <div className="flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
+          <div
+            className="relative mb-10 overflow-hidden rounded-3xl p-8 shadow-2xl shadow-[#5448d9]/40 sm:p-10"
+            style={{ background: "linear-gradient(135deg, #5448d9 0%, #6a47e1 48%, #7b42e5 100%)" }}
+          >
+            {/* Animated, premium background — "all five pillars working together for you". */}
+            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
+              {/* drifting aurora orbs */}
+              <div className="animate-drift absolute -left-20 -top-24 h-72 w-72 rounded-full bg-violet-300/30 blur-3xl" />
+              <div
+                className="animate-drift absolute -bottom-28 right-4 h-80 w-80 rounded-full bg-indigo-300/25 blur-3xl"
+                style={{ animationDelay: "-8s", animationDuration: "20s" }}
+              />
+              <div
+                className="animate-float absolute right-1/3 top-2 h-44 w-44 rounded-full bg-fuchsia-400/20 blur-2xl"
+                style={{ animationDelay: "-3s" }}
+              />
+              {/* fine dot grid for texture */}
+              <div
+                className="absolute inset-0 opacity-[0.12]"
+                style={{ backgroundImage: "radial-gradient(circle, #fff 1px, transparent 1px)", backgroundSize: "22px 22px" }}
+              />
+              {/* the five pillars, faint + gently floating — they all come together here */}
+              {[
+                { e: "🌐", c: "left-[6%] top-[16%]", d: "0s" },
+                { e: "💬", c: "left-[26%] top-[64%]", d: "-1.5s" },
+                { e: "⭐", c: "left-[46%] top-[10%]", d: "-3s" },
+                { e: "📸", c: "left-[63%] top-[58%]", d: "-1s" },
+                { e: "📣", c: "left-[80%] top-[22%]", d: "-2.5s" },
+              ].map((p) => (
+                <span key={p.e} className={`animate-float absolute ${p.c} text-3xl opacity-[0.16] sm:text-4xl`} style={{ animationDelay: p.d }}>
+                  {p.e}
+                </span>
+              ))}
+              {/* top sheen + slow diagonal light sweep */}
+              <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/10 to-transparent" />
+              <div className="animate-sheen absolute inset-y-0 -left-1/4 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+            </div>
+
+            <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-xl">
                 <div className="mb-3 inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">
                   BEST VALUE

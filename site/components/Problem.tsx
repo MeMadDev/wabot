@@ -1,4 +1,5 @@
 import Reveal from "@/components/Reveal";
+import Meera from "@/components/Meera";
 import { Container, SectionHeading } from "@/components/ui";
 
 type Problem = {
@@ -56,8 +57,15 @@ export default function Problem() {
             eyebrow="The problem"
             title="Sound familiar?"
             sub="India has 63 million small businesses. Most are trapped in the same three problems — and they don't have to be."
-            className="mb-16"
+            className="mb-10"
           />
+        </Reveal>
+
+        {/* Meet Meera — overwhelmed. The same owner shows up thriving in the closing CTA. */}
+        <Reveal>
+          <div className="mb-14 flex justify-center">
+            <Meera mood="overwhelmed" className="h-52 w-52 sm:h-60 sm:w-60" />
+          </div>
         </Reveal>
 
         <div className="grid grid-cols-1 gap-6 md:grid-cols-3">

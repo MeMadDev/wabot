@@ -1,4 +1,5 @@
 import { SIGNUP_URL, SUPPORT_MAILTO } from "@/lib/config";
+import Meera from "@/components/Meera";
 
 const channels = ["Website", "WhatsApp", "Instagram", "Facebook"];
 
@@ -10,6 +11,10 @@ export default function CtaBanner() {
       <div className="pointer-events-none absolute bottom-0 right-1/4 h-72 w-72 rounded-full bg-blue-500/10 blur-3xl" />
 
       <div className="container-px relative max-w-3xl text-center">
+        {/* Meera again — now thriving. The payoff to the struggle shown earlier. */}
+        <div className="mb-6 flex justify-center">
+          <Meera mood="thriving" className="h-32 w-32 sm:h-40 sm:w-40" />
+        </div>
         <p className="eyebrow mb-5 justify-center text-orange-400">Stop worrying. Start growing.</p>
 
         <h2 className="text-3xl font-bold leading-tight text-white sm:text-4xl lg:text-5xl">
