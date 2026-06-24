@@ -118,6 +118,46 @@ Customer sees a product post or reel on Instagram
 
 **Why this is the killer feature:** Every other tool either handles website OR Instagram OR WhatsApp. This is the only platform that connects all three into one automated funnel. A customer can discover on Instagram, inquire on the website, and pay via WhatsApp — all without the business owner touching their phone.
 
+**Funnel 3: Website cart → WhatsApp recovery**
+```
+Visitor adds products to cart on the website
+  → Leaves without checking out (the #1 lost sale online)
+  → SmartSeller sees the abandoned cart in the data
+  → AI sends a WhatsApp nudge: "Your saree is still waiting 🛍️ — complete in 1 tap"
+  → Customer checks out from WhatsApp → order recovered
+```
+
+**Funnel 4: Ads → website → order, measured end-to-end**
+```
+SmartSeller runs Google/Meta ads → customer lands on the website
+  → We see exactly which ad, which page, who converted and who got stuck
+  → That data feeds better campaigns AND better WhatsApp marketing
+  → Spend less, sell more — with proof, not guesswork
+```
+
+---
+
+## The promise: "Just list your products. We do everything else."
+
+The owner does **one** thing — list what they sell. SmartSeller does the rest, end to end:
+
+- **Website + storefront** — built by AI, with **checkout, payment integration, and delivery integration**.
+- **WhatsApp AI** — answers, takes orders, books appointments, sends order/delivery updates, 24/7.
+- **Instagram** — auto-replies to DMs and comments, comment-to-DM funnels, pushes leads into WhatsApp.
+- **Marketing** — WhatsApp broadcasts + Google/Meta ads, **managed and optimised by us**.
+
+Every channel talks to the others and captures the customer at each step — discover on Instagram → auto-reply → land on the website or WhatsApp → AI converts → order/booking. **No lead falls through.**
+
+## The growth engine: data → better decisions → more orders
+
+The real moat isn't automation — it's the **closed loop**. Because every interaction (website visits, cart drop-offs, WhatsApp chats, Instagram DMs, ad clicks) flows into one place, SmartSeller can **analyse and act**:
+
+- **Who** lands on the website, from **which channel/ad**, and **where they drop off** (e.g. stuck in cart).
+- **Which** products, prices, and messages actually convert — for *this* business.
+- Use it to **run smarter campaigns**, **time WhatsApp marketing**, **recover carts**, and **upsell** — automatically.
+
+We don't just give the owner tools — we **grow their business by method**: more orders, more bookings, lower cost per lead. Year over year, the data advantage compounds: SmartSeller knows what works for salons, for boutiques, for clinics — better than any agency. **The owner lists products; we bring the customers.**
+
 ---
 
 ## The CRM Layer *(what ties all four pillars together)*

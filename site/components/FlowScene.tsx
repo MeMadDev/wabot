@@ -11,9 +11,10 @@ import Meera from "@/components/Meera";
 // (no new dependency), and falls back to a static composed state for reduced motion.
 
 const CHANNELS = [
-  { key: "wa", label: "WhatsApp", emoji: "💬", color: "#25D366", sx: -250, sy: -36, msg: "Do you deliver?" },
-  { key: "ig", label: "Instagram", emoji: "📸", color: "#E1306C", sx: 0, sy: -176, msg: "Price for this?" },
-  { key: "web", label: "Website", emoji: "🌐", color: "#3b82f6", sx: 250, sy: -36, msg: "Book a slot" },
+  { key: "wa", label: "WhatsApp", emoji: "💬", color: "#25D366", sx: -280, sy: -10, msg: "Do you deliver?" },
+  { key: "web", label: "Website", emoji: "🌐", color: "#3b82f6", sx: 280, sy: -10, msg: "Added to cart…" },
+  { key: "ig", label: "Instagram", emoji: "📸", color: "#E1306C", sx: -190, sy: 170, msg: "Price for this?" },
+  { key: "ads", label: "Ads", emoji: "📊", color: "#f59e0b", sx: 190, sy: 170, msg: "Clicked your ad" },
 ];
 
 function ChannelNode({ ch, p }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number> }) {
@@ -96,10 +97,10 @@ export default function FlowScene() {
         {/* captions (stacked, crossfaded) */}
         <div className="absolute top-[18%] left-1/2 w-full max-w-xl -translate-x-1/2 px-6 text-center">
           {[
-            { mv: cap1, t: "Customers message you everywhere.", s: "WhatsApp, Instagram, your website — all day, all night." },
-            { mv: cap2, t: "SmartSeller pulls it all into one place.", s: "Every channel, one inbox. Nothing slips through." },
-            { mv: cap3, t: "The AI answers, sells and books — for you.", s: "Orders taken, appointments confirmed, replies sent. Automatically." },
-            { mv: cap4, t: "You focus on your craft. We grow your business.", s: "More orders, more bookings, zero midnight messages." },
+            { mv: cap1, t: "Customers find you everywhere.", s: "Instagram, your website, WhatsApp, your ads — leads scattered across every channel." },
+            { mv: cap2, t: "SmartSeller connects every channel into one brain.", s: "One platform sees it all — and never lets a lead slip away." },
+            { mv: cap3, t: "It replies, recovers carts, books and sells — for you.", s: "An Instagram comment becomes a WhatsApp order. A forgotten cart gets recovered. Automatically." },
+            { mv: cap4, t: "Then it learns from your data and grows you.", s: "Smarter ads, better-timed messages, more orders — you just list your products." },
           ].map((c, i) => (
             <motion.div key={i} style={{ opacity: c.mv }} className="absolute inset-x-0">
               <h2 className="text-2xl font-bold text-white sm:text-3xl">{c.t}</h2>
@@ -138,14 +139,15 @@ export default function FlowScene() {
             </div>
           </motion.div>
 
-          {/* AI results */}
-          <motion.div style={{ opacity: resultOpacity, scale: resultScale }} className="absolute -bottom-24 flex gap-2">
-            <div className="flex items-center gap-1.5 rounded-xl border border-emerald-400/30 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300">✓ Order · ₹799</div>
+          {/* AI results — the cross-channel funnels firing */}
+          <motion.div style={{ opacity: resultOpacity, scale: resultScale }} className="absolute -bottom-28 flex flex-wrap justify-center gap-2 w-80">
+            <div className="flex items-center gap-1.5 rounded-xl border border-pink-400/30 bg-pink-500/15 px-3 py-2 text-xs font-semibold text-pink-200">📸→💬 IG comment → WhatsApp</div>
+            <div className="flex items-center gap-1.5 rounded-xl border border-amber-400/30 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-200">🛒 Cart recovered · ₹799</div>
             <div className="flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2 text-xs font-semibold text-blue-200">✓ Booking · 3 PM</div>
           </motion.div>
 
           {/* growth + Meera */}
-          <motion.div style={{ opacity: growthOpacity, y: growthY }} className="absolute -bottom-28 flex flex-col items-center gap-3">
+          <motion.div style={{ opacity: growthOpacity, y: growthY }} className="absolute -bottom-32 flex flex-col items-center gap-3">
             <Meera variant="face" mood="thriving" className="h-14 w-14" />
             <div className="flex gap-4 text-center">
               {[
@@ -159,6 +161,7 @@ export default function FlowScene() {
                 </div>
               ))}
             </div>
+            <p className="text-sm font-semibold text-white">You list your products. <span className="text-gradient">We do everything else.</span></p>
           </motion.div>
         </div>
 

@@ -4,6 +4,7 @@ import "./globals.css";
 import { SITE_URL, SUPPORT_EMAIL } from "@/lib/config";
 import { PRICE_RANGE, PRODUCTS } from "@/lib/products";
 import { FAQS } from "@/lib/faqs";
+import SmoothScroll from "@/components/SmoothScroll";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -92,6 +93,7 @@ export default function RootLayout({
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
         />
+        <SmoothScroll />
         {children}
       </body>
     </html>
