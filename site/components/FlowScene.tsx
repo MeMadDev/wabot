@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
 import Meera from "@/components/Meera";
 
@@ -21,9 +21,10 @@ function ChannelNode({ ch, p }: { ch: (typeof CHANNELS)[number]; p: MotionValue<
   // Each channel flies from its scattered spot into the centre as you scroll.
   const x = useTransform(p, [0.1, 0.44], [ch.sx, 0]);
   const y = useTransform(p, [0.1, 0.44], [ch.sy, 0]);
-  // Visible from the very first frame (no blank when the section pins).
-  const opacity = useTransform(p, [0, 0.4, 0.5], [1, 1, 0.1]);
-  const scale = useTransform(p, [0.1, 0.44], [1, 0.4]);
+  // Visible from the very first frame, then fully merge INTO the hub (no leftover
+  // overlapping panels at the end).
+  const opacity = useTransform(p, [0, 0.38, 0.46], [1, 1, 0]);
+  const scale = useTransform(p, [0.1, 0.44], [1, 0.35]);
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
       <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2 backdrop-blur">
@@ -39,29 +40,46 @@ function ChannelNode({ ch, p }: { ch: (typeof CHANNELS)[number]; p: MotionValue<
 
 export default function FlowScene() {
   const ref = useRef<HTMLDivElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ["start start", "end end"] });
 
-  // Act captions — crossfade across the scroll. cap1 is visible from frame 0 so the
-  // section never pins on a blank screen.
-  const cap1 = useTransform(p, [0, 0.2, 0.26], [1, 1, 0]);
-  const cap2 = useTransform(p, [0.24, 0.31, 0.45, 0.51], [0, 1, 1, 0]);
-  const cap3 = useTransform(p, [0.49, 0.56, 0.68, 0.74], [0, 1, 1, 0]);
-  const cap4 = useTransform(p, [0.73, 0.8, 1, 1], [0, 1, 1, 1]);
+  // Hide the site nav while this section is pinned (full-screen immersive), restore
+  // it as soon as you scroll out.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(
+      ([e]) => window.dispatchEvent(new CustomEvent("flowscene-active", { detail: e.intersectionRatio > 0.85 })),
+      { threshold: [0, 0.6, 0.85, 1] },
+    );
+    io.observe(el);
+    return () => {
+      io.disconnect();
+      window.dispatchEvent(new CustomEvent("flowscene-active", { detail: false }));
+    };
+  }, []);
 
-  // Hub: appears as the channels converge, recedes a touch at the growth act.
-  const hubScale = useTransform(p, [0.18, 0.46, 0.74, 0.86], [0.5, 1, 1, 0.82]);
-  const hubOpacity = useTransform(p, [0.16, 0.32, 0.78, 0.9], [0, 1, 1, 0.25]);
+  // Act captions — crisp crossfade (minimal overlap so two lines never sit on top of
+  // each other). cap1 is visible from frame 0 so the section never pins on a blank.
+  const cap1 = useTransform(p, [0, 0.18, 0.22], [1, 1, 0]);
+  const cap2 = useTransform(p, [0.22, 0.26, 0.42, 0.46], [0, 1, 1, 0]);
+  const cap3 = useTransform(p, [0.46, 0.5, 0.62, 0.66], [0, 1, 1, 0]);
+  const cap4 = useTransform(p, [0.66, 0.7, 1, 1], [0, 1, 1, 1]);
+
+  // Hub: appears as the channels converge and STAYS as the clean final image.
+  const hubScale = useTransform(p, [0.18, 0.46], [0.5, 1]);
+  const hubOpacity = useTransform(p, [0.16, 0.32], [0, 1]);
   const hubGlow = useTransform(p, [0.3, 0.55], [0.15, 0.5]);
-  const linesOpacity = useTransform(p, [0.2, 0.34, 0.46, 0.54], [0, 0.6, 0.6, 0]);
+  const linesOpacity = useTransform(p, [0.2, 0.34, 0.44, 0.5], [0, 0.6, 0.6, 0]);
 
-  // Act 3 — AI fires back results.
-  const resultOpacity = useTransform(p, [0.5, 0.58, 0.7, 0.78], [0, 1, 1, 0]);
-  const resultScale = useTransform(p, [0.5, 0.58], [0.85, 1]);
+  // Act 3 — AI fires back results (gone before growth, so nothing overlaps).
+  const resultOpacity = useTransform(p, [0.5, 0.57, 0.66, 0.72], [0, 1, 1, 0]);
+  const resultScale = useTransform(p, [0.5, 0.57], [0.85, 1]);
 
   // Act 4 — growth + Meera thriving.
-  const growthOpacity = useTransform(p, [0.74, 0.84], [0, 1]);
-  const growthY = useTransform(p, [0.74, 0.86], [24, 0]);
+  const growthOpacity = useTransform(p, [0.75, 0.84], [0, 1]);
+  const growthY = useTransform(p, [0.75, 0.86], [24, 0]);
 
   // Reduced motion / no-JS: a clean static composition that still tells the story.
   if (reduce) {
@@ -88,7 +106,7 @@ export default function FlowScene() {
   return (
     <section ref={ref} id="how-it-works" className="relative" style={{ height: "200vh" }}>
       {/* pinned stage */}
-      <div className="grain sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-ink">
+      <div ref={stageRef} className="grain sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-ink">
         <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-40" />
         <div className="pointer-events-none absolute -left-40 top-1/4 h-[26rem] w-[26rem] rounded-full bg-orange-500/10 blur-[120px]" />
         <div className="pointer-events-none absolute -right-40 bottom-1/4 h-[26rem] w-[26rem] rounded-full bg-blue-600/10 blur-[120px]" />

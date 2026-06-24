@@ -41,14 +41,16 @@ export default function MeeraCompanion() {
   const { scrollYProgress } = useScroll();
 
   const wrap = useTransform(scrollYProgress, [0.03, 0.08, 0.97, 1], [0, 1, 1, 0]);
-  const stressed = useTransform(scrollYProgress, [0.1, 0.18, 0.34, 0.42], [0, 1, 1, 0]);
-  const happy = useTransform(scrollYProgress, [0.4, 0.5], [0, 1]);
+  // The two faces crossfade with PERFECT overlap (sum stays ≈1), so the avatar is
+  // always fully visible — it never dips/fades when the mood switches.
+  const stressed = useTransform(scrollYProgress, [0, 0.38, 0.46], [1, 1, 0]);
+  const happy = useTransform(scrollYProgress, [0.38, 0.46], [0, 1]);
 
   if (dismissed) return null;
 
   return (
     <motion.div style={{ opacity: wrap }} className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-end gap-2 sm:bottom-5 sm:left-5">
-      <div className="pointer-events-auto relative h-12 w-12 shrink-0 drop-shadow-xl sm:h-16 sm:w-16">
+      <div className="pointer-events-auto relative h-16 w-16 shrink-0 drop-shadow-xl sm:h-[4.5rem] sm:w-[4.5rem]">
         <motion.div style={{ opacity: stressed }} className="absolute inset-0">
           <Meera variant="face" mood="overwhelmed" className="h-full w-full" />
         </motion.div>
