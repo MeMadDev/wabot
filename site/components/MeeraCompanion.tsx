@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion, useScroll, useTransform, type MotionValue } from "framer-motion";
 import Meera from "@/components/Meera";
 
@@ -38,7 +38,14 @@ function Line({ p, line }: { p: MotionValue<number>; line: (typeof LINES)[number
 
 export default function MeeraCompanion() {
   const [dismissed, setDismissed] = useState(false);
+  const [sceneActive, setSceneActive] = useState(false); // hide her while the immersive scene is pinned
   const { scrollYProgress } = useScroll();
+
+  useEffect(() => {
+    const onFlow = (e: Event) => setSceneActive((e as CustomEvent).detail === true);
+    window.addEventListener("flowscene-active", onFlow as EventListener);
+    return () => window.removeEventListener("flowscene-active", onFlow as EventListener);
+  }, []);
 
   const wrap = useTransform(scrollYProgress, [0.03, 0.08, 0.97, 1], [0, 1, 1, 0]);
   // The two faces crossfade with PERFECT overlap (sum stays ≈1), so the avatar is
@@ -49,7 +56,11 @@ export default function MeeraCompanion() {
   if (dismissed) return null;
 
   return (
-    <motion.div style={{ opacity: wrap }} className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-end gap-2 sm:bottom-5 sm:left-5">
+    <div className={`transition-opacity duration-300 ${sceneActive ? "pointer-events-none opacity-0" : ""}`}>
+    <motion.div
+      style={{ opacity: wrap }}
+      className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-end gap-2 sm:bottom-5 sm:left-5"
+    >
       <div className="pointer-events-auto relative h-16 w-16 shrink-0 drop-shadow-xl sm:h-[4.5rem] sm:w-[4.5rem]">
         <motion.div style={{ opacity: stressed }} className="absolute inset-0">
           <Meera variant="face" mood="overwhelmed" className="h-full w-full" />
@@ -72,5 +83,6 @@ export default function MeeraCompanion() {
         ))}
       </div>
     </motion.div>
+    </div>
   );
 }

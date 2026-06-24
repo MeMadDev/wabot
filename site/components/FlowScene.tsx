@@ -2,7 +2,6 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
-import Meera from "@/components/Meera";
 
 // FlowScene — the signature scroll-driven beat. As you scroll one pinned screen,
 // the website's whole meaning plays out: scattered customer messages from every
@@ -22,18 +21,19 @@ function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: Moti
   // scatter scales down on smaller screens (factor) so nothing flies off a phone.
   const x = useTransform(p, [0.1, 0.44], [ch.sx * factor, 0]);
   const y = useTransform(p, [0.1, 0.44], [ch.sy * factor, 0]);
-  // Visible from the very first frame, then fully merge INTO the hub (no leftover
-  // overlapping panels at the end).
-  const opacity = useTransform(p, [0, 0.38, 0.46], [1, 1, 0]);
-  const scale = useTransform(p, [0.1, 0.44], [1, 0.35]);
+  // Visible from the very first frame, then fully merge INTO the hub well before the
+  // end (gone by 0.4) so no channel panels are left overlapping.
+  const opacity = useTransform(p, [0, 0.3, 0.4], [1, 1, 0]);
+  const scale = useTransform(p, [0.1, 0.42], [1, 0.3]);
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
-      <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-2 py-2 backdrop-blur sm:px-3">
-        <span className="grid h-7 w-7 place-items-center rounded-full text-sm" style={{ backgroundColor: `${ch.color}22` }}>{ch.emoji}</span>
-        {/* On phones the chips become icon-only so all four fit around the hub. */}
-        <div className="hidden text-left sm:block">
-          <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{ch.label}</p>
-          <p className="text-xs text-slate-200">{ch.msg}</p>
+      {/* Compact on phones (smaller text/padding) but the label + message stay, so the
+          "every channel" glimpse reads on mobile too. */}
+      <div className="flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2 py-1.5 backdrop-blur sm:gap-2 sm:px-3 sm:py-2">
+        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs sm:h-7 sm:w-7 sm:text-sm" style={{ backgroundColor: `${ch.color}22` }}>{ch.emoji}</span>
+        <div className="whitespace-nowrap text-left">
+          <p className="text-[8px] font-semibold uppercase tracking-wide text-slate-400 sm:text-[10px]">{ch.label}</p>
+          <p className="text-[10px] text-slate-200 sm:text-xs">{ch.msg}</p>
         </div>
       </div>
     </motion.div>
@@ -177,22 +177,10 @@ export default function FlowScene() {
             <div className="flex items-center gap-1.5 rounded-xl border border-blue-400/30 bg-blue-500/15 px-3 py-2 text-xs font-semibold text-blue-200">✓ Booking · 3 PM</div>
           </motion.div>
 
-          {/* growth + Meera */}
-          <motion.div style={{ opacity: growthOpacity, y: growthY }} className="absolute -bottom-32 flex flex-col items-center gap-3">
-            <Meera variant="face" mood="thriving" className="h-14 w-14" />
-            <div className="flex gap-4 text-center">
-              {[
-                { n: "+38%", l: "more orders" },
-                { n: "24/7", l: "answered" },
-                { n: "0", l: "missed leads" },
-              ].map((s) => (
-                <div key={s.l}>
-                  <p className="text-lg font-bold text-white">{s.n}</p>
-                  <p className="text-[10px] uppercase tracking-wide text-slate-400">{s.l}</p>
-                </div>
-              ))}
-            </div>
-            <p className="text-sm font-semibold text-white">You list your products. <span className="text-gradient">We do everything else.</span></p>
+          {/* clean finish — just the SmartSeller hub + one line, nothing overlapping */}
+          <motion.div style={{ opacity: growthOpacity, y: growthY }} className="absolute -bottom-16 w-72 text-center">
+            <p className="text-sm font-semibold text-white">Every channel. <span className="text-gradient">One platform.</span></p>
+            <p className="mt-1 text-xs text-slate-400">You list your products — we do everything else.</p>
           </motion.div>
         </div>
 
