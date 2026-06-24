@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
 import Meera from "@/components/Meera";
 
@@ -17,19 +17,21 @@ const CHANNELS = [
   { key: "ads", label: "Ads", emoji: "📊", color: "#f59e0b", sx: 190, sy: 170, msg: "Clicked your ad" },
 ];
 
-function ChannelNode({ ch, p }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number> }) {
-  // Each channel flies from its scattered spot into the centre as you scroll.
-  const x = useTransform(p, [0.1, 0.44], [ch.sx, 0]);
-  const y = useTransform(p, [0.1, 0.44], [ch.sy, 0]);
+function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number>; factor: number }) {
+  // Each channel flies from its scattered spot into the centre as you scroll. The
+  // scatter scales down on smaller screens (factor) so nothing flies off a phone.
+  const x = useTransform(p, [0.1, 0.44], [ch.sx * factor, 0]);
+  const y = useTransform(p, [0.1, 0.44], [ch.sy * factor, 0]);
   // Visible from the very first frame, then fully merge INTO the hub (no leftover
   // overlapping panels at the end).
   const opacity = useTransform(p, [0, 0.38, 0.46], [1, 1, 0]);
   const scale = useTransform(p, [0.1, 0.44], [1, 0.35]);
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
-      <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2 backdrop-blur">
+      <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-2 py-2 backdrop-blur sm:px-3">
         <span className="grid h-7 w-7 place-items-center rounded-full text-sm" style={{ backgroundColor: `${ch.color}22` }}>{ch.emoji}</span>
-        <div className="text-left">
+        {/* On phones the chips become icon-only so all four fit around the hub. */}
+        <div className="hidden text-left sm:block">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">{ch.label}</p>
           <p className="text-xs text-slate-200">{ch.msg}</p>
         </div>
@@ -43,6 +45,15 @@ export default function FlowScene() {
   const stageRef = useRef<HTMLDivElement>(null);
   const reduce = useReducedMotion();
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ["start start", "end end"] });
+
+  // Scale the channel scatter to the screen so chips never fly off a phone.
+  const [factor, setFactor] = useState(1);
+  useEffect(() => {
+    const compute = () => setFactor(window.innerWidth < 640 ? 0.5 : window.innerWidth < 1024 ? 0.78 : 1);
+    compute();
+    window.addEventListener("resize", compute);
+    return () => window.removeEventListener("resize", compute);
+  }, []);
 
   // Hide the site nav while this section is pinned (full-screen immersive), restore
   // it as soon as you scroll out.
@@ -134,7 +145,7 @@ export default function FlowScene() {
           {/* connector lines (fade in as channels converge) */}
           <motion.svg style={{ opacity: linesOpacity }} className="pointer-events-none absolute overflow-visible" width="1" height="1">
             {CHANNELS.map((c) => (
-              <line key={c.key} x1="0" y1="0" x2={c.sx} y2={c.sy} stroke="url(#g)" strokeWidth="2" strokeDasharray="4 5" />
+              <line key={c.key} x1="0" y1="0" x2={c.sx * factor} y2={c.sy * factor} stroke="url(#g)" strokeWidth="2" strokeDasharray="4 5" />
             ))}
             <defs>
               <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
@@ -146,7 +157,7 @@ export default function FlowScene() {
 
           {/* channels flying in */}
           {CHANNELS.map((c) => (
-            <ChannelNode key={c.key} ch={c} p={p} />
+            <ChannelNode key={c.key} ch={c} p={p} factor={factor} />
           ))}
 
           {/* the hub */}
