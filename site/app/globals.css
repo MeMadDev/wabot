@@ -194,39 +194,9 @@
   animation: marquee 26s linear infinite;
 }
 
-/* Aurora blob drift (x+y+scale) for premium gradient panels. */
-@keyframes drift {
-  0%,
-  100% {
-    transform: translate(0, 0) scale(1);
-  }
-  50% {
-    transform: translate(24px, -22px) scale(1.1);
-  }
-}
-.animate-drift {
-  animation: drift 16s ease-in-out infinite;
-}
-
-/* Diagonal light sweep across a panel. */
-@keyframes sheen {
-  0% {
-    transform: translateX(-130%) skewX(-12deg);
-  }
-  60%,
-  100% {
-    transform: translateX(260%) skewX(-12deg);
-  }
-}
-.animate-sheen {
-  animation: sheen 7s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .animate-float,
-  .animate-marquee,
-  .animate-drift,
-  .animate-sheen {
+  .animate-marquee {
     animation: none;
   }
 }

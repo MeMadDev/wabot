@@ -1,6 +1,15 @@
 import React from "react";
 import Reveal from "@/components/Reveal";
+import Meera from "@/components/Meera";
 import { Container, SectionHeading } from "@/components/ui";
+
+// The struggle → fix each pillar delivers — Meera's thread, per feature.
+const transform: Record<string, { before: string; after: string }> = {
+  website: { before: "No website — invisible online", after: "Live store, ranking on Google" },
+  whatsapp: { before: "Replying at 2 AM", after: "AI handles it 24/7" },
+  instagram: { before: "DMs ignored, zero sales", after: "Auto-DM → WhatsApp order" },
+  marketing: { before: "Guessing on ads", after: "Data-led campaigns" },
+};
 
 type Feature = {
   id: string;
@@ -164,6 +173,19 @@ export default function Features() {
                     <p className="text-sm leading-relaxed text-slate-500">{f.description}</p>
                   </div>
                 </div>
+
+                {/* Meera's before → after for this pillar */}
+                {transform[f.id] && (
+                  <div className="mb-5 flex items-center gap-2 rounded-xl bg-slate-50 px-3 py-2">
+                    <Meera variant="face" mood="overwhelmed" className="h-6 w-6 shrink-0" />
+                    <span className="truncate text-[11px] text-slate-400 line-through decoration-slate-300/70">{transform[f.id].before}</span>
+                    <svg className="h-3.5 w-3.5 shrink-0 text-slate-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.5}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M5 12h14m-6-6l6 6-6 6" />
+                    </svg>
+                    <Meera variant="face" mood="thriving" className="h-6 w-6 shrink-0" />
+                    <span className="truncate text-[11px] font-semibold text-emerald-700">{transform[f.id].after}</span>
+                  </div>
+                )}
 
                 <ul className="mt-auto space-y-2.5">
                   {f.points.map((pt) => (

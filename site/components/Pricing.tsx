@@ -57,41 +57,24 @@ export default function Pricing() {
         {/* All-Access bundle — the headline offer */}
         <Reveal>
           <div
-            className="relative mb-10 overflow-hidden rounded-3xl p-8 shadow-2xl shadow-[#5448d9]/40 sm:p-10"
-            style={{ background: "linear-gradient(135deg, #5448d9 0%, #6a47e1 48%, #7b42e5 100%)" }}
+            className="relative mb-10 overflow-hidden rounded-3xl p-8 shadow-2xl shadow-[#5448d9]/30 sm:p-10"
+            style={{ background: "linear-gradient(150deg, #4f43d6 0%, #5b4bdd 45%, #7b42e5 100%)" }}
           >
-            {/* Animated, premium background — "all five pillars working together for you". */}
-            <div aria-hidden className="pointer-events-none absolute inset-0 overflow-hidden">
-              {/* drifting aurora orbs */}
-              <div className="animate-drift absolute -left-20 -top-24 h-72 w-72 rounded-full bg-violet-300/30 blur-3xl" />
+            {/* Minimal, realistic depth — one soft top light, a grounding shadow, and
+                fine grain for a premium matte surface. No shine, no clutter. */}
+            <div aria-hidden className="pointer-events-none absolute inset-0">
               <div
-                className="animate-drift absolute -bottom-28 right-4 h-80 w-80 rounded-full bg-indigo-300/25 blur-3xl"
-                style={{ animationDelay: "-8s", animationDuration: "20s" }}
+                className="absolute -inset-x-10 -top-40 h-80"
+                style={{ background: "radial-gradient(60% 80% at 32% 0%, rgba(255,255,255,0.20), transparent 70%)" }}
               />
               <div
-                className="animate-float absolute right-1/3 top-2 h-44 w-44 rounded-full bg-fuchsia-400/20 blur-2xl"
-                style={{ animationDelay: "-3s" }}
+                className="absolute inset-x-0 bottom-0 h-1/2"
+                style={{ background: "linear-gradient(to top, rgba(18,10,54,0.35), transparent)" }}
               />
-              {/* fine dot grid for texture */}
               <div
-                className="absolute inset-0 opacity-[0.12]"
-                style={{ backgroundImage: "radial-gradient(circle, #fff 1px, transparent 1px)", backgroundSize: "22px 22px" }}
+                className="absolute inset-0 opacity-[0.05] mix-blend-overlay"
+                style={{ backgroundImage: "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")" }}
               />
-              {/* the five pillars, faint + gently floating — they all come together here */}
-              {[
-                { e: "🌐", c: "left-[6%] top-[16%]", d: "0s" },
-                { e: "💬", c: "left-[26%] top-[64%]", d: "-1.5s" },
-                { e: "⭐", c: "left-[46%] top-[10%]", d: "-3s" },
-                { e: "📸", c: "left-[63%] top-[58%]", d: "-1s" },
-                { e: "📣", c: "left-[80%] top-[22%]", d: "-2.5s" },
-              ].map((p) => (
-                <span key={p.e} className={`animate-float absolute ${p.c} text-3xl opacity-[0.16] sm:text-4xl`} style={{ animationDelay: p.d }}>
-                  {p.e}
-                </span>
-              ))}
-              {/* top sheen + slow diagonal light sweep */}
-              <div className="absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/10 to-transparent" />
-              <div className="animate-sheen absolute inset-y-0 -left-1/4 w-1/3 bg-gradient-to-r from-transparent via-white/15 to-transparent" />
             </div>
 
             <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
@@ -138,53 +121,34 @@ export default function Pricing() {
             Or pick only the products you need — pay per product
           </p>
         </Reveal>
-        <div className="grid grid-cols-1 items-start gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {/* Compact rows — the full feature breakdown lives in the section above, so
+            here we keep it to icon · name · price · try. */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {PRODUCTS.map((p, i) => {
             const soon = p.status === "coming_soon";
             return (
-              <Reveal key={p.sku} delay={i * 0.08} className="h-full">
-                <div
-                  className={`relative flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-7 ${
-                    soon ? "opacity-80" : ""
-                  }`}
-                >
-                  <div className="mb-4 flex items-center justify-between">
-                    <span className="text-3xl" aria-hidden>{p.icon}</span>
-                    {soon ? (
-                      <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-500">
-                        Coming soon
-                      </span>
-                    ) : (
-                      <span className="text-sm font-semibold text-slate-500">
-                        <CountUp value={prices.bySku[p.sku].monthly} />
-                        <span className="text-slate-400">/mo</span>
-                      </span>
+              <Reveal key={p.sku} delay={i * 0.05}>
+                <div className={`flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 ${soon ? "opacity-70" : ""}`}>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50 text-2xl" aria-hidden>{p.icon}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h3 className="truncate text-sm font-bold text-slate-900">{p.name}</h3>
+                      {soon ? (
+                        <span className="shrink-0 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-slate-500">Soon</span>
+                      ) : (
+                        <span className="shrink-0 text-sm font-bold text-slate-900">
+                          <CountUp value={prices.bySku[p.sku].monthly} />
+                          <span className="text-xs font-medium text-slate-400">/mo</span>
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">{p.tagline}</p>
+                    {!soon && (
+                      <a href={tryHref(p.sku)} className="mt-0.5 inline-block text-xs font-semibold text-orange-600 hover:underline">
+                        Try free →
+                      </a>
                     )}
                   </div>
-                  <h3 className="text-lg font-bold text-slate-900">{p.name}</h3>
-                  <p className="mt-1 text-sm text-slate-500">{p.tagline}</p>
-
-                  <ul className="mb-6 mt-5 flex-1 space-y-3">
-                    {p.features.map((f) => (
-                      <li key={f} className="flex items-start gap-3 text-sm">
-                        <CheckIcon />
-                        <span className="text-slate-700">{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  {soon ? (
-                    <span className="block rounded-xl border border-slate-200 py-3 text-center text-sm font-semibold text-slate-400">
-                      Coming soon
-                    </span>
-                  ) : (
-                    <a
-                      href={tryHref(p.sku)}
-                      className="block rounded-xl bg-slate-900 py-3 text-center font-semibold text-white transition-all hover:bg-slate-800"
-                    >
-                      Try Free
-                    </a>
-                  )}
                 </div>
               </Reveal>
             );
