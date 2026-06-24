@@ -1,5 +1,35 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { SIGNUP_URL } from "@/lib/config";
 import { Container } from "@/components/ui";
+
+// Rotating accent word in the headline — cycles value props so the hero feels alive.
+const ROTATING = ["Automatically.", "On WhatsApp.", "Round the clock.", "While you sleep."];
+function RotatingWord() {
+  const [i, setI] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setI((n) => (n + 1) % ROTATING.length), 2200);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <span className="relative inline-block align-bottom">
+      <AnimatePresence mode="wait">
+        <motion.span
+          key={i}
+          initial={{ y: "0.5em", opacity: 0 }}
+          animate={{ y: 0, opacity: 1 }}
+          exit={{ y: "-0.5em", opacity: 0 }}
+          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
+          className="text-gradient inline-block"
+        >
+          {ROTATING[i]}
+        </motion.span>
+      </AnimatePresence>
+    </span>
+  );
+}
 
 // A small, readable story: customer asks → bot sends a catalogue card (with a
 // product photo) → customer shares address → bot confirms the order. Kept short so
@@ -44,6 +74,29 @@ function CheckIcon() {
 }
 
 function PhoneMockup() {
+  // Reveal messages one by one (typing → bubble), then loop — the bot feels live.
+  const [shown, setShown] = useState(0);
+  const [typing, setTyping] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    const timers: ReturnType<typeof setTimeout>[] = [];
+    const at = (ms: number, fn: () => void) => timers.push(setTimeout(() => !cancelled && fn(), ms));
+    const run = () => {
+      setShown(0);
+      setTyping(false);
+      let t = 600;
+      chatMessages.forEach((_, i) => {
+        at(t, () => setTyping(true));
+        t += 850;
+        at(t, () => { setTyping(false); setShown(i + 1); });
+        t += 650;
+      });
+      at(t + 2800, run);
+    };
+    run();
+    return () => { cancelled = true; timers.forEach(clearTimeout); };
+  }, []);
+
   return (
     <div className="relative flex animate-float justify-center">
       {/* Layered glow behind the phone */}
@@ -72,12 +125,16 @@ function PhoneMockup() {
             </div>
           </div>
 
-          {/* Chat */}
-          <div className="space-y-2 overflow-hidden bg-[#0B141A] p-3">
-            {chatMessages.map((m, i) =>
+          {/* Chat — messages stream in live (typing → bubble), then loop. Fixed height
+              + bottom-aligned so the phone never resizes as bubbles appear. */}
+          <div className="flex h-[268px] flex-col justify-end gap-2 overflow-hidden bg-[#0B141A] p-3">
+            {chatMessages.slice(0, shown).map((m, i) =>
               m.type === "card" ? (
-                <div
+                <motion.div
                   key={i}
+                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.3 }}
                   className="ml-auto w-[78%] overflow-hidden rounded-xl rounded-tr-none bg-[#005C4B] p-1.5"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -96,10 +153,13 @@ function PhoneMockup() {
                       {m.cta}
                     </div>
                   </div>
-                </div>
+                </motion.div>
               ) : (
-                <div
+                <motion.div
                   key={i}
+                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  transition={{ duration: 0.3 }}
                   className={`max-w-[82%] whitespace-pre-line rounded-xl px-3 py-2 text-xs leading-relaxed text-white ${
                     m.type === "in"
                       ? "rounded-tl-none bg-[#202C33]"
@@ -107,8 +167,15 @@ function PhoneMockup() {
                   }`}
                 >
                   {m.text}
-                </div>
+                </motion.div>
               ),
+            )}
+            {typing && (
+              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex w-12 items-center gap-1 rounded-xl rounded-tl-none bg-[#202C33] px-3 py-3">
+                {[0, 0.15, 0.3].map((d) => (
+                  <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d}s` }} />
+                ))}
+              </motion.div>
             )}
           </div>
 
@@ -170,7 +237,7 @@ export default function Hero() {
               <br />
               business.
               <br />
-              <span className="text-gradient">Automatically.</span>
+              <RotatingWord />
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-slate-400 lg:mx-0">
@@ -219,6 +286,14 @@ export default function Hero() {
             </div>
           ))}
         </div>
+
+        {/* Scroll cue — invites exploration */}
+        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.2 }} className="mt-10 flex justify-center">
+          <motion.div animate={{ y: [0, 7, 0] }} transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }} className="flex flex-col items-center gap-1 text-slate-500">
+            <span className="text-[10px] font-medium uppercase tracking-[0.2em]">Scroll</span>
+            <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 14l-7 7-7-7" /></svg>
+          </motion.div>
+        </motion.div>
       </Container>
     </section>
   );
