@@ -19,10 +19,11 @@ const CHANNELS = [
 
 function ChannelNode({ ch, p }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number> }) {
   // Each channel flies from its scattered spot into the centre as you scroll.
-  const x = useTransform(p, [0.12, 0.46], [ch.sx, 0]);
-  const y = useTransform(p, [0.12, 0.46], [ch.sy, 0]);
-  const opacity = useTransform(p, [0.06, 0.18, 0.42, 0.5], [0, 1, 1, 0.1]);
-  const scale = useTransform(p, [0.12, 0.46], [1, 0.4]);
+  const x = useTransform(p, [0.1, 0.44], [ch.sx, 0]);
+  const y = useTransform(p, [0.1, 0.44], [ch.sy, 0]);
+  // Visible from the very first frame (no blank when the section pins).
+  const opacity = useTransform(p, [0, 0.4, 0.5], [1, 1, 0.1]);
+  const scale = useTransform(p, [0.1, 0.44], [1, 0.4]);
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
       <div className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.06] px-3 py-2 backdrop-blur">
@@ -41,8 +42,9 @@ export default function FlowScene() {
   const reduce = useReducedMotion();
   const { scrollYProgress: p } = useScroll({ target: ref, offset: ["start start", "end end"] });
 
-  // Act captions — crossfade across the scroll.
-  const cap1 = useTransform(p, [0.0, 0.06, 0.2, 0.26], [0, 1, 1, 0]);
+  // Act captions — crossfade across the scroll. cap1 is visible from frame 0 so the
+  // section never pins on a blank screen.
+  const cap1 = useTransform(p, [0, 0.2, 0.26], [1, 1, 0]);
   const cap2 = useTransform(p, [0.24, 0.31, 0.45, 0.51], [0, 1, 1, 0]);
   const cap3 = useTransform(p, [0.49, 0.56, 0.68, 0.74], [0, 1, 1, 0]);
   const cap4 = useTransform(p, [0.73, 0.8, 1, 1], [0, 1, 1, 1]);
@@ -84,7 +86,7 @@ export default function FlowScene() {
   }
 
   return (
-    <section ref={ref} id="how-it-works" className="relative" style={{ height: "320vh" }}>
+    <section ref={ref} id="how-it-works" className="relative" style={{ height: "200vh" }}>
       {/* pinned stage */}
       <div className="grain sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-ink">
         <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-40" />

@@ -5,6 +5,8 @@ import { SITE_URL, SUPPORT_EMAIL } from "@/lib/config";
 import { PRICE_RANGE, PRODUCTS } from "@/lib/products";
 import { FAQS } from "@/lib/faqs";
 import SmoothScroll from "@/components/SmoothScroll";
+import SiteAmbience from "@/components/SiteAmbience";
+import MeeraCompanion from "@/components/MeeraCompanion";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -94,7 +96,9 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
         />
         <SmoothScroll />
+        <SiteAmbience />
         {children}
+        <MeeraCompanion />
       </body>
     </html>
   );
