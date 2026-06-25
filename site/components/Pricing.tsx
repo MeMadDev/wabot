@@ -14,6 +14,15 @@ import Reveal from "@/components/Reveal";
 import CountUp from "@/components/CountUp";
 import { Container, SectionHeading } from "@/components/ui";
 
+// Short pillar names for the All-Access chips.
+const SHORT: Record<string, string> = {
+  website: "Website",
+  whatsapp: "WhatsApp",
+  reviews: "Reviews",
+  instagram: "Instagram",
+  marketing: "Marketing",
+};
+
 function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" }) {
   return (
     <svg
@@ -84,14 +93,19 @@ export default function Pricing() {
                 </div>
                 <h3 className="text-2xl font-bold text-white">{ALL_ACCESS.name}</h3>
                 <p className="mt-1 text-orange-100">{ALL_ACCESS.tagline}</p>
-                <ul className="mt-5 grid gap-2 sm:grid-cols-2">
-                  {ALL_ACCESS.features.map((f) => (
-                    <li key={f} className="flex items-start gap-2 text-sm text-white">
-                      <CheckIcon tone="light" />
-                      <span>{f}</span>
-                    </li>
+                {/* The 5 pillars as visual chips — clearer than a text checklist, and
+                    much easier to scan on a phone. */}
+                <div className="mt-5 flex flex-wrap gap-2">
+                  {PRODUCTS.map((p) => (
+                    <span key={p.sku} className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-medium text-white backdrop-blur">
+                      <span aria-hidden className="text-base">{p.icon}</span>
+                      {SHORT[p.sku] ?? p.name}
+                    </span>
                   ))}
-                </ul>
+                </div>
+                <p className="mt-3 flex items-center gap-1.5 text-sm text-orange-100">
+                  <CheckIcon tone="light" /> Everything unlocked · one simple renewal
+                </p>
               </div>
               <div className="shrink-0 text-center">
                 <div className="flex items-baseline justify-center gap-1">
