@@ -1,35 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { SIGNUP_URL } from "@/lib/config";
 import { Container } from "@/components/ui";
-
-// Rotating accent word in the headline — cycles value props so the hero feels alive.
-const ROTATING = ["Automatically.", "On WhatsApp.", "Round the clock.", "While you sleep."];
-function RotatingWord() {
-  const [i, setI] = useState(0);
-  useEffect(() => {
-    const t = setInterval(() => setI((n) => (n + 1) % ROTATING.length), 2200);
-    return () => clearInterval(t);
-  }, []);
-  return (
-    <span className="relative inline-block align-bottom">
-      <AnimatePresence mode="wait">
-        <motion.span
-          key={i}
-          initial={{ y: "0.5em", opacity: 0 }}
-          animate={{ y: 0, opacity: 1 }}
-          exit={{ y: "-0.5em", opacity: 0 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="text-gradient inline-block"
-        >
-          {ROTATING[i]}
-        </motion.span>
-      </AnimatePresence>
-    </span>
-  );
-}
 
 // A small, readable story: customer asks → bot sends a catalogue card (with a
 // product photo) → customer shares address → bot confirms the order. Kept short so
@@ -232,19 +206,27 @@ export default function Hero() {
         <div className="flex flex-col items-center gap-14 lg:flex-row lg:gap-20">
           {/* Copy */}
           <div className="flex-1 text-center lg:text-left">
+            {/* Category + product kicker. The live-green dot is the brand "always-on" signal. */}
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-slate-300 backdrop-blur">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#23b486]" />
+              The Business Growth OS
+            </div>
+
             <h1 className="text-5xl font-bold leading-[1.05] tracking-tight text-white sm:text-6xl xl:text-7xl">
-              Grow your
+              Grow your business.
               <br />
-              business.
-              <br />
-              <RotatingWord />
+              <span className="text-gradient">We&apos;ll handle the rest.</span>
             </h1>
 
             <p className="mx-auto mt-6 max-w-xl text-lg leading-relaxed text-slate-400 lg:mx-0">
-              One platform builds your{" "}
-              <span className="text-slate-200">website, online store and WhatsApp AI</span> — it
-              takes orders, books appointments and answers customers in Hindi, Hinglish or English,
-              24/7. Built for India&apos;s salons, boutiques, clinics and small shops.
+              <span className="font-semibold text-white">SmartSeller runs it for you</span> — answering
+              every customer, taking every order and booking every appointment across WhatsApp and your
+              website, 24/7 in Hindi, Hinglish or English. And you&apos;re always in control — step in
+              anytime.
+            </p>
+
+            <p className="mx-auto mt-4 max-w-xl text-base font-semibold text-slate-200 lg:mx-0">
+              More customers. Less work. Smarter decisions.
             </p>
 
             <div className="mt-9 flex flex-col justify-center gap-3 sm:flex-row lg:justify-start">
@@ -275,10 +257,10 @@ export default function Hero() {
         {/* Stats bar */}
         <div className="mt-20 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/5 md:grid-cols-4">
           {[
-            { value: "63M+", label: "Indian MSMEs need this" },
+            { value: "24/7", label: "Always answered — never miss a sale" },
+            { value: "5 min", label: "To go live — no code" },
+            { value: "3", label: "Languages: Hindi · Hinglish · English" },
             { value: "₹0", label: "To start — free trial" },
-            { value: "5 min", label: "Average setup time" },
-            { value: "24/7", label: "Your AI is always on" },
           ].map((s) => (
             <div key={s.label} className="bg-[#0c1422] px-6 py-6 text-center">
               <p className="text-2xl font-bold text-orange-400 sm:text-3xl">{s.value}</p>

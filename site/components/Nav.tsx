@@ -5,8 +5,8 @@ import { SIGNUP_URL, LOGIN_URL } from "@/lib/config";
 import Logo from "@/components/Logo";
 
 const navLinks = [
-  { label: "Platform", href: "/#features" },
   { label: "How it works", href: "/#how-it-works" },
+  { label: "What it does", href: "/#what-it-does" },
   { label: "Pricing", href: "/#pricing" },
   { label: "FAQ", href: "/#faq" },
 ];

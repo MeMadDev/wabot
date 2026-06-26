@@ -3,8 +3,8 @@ import { BrandMark, Wordmark } from "@/components/Logo";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
   Product: [
-    { label: "Platform", href: "/#features" },
     { label: "How it works", href: "/#how-it-works" },
+    { label: "What it does", href: "/#what-it-does" },
     { label: "Pricing", href: "/#pricing" },
     { label: "FAQ", href: "/#faq" },
   ],
@@ -33,8 +33,8 @@ export default function Footer() {
               <Wordmark light />
             </div>
             <p className="mb-4 text-sm leading-relaxed text-slate-500">
-              Grow your business. Automatically. Website, online store, WhatsApp AI and Instagram
-              automation for Indian businesses.
+              Grow your business. We&apos;ll handle the rest. The Business Growth OS for Indian
+              businesses — website, WhatsApp, orders, reviews and marketing, handled.
             </p>
             <p className="text-xs text-slate-600">Built with ❤ for India&#39;s 63M small businesses.</p>
           </div>

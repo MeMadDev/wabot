@@ -1,5 +1,14 @@
 # Per-Product Packaging — 5 Pillars as 5 Sellable Products (try-free → pay-to-go-live)
 
+> ⚠️ **Packaging being reframed (2026-06-26, founder decision):** per [MANIFESTO.md](MANIFESTO.md) we
+> sell **one SmartSeller — modular channels + All-Access** (outcome-named), not "5 pillars à la carte"
+> as a parts list. **The engine in this doc is
+> KEPT** (`workspace_products`, `EntitledTo`, Razorpay checkout + signature-verified idempotent
+> webhook, admin grant/revoke) — only the customer-facing **packaging/labels/SKUs** change, migrated
+> live-safe (backfill-before-enforce; no workspace loses access). New tier model + migration spec:
+> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) §4. Everything below remains the source of truth for
+> the billing *mechanics*.
+
 **Status**: 🟢 SIGNED OFF (2026-06-20) — §0 locked. **S0–S4 BUILT & GREEN** (not committed; on `main`):
 S0 catalogue single-source; S1 entitlements (migration `0026` **applied to Supabase + backfill verified**)
 + admin pricing editor + grant/revoke matrix; S2 signup multi-select + seed + `/billing` hub; S3 paywall

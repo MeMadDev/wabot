@@ -3,6 +3,13 @@
 Read [CLAUDE.md](CLAUDE.md) first (full architecture). This file is the live "what's
 done / what's next" so a new session needs no re-explanation.
 
+> ⭐ **NEW DIRECTION (2026-06-26):** the founder's [MANIFESTO.md](MANIFESTO.md) reframes SmartSeller as
+> the **Business Growth OS** — *"Grow your business. We'll handle the rest."* (full category pivot;
+> SmartSeller is the doer, the owner stays in control, AI stays in the background). The *current build
+> below is unchanged* — it is being re-told, not rebuilt. The active program (docs reframe →
+> marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
+> reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
+
 ## Where everything runs
 - Backend → **Render** `https://wabot-2v0w.onrender.com` (auto-deploys on push to `main`,
   GitHub `MeMadDev/wabot`). Webhook = `<url>/webhook`. **Kept warm** by an external **cron-job.org**

@@ -1,5 +1,10 @@
 # WA-BOT — Product Requirements (PRD/SRS)
 
+> ⚠️ **Positioning superseded by [MANIFESTO.md](MANIFESTO.md) (2026-06-26):** SmartSeller is the
+> *Business Growth OS* (*"Grow your business. We'll handle the rest."*). The requirements below remain
+> the verified spec of the *engine*; for the new product direction + reprioritised roadmap read
+> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md).
+
 > Status legend (current implementation, code-verified 2026-06-03):
 > ✅ Done · 🟡 Partial · ⬜ Missing. Effort: S (<½d) · M (~1d) · L (2–3d) · XL (week+).
 > See [CLAUDE.md](CLAUDE.md) for architecture, [HANDOFF.md](HANDOFF.md) for live state.

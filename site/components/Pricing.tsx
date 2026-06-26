@@ -58,8 +58,8 @@ export default function Pricing() {
         <Reveal>
           <SectionHeading
             eyebrow="Pricing"
-            title="Pay per product. Try everything free."
-            sub="Each pillar is its own product. Build and test it free — pay only when you go live. Or get the All-Access bundle and unlock everything."
+            title="One SmartSeller. Pay for what you need."
+            sub="Start with the channels you need and add more anytime. Try everything free — pay only when you go live. Or get All-Access and unlock it all."
             className="mb-12"
           />
         </Reveal>
@@ -130,10 +130,10 @@ export default function Pricing() {
           </div>
         </Reveal>
 
-        {/* Per-product à la carte */}
+        {/* Modular channels — activate only what you need */}
         <Reveal>
           <p className="mb-6 text-center text-sm font-semibold uppercase tracking-wider text-slate-400">
-            Or pick only the products you need — pay per product
+            Or activate only the channels you need
           </p>
         </Reveal>
         {/* Compact rows — the full feature breakdown lives in the section above, so
@@ -157,7 +157,7 @@ export default function Pricing() {
                         </span>
                       )}
                     </div>
-                    <p className="mt-0.5 truncate text-xs text-slate-500">{p.tagline}</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">{p.outcome}</p>
                     {!soon && (
                       <a href={tryHref(p.sku)} className="mt-0.5 inline-block text-xs font-semibold text-orange-600 hover:underline">
                         Try free →

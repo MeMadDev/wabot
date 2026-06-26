@@ -13,9 +13,9 @@ const inter = Inter({
   variable: "--font-inter",
 });
 
-const TITLE = "SmartSeller — Grow Your Business. Automatically.";
+const TITLE = "SmartSeller — Grow Your Business. We'll Handle the Rest.";
 const DESCRIPTION =
-  "All-in-one growth platform for Indian small businesses: an AI website builder, WhatsApp AI automation, online store with payments, Instagram automation, and digital marketing — managed from one dashboard.";
+  "SmartSeller is the Business Growth OS for Indian small businesses — one platform that runs your website, WhatsApp, orders, payments, reviews and marketing for you, so you focus on growing. You stay in control.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

@@ -1,8 +1,8 @@
-// Single source of truth (marketing site) for the product catalogue + pricing —
-// the five pillars sold à la carte plus the All-Access bundle. Mirror of
+// Single source of truth (marketing site) for the channels + pricing — "one SmartSeller;
+// choose the channels it runs" (outcome-named) plus the All-Access bundle. Mirror of
 // web/lib/products.ts (separate Next app — keep in sync). Code prices are the
 // public defaults; the CRM serves the live, admin-editable prices. See
-// PRODUCTS_PLAN.md and TEAM.md R1.
+// MANIFESTO_ALIGNMENT.md §4, PRODUCTS_PLAN.md and TEAM.md R1.
 import { API_BASE, SIGNUP_URL } from "./config";
 
 export type ProductSku =
@@ -15,20 +15,22 @@ export type ProductSku =
 export type SiteProduct = {
   sku: ProductSku;
   name: string;
+  /** The OUTCOME this channel delivers (sell outcomes, not features — MANIFESTO). */
+  outcome: string;
   tagline: string;
   icon: string;
   status: "live" | "coming_soon";
   features: string[];
 };
 
-/** The discounted bundle — copy only. Its PRICE comes from the backend price book
- *  (sku "all_access"), the single source of truth shared with the admin editor. */
+/** All-Access — your full SmartSeller, every channel at one price. Its PRICE comes from the
+ *  backend price book (sku "all_access"), the single source of truth shared with admin. */
 export const ALL_ACCESS = {
   name: "All-Access",
-  tagline: "Every product, one price — best value",
+  tagline: "Your full SmartSeller — every channel, one price, best value",
   features: [
-    "All five pillars unlocked",
-    "Website + WhatsApp + Reviews live",
+    "Every channel SmartSeller can run, unlocked",
+    "Website + WhatsApp + Reviews live today",
     "Instagram + Marketing the moment they launch",
     "One simple renewal",
   ],
@@ -107,7 +109,8 @@ export async function fetchLivePrices(): Promise<LivePrices> {
 export const PRODUCTS: SiteProduct[] = [
   {
     sku: "website",
-    name: "Website Builder",
+    name: "Website + Store",
+    outcome: "Sell online 24/7",
     tagline: "An AI-built online store, live in minutes",
     icon: "🛍️",
     status: "live",
@@ -116,6 +119,7 @@ export const PRODUCTS: SiteProduct[] = [
   {
     sku: "whatsapp",
     name: "WhatsApp AI",
+    outcome: "Never miss a customer",
     tagline: "A 24/7 AI assistant that never sleeps",
     icon: "💬",
     status: "live",
@@ -124,6 +128,7 @@ export const PRODUCTS: SiteProduct[] = [
   {
     sku: "reviews",
     name: "Reviews",
+    outcome: "Win more Google reviews",
     tagline: "Turn happy customers into Google reviews",
     icon: "⭐",
     status: "live",
@@ -131,7 +136,8 @@ export const PRODUCTS: SiteProduct[] = [
   },
   {
     sku: "instagram",
-    name: "Instagram Automation",
+    name: "Instagram",
+    outcome: "Turn followers into buyers",
     tagline: "Turn followers into WhatsApp chats",
     icon: "📸",
     status: "coming_soon",
@@ -139,7 +145,8 @@ export const PRODUCTS: SiteProduct[] = [
   },
   {
     sku: "marketing",
-    name: "Digital Marketing",
+    name: "Marketing",
+    outcome: "Bring customers back",
     tagline: "Ads & broadcasts that bring customers",
     icon: "📣",
     status: "coming_soon",

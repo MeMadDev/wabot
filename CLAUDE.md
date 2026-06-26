@@ -1,6 +1,8 @@
 # CLAUDE.md — project reference for AI agents
 
 Read this first. It orients you fast so you don't re-derive the project from scratch.
+**Positioning/vision is owned by [MANIFESTO.md](MANIFESTO.md); the reframe gap map + sequencing by
+[MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) — read those for *what we're becoming*.**
 **If you're a new session continuing the work, read [HANDOFF.md](HANDOFF.md)** for exactly
 what's done and what's next. For design rationale see [DESIGN.md](DESIGN.md); for setup &
 deploy procedures see [RUNBOOK.md](RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](GUIDE.md).
@@ -9,12 +11,15 @@ For the product spec & phased plan see [PRD.md](PRD.md); for how we build (roles
 
 ## What this is
 
-**SmartSeller** — an all-in-one growth platform for Indian small businesses (salons, boutiques,
-clinics, home chefs, etc.). One subscription gives a business everything it needs to grow:
-a website, WhatsApp AI automation, Instagram automation, and digital marketing — all managed
-from one CRM dashboard.
+**SmartSeller — the Business Growth OS** (positioning per [MANIFESTO.md](MANIFESTO.md), 2026-06-26).
+Tagline: *Grow your business. We'll handle the rest.* One platform that runs a business's growth end to
+end for Indian SMBs (salons, boutiques, clinics, home chefs) — **SmartSeller handles the work; the
+owner stays in control** (AI is the quiet engine, never the pitch). Promise: *More customers. Less
+work. Smarter decisions.* Customer-facing, the old "5 pillars" are reframed as **what SmartSeller does
+for you** (Sales · Customer care · Marketing · Operations · Insights) across the **Growth Lifecycle**
+(Discover → Engage → Convert → Deliver → Grow). **The engine below is unchanged — only the framing.**
 
-The **pillars**:
+The **pillars** (the engineering surface behind what SmartSeller does):
 1. **Website Builder** — ✅ **BUILT & LIVE**: AI-generated no-code storefront, e-commerce (cart →
    checkout → sandbox payments → orders), per-store subdomain, SEO + branded share cards
 2. **WhatsApp AI** — ✅ **BUILT & LIVE**: AI bot (orders, bookings, price lists, 24/7)

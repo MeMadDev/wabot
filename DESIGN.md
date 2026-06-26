@@ -1,9 +1,15 @@
 # SmartSeller — System Design
 
-**SmartSeller** is a multi-tenant SaaS platform for Indian small businesses. One subscription
-gives a salon, boutique, clinic, or small brand everything it needs to grow: a website,
-WhatsApp AI automation, Instagram automation, and digital marketing — managed from one CRM
-dashboard.
+> **Positioning is owned by [MANIFESTO.md](MANIFESTO.md):** SmartSeller is the **Business Growth OS**
+> (*"Grow your business. We'll handle the rest."*). This doc is the *technical* design of the engine
+> beneath it. The "platform / pillars" language below is the engineering surface; customer-facing it is
+> reframed as *what SmartSeller does for you* + the Growth Lifecycle (see
+> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md)).
+
+**SmartSeller** is a multi-tenant SaaS platform for Indian small businesses — architecturally, the
+foundation for the Business Growth OS. The engine gives a salon, boutique, clinic, or small brand a
+website, WhatsApp AI automation, reviews, and marketing — managed from one CRM dashboard, evolving
+toward one unified system that handles the work while the owner stays in control.
 
 The **WhatsApp AI engine** is the core and is fully built: a business connects its WhatsApp
 number, configures a bot with (a) a behaviour **prompt** and (b) canned reply **templates**,
