@@ -129,6 +129,10 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/orders/preview/{id}/confirm", s.confirmPreviewOrder)
 		r.Get("/orders/{id}", s.getOrder)
 		r.Put("/orders/{id}/status", s.updateOrderStatus)
+
+		// Unified Customers ("Customer 360") — read-only aggregation by phone.
+		r.Get("/customers", s.listCustomers)
+		r.Get("/customers/{phone}", s.getCustomer)
 	})
 }
 

@@ -30,6 +30,13 @@ function IconOrders() {
     </svg>
   );
 }
+function IconCustomers() {
+  return (
+    <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6 0a3 3 0 10-2.5-4.5" />
+    </svg>
+  );
+}
 function IconReviews() {
   return (
     <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -446,6 +453,10 @@ export default function Sidebar() {
 
         {/* Orders — website orders & bookings (Phase G1.5) */}
         <NavItem href="/orders" icon={<IconOrders />} label="Orders" exact />
+
+        {/* Customers — unified profile per person, across every channel (Customer 360).
+            Non-exact so the /customers/[phone] profile keeps the nav highlighted. */}
+        <NavItem href="/customers" icon={<IconCustomers />} label="Customers" />
 
         {/* Website (Phase G1) */}
         <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website" locked={locked("website")} lockedHref="/billing">

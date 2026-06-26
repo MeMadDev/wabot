@@ -1,0 +1,118 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { api, type CustomerSummary } from "@/lib/api";
+
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing" };
+const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", website: "#3b82f6", marketing: "#5448d9" };
+
+function rupees(paise: number) {
+  return `₹${Math.round((paise || 0) / 100).toLocaleString("en-IN")}`;
+}
+function timeAgo(iso: string) {
+  if (!iso) return "—";
+  const d = new Date(iso).getTime();
+  if (!d) return "—";
+  const s = Math.floor((Date.now() - d) / 1000);
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+export default function Customers() {
+  const [rows, setRows] = useState<CustomerSummary[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+
+  useEffect(() => {
+    api.listCustomers().then(setRows).catch((e) => setErr((e as Error).message));
+  }, []);
+
+  const filtered = useMemo(() => {
+    if (!rows) return [];
+    const t = q.trim().toLowerCase();
+    if (!t) return rows;
+    return rows.filter((c) => (c.name || "").toLowerCase().includes(t) || c.phone.includes(t));
+  }, [rows, q]);
+
+  return (
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
+      <div className="flex items-start justify-between gap-4 flex-wrap">
+        <div>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Customers</h1>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+            Everyone who&apos;s contacted or bought from you — one profile per person, across every channel.
+          </p>
+        </div>
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder="Search name or phone…"
+          className="w-full sm:w-64 rounded-xl px-3 py-2 text-sm focus:outline-none"
+          style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+        />
+      </div>
+
+      {err && (
+        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
+          Couldn&apos;t load customers: {err}
+        </div>
+      )}
+
+      {rows === null ? (
+        <div className="space-y-2">
+          {[0, 1, 2, 3].map((i) => (
+            <div key={i} className="rounded-2xl h-16 animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
+          ))}
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            {q ? "No customers match that search." : "No customers yet. As people message your bot or place orders, they'll appear here — automatically."}
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {filtered.map((c) => (
+            <Link
+              key={c.phone}
+              href={`/customers/${encodeURIComponent(c.phone)}`}
+              className="flex items-center gap-4 rounded-2xl px-4 py-3 transition-all hover:opacity-90"
+              style={{ backgroundColor: "var(--bg-card)", border: `1px solid ${c.needs_attention ? "rgba(245,158,11,0.4)" : "var(--border)"}` }}
+            >
+              {/* avatar */}
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>
+                {(c.name || c.phone).charAt(c.name ? 0 : 2).toUpperCase()}
+              </div>
+              {/* identity */}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || c.phone}</p>
+                  {c.needs_attention && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" title="Needs reply" />}
+                </div>
+                <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+                  {c.name && <span className="text-xs" style={{ color: "var(--text-muted)" }}>{c.phone}</span>}
+                  {c.channels.map((ch) => (
+                    <span key={ch} className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: `${CHANNEL_COLOR[ch] ?? "#64748b"}18`, color: CHANNEL_COLOR[ch] ?? "#94a3b8" }}>
+                      {CHANNEL_LABEL[ch] ?? ch}
+                    </span>
+                  ))}
+                </div>
+              </div>
+              {/* stats */}
+              <div className="hidden sm:block text-right shrink-0">
+                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{rupees(c.total_spent)}</p>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>{c.orders} {c.orders === 1 ? "order" : "orders"}</p>
+              </div>
+              <div className="text-right shrink-0 w-16">
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>{timeAgo(c.last_activity)}</p>
+              </div>
+            </Link>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

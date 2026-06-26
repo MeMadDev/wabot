@@ -536,6 +536,38 @@ export function storeUrl(slug: string): string {
   return storefrontUrl(slug);
 }
 
+// ── Customer 360 — unified customer view (aggregated by phone) ────────────────
+export type CustomerSummary = {
+  phone: string;
+  name: string;
+  opt_in_status?: string;
+  tags?: string[];
+  channels: string[];
+  orders: number;
+  total_spent: number; // paise, paid orders
+  conversations: number;
+  needs_attention: boolean;
+  last_activity: string;
+};
+export type CustomerEvent = {
+  at: string;
+  kind: "order" | "message_in" | "message_out" | "review" | "feedback";
+  text: string;
+  meta?: string;
+};
+export type CustomerProfile = {
+  phone: string;
+  name: string;
+  opt_in_status?: string;
+  tags?: string[];
+  channels: string[];
+  orders: Order[];
+  total_spent: number;
+  messages: StoredMessage[];
+  reputation?: { id: string; rating: number; route: string; review_text?: string; feedback?: string; contact?: string; created_at: string }[];
+  timeline: CustomerEvent[];
+};
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -941,6 +973,10 @@ export const api = {
   getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
   updateOrderStatus: (id: string, status: OrderStatus) =>
     req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
+
+  // ── Customers ("Customer 360") — one customer, one timeline (authed) ─────────
+  listCustomers: () => req<CustomerSummary[]>("/api/customers"),
+  getCustomer: (phone: string) => req<CustomerProfile>(`/api/customers/${encodeURIComponent(phone)}`),
 
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
   // Live total for a cart + optional coupon, computed server-side (the storefront
