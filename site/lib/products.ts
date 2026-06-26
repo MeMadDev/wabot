@@ -58,14 +58,14 @@ export type LivePrices = {
  *  so the page never flashes a bare ₹0. Mirrors the code defaults. */
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
-    website: { monthly: 99, yearly: 1200 },
-    whatsapp: { monthly: 99, yearly: 1200 },
-    reviews: { monthly: 99, yearly: 1200 },
+    website: { monthly: 1999, yearly: 14999 },
+    whatsapp: { monthly: 999, yearly: 9999 },
+    reviews: { monthly: 99, yearly: 999 },
     instagram: { monthly: 99, yearly: 1200 },
     marketing: { monthly: 99, yearly: 1200 },
   },
-  allAccessMonthly: 299,
-  allAccessYearly: 2999,
+  allAccessMonthly: 1499,
+  allAccessYearly: 14999,
 };
 
 type PlanRow = {

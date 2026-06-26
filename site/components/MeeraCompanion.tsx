@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { motion, useScroll, useTransform, type MotionValue } from "framer-motion";
 import Meera from "@/components/Meera";
+import MeeraChat from "@/components/MeeraChat";
 
 // MeeraCompanion — our persona as a guide across the WHOLE site. A small corner
 // avatar whose mood AND speech follow your scroll: she narrates the journey from
@@ -38,6 +39,7 @@ function Line({ p, line }: { p: MotionValue<number>; line: (typeof LINES)[number
 
 export default function MeeraCompanion() {
   const [dismissed, setDismissed] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false); // click Meera → ask the assistant bot
   const [sceneActive, setSceneActive] = useState(false); // hide her while the immersive scene is pinned
   const { scrollYProgress } = useScroll();
 
@@ -55,34 +57,50 @@ export default function MeeraCompanion() {
 
   if (dismissed) return null;
 
+  // Chat open → show the assistant panel instead of the narrating avatar.
+  if (chatOpen) {
+    return (
+      <div className="fixed bottom-3 left-3 z-50 sm:bottom-5 sm:left-5">
+        <MeeraChat onClose={() => setChatOpen(false)} />
+      </div>
+    );
+  }
+
   return (
     <div className={`transition-opacity duration-300 ${sceneActive ? "pointer-events-none opacity-0" : ""}`}>
-    <motion.div
-      style={{ opacity: wrap }}
-      className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-end gap-2 sm:bottom-5 sm:left-5"
-    >
-      <div className="pointer-events-auto relative h-16 w-16 shrink-0 drop-shadow-xl sm:h-[4.5rem] sm:w-[4.5rem]">
-        <motion.div style={{ opacity: stressed }} className="absolute inset-0">
-          <Meera variant="face" mood="overwhelmed" className="h-full w-full" />
-        </motion.div>
-        <motion.div style={{ opacity: happy }} className="absolute inset-0">
-          <Meera variant="face" mood="thriving" className="h-full w-full" />
-        </motion.div>
+      <motion.div
+        style={{ opacity: wrap }}
+        className="pointer-events-none fixed bottom-3 left-3 z-40 flex items-end gap-2 sm:bottom-5 sm:left-5"
+      >
+        {/* tap the avatar to open the chat; ✕ dismisses the companion */}
+        <button
+          onClick={() => setChatOpen(true)}
+          aria-label="Chat with Meera"
+          className="pointer-events-auto relative h-16 w-16 shrink-0 cursor-pointer drop-shadow-xl transition-transform hover:scale-105 sm:h-[4.5rem] sm:w-[4.5rem]"
+        >
+          <motion.div style={{ opacity: stressed }} className="absolute inset-0">
+            <Meera variant="face" mood="overwhelmed" className="h-full w-full" />
+          </motion.div>
+          <motion.div style={{ opacity: happy }} className="absolute inset-0">
+            <Meera variant="face" mood="thriving" className="h-full w-full" />
+          </motion.div>
+          {/* chat affordance */}
+          <span className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full bg-[#5448d9] text-[10px] text-white shadow ring-2 ring-white">💬</span>
+        </button>
         <button
           onClick={() => setDismissed(true)}
           aria-label="Hide Meera"
-          className="absolute -right-1 -top-1 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-[10px] text-white shadow"
+          className="pointer-events-auto absolute -top-1 left-[3.5rem] grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-[10px] text-white shadow sm:left-16"
         >
           ✕
         </button>
-      </div>
-      {/* speech bubble — scroll-driven lines crossfade through it */}
-      <div className="relative mb-1.5 h-11 w-44 sm:mb-2 sm:w-56">
-        {LINES.map((l, i) => (
-          <Line key={i} p={scrollYProgress} line={l} />
-        ))}
-      </div>
-    </motion.div>
+        {/* speech bubble — scroll-driven lines crossfade through it; tap to chat */}
+        <button onClick={() => setChatOpen(true)} className="pointer-events-auto relative mb-1.5 h-11 w-44 cursor-pointer text-left sm:mb-2 sm:w-56">
+          {LINES.map((l, i) => (
+            <Line key={i} p={scrollYProgress} line={l} />
+          ))}
+        </button>
+      </motion.div>
     </div>
   );
 }

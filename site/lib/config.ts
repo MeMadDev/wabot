@@ -24,3 +24,9 @@ export const API_BASE =
 /** Customer-facing support email + ready-to-use mailto link (dedicated product inbox). */
 export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
+
+/** The public-chat bot that powers the on-site "Ask Meera" widget. Lives in the
+ *  smartseller.service account's CRM (WhatsApp section), public-enabled there.
+ *  Override per-environment with NEXT_PUBLIC_ASSISTANT_BOT_ID. */
+export const ASSISTANT_BOT_ID =
+  process.env.NEXT_PUBLIC_ASSISTANT_BOT_ID ?? "smartseller-assistant";

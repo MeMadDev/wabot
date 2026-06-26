@@ -24,7 +24,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "What happens after the free trial?",
-    a: "Choose a plan that fits — ₹999, ₹2,499 or ₹4,999 a month. Nothing is charged automatically during the trial; you decide when to continue.",
+    a: "Pick only the products you need, or get the All-Access bundle — see the Pricing section above for current rates. Nothing is charged automatically during the trial; you decide when to go live.",
   },
   {
     q: "Can my staff reply too?",
