@@ -12,6 +12,7 @@ import {
 } from "@/lib/products";
 import Reveal from "@/components/Reveal";
 import CountUp from "@/components/CountUp";
+import { BrandIcon } from "@/components/BrandIcons";
 import { Container, SectionHeading } from "@/components/ui";
 
 // Short pillar names for the All-Access chips.
@@ -97,8 +98,8 @@ export default function Pricing() {
                     much easier to scan on a phone. */}
                 <div className="mt-5 flex flex-wrap gap-2">
                   {PRODUCTS.map((p) => (
-                    <span key={p.sku} className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 px-3 py-1.5 text-sm font-medium text-white backdrop-blur">
-                      <span aria-hidden className="text-base">{p.icon}</span>
+                    <span key={p.sku} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-sm font-medium text-slate-800 shadow-sm">
+                      <BrandIcon name={p.sku} className="h-4 w-4" />
                       {SHORT[p.sku] ?? p.name}
                     </span>
                   ))}
@@ -143,7 +144,7 @@ export default function Pricing() {
             return (
               <Reveal key={p.sku} delay={i * 0.05}>
                 <div className={`flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-4 transition-colors hover:border-slate-300 ${soon ? "opacity-70" : ""}`}>
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50 text-2xl" aria-hidden>{p.icon}</span>
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50"><BrandIcon name={p.sku} className="h-6 w-6" /></span>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-2">
                       <h3 className="truncate text-sm font-bold text-slate-900">{p.name}</h3>

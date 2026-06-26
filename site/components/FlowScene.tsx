@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
+import { BrandIcon } from "@/components/BrandIcons";
 
 // FlowScene — the signature scroll beat. Three clean acts as you scroll one pinned
 // screen: (1) customer messages scattered across every channel, (2) they converge
@@ -10,10 +11,10 @@ import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } f
 // useScroll/useTransform (no new dep); static fallback for reduced motion.
 
 const CHANNELS = [
-  { key: "wa", label: "WhatsApp", emoji: "💬", color: "#25D366", sx: -280, sy: -10, msg: "Do you deliver?" },
-  { key: "web", label: "Website", emoji: "🌐", color: "#3b82f6", sx: 280, sy: -10, msg: "Added to cart…" },
-  { key: "ig", label: "Instagram", emoji: "📸", color: "#E1306C", sx: -190, sy: 170, msg: "Price for this?" },
-  { key: "ads", label: "Ads", emoji: "📊", color: "#f59e0b", sx: 190, sy: 170, msg: "Clicked your ad" },
+  { key: "wa", icon: "whatsapp", label: "WhatsApp", color: "#25D366", sx: -280, sy: -10, msg: "Do you deliver?" },
+  { key: "web", icon: "website", label: "Website", color: "#3b82f6", sx: 280, sy: -10, msg: "Added to cart…" },
+  { key: "ig", icon: "instagram", label: "Instagram", color: "#E1306C", sx: -190, sy: 170, msg: "Price for this?" },
+  { key: "ads", icon: "ads", label: "Ads", color: "#f59e0b", sx: 190, sy: 170, msg: "Clicked your ad" },
 ];
 
 function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: MotionValue<number>; factor: number }) {
@@ -26,7 +27,7 @@ function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: Moti
   return (
     <motion.div style={{ x, y, opacity, scale }} className="absolute">
       <div className="flex items-center gap-1.5 rounded-2xl border border-white/10 bg-white/[0.06] px-2 py-1.5 backdrop-blur sm:gap-2 sm:px-3 sm:py-2">
-        <span className="grid h-6 w-6 shrink-0 place-items-center rounded-full text-xs sm:h-7 sm:w-7 sm:text-sm" style={{ backgroundColor: `${ch.color}22` }}>{ch.emoji}</span>
+        <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-white sm:h-8 sm:w-8"><BrandIcon name={ch.icon} className="h-4 w-4 sm:h-5 sm:w-5" /></span>
         <div className="whitespace-nowrap text-left">
           <p className="text-[8px] font-semibold uppercase tracking-wide text-slate-400 sm:text-[10px]">{ch.label}</p>
           <p className="text-[10px] text-slate-200 sm:text-xs">{ch.msg}</p>
@@ -99,7 +100,10 @@ export default function FlowScene() {
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
             {CHANNELS.map((c) => (
-              <span key={c.key} className="rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-300">{c.emoji} {c.label}</span>
+              <span key={c.key} className="inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/5 px-3 py-1.5 text-sm text-slate-300">
+                <span className="grid h-5 w-5 place-items-center rounded-full bg-white"><BrandIcon name={c.icon} className="h-3.5 w-3.5" /></span>
+                {c.label}
+              </span>
             ))}
           </div>
         </div>

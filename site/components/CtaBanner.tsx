@@ -1,7 +1,13 @@
 import { SIGNUP_URL, SUPPORT_MAILTO } from "@/lib/config";
 import Meera from "@/components/Meera";
+import { BrandIcon } from "@/components/BrandIcons";
 
-const channels = ["Website", "WhatsApp", "Instagram", "Facebook"];
+const channels = [
+  { name: "Website", icon: "website" },
+  { name: "WhatsApp", icon: "whatsapp" },
+  { name: "Instagram", icon: "instagram" },
+  { name: "Facebook", icon: "facebook" },
+];
 
 export default function CtaBanner() {
   return (
@@ -31,10 +37,11 @@ export default function CtaBanner() {
         <div className="mt-8 flex flex-wrap items-center justify-center gap-2.5">
           {channels.map((c) => (
             <span
-              key={c}
-              className="rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm font-medium text-slate-300 backdrop-blur"
+              key={c.name}
+              className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-sm font-medium text-slate-300 backdrop-blur"
             >
-              {c}
+              <span className="grid h-5 w-5 place-items-center rounded-full bg-white"><BrandIcon name={c.icon} className="h-3.5 w-3.5" /></span>
+              {c.name}
             </span>
           ))}
           <span className="px-2 py-1.5 text-sm font-medium text-slate-500">+ more coming</span>
