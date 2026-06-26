@@ -227,6 +227,30 @@ export default function Dashboard() {
   const waNumber = (bot?.whatsapp_number ?? "").replace(/\D/g, "");
   const waLink = waNumber ? `https://wa.me/${waNumber}` : "";
 
+  // ── "What needs you today" — the next best actions, from data we already have.
+  // Manifesto UX law: every screen answers "what should I do next?". (Honest seed of
+  // the Daily Business Brief — Step 5 turns this into the full morning brief.)
+  const loaded = bots !== null && stats !== null;
+  const needsReply = stats?.needs_reply ?? 0;
+  type Todo = { key: string; text: string; href: string; cta: string; tone: "urgent" | "golive" | "setup" };
+  const todos: Todo[] = [];
+  if (loaded) {
+    if (!bot) {
+      todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: "/setup", cta: "Set up", tone: "setup" });
+    } else {
+      if (needsReply > 0)
+        todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: "/orders", cta: "Open", tone: "urgent" });
+      if (notConnected)
+        todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: `/bots/${botId}/settings`, cta: "Connect", tone: "golive" });
+    }
+    if ((stats?.products ?? 0) === 0)
+      todos.push({ key: "products", text: "Add your products so SmartSeller can sell them for you.", href: "/products", cta: "Add", tone: "setup" });
+    if (site && !site.published)
+      todos.push({ key: "site", text: site.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website", cta: site.exists ? "Publish" : "Build", tone: "golive" });
+  }
+  const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
+  todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
 
@@ -282,30 +306,47 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* WhatsApp not connected callout */}
-      {bot && notConnected && (
-        <div
-          className="rounded-2xl px-5 py-4 flex items-center justify-between gap-4 flex-wrap"
-          style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)" }}
-        >
-          <div className="flex items-center gap-3">
-            <span className="text-orange-400">
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-              </svg>
-            </span>
-            <p className="text-sm font-medium text-orange-300">
-              Your WhatsApp isn&apos;t connected yet. Try the bot in Test Chat, then connect a number to go live.
-            </p>
+      {/* What needs you today — next best actions, from data we already have */}
+      {loaded && (
+        <div className="rounded-2xl p-5 space-y-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <div className="flex items-center gap-2">
+            <svg className="w-4 h-4" style={{ color: "var(--brand)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+            </svg>
+            <h2 className="text-sm font-semibold text-white">What needs you today</h2>
           </div>
-          {botId && (
-            <Link
-              href={`/bots/${botId}/settings`}
-              className="shrink-0 text-sm font-semibold px-4 py-2 rounded-xl text-white transition-all"
-              style={{ backgroundColor: "var(--brand)" }}
-            >
-              Connect WhatsApp →
-            </Link>
+          {todos.length === 0 ? (
+            <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.18)" }}>
+              <span className="text-lg">✅</span>
+              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                You&apos;re all caught up. SmartSeller is handling things — check back tomorrow.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {todos.map((t) => {
+                const color = t.tone === "urgent" ? "#f59e0b" : t.tone === "golive" ? "var(--brand)" : "var(--text-muted)";
+                const setup = t.tone === "setup";
+                return (
+                  <div
+                    key={t.key}
+                    className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                    style={{ backgroundColor: "var(--bg-hover)", borderLeft: `3px solid ${color}` }}
+                  >
+                    <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{t.text}</p>
+                    <Link
+                      href={t.href}
+                      className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all hover:opacity-90"
+                      style={setup
+                        ? { backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+                        : { backgroundColor: "var(--brand)", color: "#fff" }}
+                    >
+                      {t.cta} →
+                    </Link>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
       )}

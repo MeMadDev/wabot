@@ -456,8 +456,8 @@ export default function Sidebar() {
           {isAdmin && <SubNavItem href="/payments" label="Payments" />}
         </NavSection>
 
-        {/* Smart Reviews — Google reputation collection via QR (5th pillar) */}
-        <NavSection icon={<IconReviews />} label="Smart Reviews" activePrefix="/reviews" locked={locked("reviews")} lockedHref="/billing">
+        {/* Reviews — Google reputation collection via QR */}
+        <NavSection icon={<IconReviews />} label="Reviews" activePrefix="/reviews" locked={locked("reviews")} lockedHref="/billing">
           <SubNavItem href="/reviews" label="Overview" />
           <SubNavItem href="/reviews/feedback" label="Feedback" />
           <SubNavItem href="/reviews/settings" label="Connect Google" />
