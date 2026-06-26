@@ -48,7 +48,7 @@ export default function Login() {
         >
           <div className="text-center">
             <h1 className="text-xl font-bold text-white">Welcome back</h1>
-            <p className="text-sm mt-1" style={{ color: "rgba(255,255,255,0.55)" }}>Sign in to your CRM dashboard</p>
+            <p className="text-sm mt-1" style={{ color: "rgba(255,255,255,0.55)" }}>Sign in — SmartSeller&apos;s been minding the shop.</p>
           </div>
 
           {error && (

@@ -1,10 +1,11 @@
-// Single source of truth (CRM side) for the product catalogue — the five pillars
-// plus the All-Access bundle. Powers the signup multi-select, the sidebar product
-// states, and the paywall.
+// Single source of truth (CRM side) for the channels SmartSeller can run + the
+// All-Access bundle. Powers the signup multi-select, the sidebar product states,
+// the dashboard channel cards, and the paywall. Outcome-led naming (sell outcomes,
+// not features — MANIFESTO); SmartSeller is the doer.
 //
 // The price strings here are DEFAULTS for display; the live, admin-editable prices
 // come from GET /api/products (product_pricing). Mirror of site/lib/products.ts
-// (separate Next app — keep in sync). See PRODUCTS_PLAN.md and TEAM.md R1.
+// (separate Next app — keep in sync). See MANIFESTO_ALIGNMENT.md §4, PRODUCTS_PLAN.md, TEAM.md R1.
 
 export type ProductSku =
   | "website"
@@ -19,6 +20,8 @@ export type ProductState = "none" | "test" | "active" | "past_due" | "canceled";
 export type Product = {
   sku: ProductSku;
   name: string;
+  /** The OUTCOME this channel delivers (the headline; sell outcomes, not features). */
+  outcome: string;
   tagline: string;
   icon: string; // emoji for now; swap for an icon component later
   status: "live" | "coming_soon";
@@ -32,21 +35,23 @@ export type Product = {
 export const PER_PRODUCT = { monthly: "₹99", yearly: "₹1,200" } as const;
 export const ALL_ACCESS = {
   name: "All-Access",
-  tagline: "Every product, one price",
+  tagline: "Your full SmartSeller — every channel, one price",
   monthly: "₹299",
   yearly: "₹2,999",
   features: [
-    "All five pillars unlocked",
-    "Best value as you grow",
-    "One renewal to manage",
+    "Every channel SmartSeller can run, unlocked",
+    "Website + WhatsApp + Reviews live today",
+    "Instagram + Marketing the moment they launch",
+    "One simple renewal",
   ],
 } as const;
 
 export const PRODUCTS: Product[] = [
   {
     sku: "website",
-    name: "Website Builder",
-    tagline: "An AI-built online store in minutes",
+    name: "Website + Store",
+    outcome: "Sell online 24/7",
+    tagline: "An AI-built online store, live in minutes",
     icon: "🛍️",
     status: "live",
     test: "Build, edit and preview your store free.",
@@ -56,7 +61,8 @@ export const PRODUCTS: Product[] = [
   {
     sku: "whatsapp",
     name: "WhatsApp AI",
-    tagline: "A 24/7 AI assistant on WhatsApp",
+    outcome: "Never miss a customer",
+    tagline: "A 24/7 assistant that never sleeps",
     icon: "💬",
     status: "live",
     test: "Chat with your bot in the in-app Test Chat free.",
@@ -66,6 +72,7 @@ export const PRODUCTS: Product[] = [
   {
     sku: "reviews",
     name: "Reviews",
+    outcome: "Win more Google reviews",
     tagline: "Turn happy customers into Google reviews",
     icon: "⭐",
     status: "live",
@@ -75,7 +82,8 @@ export const PRODUCTS: Product[] = [
   },
   {
     sku: "instagram",
-    name: "Instagram Automation",
+    name: "Instagram",
+    outcome: "Turn followers into buyers",
     tagline: "Turn followers into WhatsApp chats",
     icon: "📸",
     status: "coming_soon",
@@ -85,7 +93,8 @@ export const PRODUCTS: Product[] = [
   },
   {
     sku: "marketing",
-    name: "Digital Marketing",
+    name: "Marketing",
+    outcome: "Bring customers back",
     tagline: "Ads & broadcasts that bring customers",
     icon: "📣",
     status: "coming_soon",

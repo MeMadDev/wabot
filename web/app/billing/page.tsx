@@ -237,7 +237,7 @@ export default function Billing() {
             </div>
           </div>
 
-          <p className="text-center text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Or pick the products you need</p>
+          <p className="text-center text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Or activate only the channels you need</p>
 
           {/* Per-product cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
