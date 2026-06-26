@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api, storeUrl, type BotConfig, type DashboardStats, type Site } from "@/lib/api";
+import { api, storeUrl, type BotConfig, type DashboardStats, type Site, type Order, type CustomerSummary } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 
 /* ── stat card ──────────────────────────────────────────────────────────── */
@@ -179,6 +179,8 @@ export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [site, setSite] = useState<Site | null>(null);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [userName, setUserName] = useState<string>("there");
   const [businessName, setBusinessName] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
@@ -193,6 +195,8 @@ export default function Dashboard() {
     api.listBots().then(setBots).catch(() => {});
     api.dashboardStats().then(setStats).catch(() => {});
     api.getWebsite().then(setSite).catch(() => {});
+    api.listOrders().then(setOrders).catch(() => {});
+    api.listCustomers().then(setCustomers).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
@@ -248,6 +252,25 @@ export default function Dashboard() {
     if (site && !site.published)
       todos.push({ key: "site", text: site.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website", cta: site.exists ? "Publish" : "Build", tone: "golive" });
   }
+  // ── The Daily Business Brief — yesterday's numbers, computed from real orders.
+  const startToday = new Date();
+  startToday.setHours(0, 0, 0, 0);
+  const startTodayMs = startToday.getTime();
+  const startYestMs = startTodayMs - 86400000;
+  const orderMs = (o: Order) => new Date(o.created_at).getTime();
+  const paid = (o: Order) => o.payment_status === "paid";
+  const sumPaid = (list: Order[]) => list.filter(paid).reduce((s, o) => s + (o.amount || 0), 0);
+  const yesterdayOrders = orders.filter((o) => orderMs(o) >= startYestMs && orderMs(o) < startTodayMs);
+  const todayOrders = orders.filter((o) => orderMs(o) >= startTodayMs);
+  const hasOrderHistory = orders.length > 0;
+  const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+
+  // Win-back: customers with at least one order but no activity in 30 days.
+  const staleMs = Date.now() - 30 * 86400000;
+  const winBack = customers.filter((c) => c.orders > 0 && c.last_activity && new Date(c.last_activity).getTime() < staleMs).length;
+  if (loaded && winBack > 0)
+    todos.push({ key: "winback", text: `${winBack} ${winBack === 1 ? "customer hasn't" : "customers haven't"} bought in 30 days — win them back.`, href: "/customers", cta: "View", tone: "golive" });
+
   const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
   todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
 
@@ -306,48 +329,76 @@ export default function Dashboard() {
         )}
       </div>
 
-      {/* What needs you today — next best actions, from data we already have */}
+      {/* Daily Business Brief — yesterday's numbers + what needs you today */}
       {loaded && (
-        <div className="rounded-2xl p-5 space-y-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          <div className="flex items-center gap-2">
-            <svg className="w-4 h-4" style={{ color: "var(--brand)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
-            </svg>
-            <h2 className="text-sm font-semibold text-white">What needs you today</h2>
-          </div>
-          {todos.length === 0 ? (
-            <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.18)" }}>
-              <span className="text-lg">✅</span>
-              <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                You&apos;re all caught up. SmartSeller is handling things — check back tomorrow.
-              </p>
+        <div className="rounded-2xl p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <svg className="w-4 h-4" style={{ color: "var(--brand)" }} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7h3m-3 4h3m-6-4h.01M9 16h.01" />
+              </svg>
+              <h2 className="text-sm font-semibold text-white">Your daily brief</h2>
             </div>
-          ) : (
-            <div className="space-y-2">
-              {todos.map((t) => {
-                const color = t.tone === "urgent" ? "#f59e0b" : t.tone === "golive" ? "var(--brand)" : "var(--text-muted)";
-                const setup = t.tone === "setup";
-                return (
-                  <div
-                    key={t.key}
-                    className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
-                    style={{ backgroundColor: "var(--bg-hover)", borderLeft: `3px solid ${color}` }}
-                  >
-                    <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{t.text}</p>
-                    <Link
-                      href={t.href}
-                      className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all hover:opacity-90"
-                      style={setup
-                        ? { backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
-                        : { backgroundColor: "var(--brand)", color: "#fff" }}
-                    >
-                      {t.cta} →
-                    </Link>
-                  </div>
-                );
-              })}
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+              {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "short" })}
+            </span>
+          </div>
+
+          {/* Yesterday / today snapshot (real numbers from orders) */}
+          {hasOrderHistory && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[
+                { l: "Yesterday", v: rupees(sumPaid(yesterdayOrders)), s: `${yesterdayOrders.length} ${yesterdayOrders.length === 1 ? "order" : "orders"}` },
+                { l: "Today so far", v: rupees(sumPaid(todayOrders)), s: `${todayOrders.length} ${todayOrders.length === 1 ? "order" : "orders"}` },
+                { l: "Customers", v: String(customers.length), s: "all time" },
+                { l: "Needs reply", v: String(needsReply), s: needsReply ? "waiting" : "all clear" },
+              ].map((x) => (
+                <div key={x.l} className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
+                  <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>{x.l}</p>
+                  <p className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{x.v}</p>
+                  <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>{x.s}</p>
+                </div>
+              ))}
             </div>
           )}
+
+          {/* What needs you today */}
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>What needs you today</p>
+            {todos.length === 0 ? (
+              <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.18)" }}>
+                <span className="text-lg">✅</span>
+                <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                  You&apos;re all caught up. SmartSeller is handling things — check back tomorrow.
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {todos.map((t) => {
+                  const color = t.tone === "urgent" ? "#f59e0b" : t.tone === "golive" ? "var(--brand)" : "var(--text-muted)";
+                  const setup = t.tone === "setup";
+                  return (
+                    <div
+                      key={t.key}
+                      className="flex items-center justify-between gap-3 rounded-xl px-4 py-3"
+                      style={{ backgroundColor: "var(--bg-hover)", borderLeft: `3px solid ${color}` }}
+                    >
+                      <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{t.text}</p>
+                      <Link
+                        href={t.href}
+                        className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all hover:opacity-90"
+                        style={setup
+                          ? { backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+                          : { backgroundColor: "var(--brand)", color: "#fff" }}
+                      >
+                        {t.cta} →
+                      </Link>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         </div>
       )}
 

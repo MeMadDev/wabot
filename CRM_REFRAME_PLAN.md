@@ -80,9 +80,9 @@ Growth OS immediately; Step 4 is the real engineering investment; Step 5 is the 
 Each step is independently shippable and reversible.
 
 ## Progress
-- [ ] Step 1 — positioning copy pass
-- [ ] Step 2 — "What needs you today" dashboard
-- [ ] Step 3 — sidebar/IA tidy
-- [ ] Step 4 — unified Customer 360 (4a API · 4b list · 4c profile)
-- [ ] Step 5 — Daily Business Brief
-- [ ] Step 6 — proactive actions (deferred)
+- [x] Step 1 — positioning copy pass (shipped)
+- [x] Step 2 — "What needs you today" dashboard (shipped)
+- [x] Step 3 — sidebar/IA tidy (shipped)
+- [x] Step 4 — unified Customer 360 (4a API · 4b list · 4c profile) (shipped)
+- [x] Step 5 — Daily Business Brief (yesterday's numbers + next actions, on the dashboard) (shipped)
+- [ ] Step 6 — proactive actions (deferred — manifesto Phase 3)
