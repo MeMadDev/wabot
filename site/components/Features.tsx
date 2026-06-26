@@ -157,18 +157,12 @@ export default function Features() {
                   <div className="min-w-0 flex-1">
                     <div className="mb-1 flex flex-wrap items-center gap-2">
                       <h3 className="text-xl font-semibold text-slate-900">{f.title}</h3>
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          f.live
-                            ? "bg-emerald-50 text-emerald-700"
-                            : f.id === "marketing"
-                              ? "bg-orange-50 text-orange-700"
-                              : "bg-pink-50 text-pink-700"
-                        }`}
-                      >
-                        {f.live && <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />}
-                        {f.badge}
-                      </span>
+                      {/* Only Digital Marketing keeps a badge (Premium add-on). */}
+                      {f.id === "marketing" && (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
+                          {f.badge}
+                        </span>
+                      )}
                     </div>
                     <p className="text-sm leading-relaxed text-slate-500">{f.description}</p>
                   </div>

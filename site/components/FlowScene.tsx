@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { motion, useScroll, useTransform, useReducedMotion, type MotionValue } from "framer-motion";
+import { motion, AnimatePresence, useScroll, useTransform, useMotionValueEvent, useReducedMotion, type MotionValue } from "framer-motion";
 import { BrandIcon } from "@/components/BrandIcons";
 
 // FlowScene — the signature scroll beat. Three clean acts as you scroll one pinned
@@ -43,6 +43,12 @@ const RESULTS = [
   { t: "✓ Booking · 3 PM", c: "border-blue-400/30 bg-blue-500/15 text-blue-200" },
 ];
 
+const CAPS = [
+  { t: "Customers find you everywhere.", s: "WhatsApp, your website, Instagram, your ads — leads scattered across every channel." },
+  { t: "SmartSeller pulls them into one brain.", s: "Every channel converges into a single platform — nothing slips away." },
+  { t: "One platform does it all — for you.", s: "Replies, recovered carts, orders, bookings. You just list your products." },
+];
+
 export default function FlowScene() {
   const ref = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -72,20 +78,21 @@ export default function FlowScene() {
     };
   }, []);
 
-  // 3 captions — strictly sequential (a gap between bands) so two lines NEVER overlap.
-  const cap1 = useTransform(p, [0, 0.22, 0.27], [1, 1, 0]);
-  const cap2 = useTransform(p, [0.31, 0.36, 0.55, 0.6], [0, 1, 1, 0]);
-  const cap3 = useTransform(p, [0.64, 0.7, 1, 1], [0, 1, 1, 1]);
+  // The active "act" (0,1,2), derived from scroll. Captions render through a single
+  // AnimatePresence keyed on act with mode="wait" — so the previous line FULLY exits
+  // before the next enters. Only ever ONE caption in the DOM → zero overlap, clean
+  // switch (this is the robust fix for the overlapping-text issue).
+  const [act, setAct] = useState(0);
+  useMotionValueEvent(p, "change", (v) => {
+    const a = v < 0.33 ? 0 : v < 0.62 ? 1 : 2;
+    setAct((prev) => (prev === a ? prev : a));
+  });
 
   // Hub grows as the channels converge, then STAYS as the centrepiece.
   const hubScale = useTransform(p, [0.25, 0.55], [0.55, 1]);
   const hubOpacity = useTransform(p, [0.22, 0.4], [0, 1]);
   const hubGlow = useTransform(p, [0.35, 0.62], [0.12, 0.5]);
   const linesOpacity = useTransform(p, [0.28, 0.42, 0.52, 0.58], [0, 0.6, 0.6, 0]);
-
-  // Finale — the cross-channel results cluster around the hub and stay to the end.
-  const resultOpacity = useTransform(p, [0.64, 0.74], [0, 1]);
-  const resultY = useTransform(p, [0.64, 0.74], [18, 0]);
 
   if (reduce) {
     return (
@@ -120,18 +127,20 @@ export default function FlowScene() {
 
         <p className="eyebrow absolute top-[12%] left-1/2 -translate-x-1/2 text-orange-400">How it works</p>
 
-        {/* captions (one at a time) */}
+        {/* caption — exactly ONE on screen at a time (old fully exits, new enters) */}
         <div className="absolute top-[17%] left-1/2 w-full max-w-xl -translate-x-1/2 px-6 text-center">
-          {[
-            { mv: cap1, t: "Customers find you everywhere.", s: "WhatsApp, your website, Instagram, your ads — leads scattered across every channel." },
-            { mv: cap2, t: "SmartSeller pulls them into one brain.", s: "Every channel converges into a single platform — nothing slips away." },
-            { mv: cap3, t: "One platform does it all — for you.", s: "Replies, recovered carts, orders, bookings. You just list your products." },
-          ].map((c, i) => (
-            <motion.div key={i} style={{ opacity: c.mv }} className="absolute inset-x-0 px-6">
-              <h2 className="text-2xl font-bold text-white sm:text-3xl">{c.t}</h2>
-              <p className="mx-auto mt-3 max-w-md text-sm text-slate-400 sm:text-base">{c.s}</p>
+          <AnimatePresence mode="wait">
+            <motion.div
+              key={act}
+              initial={{ opacity: 0, y: 14 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -14 }}
+              transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <h2 className="text-2xl font-bold text-white sm:text-3xl">{CAPS[act].t}</h2>
+              <p className="mx-auto mt-3 max-w-md text-sm text-slate-400 sm:text-base">{CAPS[act].s}</p>
             </motion.div>
-          ))}
+          </AnimatePresence>
         </div>
 
         {/* central stage */}
@@ -162,15 +171,15 @@ export default function FlowScene() {
             </div>
           </motion.div>
 
-          {/* finale results cluster below the hub */}
-          <motion.div style={{ opacity: resultOpacity, y: resultY }} className="absolute -bottom-24 flex w-[19rem] flex-wrap justify-center gap-2 sm:w-80">
+          {/* finale results cluster below the hub — only in the final act */}
+          <motion.div animate={{ opacity: act === 2 ? 1 : 0, y: act === 2 ? 0 : 18 }} transition={{ duration: 0.4 }} className="absolute -bottom-24 flex w-[19rem] flex-wrap justify-center gap-2 sm:w-80">
             {RESULTS.map((r) => (
               <div key={r.t} className={`rounded-xl border px-3 py-2 text-[11px] font-semibold ${r.c}`}>{r.t}</div>
             ))}
           </motion.div>
         </div>
 
-        <motion.div style={{ opacity: cap1 }} className="absolute bottom-8 left-1/2 -translate-x-1/2 text-xs text-slate-500">
+        <motion.div animate={{ opacity: act === 0 ? 1 : 0 }} className="absolute bottom-8 left-1/2 -translate-x-1/2 text-xs text-slate-500">
           ↓ scroll
         </motion.div>
       </div>
