@@ -104,6 +104,16 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, fmt.Errorf("save failed: %w", err))
 		return
 	}
+	// Store the WABA id on the connected bot too, so Marketing → Templates resolves it
+	// automatically (the seller never has to paste a WABA id). Runs after the save so
+	// the bot already has a phone_number_id for the update's WHERE clause to match.
+	if body.WabaID != "" {
+		if conn, ok := s.store.(interface{ SetMarketingWABA(string, string) error }); ok {
+			if err := conn.SetMarketingWABA(wsID, body.WabaID); err != nil {
+				s.log.Warn("embedded signup: store waba_id failed", "err", err, "waba", body.WabaID)
+			}
+		}
+	}
 	if s.registry != nil {
 		_ = s.registry.Reload()
 	}
