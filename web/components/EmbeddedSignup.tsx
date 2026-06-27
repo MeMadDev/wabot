@@ -87,37 +87,46 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
     setStatus("connecting");
     setMsg("");
     sessionInfo.current = {};
-    window.FB.login(
-      async (resp: FBLoginResponse) => {
-        const code = resp?.authResponse?.code;
-        if (!code) {
-          setStatus("error");
-          setMsg("Connect was cancelled.");
-          return;
-        }
-        try {
-          const out = await api.embeddedSignup({
-            code,
-            waba_id: sessionInfo.current.waba_id,
-            phone_number_id: sessionInfo.current.phone_number_id || "",
-            bot_id: botId,
-          });
-          if (!out.phone_number_id) throw new Error("Could not read the connected number — please try again.");
-          setStatus("done");
-          setMsg("WhatsApp connected! Your number is now live.");
-          onConnected?.();
-        } catch (err) {
-          setStatus("error");
-          setMsg((err as Error).message);
-        }
-      },
-      {
+
+    // The async work that runs once the popup returns a code.
+    const finish = async (resp: FBLoginResponse) => {
+      const code = resp?.authResponse?.code;
+      if (!code) {
+        setStatus("error");
+        setMsg("Connect was cancelled.");
+        return;
+      }
+      try {
+        const out = await api.embeddedSignup({
+          code,
+          waba_id: sessionInfo.current.waba_id,
+          phone_number_id: sessionInfo.current.phone_number_id || "",
+          bot_id: botId,
+        });
+        if (!out.phone_number_id) throw new Error("Could not read the connected number — please try again.");
+        setStatus("done");
+        setMsg("WhatsApp connected! Your number is now live.");
+        onConnected?.();
+      } catch (err) {
+        setStatus("error");
+        setMsg((err as Error).message);
+      }
+    };
+
+    // IMPORTANT: FB.login requires a PLAIN function callback — it rejects async
+    // functions ("Expression is of type asyncfunction, not function"). So pass a
+    // sync wrapper that fires the async handler.
+    try {
+      window.FB.login((resp: FBLoginResponse) => { void finish(resp); }, {
         config_id: cfg.config_id,
         response_type: "code",
         override_default_response_type: true,
         extras: { setup: {}, sessionInfoVersion: "3", version: "v4" },
-      },
-    );
+      });
+    } catch (err) {
+      setStatus("error");
+      setMsg((err as Error).message || "Couldn't open the WhatsApp connect popup.");
+    }
   };
 
   return (
