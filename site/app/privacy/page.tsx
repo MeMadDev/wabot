@@ -132,6 +132,16 @@ export default function PrivacyPolicy() {
           For any privacy question or request, email{" "}
           <a className="text-orange-600 hover:underline" href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
         </p>
+        <p className="mt-3">
+          This service is operated by:
+        </p>
+        <p className="mt-1">
+          <strong>Smart Seller</strong>
+          <br />
+          New Colony, Lalsot 303503
+          <br />
+          Dausa, Rajasthan, India
+        </p>
       </Section>
     </LegalPage>
   );
