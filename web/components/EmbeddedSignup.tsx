@@ -130,28 +130,55 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
   };
 
   return (
-    <div className="rounded-xl p-4" style={{ backgroundColor: "rgba(37,211,102,0.08)", border: "1px solid rgba(37,211,102,0.25)" }}>
-      <div className="flex items-start justify-between gap-3 flex-wrap">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connect in one click</p>
-          <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
-            Let Meta handle the number, OTP and PIN — no IDs or tokens to paste. We store everything securely for you.
-          </p>
+    <>
+      <div className="rounded-xl p-4" style={{ backgroundColor: "rgba(37,211,102,0.08)", border: "1px solid rgba(37,211,102,0.25)" }}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connect in one click</p>
+            <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+              Let Meta handle the number, OTP and PIN — no IDs or tokens to paste. We store everything securely for you.
+            </p>
+          </div>
+          <button
+            onClick={launch}
+            disabled={status === "connecting"}
+            className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
+            style={{ backgroundColor: "#25D366" }}
+          >
+            {status === "connecting" ? "Connecting…" : "Connect with WhatsApp"}
+          </button>
         </div>
-        <button
-          onClick={launch}
-          disabled={status === "connecting"}
-          className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
-          style={{ backgroundColor: "#25D366" }}
-        >
-          {status === "connecting" ? "Connecting…" : "Connect with WhatsApp"}
-        </button>
+        {msg && status !== "connecting" && (
+          <p className="mt-3 text-xs font-medium" style={{ color: status === "error" ? "#f87171" : "#10b981" }}>
+            {msg}
+          </p>
+        )}
       </div>
-      {msg && (
-        <p className="mt-3 text-xs font-medium" style={{ color: status === "error" ? "#f87171" : "#10b981" }}>
-          {msg}
-        </p>
+
+      {/* In-app overlay while Meta's popup is open — keeps the flow contained.
+          (Meta forbids embedding their onboarding in an iframe, so the actual steps
+          run in Meta's own popup window; this overlay holds our tab's context.) */}
+      {status === "connecting" && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center p-4"
+          style={{ backgroundColor: "rgba(8,14,28,0.72)", backdropFilter: "blur(3px)" }}
+        >
+          <div className="w-full max-w-sm rounded-2xl p-7 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+            <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-transparent" style={{ borderTopColor: "#25D366", borderRightColor: "#25D366" }} />
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connecting your WhatsApp…</p>
+            <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
+              Finish the steps in the <strong>Meta window</strong> that just opened — pick your number, verify the OTP and set a PIN. Keep this tab open; we&apos;ll take it from there.
+            </p>
+            <button
+              onClick={() => { setStatus("idle"); setMsg(""); }}
+              className="mt-5 text-xs font-semibold"
+              style={{ color: "var(--text-muted)" }}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
       )}
-    </div>
+    </>
   );
 }
