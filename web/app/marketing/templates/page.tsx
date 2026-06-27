@@ -32,6 +32,22 @@ const HEADER_TYPES: { value: HeaderFormat; label: string }[] = [
   { value: "", label: "None" }, { value: "text", label: "Text" }, { value: "image", label: "Image" },
   { value: "video", label: "Video" }, { value: "document", label: "Document" },
 ];
+// WhatsApp template language codes — English + the major Indian languages our SMBs use.
+const LANGUAGES: { value: string; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "en_US", label: "English (US)" },
+  { value: "en_GB", label: "English (UK)" },
+  { value: "hi", label: "Hindi" },
+  { value: "mr", label: "Marathi" },
+  { value: "gu", label: "Gujarati" },
+  { value: "bn", label: "Bengali" },
+  { value: "pa", label: "Punjabi" },
+  { value: "ta", label: "Tamil" },
+  { value: "te", label: "Telugu" },
+  { value: "kn", label: "Kannada" },
+  { value: "ml", label: "Malayalam" },
+  { value: "ur", label: "Urdu" },
+];
 const BUTTON_TYPES: { value: ButtonType; label: string; icon: string }[] = [
   { value: "quick_reply", label: "Quick reply", icon: "💬" },
   { value: "url", label: "Visit website", icon: "🔗" },
@@ -252,13 +268,13 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
   const canSave = !!name.trim() && !!body.trim() && !bodyErr;
 
   return (
-    <Modal onClose={onClose} className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+    <Modal onClose={onClose} className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
       <div className="flex items-center justify-between border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
         <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>{template ? "Edit template" : "Create template"}</h2>
         <button onClick={onClose} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
       </div>
 
-      <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_320px]">
+      <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_360px]">
         {/* Form */}
         <div className="space-y-5 overflow-y-auto p-6">
           {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
@@ -267,7 +283,11 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
             <Field label="Name" hint="lowercase, _ only">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="diwali_offer" style={inputStyle} />
             </Field>
-            <Field label="Language"><input value={language} onChange={(e) => setLanguage(e.target.value)} placeholder="en" style={inputStyle} /></Field>
+            <Field label="Language">
+              <select value={language} onChange={(e) => setLanguage(e.target.value)} style={inputStyle}>
+                {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label} · {l.value}</option>)}
+              </select>
+            </Field>
           </div>
           <Field label="Category" hint={CATEGORIES.find((c) => c.value === category)?.hint}>
             <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} style={inputStyle}>
