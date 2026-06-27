@@ -1,0 +1,148 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { api } from "@/lib/api";
+
+// One-click "Connect WhatsApp" via Meta Embedded Signup. Renders only when the
+// backend reports it's configured (META_APP_ID + META_CONFIG_ID + WHATSAPP_APP_SECRET).
+// Flow: load the FB SDK → FB.login(config_id) opens Meta's popup (business + number +
+// OTP + PIN) → we capture the code + waba_id/phone_number_id → POST to the backend,
+// which exchanges the code, subscribes our app, registers the number, and stores the
+// token encrypted on this bot. No manual token paste.
+
+declare global {
+  interface Window {
+    FB?: {
+      init: (o: Record<string, unknown>) => void;
+      login: (cb: (r: FBLoginResponse) => void, o: Record<string, unknown>) => void;
+    };
+    fbAsyncInit?: () => void;
+  }
+}
+type FBLoginResponse = { authResponse?: { code?: string } | null; status?: string };
+
+function loadFB(appId: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (window.FB) {
+      resolve();
+      return;
+    }
+    window.fbAsyncInit = () => {
+      window.FB!.init({ appId, autoLogAppEvents: true, xfbml: false, version: "v21.0" });
+      resolve();
+    };
+    if (!document.getElementById("facebook-jssdk")) {
+      const js = document.createElement("script");
+      js.id = "facebook-jssdk";
+      js.src = "https://connect.facebook.net/en_US/sdk.js";
+      js.async = true;
+      js.defer = true;
+      document.body.appendChild(js);
+    }
+  });
+}
+
+export default function EmbeddedSignup({ botId, onConnected }: { botId?: string; onConnected?: () => void }) {
+  const [cfg, setCfg] = useState<{ enabled: boolean; app_id: string; config_id: string } | null>(null);
+  const [status, setStatus] = useState<"idle" | "connecting" | "done" | "error">("idle");
+  const [msg, setMsg] = useState<string>("");
+  // Captured from the popup's postMessage (waba_id + phone_number_id).
+  const sessionInfo = useRef<{ waba_id?: string; phone_number_id?: string }>({});
+
+  useEffect(() => {
+    api.embeddedSignupConfig().then(setCfg).catch(() => setCfg({ enabled: false, app_id: "", config_id: "" }));
+  }, []);
+
+  useEffect(() => {
+    if (cfg?.enabled && cfg.app_id) loadFB(cfg.app_id);
+  }, [cfg]);
+
+  // Listen for the Embedded Signup session-info messages (waba_id, phone_number_id).
+  useEffect(() => {
+    const handler = (e: MessageEvent) => {
+      if (typeof e.origin === "string" && !e.origin.endsWith("facebook.com")) return;
+      try {
+        const data = typeof e.data === "string" ? JSON.parse(e.data) : e.data;
+        if (data?.type === "WA_EMBEDDED_SIGNUP" && data?.data) {
+          if (data.data.waba_id) sessionInfo.current.waba_id = data.data.waba_id;
+          if (data.data.phone_number_id) sessionInfo.current.phone_number_id = data.data.phone_number_id;
+        }
+      } catch {
+        /* not our message */
+      }
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, []);
+
+  if (!cfg) return null;
+  if (!cfg.enabled) return null; // hidden until configured; manual connect still available
+
+  const launch = () => {
+    if (!window.FB) {
+      setStatus("error");
+      setMsg("WhatsApp connect is still loading — try again in a moment.");
+      return;
+    }
+    setStatus("connecting");
+    setMsg("");
+    sessionInfo.current = {};
+    window.FB.login(
+      async (resp: FBLoginResponse) => {
+        const code = resp?.authResponse?.code;
+        if (!code) {
+          setStatus("error");
+          setMsg("Connect was cancelled.");
+          return;
+        }
+        try {
+          const out = await api.embeddedSignup({
+            code,
+            waba_id: sessionInfo.current.waba_id,
+            phone_number_id: sessionInfo.current.phone_number_id || "",
+            bot_id: botId,
+          });
+          if (!out.phone_number_id) throw new Error("Could not read the connected number — please try again.");
+          setStatus("done");
+          setMsg("WhatsApp connected! Your number is now live.");
+          onConnected?.();
+        } catch (err) {
+          setStatus("error");
+          setMsg((err as Error).message);
+        }
+      },
+      {
+        config_id: cfg.config_id,
+        response_type: "code",
+        override_default_response_type: true,
+        extras: { setup: {}, sessionInfoVersion: "3", version: "v4" },
+      },
+    );
+  };
+
+  return (
+    <div className="rounded-xl p-4" style={{ backgroundColor: "rgba(37,211,102,0.08)", border: "1px solid rgba(37,211,102,0.25)" }}>
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connect in one click</p>
+          <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+            Let Meta handle the number, OTP and PIN — no IDs or tokens to paste. We store everything securely for you.
+          </p>
+        </div>
+        <button
+          onClick={launch}
+          disabled={status === "connecting"}
+          className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
+          style={{ backgroundColor: "#25D366" }}
+        >
+          {status === "connecting" ? "Connecting…" : "Connect with WhatsApp"}
+        </button>
+      </div>
+      {msg && (
+        <p className="mt-3 text-xs font-medium" style={{ color: status === "error" ? "#f87171" : "#10b981" }}>
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}

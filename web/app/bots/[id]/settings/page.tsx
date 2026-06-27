@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import { api, type BotConfig } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
+import EmbeddedSignup from "@/components/EmbeddedSignup";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -118,6 +119,13 @@ export default function EditBot() {
         </div>
         <p className="text-sm" style={{ color: "var(--text-muted)" }}>
           Connect this bot to a WhatsApp number. Try the bot in <strong className="text-white">Test Chat</strong> first — you don&apos;t need this to test.
+        </p>
+
+        {/* One-click Embedded Signup (renders only when configured) */}
+        <EmbeddedSignup botId={id} onConnected={() => api.getBot(id).then(setBot).catch(() => {})} />
+
+        <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+          Or connect manually
         </p>
         <div className="grid gap-4 sm:grid-cols-2">
           <div>

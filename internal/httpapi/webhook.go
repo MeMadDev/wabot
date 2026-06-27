@@ -42,7 +42,17 @@ type Server struct {
 	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	obslog           *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
 	captureBodies    bool               // store inbound request + response bodies (redacted, capped)
+	metaAppID        string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
+	metaConfigID     string             // FB-Login config_id for Embedded Signup ("" => disabled)
 	log              *slog.Logger
+}
+
+// SetMetaConfig attaches the Meta App ID + Embedded-Signup config_id (one-click
+// "Connect WhatsApp"). Empty values leave the embedded flow hidden; the app secret
+// reused for the code→token exchange is the existing s.appSecret (WHATSAPP_APP_SECRET).
+func (s *Server) SetMetaConfig(appID, configID string) {
+	s.metaAppID = appID
+	s.metaConfigID = configID
 }
 
 // SetObsLog attaches the observability writer (Logs & Analytics, Part B). Called

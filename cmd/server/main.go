@@ -195,7 +195,9 @@ func main() {
 
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 	srv.SetObsLog(obslog, captureBodies) // attach the inbound request logger (Part B)
+	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
+	log.Info("whatsapp embedded signup", "enabled", cfg.MetaAppID != "" && cfg.AppSecret != "" && cfg.MetaConfigID != "")
 
 	httpServer := &http.Server{
 		Addr:              ":" + cfg.Port,

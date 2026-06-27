@@ -978,6 +978,11 @@ export const api = {
   listCustomers: () => req<CustomerSummary[]>("/api/customers"),
   getCustomer: (phone: string) => req<CustomerProfile>(`/api/customers/${encodeURIComponent(phone)}`),
 
+  // ── WhatsApp Embedded Signup (one-click connect) ────────────────────────────
+  embeddedSignupConfig: () => req<{ enabled: boolean; app_id: string; config_id: string }>("/api/whatsapp/embedded-signup/config"),
+  embeddedSignup: (body: { code: string; waba_id?: string; phone_number_id: string; bot_id?: string }) =>
+    req<{ ok: boolean; phone_number_id: string; bot_id: string }>("/api/whatsapp/embedded-signup", { method: "POST", body: JSON.stringify(body) }),
+
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
   // Live total for a cart + optional coupon, computed server-side (the storefront
   // only displays it). Placing the order recomputes it — this is never trusted.

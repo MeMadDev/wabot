@@ -24,7 +24,11 @@ type Config struct {
 	VerifyToken string // arbitrary string we set in the Meta webhook config
 	AppSecret   string // Meta app secret, used to verify X-Hub-Signature-256
 	GraphToken  string // access token used to call the Graph API (send messages)
-	MetaAppID   string // Meta App ID — needed for resumable upload of media-header template samples (optional)
+	MetaAppID   string // Meta App ID — resumable media upload + Embedded Signup (optional)
+	// MetaConfigID is the Facebook Login for Business configuration id for WhatsApp
+	// Embedded Signup (the one-click "Connect WhatsApp" popup). Empty => the
+	// embedded-signup flow is hidden; manual token connect still works.
+	MetaConfigID string
 
 	// LLM
 	Provider    LLMProvider
@@ -88,6 +92,7 @@ func Load() (Config, error) {
 		AppSecret:    os.Getenv("WHATSAPP_APP_SECRET"),
 		GraphToken:   os.Getenv("WHATSAPP_GRAPH_TOKEN"),
 		MetaAppID:    os.Getenv("META_APP_ID"),
+		MetaConfigID: os.Getenv("META_CONFIG_ID"),
 		Provider:     LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
 		GeminiKey:    os.Getenv("GEMINI_API_KEY"),
 		GeminiModel:  getenv("GEMINI_MODEL", "gemini-2.5-flash"),
