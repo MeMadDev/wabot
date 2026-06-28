@@ -34,6 +34,7 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md) — per-pillar packaging + entitlements/billing (shipped).
 - [PILLARS_PLAN.md](docs/plans/PILLARS_PLAN.md) — making the live pillars best (activation journey).
 - [CRM_REFRAME_PLAN.md](docs/plans/CRM_REFRAME_PLAN.md) — CRM reframe toward the Business Growth OS feel.
+- [CRM_IA.md](docs/plans/CRM_IA.md) — 🟡 CRM nav restructure + light-theme default (gated: **after Meta review passes**).
 - [ADMIN_TASKS_LOGGING_PLAN.md](docs/plans/ADMIN_TASKS_LOGGING_PLAN.md) — admin Tasks board + Logs/Analytics.
 - [RESTRUCTURE_PLAN.md](docs/plans/RESTRUCTURE_PLAN.md) — repo restructure + docs architecture + security hardening.
 
