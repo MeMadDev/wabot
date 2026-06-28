@@ -21,21 +21,44 @@ function timeAgo(iso: string) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
+// Segments that a dashboard action / brief can deep-link to, so "View" lands on the
+// exact people the action is about — not the whole list.
+const SEGMENTS: Record<string, { label: string; match: (c: CustomerSummary) => boolean }> = {
+  winback: {
+    label: "haven't bought in 30 days",
+    match: (c) => c.orders > 0 && !!c.last_activity && Date.now() - new Date(c.last_activity).getTime() > 30 * 86400000,
+  },
+  needs: {
+    label: "are waiting for a reply",
+    match: (c) => !!c.needs_attention,
+  },
+  vip: {
+    label: "are your top spenders",
+    match: (c) => c.total_spent > 0,
+  },
+};
+
 export default function Customers() {
   const [rows, setRows] = useState<CustomerSummary[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
+  const [segment, setSegment] = useState("");
 
   useEffect(() => {
     api.listCustomers().then(setRows).catch((e) => setErr((e as Error).message));
+    // Read the segment from the URL (client-side, no Suspense needed).
+    try { setSegment(new URLSearchParams(window.location.search).get("segment") || ""); } catch {}
   }, []);
 
+  const seg = SEGMENTS[segment];
   const filtered = useMemo(() => {
     if (!rows) return [];
+    let r = seg ? rows.filter(seg.match) : rows;
+    if (segment === "vip") r = [...r].sort((a, b) => b.total_spent - a.total_spent);
     const t = q.trim().toLowerCase();
-    if (!t) return rows;
-    return rows.filter((c) => (c.name || "").toLowerCase().includes(t) || c.phone.includes(t));
-  }, [rows, q]);
+    if (t) r = r.filter((c) => (c.name || "").toLowerCase().includes(t) || c.phone.includes(t));
+    return r;
+  }, [rows, q, seg, segment]);
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
@@ -55,6 +78,17 @@ export default function Customers() {
         />
       </div>
 
+      {/* Pre-applied segment from a dashboard action / brief — shows only the people
+          that action is about, with a clear way back to everyone. */}
+      {seg && (
+        <div className="flex items-center justify-between gap-3 rounded-xl px-4 py-2.5" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--brand)" }}>
+          <span className="text-sm font-medium" style={{ color: "var(--brand)" }}>
+            Showing {filtered.length} {filtered.length === 1 ? "customer who" : "customers who"} {seg.label}
+          </span>
+          <a href="/customers" className="shrink-0 text-xs font-semibold" style={{ color: "var(--brand)" }}>Show all →</a>
+        </div>
+      )}
+
       {err && (
         <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
           Couldn&apos;t load customers: {err}
@@ -70,7 +104,7 @@ export default function Customers() {
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            {q ? "No customers match that search." : "No customers yet. As people message your bot or place orders, they'll appear here — automatically."}
+            {q ? "No customers match that search." : seg ? "Nobody is in this group right now — that's good news!" : "No customers yet. As people message your bot or place orders, they'll appear here — automatically."}
           </p>
         </div>
       ) : (

@@ -263,6 +263,15 @@ func (s *PostgresStore) SaveBrief(b *intel.Brief) error {
 	}
 	defer tx.Rollback(ctx)
 
+	// A new brief supersedes the previous one's still-pending suggestions, so the
+	// dashboard shows only the current set (no stale/duplicate recommendations piling
+	// up across refreshes). Approved/dismissed/executed are KEPT — they're the
+	// learning-loop history that biases future ranking.
+	if _, err := tx.Exec(ctx,
+		`delete from recommendations where workspace_id=$1 and status='suggested'`, b.WorkspaceID); err != nil {
+		return err
+	}
+
 	metrics, _ := json.Marshal(b.Snapshot)
 	if err := tx.QueryRow(ctx,
 		`insert into business_briefs (workspace_id, metrics, summary, generated_at)

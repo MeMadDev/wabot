@@ -18,9 +18,18 @@ func buildAgentSystemPrompt(a Agent) string {
 		b.WriteString(g)
 		b.WriteString("\n")
 	}
-	b.WriteString("\nReturn STRICT JSON only, no prose, no markdown:\n")
-	b.WriteString(`{"findings":[{"observation":"…","capability_id":"<one of the ids above>","title":"short action title","rationale":"why, grounded in the data","target":"the audience/segment/customer it applies to","impact":0-100,"confidence":0-100}]}`)
-	b.WriteString("\nReturn an empty findings array if nothing is worth acting on. Be specific and grounded in the numbers — never invent data.")
+	// Plain-language rule (founder): the output is read by a busy, non-technical shop
+	// owner. Write like you're talking to a friend who runs a small shop — simple,
+	// warm, everyday English. NO business jargon.
+	b.WriteString("\n\nVERY IMPORTANT — how to write: the reader is a busy small-shop owner who is NOT technical. " +
+		"Use simple, everyday English and short sentences. Do NOT use business/marketing jargon — never use words like " +
+		"'lifetime value', 'CLV', 'at-risk', 'churn', 'conversion', 'high-intent', 'upsell', 'cross-sell', 'segment', " +
+		"'re-engage', 'retention', 'attribution', 'funnel'. Say it plainly instead, e.g. 'customers who haven't come back " +
+		"in a while', 'people who left without paying', 'offer them something extra', 'ask happy customers for a review'. " +
+		"The title is a short, friendly thing to do (max ~7 words).")
+	b.WriteString("\n\nReturn STRICT JSON only, no prose, no markdown:\n")
+	b.WriteString(`{"findings":[{"observation":"…","capability_id":"<one of the ids above>","title":"short friendly action in plain words","rationale":"why, in simple everyday words, using the real numbers","target":"who it is for, in plain words","impact":0-100,"confidence":0-100}]}`)
+	b.WriteString("\nReturn an empty findings array if nothing is worth acting on. Use the real numbers — never invent data.")
 	return b.String()
 }
 

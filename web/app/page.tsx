@@ -244,7 +244,7 @@ export default function Dashboard() {
       todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: "/setup", cta: "Set up", tone: "setup" });
     } else {
       if (needsReply > 0)
-        todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: "/orders", cta: "Open", tone: "urgent" });
+        todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: `/bots/${botId}/chats?needs=1`, cta: "Open", tone: "urgent" });
       if (notConnected)
         todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: `/bots/${botId}/settings`, cta: "Connect", tone: "golive" });
     }
@@ -270,7 +270,7 @@ export default function Dashboard() {
   const staleMs = Date.now() - 30 * 86400000;
   const winBack = customers.filter((c) => c.orders > 0 && c.last_activity && new Date(c.last_activity).getTime() < staleMs).length;
   if (loaded && winBack > 0)
-    todos.push({ key: "winback", text: `${winBack} ${winBack === 1 ? "customer hasn't" : "customers haven't"} bought in 30 days — win them back.`, href: "/customers", cta: "View", tone: "golive" });
+    todos.push({ key: "winback", text: `${winBack} ${winBack === 1 ? "customer hasn't" : "customers haven't"} bought in 30 days — win them back.`, href: "/customers?segment=winback", cta: "View", tone: "golive" });
 
   const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
   todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);

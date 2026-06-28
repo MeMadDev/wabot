@@ -85,21 +85,27 @@ func TestRankFindings(t *testing.T) {
 		{AgentSlug: "d", CapabilityID: "request_review", Title: "", Target: "z", Impact: 80, Confidence: 80},      // dropped — no title? title empty kept here (ranking doesn't filter title)
 	}
 	recs := rankFindings("ws1", findings, nil)
-	if len(recs) < 2 {
-		t.Fatalf("expected at least 2 recs, got %d", len(recs))
+	// One recommendation PER CAPABILITY (winback, launch_campaign, request_review).
+	if len(recs) != 3 {
+		t.Fatalf("expected 3 recs (one per capability), got %d", len(recs))
 	}
-	// Highest impact first.
-	if recs[0].Title != "high" {
-		t.Errorf("expected 'high' ranked first, got %q (score %d)", recs[0].Title, recs[0].ImpactScore)
-	}
-	// Dedup by (capability,target): only one winback_whatsapp|x.
+	// winback keeps its highest-impact variant ("dup", 99×99) and appears exactly once.
 	count := 0
+	var winbackTitle string
 	for _, r := range recs {
-		if r.CapabilityID == "winback_whatsapp" && r.Target == "x" {
+		if r.CapabilityID == "winback_whatsapp" {
 			count++
+			winbackTitle = r.Title
 		}
 	}
 	if count != 1 {
-		t.Errorf("expected winback|x deduped to 1, got %d", count)
+		t.Errorf("expected winback collapsed to 1, got %d", count)
+	}
+	if winbackTitle != "dup" {
+		t.Errorf("expected the highest-impact winback variant 'dup', got %q", winbackTitle)
+	}
+	// Ranked by score: winback 'dup' (98) outranks launch 'high' (81).
+	if recs[0].Title != "dup" {
+		t.Errorf("expected 'dup' ranked first, got %q (score %d)", recs[0].Title, recs[0].ImpactScore)
 	}
 }

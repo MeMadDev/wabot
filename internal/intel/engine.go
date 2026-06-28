@@ -179,21 +179,19 @@ func (e *Engine) runAgent(ctx context.Context, a Agent, snap Snapshot) ([]Findin
 	return out, nil
 }
 
-// rankFindings dedups by (capability,target), scores by impact×confidence biased by
-// the business's learned reception of each capability, and returns the top
-// recommendations (approve-first, status=suggested). Deterministic — no tokens.
+// rankFindings keeps the single highest-impact recommendation PER CAPABILITY (so the
+// owner sees "win back lapsed customers" once, not three near-duplicate phrasings from
+// different agents), scores by impact×confidence biased by the business's learned
+// reception, and returns them ranked. Deterministic — no tokens.
 func rankFindings(wsID string, findings []Finding, feedback map[string]Feedback) []Recommendation {
-	seen := map[string]bool{}
-	var recs []Recommendation
+	best := map[string]Recommendation{} // capability_id → its best recommendation
 	for _, f := range findings {
-		key := f.CapabilityID + "|" + strings.ToLower(strings.TrimSpace(f.Target))
-		if seen[key] {
-			continue
-		}
-		seen[key] = true
 		base := f.Impact * f.Confidence / 100
 		score := int(float64(base) * feedback[f.CapabilityID].weight())
-		recs = append(recs, Recommendation{
+		if cur, ok := best[f.CapabilityID]; ok && score <= cur.ImpactScore {
+			continue
+		}
+		best[f.CapabilityID] = Recommendation{
 			WorkspaceID:  wsID,
 			AgentSlug:    f.AgentSlug,
 			CapabilityID: f.CapabilityID,
@@ -202,11 +200,20 @@ func rankFindings(wsID string, findings []Finding, feedback map[string]Feedback)
 			Target:       f.Target,
 			ImpactScore:  score,
 			Status:       "suggested",
-		})
+		}
 	}
-	sort.SliceStable(recs, func(i, j int) bool { return recs[i].ImpactScore > recs[j].ImpactScore })
+	recs := make([]Recommendation, 0, len(best))
+	for _, r := range best {
+		recs = append(recs, r)
+	}
+	sort.SliceStable(recs, func(i, j int) bool {
+		if recs[i].ImpactScore != recs[j].ImpactScore {
+			return recs[i].ImpactScore > recs[j].ImpactScore
+		}
+		return recs[i].CapabilityID < recs[j].CapabilityID // stable order for equal scores
+	})
 	if len(recs) > 8 {
-		recs = recs[:8] // cap the brief; log-worthy truncation acceptable at v1
+		recs = recs[:8]
 	}
 	return recs
 }
@@ -215,8 +222,10 @@ func rankFindings(wsID string, findings []Finding, feedback map[string]Feedback)
 // the numbers + the top actions. One LLM call; falls back to a deterministic line.
 func (e *Engine) synthesize(ctx context.Context, snap Snapshot, recs []Recommendation) string {
 	data, _ := json.Marshal(map[string]any{"numbers": snap, "actions": recs})
-	system := "You write a one-paragraph morning business brief for an Indian small-business owner. " +
-		"Plain, warm, specific, no jargon, no markdown. Mention the key numbers and what to do today. 3-4 sentences max."
+	system := "You write a short morning update for an Indian small-shop owner who is NOT technical. " +
+		"Talk like a helpful friend, in very simple everyday English. NO business jargon at all (never say words like " +
+		"'lifetime value', 'conversion', 'at-risk', 'churn', 'upsell', 'retention', 'segment'). Use rupees for money. " +
+		"Warm and encouraging. 2-3 short sentences: what happened, then the 1-2 most useful things to do today. No markdown."
 	out, _, err := e.models.pick("fast").Generate(ctx, system, nil, string(data))
 	if out = strings.TrimSpace(out); err == nil && out != "" {
 		return out

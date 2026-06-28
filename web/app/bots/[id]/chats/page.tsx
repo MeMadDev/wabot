@@ -39,6 +39,14 @@ export default function Conversations() {
   const [needsOnly, setNeedsOnly] = useState(false);
   const [source, setSource] = useState<"all" | "whatsapp" | "web">("all");
 
+  // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
+  // here with ?needs=1 so the list opens already filtered to who needs a reply.
+  useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).get("needs") === "1") setNeedsOnly(true);
+    } catch {}
+  }, []);
+
   useEffect(() => {
     if (!picker) return;
     const onDown = (e: MouseEvent) => {
