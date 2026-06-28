@@ -5,8 +5,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type CustomerProfile, type CustomerEvent } from "@/lib/api";
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing" };
-const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", website: "#3b82f6", marketing: "#5448d9" };
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing", reviews: "Reviews" };
+const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
 
 function rupees(paise: number) {
   return `₹${Math.round((paise || 0) / 100).toLocaleString("en-IN")}`;
@@ -49,12 +49,62 @@ export default function CustomerProfilePage() {
   const [p, setP] = useState<CustomerProfile | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
+  // Writable 360: edit name/email + merge a duplicate profile into this one.
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [mergePhone, setMergePhone] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [actionErr, setActionErr] = useState<string | null>(null);
+
+  const load = () => api.getCustomer(phone).then(setP).catch((e) => setErr((e as Error).message));
+
   useEffect(() => {
     if (!phone) return;
-    api.getCustomer(phone).then(setP).catch((e) => setErr((e as Error).message));
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phone]);
 
+  function openEditor() {
+    setName(p?.name ?? "");
+    setEmail(p?.email ?? "");
+    setMergePhone("");
+    setActionErr(null);
+    setEditing(true);
+  }
+
+  async function saveEdit() {
+    setBusy(true);
+    setActionErr(null);
+    try {
+      await api.updateCustomer(phone, { name: name.trim(), email: email.trim() });
+      await load();
+      setEditing(false);
+    } catch (e) {
+      setActionErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doMerge() {
+    if (!mergePhone.trim()) return;
+    if (!confirm(`Merge ${mergePhone.trim()} into this customer? This combines their orders, chats and reviews and cannot be undone.`)) return;
+    setBusy(true);
+    setActionErr(null);
+    try {
+      await api.mergeCustomer(phone, mergePhone.trim());
+      await load();
+      setEditing(false);
+    } catch (e) {
+      setActionErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const waNum = phone.replace(/\D/g, "");
+  const inputStyle = { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6 animate-fade-up">
@@ -97,12 +147,52 @@ export default function CustomerProfilePage() {
                   ))}
                 </div>
               </div>
-              {waNum && (
-                <a href={`https://wa.me/${waNum}`} target="_blank" className="shrink-0 rounded-xl px-3 py-2 text-xs font-semibold text-white" style={{ backgroundColor: "#25D366" }}>
-                  Message →
-                </a>
-              )}
+              <div className="flex shrink-0 items-center gap-2">
+                <button onClick={openEditor} className="rounded-xl px-3 py-2 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                  Edit
+                </button>
+                {waNum && (
+                  <a href={`https://wa.me/${waNum}`} target="_blank" className="rounded-xl px-3 py-2 text-xs font-semibold text-white" style={{ backgroundColor: "#25D366" }}>
+                    Message →
+                  </a>
+                )}
+              </div>
             </div>
+
+            {/* Edit / merge panel */}
+            {editing && (
+              <div className="mt-5 space-y-4 rounded-xl p-4" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)" }}>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Name</span>
+                    <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg px-3 py-2 text-sm" style={inputStyle} placeholder="Customer name" />
+                  </label>
+                  <label className="block">
+                    <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Email</span>
+                    <input value={email} onChange={(e) => setEmail(e.target.value)} className="mt-1 w-full rounded-lg px-3 py-2 text-sm" style={inputStyle} placeholder="name@example.com" />
+                  </label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button onClick={saveEdit} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>
+                    {busy ? "Saving…" : "Save changes"}
+                  </button>
+                  <button onClick={() => setEditing(false)} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+                    Cancel
+                  </button>
+                </div>
+                <div className="border-t pt-3" style={{ borderColor: "var(--border)" }}>
+                  <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Merge a duplicate</p>
+                  <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>Same person under another number? Fold their record into this one.</p>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    <input value={mergePhone} onChange={(e) => setMergePhone(e.target.value)} className="flex-1 rounded-lg px-3 py-2 text-sm" style={inputStyle} placeholder="Other number, e.g. 9198…" />
+                    <button onClick={doMerge} disabled={busy || !mergePhone.trim()} className="rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50" style={{ backgroundColor: "rgba(245,158,11,0.12)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.25)" }}>
+                      Merge in
+                    </button>
+                  </div>
+                </div>
+                {actionErr && <p className="text-xs" style={{ color: "#f87171" }}>{actionErr}</p>}
+              </div>
+            )}
 
             {/* Quick stats */}
             <div className="mt-5 grid grid-cols-3 gap-3">

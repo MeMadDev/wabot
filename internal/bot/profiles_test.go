@@ -174,3 +174,82 @@ func TestResolveProfileLive(t *testing.T) {
 		t.Errorf("profile count = %d, want 1 (identity must be unified)", n)
 	}
 }
+
+// TestWritableProfilesLive exercises edit + merge against a real Postgres.
+//
+//	DATABASE_URL=... go test -run TestWritableProfilesLive ./internal/bot/ -v
+func TestWritableProfilesLive(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL to run the live writable-profiles test")
+	}
+	ctx := context.Background()
+	s, err := NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	var wsID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into workspaces (owner_id, name) values (gen_random_uuid(), 'itest-writable') returning id`,
+	).Scan(&wsID); err != nil {
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from workspaces where id=$1`, wsID)
+
+	// Two profiles for the same person (different numbers that didn't auto-unify).
+	keep, _ := s.ResolveProfile(wsID, "919876500001", "", "Asha", "whatsapp")
+	dup, _ := s.ResolveProfile(wsID, "919876500002", "asha@x.com", "", "website")
+
+	// A message linked to the duplicate — must re-point to keep on merge.
+	if _, err := s.pool.Exec(ctx,
+		`insert into bots (id, name, workspace_id) values ('itest-wb-bot','t',$1) on conflict (id) do nothing`, wsID); err != nil {
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from bots where id='itest-wb-bot'`)
+	if _, err := s.pool.Exec(ctx,
+		`insert into messages (bot_id, wa_id, direction, body, customer_profile_id)
+		 values ('itest-wb-bot','919876500002','in','hi',$1)`, dup.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. Edit name/email on the kept profile.
+	upd, err := s.UpdateProfileFields(wsID, "919876500001", "Asha Sharma", "asha.s@x.com")
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if upd.Name != "Asha Sharma" || upd.Email != "asha.s@x.com" {
+		t.Errorf("edit failed: name=%q email=%q", upd.Name, upd.Email)
+	}
+
+	// 2. Merge the duplicate into keep.
+	merged, err := s.MergeProfiles(wsID, "919876500001", "919876500002")
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+	// Channels unioned.
+	if len(merged.Channels) != 2 {
+		t.Errorf("merged channels = %v, want whatsapp+website", merged.Channels)
+	}
+	// Duplicate profile gone → exactly one profile remains.
+	var n int
+	s.pool.QueryRow(ctx, `select count(*) from customer_profiles where workspace_id=$1`, wsID).Scan(&n)
+	if n != 1 {
+		t.Errorf("profiles after merge = %d, want 1", n)
+	}
+	// The duplicate's message now points at the kept profile.
+	var msgProfile string
+	s.pool.QueryRow(ctx,
+		`select customer_profile_id::text from messages where bot_id='itest-wb-bot' and wa_id='919876500002'`).Scan(&msgProfile)
+	if msgProfile != keep.ID {
+		t.Errorf("message not re-pointed: got %s, want %s", msgProfile, keep.ID)
+	}
+	// Conversations rollup reflects the moved message.
+	if merged.ConversationsCount != 1 {
+		t.Errorf("conversations_count = %d, want 1 after merge", merged.ConversationsCount)
+	}
+}

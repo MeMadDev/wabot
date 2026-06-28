@@ -90,6 +90,7 @@ func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfi
 		return prof, err
 	}
 	prof.Name = p.Name
+	prof.Email = p.Email
 	prof.Channels = p.Channels
 
 	if err := s.appendProfileOrders(&prof, p.ID); err != nil {

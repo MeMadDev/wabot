@@ -29,6 +29,7 @@ type CustomerSummary struct {
 type CustomerProfile struct {
 	Phone       string                `json:"phone"`
 	Name        string                `json:"name"`
+	Email       string                `json:"email,omitempty"`
 	OptInStatus string                `json:"opt_in_status,omitempty"`
 	Tags        []string              `json:"tags,omitempty"`
 	Channels    []string              `json:"channels"`
