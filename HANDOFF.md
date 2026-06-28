@@ -10,7 +10,50 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
-## 📍 Session status — 2026-06-28 (read this to resume)
+## 📍 Session status — 2026-06-29 (read this to resume) — END OF DAY
+
+**Shipped to `main` today (2026-06-29, all live + tested):**
+- **Unified customer spine (EXECUTION_PLAN Stage A) — DONE.** Persisted `customer_profiles` (phone-first,
+  migration `0010`) + `schema_migrations` tracking; `ResolveProfile` upsert; write-time stamping
+  (orders/marketing/reputation); idempotent backfill (`cmd/backfillprofiles`, run + verified live);
+  Customer 360 reads now driven by the spine (single source; web-session false-positives fixed);
+  **writable 360** (edit name/email + merge duplicates). Future-proofing (Instagram channel seam,
+  EXECUTION_PLAN §8 ad-intelligence) + **Q2 schema parity** (migration `0011`, tenancy NOT NULL).
+- **⭐ The Brain — Growth Intelligence Engine (INTELLIGENCE_PLAN.md) — v1 DONE + DEPLOYED.** Multi-agent,
+  **data-driven + admin-editable agents** (`intel_agents`) with **per-business overrides**
+  (`workspace_intel_agents` + `workspaces.growth_goals`); migration `0012`; Business Context (0-token
+  snapshot from the spine); **capability registry** (agents only recommend real actions); **critic**
+  (deterministic grounding — drops baseless advice); **learning loop** (approve/dismiss biases ranking);
+  tiered Gemini (flash/pro, swap to Claude per task later). API + **admin `/admin/agents` editor**
+  (global + per-business tuning, multi-DB scope) + dashboard **"SmartSeller recommends"** (approve-first
+  + thinking-chain animation). Live-verified end to end.
+- **CRM fixes:** sidebar bugs (Overview-exact, post-setup refresh); **Conversations** — source filter
+  (WhatsApp/Web segmented), friendly names, in-panel scroll, mobile, working Needs-reply filter.
+- **Docs:** MD sprawl organized (root 27→8; rest under `docs/{reference,plans,archive}`, links rewritten).
+
+**⛔ #1 PRIORITY — Meta App Review must go through smoothly.** The reviewer's recorded walkthrough must keep
+matching the live app. **Do NOT change navigation/routes or the default theme until the review is approved.**
+The CRM nav restructure + light-theme default are designed + PARKED in
+[CRM_IA.md](docs/plans/CRM_IA.md) — apply only after the review clears.
+
+**🔜 NEXT (founder, end of 2026-06-29) — build during the review-wait window:**
+1. **Instagram pillar (Phase H)** — FIRST. DM auto-reply + comment-to-DM, then submit **its own** App
+   Review (parallelises the approval bottleneck; Business Verification is shared).
+   [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) P3. Plugs into the spine as a channel (seam ready).
+2. **Payments & Delivery** — SECOND. Razorpay test→live (real money loop) +
+   Shiprocket delivery booking. [PAYMENTS_DELIVERY_PLAN.md](docs/plans/PAYMENTS_DELIVERY_PLAN.md).
+3. **Diverse test data + full system test** — when the founder shares the test login
+   (`smartseller.service@gmail.com` password): seed realistic businesses (salon w/ bookings, boutique w/
+   abandoned carts + lapsed customers, home chef w/ reviews) and exercise spine → 360 → Brain on real data.
+4. **AFTER review passes:** apply [CRM_IA.md](docs/plans/CRM_IA.md) (concrete nav grouping + light default + toggle-at-top + 375px mobile audit).
+5. **Brain fast-follows:** per-business tuning UI for OWNERS (admin editor exists); conversion-attribution
+   v2 (did the win-back drive a sale); LLM critic; Google/Meta-ads agents **only once ad data is ingested**.
+
+> Older (2026-06-28) status + the EXECUTION_PLAN 3-week sequence are below for reference.
+
+---
+
+## 📍 Session status — 2026-06-28
 
 **Shipped to `main` since the manifesto pivot (all live):**
 - **Marketing site reframe** (`site/`) → Business Growth OS narrative: Hero ("Grow your business. We'll
