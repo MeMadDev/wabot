@@ -36,7 +36,7 @@ export default function Conversations() {
   const [picker, setPicker] = useState<null | "replies" | "products">(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<"recent" | "attention">("recent");
+  const [needsOnly, setNeedsOnly] = useState(false);
   const [source, setSource] = useState<"all" | "whatsapp" | "web">("all");
 
   useEffect(() => {
@@ -139,23 +139,19 @@ export default function Conversations() {
   const q = query.trim().toLowerCase();
   const visibleConvos = (convos ?? [])
     .filter((c) => (source === "all" ? true : source === "web" ? isWeb(c.wa_id) : !isWeb(c.wa_id)))
+    .filter((c) => !needsOnly || c.needs_attention) // "Needs reply" actually filters now
     .filter(
       (c) =>
         !q ||
         c.wa_id.toLowerCase().includes(q) ||
         (c.last_message ?? "").toLowerCase().includes(q),
     )
-    .sort((a, b) => {
-      if (sort === "attention") {
-        const d = (b.needs_attention ? 1 : 0) - (a.needs_attention ? 1 : 0);
-        if (d !== 0) return d;
-      }
-      return new Date(b.last_at).getTime() - new Date(a.last_at).getTime();
-    });
+    .sort((a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
 
-  // Counts for the source filter chips.
+  // Counts for the filter chips.
   const waCount = (convos ?? []).filter((c) => !isWeb(c.wa_id)).length;
   const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
+  const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
 
   return (
     <div className="space-y-4">
@@ -183,7 +179,7 @@ export default function Conversations() {
             className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70vh" }}
           >
-            {/* Search + refresh + sort */}
+            {/* Search + refresh + filters */}
             <div className="space-y-2 p-2" style={{ borderBottom: "1px solid var(--border-soft)" }}>
               <div className="flex gap-2">
                 <div className="relative flex-1">
@@ -219,49 +215,43 @@ export default function Conversations() {
                   </svg>
                 </button>
               </div>
-              {/* Source filter — the two kinds of customer */}
-              <div className="flex gap-1">
+              {/* Channel — segmented control (the two kinds of customer) */}
+              <div className="flex gap-0.5 rounded-xl p-0.5" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
                 {([
-                  ["all", `All${convos ? ` (${convos.length})` : ""}`],
-                  ["whatsapp", `WhatsApp${waCount ? ` (${waCount})` : ""}`],
-                  ["web", `Web${webCount ? ` (${webCount})` : ""}`],
-                ] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setSource(key)}
-                    className="flex-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-all"
-                    style={{
-                      backgroundColor: source === key ? "var(--brand-soft)" : "transparent",
-                      color: source === key ? "var(--brand)" : "var(--text-muted)",
-                      border: `1px solid ${source === key ? "var(--brand)" : "var(--border)"}`,
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
+                  ["all", "All", convos?.length ?? 0],
+                  ["whatsapp", "WhatsApp", waCount],
+                  ["web", "Web", webCount],
+                ] as const).map(([key, label, count]) => {
+                  const on = source === key;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setSource(key)}
+                      className="flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all duration-150"
+                      style={on
+                        ? { backgroundColor: "var(--brand)", color: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.15)" }
+                        : { backgroundColor: "transparent", color: "var(--text-muted)" }}
+                    >
+                      {label}
+                      <span className="ml-1 opacity-70">{count}</span>
+                    </button>
+                  );
+                })}
               </div>
-              {/* Status filter */}
-              <div className="flex gap-1">
-                {([
-                  ["recent", "Recent"],
-                  ["attention", "Needs reply"],
-                ] as const).map(([key, label]) => (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() => setSort(key)}
-                    className="flex-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-all"
-                    style={{
-                      backgroundColor: sort === key ? "var(--brand-soft)" : "transparent",
-                      color: sort === key ? "var(--brand)" : "var(--text-muted)",
-                      border: `1px solid ${sort === key ? "var(--brand)" : "var(--border)"}`,
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {/* Needs reply — a real filter toggle (not a sort) */}
+              <button
+                type="button"
+                onClick={() => setNeedsOnly((v) => !v)}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all duration-150"
+                style={needsOnly
+                  ? { backgroundColor: "rgba(245,158,11,0.15)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.4)" }
+                  : { backgroundColor: "transparent", color: "var(--text-muted)", border: "1px solid var(--border)" }}
+              >
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: needsOnly ? "#f59e0b" : "var(--text-muted)" }} />
+                Needs reply
+                {needsCount > 0 && <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={{ backgroundColor: needsOnly ? "#f59e0b" : "var(--border)", color: needsOnly ? "#fff" : "var(--text-muted)" }}>{needsCount}</span>}
+              </button>
             </div>
 
             {/* List — scrolls within the panel; the page never grows with more chats */}
