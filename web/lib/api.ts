@@ -826,6 +826,9 @@ export const api = {
     req<void>("/api/intel/goals", { method: "PUT", body: JSON.stringify({ goals }) }),
   updateRecommendation: (id: string, status: string) =>
     req<void>(`/api/recommendations/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
+  draftRecommendation: (id: string) =>
+    req<{ capability_id: string; message: string; audience_count: number; audience_sample: string[] }>(
+      `/api/recommendations/${id}/draft`, { method: "POST" }),
   // Admin: the global agent roster (default skills) + reference + per-business tuning.
   adminListAgents: () => req<IntelAgent[]>("/api/admin/agents"),
   adminUpdateAgent: (slug: string, body: IntelAgent) =>

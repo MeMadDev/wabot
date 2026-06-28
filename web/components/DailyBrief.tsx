@@ -42,10 +42,25 @@ function ThinkingChain() {
 
 // DailyBrief renders the Brain's output: a synthesized morning summary + the ranked,
 // approve-first recommended actions. It degrades silently when the engine is off.
+type Draft = { message: string; count: number; sample: string[]; busy?: boolean };
+
 export default function DailyBrief() {
   const [brief, setBrief] = useState<Brief | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
+  const [sent, setSent] = useState<Record<string, boolean>>({});
+
+  // Prepare: approve + draft a message + resolve the audience, ready for review.
+  async function prepare(r: Recommendation) {
+    setDrafts((d) => ({ ...d, [r.id]: { message: "", count: 0, sample: [], busy: true } }));
+    try {
+      const res = await api.draftRecommendation(r.id);
+      setDrafts((d) => ({ ...d, [r.id]: { message: res.message, count: res.audience_count, sample: res.audience_sample } }));
+    } catch {
+      setDrafts((d) => { const n = { ...d }; delete n[r.id]; return n; });
+    }
+  }
 
   useEffect(() => {
     api.getBrief().then(setBrief).catch(() => setBrief({ enabled: false })).finally(() => setLoading(false));
@@ -98,22 +113,50 @@ export default function DailyBrief() {
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>Nothing needs action right now — you&apos;re on top of things.</p>
       ) : refreshing ? null : (
         <div className="space-y-2">
-          {recs.map((r) => (
-            <div key={r.id} className="flex items-start justify-between gap-3 rounded-xl px-3 py-3" style={{ backgroundColor: "var(--bg-hover)" }}>
-              <div className="min-w-0">
-                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{r.title}</p>
-                {r.rationale && <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{r.rationale}</p>}
-                {r.target && <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>Target: {r.target}</p>}
+          {recs.map((r) => {
+            const d = drafts[r.id];
+            return (
+              <div key={r.id} className="rounded-xl px-3 py-3" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{r.title}</p>
+                    {r.rationale && <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{r.rationale}</p>}
+                  </div>
+                  {!d && (
+                    <div className="flex shrink-0 flex-col gap-1.5">
+                      <button onClick={() => prepare(r)} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Prepare</button>
+                      <button onClick={() => act(r, "dismissed")} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Dismiss</button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Drafted message + audience, ready to review & send */}
+                {d?.busy && <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>✍️ Drafting your message…</p>}
+                {d && !d.busy && (
+                  <div className="mt-3 space-y-2 rounded-lg p-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+                    <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Ready to send · {d.count} {d.count === 1 ? "customer" : "customers"}{d.sample.length > 0 ? ` (${d.sample.slice(0, 3).join(", ")}${d.count > 3 ? "…" : ""})` : ""}</p>
+                    <textarea value={d.message} onChange={(e) => setDrafts((p) => ({ ...p, [r.id]: { ...d, message: e.target.value } }))} rows={3}
+                      className="w-full rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+                    <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{"{name}"} is replaced with each customer&apos;s name.</p>
+                    {sent[r.id] ? (
+                      <p className="text-xs font-semibold" style={{ color: "#10b981" }}>✓ Ready — connect WhatsApp in Marketing to send to {d.count} customers.</p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button onClick={() => setSent((s) => ({ ...s, [r.id]: true }))} disabled={d.count === 0}
+                          className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#25D366" }}>
+                          Send to {d.count} {d.count === 1 ? "customer" : "customers"} →
+                        </button>
+                        <button onClick={() => act(r, "dismissed")} className="text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Dismiss</button>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
-              <div className="flex shrink-0 flex-col gap-1.5">
-                <button onClick={() => act(r, "approved")} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Approve</button>
-                <button onClick={() => act(r, "dismissed")} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Dismiss</button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
-      <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>You&apos;re always in control — actions run only when you approve them.</p>
+      <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>You&apos;re always in control — nothing sends until you review and approve it.</p>
     </div>
   );
 }

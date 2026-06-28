@@ -254,6 +254,95 @@ func (s *PostgresStore) CapabilityFeedback(wsID string) (map[string]intel.Feedba
 	return out, rows.Err()
 }
 
+// audienceSQL returns the spine query that resolves the exact recipients for a
+// capability (name + normalized phone). Empty ⇒ no audience concept for it.
+func audienceSQL(capabilityID string) string {
+	switch capabilityID {
+	case "reply_enquiry":
+		return `select distinct coalesce(cp.name,''), cp.phone_normalized
+		          from events e join bots b on b.id=e.bot_id
+		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
+		         where b.workspace_id=$1 and e.status='new'`
+	case "address_complaint":
+		return `select distinct coalesce(cp.name,''), cp.phone_normalized
+		          from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
+		         where rr.workspace_id=$1 and not rr.handled and (rr.rating<=3 or rr.route='feedback')`
+	case "winback_whatsapp":
+		return `select cp.name, cp.phone_normalized from customer_profiles cp
+		         where cp.workspace_id=$1
+		           and exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid')
+		           and not exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid' and o.created_at >= now()-interval '30 days')`
+	case "abandoned_cart_nudge":
+		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp
+		          join orders o on o.customer_profile_id=cp.id
+		         where o.workspace_id=$1 and o.payment_status not in ('paid','refunded')`
+	case "launch_campaign":
+		return `select coalesce(name,''), phone from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`
+	case "recommend_upsell":
+		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
+		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '14 days'`
+	case "request_review":
+		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
+		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '30 days'
+		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and (rr.rating<=3 or rr.route='feedback'))`
+	default:
+		return ""
+	}
+}
+
+// ResolveAudience returns the recipients (name + phone) for a recommendation's
+// capability, capped at 500. Empty for capabilities with no audience.
+func (s *PostgresStore) ResolveAudience(wsID, capabilityID string) ([]intel.CustomerBrief, error) {
+	sql := audienceSQL(capabilityID)
+	if sql == "" {
+		return nil, nil
+	}
+	rows, err := s.pool.Query(context.Background(), sql+` limit 500`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []intel.CustomerBrief
+	for rows.Next() {
+		var c intel.CustomerBrief
+		if err := rows.Scan(&c.Name, &c.Phone); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// WorkspaceMeta returns the workspace's display name + growth goal (for drafting).
+func (s *PostgresStore) WorkspaceMeta(wsID string) (string, string) {
+	var name, goals string
+	_ = s.pool.QueryRow(context.Background(),
+		`select coalesce(name,''), coalesce(growth_goals,'') from workspaces where id=$1`, wsID).Scan(&name, &goals)
+	return name, goals
+}
+
+// GetRecommendation returns one recommendation (workspace-scoped) or pgx.ErrNoRows.
+func (s *PostgresStore) GetRecommendation(wsID, id string) (intel.Recommendation, error) {
+	var r intel.Recommendation
+	err := s.pool.QueryRow(context.Background(),
+		`select id::text, workspace_id::text, agent_slug, capability_id, title, rationale,
+		        coalesce(target->>'target',''), impact_score, status, created_at
+		   from recommendations where workspace_id=$1 and id=$2`, wsID, id).
+		Scan(&r.ID, &r.WorkspaceID, &r.AgentSlug, &r.CapabilityID, &r.Title, &r.Rationale,
+			&r.Target, &r.ImpactScore, &r.Status, &r.CreatedAt)
+	return r, err
+}
+
+// SaveRecommendationDraft stores the drafted message + audience count on the
+// recommendation and marks it approved (ready for the owner to review & send).
+func (s *PostgresStore) SaveRecommendationDraft(wsID, id, message string, audienceCount int) error {
+	draft, _ := json.Marshal(map[string]any{"draft_message": message, "audience_count": audienceCount})
+	_, err := s.pool.Exec(context.Background(),
+		`update recommendations set status='approved', outcome=$3, acted_at=now() where workspace_id=$1 and id=$2`,
+		wsID, id, draft)
+	return err
+}
+
 // SetRecommendationStatus updates one recommendation's status (workspace-scoped).
 func (s *PostgresStore) SetRecommendationStatus(wsID, id, status string) error {
 	_, err := s.pool.Exec(context.Background(),

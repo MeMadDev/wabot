@@ -19,6 +19,10 @@ type intelStore interface {
 	SetWorkspaceGoals(wsID, goals string) error
 	LatestBrief(wsID string) (*intel.Brief, error)
 	SetRecommendationStatus(wsID, id, status string) error
+	GetRecommendation(wsID, id string) (intel.Recommendation, error)
+	ResolveAudience(wsID, capabilityID string) ([]intel.CustomerBrief, error)
+	SaveRecommendationDraft(wsID, id, message string, audienceCount int) error
+	WorkspaceMeta(wsID string) (string, string)
 }
 
 func (s *Server) intelStore() (intelStore, bool) {
@@ -181,6 +185,54 @@ func (s *Server) updateRecommendation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// POST /api/recommendations/{id}/draft — approve a recommendation AND prepare it to
+// send: draft a plain-language message + resolve the exact audience from the spine.
+// Returns the draft for the owner to review/edit/send.
+func (s *Server) draftRecommendation(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.intelStore()
+	if !ok || s.intel == nil {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	id := chi.URLParam(r, "id")
+	if wsID == "" || id == "" {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("missing workspace or id"))
+		return
+	}
+	rec, err := st.GetRecommendation(wsID, id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, fmt.Errorf("recommendation not found"))
+		return
+	}
+	audience, _ := st.ResolveAudience(wsID, rec.CapabilityID)
+	bizName, goal := st.WorkspaceMeta(wsID)
+	msg, err := s.intel.DraftMessage(r.Context(), rec.CapabilityID, bizName, goal)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, fmt.Errorf("could not draft a message: %w", err))
+		return
+	}
+	_ = st.SaveRecommendationDraft(wsID, id, msg, len(audience))
+
+	sample := make([]string, 0, 5)
+	for _, c := range audience {
+		if len(sample) >= 5 {
+			break
+		}
+		name := c.Name
+		if name == "" {
+			name = c.Phone
+		}
+		sample = append(sample, name)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"capability_id":   rec.CapabilityID,
+		"message":         msg,
+		"audience_count":  len(audience),
+		"audience_sample": sample,
+	})
 }
 
 // --- Admin: the global agent roster (default skills) ---
