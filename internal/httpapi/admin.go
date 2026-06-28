@@ -130,9 +130,11 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/orders/{id}", s.getOrder)
 		r.Put("/orders/{id}/status", s.updateOrderStatus)
 
-		// Unified Customers ("Customer 360") — read-only aggregation by phone.
+		// Unified Customers ("Customer 360"), driven by the persisted spine.
 		r.Get("/customers", s.listCustomers)
 		r.Get("/customers/{phone}", s.getCustomer)
+		r.Put("/customers/{phone}", s.updateCustomer)
+		r.Post("/customers/{phone}/merge", s.mergeCustomer)
 
 		// WhatsApp Embedded Signup (one-click connect) — gated on META_* config.
 		r.Get("/whatsapp/embedded-signup/config", s.embeddedSignupConfig)

@@ -73,6 +73,8 @@ func (s *PostgresStore) CreateReputationResponse(wsID string, r reputation.Respo
 		return reputation.Response{}, err
 	}
 	r.CreatedAt = at.Format(time.RFC3339)
+	// Unified spine: link this response to the one customer profile (best-effort).
+	s.linkReputationProfile(wsID, r.ID, r.Contact)
 	return r, nil
 }
 

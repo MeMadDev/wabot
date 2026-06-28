@@ -216,6 +216,8 @@ func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	o.PaymentStatus = "unpaid"
 	o.CreatedAt = at.Format(time.RFC3339)
 	o.UpdatedAt = o.CreatedAt
+	// Unified spine: link this order to the one customer profile (best-effort).
+	s.linkOrderProfile(o)
 	return o, nil
 }
 

@@ -29,8 +29,20 @@ func TestPostgresDedupLive(t *testing.T) {
 
 	botID := "itest-bot"
 	wamid := fmt.Sprintf("itest-wamid-%d", time.Now().UnixNano())
-	// clean up whatever this test writes
-	defer s.pool.Exec(ctx, `delete from messages where bot_id=$1`, botID)
+	// messages.bot_id has an FK to bots, so the test must own its bot row (otherwise
+	// every insert silently fails the FK check). The bot needs a workspace (NOT NULL
+	// in prod). Self-contained: create a throwaway workspace + bot, clean up via the
+	// workspace cascade (workspace → bot → messages).
+	var wsID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into workspaces (owner_id, name) values (gen_random_uuid(), 'itest-dedup') returning id`).Scan(&wsID); err != nil {
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from workspaces where id=$1`, wsID)
+	if _, err := s.pool.Exec(ctx,
+		`insert into bots (id, name, workspace_id) values ($1, 'itest', $2) on conflict (id) do nothing`, botID, wsID); err != nil {
+		t.Fatal(err)
+	}
 
 	if !s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp") {
 		t.Error("first delivery should be recorded as new")

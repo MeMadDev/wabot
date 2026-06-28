@@ -558,6 +558,7 @@ export type CustomerEvent = {
 export type CustomerProfile = {
   phone: string;
   name: string;
+  email?: string;
   opt_in_status?: string;
   tags?: string[];
   channels: string[];
@@ -977,6 +978,10 @@ export const api = {
   // ── Customers ("Customer 360") — one customer, one timeline (authed) ─────────
   listCustomers: () => req<CustomerSummary[]>("/api/customers"),
   getCustomer: (phone: string) => req<CustomerProfile>(`/api/customers/${encodeURIComponent(phone)}`),
+  updateCustomer: (phone: string, body: { name: string; email: string }) =>
+    req<unknown>(`/api/customers/${encodeURIComponent(phone)}`, { method: "PUT", body: JSON.stringify(body) }),
+  mergeCustomer: (phone: string, mergePhone: string) =>
+    req<unknown>(`/api/customers/${encodeURIComponent(phone)}/merge`, { method: "POST", body: JSON.stringify({ merge_phone: mergePhone }) }),
 
   // ── WhatsApp Embedded Signup (one-click connect) ────────────────────────────
   embeddedSignupConfig: () => req<{ enabled: boolean; app_id: string; config_id: string }>("/api/whatsapp/embedded-signup/config"),
