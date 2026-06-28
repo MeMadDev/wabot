@@ -29,6 +29,7 @@ export default function Conversations() {
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -85,6 +86,18 @@ export default function Conversations() {
     api.conversationMessages(id, waId)
       .then(setMessages)
       .catch((e) => setError(e.message));
+
+  // Manual refresh — reloads the conversation list and the open thread.
+  const refresh = async () => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      await loadConvos();
+      if (active) await loadMessages(active);
+    } finally {
+      setRefreshing(false);
+    }
+  };
 
   useEffect(() => {
     loadConvos();
@@ -159,23 +172,41 @@ export default function Conversations() {
             className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70vh" }}
           >
-            {/* Search + sort */}
+            {/* Search + refresh + sort */}
             <div className="space-y-2 p-2" style={{ borderBottom: "1px solid var(--border-soft)" }}>
-              <div className="relative">
-                <svg
-                  className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2"
-                  style={{ color: "var(--text-muted)" }}
-                  fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+              <div className="flex gap-2">
+                <div className="relative flex-1">
+                  <svg
+                    className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2"
+                    style={{ color: "var(--text-muted)" }}
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" />
+                  </svg>
+                  <input
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Search by number…"
+                    className="w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none"
+                    style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={refresh}
+                  disabled={refreshing}
+                  title="Refresh conversations"
+                  aria-label="Refresh conversations"
+                  className="shrink-0 grid place-items-center rounded-xl px-2.5 transition-all hover:opacity-90 disabled:opacity-60"
+                  style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
                 >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 18a7 7 0 100-14 7 7 0 000 14z" />
-                </svg>
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search by number…"
-                  className="w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none"
-                  style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-                />
+                  <svg
+                    className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+                    fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                  </svg>
+                </button>
               </div>
               <div className="flex gap-1">
                 {([
