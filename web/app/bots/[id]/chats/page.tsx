@@ -36,7 +36,8 @@ export default function Conversations() {
   const [picker, setPicker] = useState<null | "replies" | "products">(null);
   const pickerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<"recent" | "attention" | "messages">("recent");
+  const [sort, setSort] = useState<"recent" | "attention">("recent");
+  const [source, setSource] = useState<"all" | "whatsapp" | "web">("all");
 
   useEffect(() => {
     if (!picker) return;
@@ -129,8 +130,15 @@ export default function Conversations() {
     }
   };
 
+  // Two kinds of contact: WhatsApp users (the number) and web-widget visitors
+  // (wa_id "web:<uuid>"). Show each with a friendly label + source so the owner can
+  // tell them apart and filter.
+  const isWeb = (waId: string) => waId.startsWith("web:");
+  const displayName = (waId: string) => (isWeb(waId) ? `Web visitor · ${waId.slice(4, 10)}` : waId);
+
   const q = query.trim().toLowerCase();
   const visibleConvos = (convos ?? [])
+    .filter((c) => (source === "all" ? true : source === "web" ? isWeb(c.wa_id) : !isWeb(c.wa_id)))
     .filter(
       (c) =>
         !q ||
@@ -142,9 +150,12 @@ export default function Conversations() {
         const d = (b.needs_attention ? 1 : 0) - (a.needs_attention ? 1 : 0);
         if (d !== 0) return d;
       }
-      if (sort === "messages") return b.count - a.count;
       return new Date(b.last_at).getTime() - new Date(a.last_at).getTime();
     });
+
+  // Counts for the source filter chips.
+  const waCount = (convos ?? []).filter((c) => !isWeb(c.wa_id)).length;
+  const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
 
   return (
     <div className="space-y-4">
@@ -208,11 +219,33 @@ export default function Conversations() {
                   </svg>
                 </button>
               </div>
+              {/* Source filter — the two kinds of customer */}
+              <div className="flex gap-1">
+                {([
+                  ["all", `All${convos ? ` (${convos.length})` : ""}`],
+                  ["whatsapp", `WhatsApp${waCount ? ` (${waCount})` : ""}`],
+                  ["web", `Web${webCount ? ` (${webCount})` : ""}`],
+                ] as const).map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setSource(key)}
+                    className="flex-1 rounded-lg px-2 py-1 text-[11px] font-medium transition-all"
+                    style={{
+                      backgroundColor: source === key ? "var(--brand-soft)" : "transparent",
+                      color: source === key ? "var(--brand)" : "var(--text-muted)",
+                      border: `1px solid ${source === key ? "var(--brand)" : "var(--border)"}`,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {/* Status filter */}
               <div className="flex gap-1">
                 {([
                   ["recent", "Recent"],
                   ["attention", "Needs reply"],
-                  ["messages", "Most active"],
                 ] as const).map(([key, label]) => (
                   <button
                     key={key}
@@ -231,8 +264,8 @@ export default function Conversations() {
               </div>
             </div>
 
-            {/* List */}
-            <div className="flex-1 space-y-1 overflow-y-auto p-2">
+            {/* List — scrolls within the panel; the page never grows with more chats */}
+            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
             {visibleConvos.length === 0 && (
               <p className="px-2 py-6 text-center text-xs" style={{ color: "var(--text-muted)" }}>
                 No chats match “{query}”.
@@ -249,11 +282,21 @@ export default function Conversations() {
                 }}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span
-                    className="font-medium text-sm truncate"
-                    style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
-                  >
-                    {c.wa_id}
+                  <span className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
+                      style={isWeb(c.wa_id)
+                        ? { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" }
+                        : { backgroundColor: "rgba(37,211,102,0.15)", color: "#25D366" }}
+                    >
+                      {isWeb(c.wa_id) ? "WEB" : "WA"}
+                    </span>
+                    <span
+                      className="font-medium text-sm truncate"
+                      style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
+                    >
+                      {displayName(c.wa_id)}
+                    </span>
                   </span>
                   {c.needs_attention && (
                     <span
@@ -300,12 +343,12 @@ export default function Conversations() {
                     <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
                   </svg>
                 </button>
-                <span className="truncate text-sm font-medium text-white">{active}</span>
+                <span className="truncate text-sm font-medium text-white">{displayName(active)}</span>
               </div>
             )}
             {/* Messages */}
             <div
-              className="flex-1 overflow-auto p-4 space-y-2"
+              className="min-h-0 flex-1 overflow-auto p-4 space-y-2"
               style={{ backgroundColor: "#0B141A" }}
             >
               {messages.map((m, i) => (
