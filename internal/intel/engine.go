@@ -20,8 +20,29 @@ type Store interface {
 	ListAgents() ([]Agent, error)
 	// AgentOverrides returns a workspace's per-business agent customizations.
 	AgentOverrides(wsID string) ([]Override, error)
+	// CapabilityFeedback returns the workspace's historical approve/dismiss counts per
+	// capability (the learning signal). May return nil with no error (no history).
+	CapabilityFeedback(wsID string) (map[string]Feedback, error)
 	// SaveBrief persists the brief + its recommendations, assigning their ids.
 	SaveBrief(b *Brief) error
+}
+
+// Feedback is a capability's historical reception for a business (the learning loop):
+// how often the owner approved vs dismissed recommendations of this kind.
+type Feedback struct {
+	Approved  int
+	Dismissed int
+}
+
+// weight turns reception history into a ranking multiplier in [0.5, 1.5]: capabilities
+// the owner keeps approving rise; ones they keep dismissing fall. No history ⇒ neutral.
+func (f Feedback) weight() float64 {
+	total := f.Approved + f.Dismissed
+	if total == 0 {
+		return 1.0
+	}
+	rate := float64(f.Approved) / float64(total)
+	return 0.5 + rate // 0%→0.5x, 100%→1.5x
 }
 
 // Models holds the tiered providers. Today both are Gemini (smart=pro, fast=flash);
@@ -78,7 +99,12 @@ func (e *Engine) GenerateBrief(ctx context.Context, wsID string) (*Brief, error)
 		findings = append(findings, fs...)
 	}
 
-	recs := rankFindings(wsID, findings)
+	// Critic: drop any recommendation whose data precondition isn't actually present,
+	// so the owner never sees confident-but-baseless advice (deterministic, 0-token).
+	grounded, _ := groundFindings(findings, snap)
+	// Learning loop: bias ranking by this business's past approve/dismiss reception.
+	feedback, _ := e.store.CapabilityFeedback(wsID)
+	recs := rankFindings(wsID, grounded, feedback)
 	summary := e.synthesize(ctx, snap, recs)
 
 	brief := &Brief{
@@ -153,9 +179,10 @@ func (e *Engine) runAgent(ctx context.Context, a Agent, snap Snapshot) ([]Findin
 	return out, nil
 }
 
-// rankFindings dedups by (capability,target), scores by impact×confidence, and returns
-// the top recommendations (approve-first, status=suggested). Deterministic — no tokens.
-func rankFindings(wsID string, findings []Finding) []Recommendation {
+// rankFindings dedups by (capability,target), scores by impact×confidence biased by
+// the business's learned reception of each capability, and returns the top
+// recommendations (approve-first, status=suggested). Deterministic — no tokens.
+func rankFindings(wsID string, findings []Finding, feedback map[string]Feedback) []Recommendation {
 	seen := map[string]bool{}
 	var recs []Recommendation
 	for _, f := range findings {
@@ -164,6 +191,8 @@ func rankFindings(wsID string, findings []Finding) []Recommendation {
 			continue
 		}
 		seen[key] = true
+		base := f.Impact * f.Confidence / 100
+		score := int(float64(base) * feedback[f.CapabilityID].weight())
 		recs = append(recs, Recommendation{
 			WorkspaceID:  wsID,
 			AgentSlug:    f.AgentSlug,
@@ -171,7 +200,7 @@ func rankFindings(wsID string, findings []Finding) []Recommendation {
 			Title:        f.Title,
 			Rationale:    f.Rationale,
 			Target:       f.Target,
-			ImpactScore:  f.Impact * f.Confidence / 100,
+			ImpactScore:  score,
 			Status:       "suggested",
 		})
 	}
