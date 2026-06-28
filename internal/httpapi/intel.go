@@ -203,6 +203,84 @@ func (s *Server) adminListAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, agents)
 }
 
+// GET /api/admin/capabilities — the catalog of actions agents may recommend +
+// the data sources they can read. Guides skill editing.
+func (s *Server) adminCapabilities(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"capabilities": intel.Registry,
+		"data_scopes":  intel.DataScopes,
+	})
+}
+
+// GET /api/admin/workspaces/{wsID}/agents — the EFFECTIVE roster for a specific
+// business (global templates ⊕ its overrides). Admin per-business tuning.
+func (s *Server) adminWorkspaceAgents(w http.ResponseWriter, r *http.Request) {
+	if s.intel == nil {
+		writeJSON(w, http.StatusOK, []intel.Agent{})
+		return
+	}
+	wsID := chi.URLParam(r, "wsID")
+	agents, err := s.intel.EffectiveAgents(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if agents == nil {
+		agents = []intel.Agent{}
+	}
+	writeJSON(w, http.StatusOK, agents)
+}
+
+// PUT /api/admin/workspaces/{wsID}/agents/{slug} — set a business's override of an
+// agent (skill/goal/enabled). null skill/enabled inherits the global default.
+func (s *Server) adminSetWorkspaceAgent(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.intelStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		return
+	}
+	wsID := chi.URLParam(r, "wsID")
+	slug := chi.URLParam(r, "slug")
+	var body struct {
+		SkillPrompt *string `json:"skill_prompt"`
+		Enabled     *bool   `json:"enabled"`
+		Goal        string  `json:"goal"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid body: %w", err))
+		return
+	}
+	if err := st.UpsertAgentOverride(wsID, intel.Override{
+		AgentSlug: slug, SkillPrompt: body.SkillPrompt, Enabled: body.Enabled, Goal: body.Goal,
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// PUT /api/admin/workspaces/{wsID}/goals — set a business's overall growth goal.
+func (s *Server) adminSetWorkspaceGoals(w http.ResponseWriter, r *http.Request) {
+	st, ok := s.intelStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		return
+	}
+	wsID := chi.URLParam(r, "wsID")
+	var body struct {
+		Goals string `json:"goals"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("invalid body: %w", err))
+		return
+	}
+	if err := st.SetWorkspaceGoals(wsID, body.Goals); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
 // PUT /api/admin/agents/{slug} — edit a global agent template (default skill, tier…).
 func (s *Server) adminUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()

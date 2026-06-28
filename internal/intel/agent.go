@@ -37,22 +37,56 @@ func buildAgentUserMessage(a Agent, snap Snapshot) string {
 	return fmt.Sprintf("Business goal: %s\n\nBusiness data:\n%s", goal, string(data))
 }
 
-// scopeSnapshot trims the snapshot to what an agent's data_scope needs (keeps prompts
-// tight). "all" returns everything; unknown scopes also return everything (safe).
+// DataScopes are the data sources an agent can read. An agent's data_scope is a
+// comma-separated list of these (e.g. "customers,orders") so ONE agent can analyze
+// across MULTIPLE databases. "all" (or empty) = the full snapshot.
+var DataScopes = []string{"all", "customers", "orders", "marketing", "website", "ads"}
+
+// parseScopes splits a comma-separated data_scope into a set. Empty or containing
+// "all" means everything.
+func parseScopes(scope string) map[string]bool {
+	set := map[string]bool{}
+	for _, p := range strings.Split(scope, ",") {
+		if p = strings.ToLower(strings.TrimSpace(p)); p != "" {
+			set[p] = true
+		}
+	}
+	if len(set) == 0 || set["all"] {
+		return map[string]bool{"all": true}
+	}
+	return set
+}
+
+// scopeSnapshot returns the UNION of every requested scope's fields, so a multi-scope
+// agent (e.g. "customers,orders") sees all the data it asked for. Unknown scopes
+// (website/ads — no snapshot fields yet) contribute nothing. "all" returns everything.
 func scopeSnapshot(scope string, s Snapshot) Snapshot {
-	switch scope {
-	case "customers":
-		return Snapshot{GrowthGoals: s.GrowthGoals, CustomersTotal: s.CustomersTotal,
-			WinBackCount: s.WinBackCount, DormantCount: s.DormantCount, NeedsReplyCount: s.NeedsReplyCount,
-			TopCustomers: s.TopCustomers, AtRiskCustomers: s.AtRiskCustomers}
-	case "orders":
-		return Snapshot{GrowthGoals: s.GrowthGoals, Revenue7dPaise: s.Revenue7dPaise, Revenue30dPaise: s.Revenue30dPaise,
-			OrdersTotal: s.OrdersTotal, OrdersPaid: s.OrdersPaid, AbandonedCount: s.AbandonedCount,
-			TopCustomers: s.TopCustomers}
-	case "marketing":
-		return Snapshot{GrowthGoals: s.GrowthGoals, OptedInAudience: s.OptedInAudience,
-			WinBackCount: s.WinBackCount, DormantCount: s.DormantCount, CustomersTotal: s.CustomersTotal}
-	default:
+	scopes := parseScopes(scope)
+	if scopes["all"] {
 		return s
 	}
+	out := Snapshot{GrowthGoals: s.GrowthGoals}
+	if scopes["customers"] {
+		out.CustomersTotal = s.CustomersTotal
+		out.WinBackCount = s.WinBackCount
+		out.DormantCount = s.DormantCount
+		out.NeedsReplyCount = s.NeedsReplyCount
+		out.TopCustomers = s.TopCustomers
+		out.AtRiskCustomers = s.AtRiskCustomers
+	}
+	if scopes["orders"] {
+		out.Revenue7dPaise = s.Revenue7dPaise
+		out.Revenue30dPaise = s.Revenue30dPaise
+		out.OrdersTotal = s.OrdersTotal
+		out.OrdersPaid = s.OrdersPaid
+		out.AbandonedCount = s.AbandonedCount
+		out.TopCustomers = s.TopCustomers
+	}
+	if scopes["marketing"] {
+		out.OptedInAudience = s.OptedInAudience
+		out.WinBackCount = s.WinBackCount
+		out.DormantCount = s.DormantCount
+		out.CustomersTotal = s.CustomersTotal
+	}
+	return out
 }

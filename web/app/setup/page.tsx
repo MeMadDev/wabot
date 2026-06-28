@@ -83,6 +83,9 @@ export default function SetupWizard() {
     setError(null);
     try {
       const saved = await api.createBot(draft);
+      // Tell the sidebar a bot now exists so the WhatsApp sub-nav fills in immediately
+      // (no manual page refresh needed).
+      try { window.dispatchEvent(new Event("bots:updated")); } catch {}
       router.push(`/bots/${saved.id}/test`);
     } catch (e) {
       setError((e as Error).message);

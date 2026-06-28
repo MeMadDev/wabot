@@ -220,14 +220,18 @@ function SubNavItem({
   label,
   badge,
   locked,
+  exact,
 }: {
   href: string;
   label: string;
   badge?: string;
   locked?: boolean;
+  exact?: boolean;
 }) {
   const pathname = usePathname();
-  const active = pathname === href || pathname.startsWith(href + "/");
+  // exact: highlight ONLY on the precise path (so a section "Overview" at /bots/{id}
+  // doesn't stay lit on /bots/{id}/chats etc.). Non-exact keeps child routes lit.
+  const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
 
   return (
     <Link
@@ -349,6 +353,15 @@ export default function Sidebar() {
     }).catch(() => setOwned(new Set()));
   }, []);
 
+  // Load the workspace's bot (prefer the active one). Extracted so it can re-run when
+  // a bot is created (the "bots:updated" event) or on navigation into /bots/* — so the
+  // WhatsApp sub-nav appears immediately after setup, not only after a manual refresh.
+  const loadBots = useCallback(() => {
+    api.listBots().then((bots) => {
+      if (bots.length > 0) setBot(bots.find((b) => !b.disabled) ?? bots[0]);
+    }).catch(() => {});
+  }, []);
+
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
       setEmail(data.session?.user?.email ?? null)
@@ -356,18 +369,14 @@ export default function Sidebar() {
     const { data: sub } = supabase.auth.onAuthStateChange((_e, session) =>
       setEmail(session?.user?.email ?? null)
     );
-    api.listBots().then((bots) => {
-      if (bots.length > 0) {
-        // prefer the active (non-disabled) bot; fall back to first
-        const active = bots.find((b) => !b.disabled) ?? bots[0];
-        setBot(active);
-      }
-    }).catch(() => {});
+    loadBots();
     api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     loadOwned();
-    // Re-fetch entitlements when they change (seed at signup / paid go-live).
+    // Re-fetch entitlements when they change (seed at signup / paid go-live), and the
+    // bot when one is created (so the WhatsApp section opens without a page refresh).
     window.addEventListener("entitlements:updated", loadOwned);
+    window.addEventListener("bots:updated", loadBots);
 
     // read saved theme
     try {
@@ -379,8 +388,16 @@ export default function Sidebar() {
     return () => {
       sub.subscription.unsubscribe();
       window.removeEventListener("entitlements:updated", loadOwned);
+      window.removeEventListener("bots:updated", loadBots);
     };
-  }, [loadOwned]);
+  }, [loadOwned, loadBots]);
+
+  // Safety net: if we land on a /bots/* route without a loaded bot yet (e.g. straight
+  // after setup), fetch it so the sub-nav fills in.
+  const pathname = usePathname();
+  useEffect(() => {
+    if (!bot && pathname.startsWith("/bots/")) loadBots();
+  }, [pathname, bot, loadBots]);
 
   const toggleTheme = () => {
     const next = theme === "dark" ? "light" : "dark";
@@ -478,7 +495,7 @@ export default function Sidebar() {
         <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen={!locked("whatsapp")} activePrefix="/bots" locked={locked("whatsapp")} lockedHref="/billing">
           {botId ? (
             <>
-              <SubNavItem href={`/bots/${botId}`} label="Overview" />
+              <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
               <SubNavItem
                 href={`/bots/${botId}/chats`}
                 label="Conversations"

@@ -36,9 +36,14 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		// Reviews pillar — admin can customise any client's reputation config.
 		r.Get("/reputation/{wsID}", s.adminGetReputation)
 		r.Put("/reputation/{wsID}", s.adminSaveReputation)
-		// The Brain — global agent roster (admin edits the default skills).
+		// The Brain — global agent roster (admin edits the default skills) +
+		// per-business tuning (admin-only for now; the owner CRM comes later).
 		r.Get("/agents", s.adminListAgents)
 		r.Put("/agents/{slug}", s.adminUpdateAgent)
+		r.Get("/capabilities", s.adminCapabilities)
+		r.Get("/workspaces/{wsID}/agents", s.adminWorkspaceAgents)
+		r.Put("/workspaces/{wsID}/agents/{slug}", s.adminSetWorkspaceAgent)
+		r.Put("/workspaces/{wsID}/goals", s.adminSetWorkspaceGoals)
 		// Per-product packaging (PRODUCTS_PLAN P-D7): edit the price book, and
 		// grant/revoke products per workspace.
 		r.Get("/pricing", s.adminGetPricing)

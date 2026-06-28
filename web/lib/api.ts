@@ -582,6 +582,8 @@ export type IntelAgent = {
   goal?: string; // per-business override only
 };
 
+export type Capability = { id: string; title: string; description: string };
+
 export type Recommendation = {
   id: string;
   agent_slug: string;
@@ -824,10 +826,18 @@ export const api = {
     req<void>("/api/intel/goals", { method: "PUT", body: JSON.stringify({ goals }) }),
   updateRecommendation: (id: string, status: string) =>
     req<void>(`/api/recommendations/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
-  // Admin: the global agent roster (default skills).
+  // Admin: the global agent roster (default skills) + reference + per-business tuning.
   adminListAgents: () => req<IntelAgent[]>("/api/admin/agents"),
   adminUpdateAgent: (slug: string, body: IntelAgent) =>
     req<void>(`/api/admin/agents/${slug}`, { method: "PUT", body: JSON.stringify(body) }),
+  adminCapabilities: () =>
+    req<{ capabilities: Capability[]; data_scopes: string[] }>("/api/admin/capabilities"),
+  adminWorkspaceAgents: (wsID: string) =>
+    req<IntelAgent[]>(`/api/admin/workspaces/${wsID}/agents`),
+  adminSetWorkspaceAgent: (wsID: string, slug: string, body: { skill_prompt: string | null; enabled: boolean | null; goal: string }) =>
+    req<void>(`/api/admin/workspaces/${wsID}/agents/${slug}`, { method: "PUT", body: JSON.stringify(body) }),
+  adminSetWorkspaceGoals: (wsID: string, goals: string) =>
+    req<void>(`/api/admin/workspaces/${wsID}/goals`, { method: "PUT", body: JSON.stringify({ goals }) }),
 
   adminGetPricing: () =>
     req<{ products: ProductPrice[] }>("/api/admin/pricing"),

@@ -3,6 +3,43 @@
 import { useEffect, useState } from "react";
 import { api, type Brief, type Recommendation } from "@/lib/api";
 
+const CHAIN_STEPS = [
+  "Reading your business data",
+  "Retention specialist analysing",
+  "Sales specialist analysing",
+  "Insights analyst analysing",
+  "Marketing strategist analysing",
+  "Grounding & ranking recommendations",
+  "Writing your brief",
+];
+
+// ThinkingChain animates the multi-agent analysis flowing step-by-step while the
+// engine runs server-side (a single API call, so the steps are paced, not literal).
+function ThinkingChain() {
+  const [step, setStep] = useState(0);
+  useEffect(() => {
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, CHAIN_STEPS.length - 1)), 850);
+    return () => clearInterval(t);
+  }, []);
+  return (
+    <div className="space-y-2">
+      {CHAIN_STEPS.map((label, i) => {
+        const done = i < step, active = i === step;
+        return (
+          <div key={label} className="flex items-center gap-3 transition-opacity duration-300" style={{ opacity: i <= step ? 1 : 0.35 }}>
+            <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px]"
+              style={{ backgroundColor: done ? "var(--brand)" : active ? "var(--brand-soft)" : "var(--bg-hover)", color: done ? "#fff" : "var(--brand)" }}>
+              {done ? "✓" : active ? <span className="inline-block h-2 w-2 animate-ping rounded-full" style={{ backgroundColor: "var(--brand)" }} /> : i + 1}
+            </span>
+            <span className="text-sm" style={{ color: active ? "var(--text-primary)" : "var(--text-muted)", fontWeight: active ? 600 : 400 }}>{label}</span>
+            {i < CHAIN_STEPS.length - 1 && <span className="ml-auto" />}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 // DailyBrief renders the Brain's output: a synthesized morning summary + the ranked,
 // approve-first recommended actions. It degrades silently when the engine is off.
 export default function DailyBrief() {
@@ -43,17 +80,23 @@ export default function DailyBrief() {
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>SmartSeller recommends</h2>
         </div>
         <button onClick={refresh} disabled={refreshing} className="text-xs font-semibold disabled:opacity-50" style={{ color: "var(--text-muted)" }}>
-          {refreshing ? "Thinking…" : "↻ Refresh"}
+          {refreshing ? "Analysing…" : "↻ Refresh"}
         </button>
       </div>
 
-      {brief.summary && (
+      {refreshing && (
+        <div className="rounded-xl p-4" style={{ backgroundColor: "var(--bg-hover)" }}>
+          <ThinkingChain />
+        </div>
+      )}
+
+      {!refreshing && brief.summary && (
         <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>{brief.summary}</p>
       )}
 
-      {recs.length === 0 ? (
+      {!refreshing && recs.length === 0 ? (
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>Nothing needs action right now — you&apos;re on top of things.</p>
-      ) : (
+      ) : refreshing ? null : (
         <div className="space-y-2">
           {recs.map((r) => (
             <div key={r.id} className="flex items-start justify-between gap-3 rounded-xl px-3 py-3" style={{ backgroundColor: "var(--bg-hover)" }}>
