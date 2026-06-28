@@ -1,7 +1,11 @@
 # One-Click Channel Integrations (OAuth) — SmartSeller
 
-**Status**: 🟡 DRAFT v1 — for review. **No code changes yet.** Research + plan only; we execute after sign-off
-(TEAM.md SOP §1, RESTRUCTURE_PLAN review-first).
+**Status**: 🟢 PARTIALLY SHIPPED. **P2 (WhatsApp Embedded Signup) is BUILT & LIVE** and Meta **App Review
+was submitted 2026-06-28** (`whatsapp_business_messaging` + `whatsapp_business_management` + `public_profile`;
+Business Verification approved) — see the `project_whatsapp_embedded_signup` memory + [HANDOFF.md](HANDOFF.md).
+The in-app "Connect with WhatsApp" popup, code→token exchange, subscribe_apps, register, and encrypted
+storage (incl. waba_id) are done; it stores on the bot row (the `connections` table in §2 is deferred).
+**Next here: P3 Instagram** (its own App Review; no "Tech Provider"). The rest below remains plan-first.
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · Security · AI/Token · Docs)
 **Date**: 2026-06-13
 **Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [DESIGN.md](DESIGN.md) ·

@@ -22,7 +22,9 @@ for you** (Sales · Customer care · Marketing · Operations · Insights) across
 The **pillars** (the engineering surface behind what SmartSeller does):
 1. **Website Builder** — ✅ **BUILT & LIVE**: AI-generated no-code storefront, e-commerce (cart →
    checkout → sandbox payments → orders), per-store subdomain, SEO + branded share cards
-2. **WhatsApp AI** — ✅ **BUILT & LIVE**: AI bot (orders, bookings, price lists, 24/7)
+2. **WhatsApp AI** — ✅ **BUILT & LIVE**: AI bot (orders, bookings, price lists, 24/7). **One-click
+   Embedded Signup** shipped (`internal/whatsapp/onboarding.go` + `EmbeddedSignup.tsx`); **Meta App
+   Review submitted 2026-06-28** (messaging + management + public_profile). See HANDOFF "Session status".
 3. **Reviews** — ✅ **BUILT** (5th pillar, 2026-06-18): Google reputation collection via QR. Customer
    scans → branded landing page → taps stars → 4–5★ routed to Google (AI-drafted text) · 1–3★ to
    private CRM feedback. Pluggable `reputation.Connector` (manual Place-ID/link now, OAuth later);

@@ -10,6 +10,39 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
+## 📍 Session status — 2026-06-28 (read this to resume)
+
+**Shipped to `main` since the manifesto pivot (all live):**
+- **Marketing site reframe** (`site/`) → Business Growth OS narrative: Hero ("Grow your business. We'll
+  handle the rest."), How-it-works (FlowScene), "What SmartSeller does for you" deliverables, Growth
+  Lifecycle, Daily Business Brief section, modular pricing copy, honest FAQ; legal pages live with the
+  registered address; new `/data-deletion` page.
+- **CRM reframe Steps 1–5** ([CRM_REFRAME_PLAN.md](CRM_REFRAME_PLAN.md)): positioning copy; dashboard
+  **Daily Business Brief** ("what needs you today" + yesterday's numbers); sidebar tidy; **unified
+  Customer 360** (`/customers` + `/customers/[phone]`, read-only aggregation by phone — no schema
+  change); win-back nudge. Conversations panel got a **refresh button**.
+- **WhatsApp one-click Embedded Signup** ([project memory], INTEGRATIONS_PLAN P2): in-app popup +
+  backend exchange/subscribe/register + auto-stores phone_number_id/encrypted token/**waba_id**.
+  Gated on `META_APP_ID`/`META_CONFIG_ID`/`WHATSAPP_APP_SECRET` (all set on Render; `ENCRYPTION_KEY` set).
+- **Meta App Review SUBMITTED 2026-06-28** for `whatsapp_business_messaging` + `whatsapp_business_management`
+  + `public_profile`. Business Verification approved. Test number live on a **non-expiring System User
+  token**. Reviewer login = `smartseller.service@gmail.com`. **State + Meta IDs are in the
+  `project_whatsapp_embedded_signup` memory.**
+
+**🔜 NEXT — prioritised (pick up here):**
+1. **Watch App Review** — respond if Meta asks for more info / a clearer video (waiting on Meta's clock).
+2. **Instagram pillar (Phase H)** — build DM auto-reply + comment-to-DM, then submit **its own** App
+   Review (no "Tech Provider"; Business Verification is shared). *Recommended next build — parallelises
+   the approval bottleneck while WhatsApp review runs.*
+3. **Real payments — Razorpay live** (test→live keys): makes the money loop real + unlocks subscription billing.
+4. **Proactive Daily Business Brief actions** — one-tap "do it for me" (win-back, abandoned-cart) via the marketing engine.
+5. **Operations (Phase 2):** invoices, delivery (Shiprocket), appointment reminders.
+6. **Pricing reframe** to the modular "AI-Manager" labels (MANIFESTO_ALIGNMENT §4) — presentation only, engine kept.
+7. **Smaller wins:** Meta-hosted-link redirect handler (send-a-link onboarding); conversations
+   auto-refresh/poll; template-modal live preview.
+8. **Tech debt (foundation):** unified customer data spine, schema single-source, `internal/bot`
+   god-package split (RESTRUCTURE_PLAN / ARCHITECTURE_AUDIT) — needed before scaling more pillars.
+
 ## Where everything runs
 - Backend → **Render** `https://wabot-2v0w.onrender.com` (auto-deploys on push to `main`,
   GitHub `MeMadDev/wabot`). Webhook = `<url>/webhook`. **Kept warm** by an external **cron-job.org**

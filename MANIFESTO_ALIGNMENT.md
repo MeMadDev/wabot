@@ -213,10 +213,13 @@ The manifesto's phases re-sequence our backlog. Existing plan docs slot in as th
 
 ### Phase 1 — Customer Acquisition & Sales ("capture every lead, convert every conversation") — *mostly built; finish + connect*
 - ✅ AI Website Builder, WhatsApp AI, Catalog, Payments (sandbox + per-merchant), Orders, CRM.
+- ✅ **WhatsApp one-click Embedded Signup** — built & live; **Meta App Review submitted 2026-06-28**
+  (messaging + management + public_profile). Stores on the bot row; `connections` table deferred.
+- ✅ **Customer 360 (read-only unified view)** — shipped (`/customers`, by phone). The deeper *write/identity
+  spine* (true single profile/merge) is still pending — see §1.3.
 - 🔴 **Real payments live** (Razorpay test→live) — [PAYMENTS_DELIVERY_PLAN](PAYMENTS_DELIVERY_PLAN.md) A.
-- 🔴 **Abandoned-cart recovery** + upsell (Sales Manager) — needs the unified profile (§1.3).
-- 🔴 **One customer profile / timeline** — the engineering-philosophy spine (prerequisite for Grow + Brief).
-- 🟡 Instagram connect — [INTEGRATIONS_PLAN](INTEGRATIONS_PLAN.md) P3 (approvals are the long pole).
+- 🔴 **Abandoned-cart recovery** + upsell (Sales Manager) — needs the deeper unified profile (§1.3).
+- 🟡 **Instagram** — [INTEGRATIONS_PLAN](INTEGRATIONS_PLAN.md) P3 (its own App Review; recommended next build to parallelise approvals).
 
 ### Phase 2 — Business Operations ("reduce manual work")
 - 🔴 **Delivery** (Shiprocket/NimbusPost) — [PAYMENTS_DELIVERY_PLAN](PAYMENTS_DELIVERY_PLAN.md) B.
