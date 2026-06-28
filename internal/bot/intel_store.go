@@ -223,6 +223,30 @@ func (s *PostgresStore) ListRecommendations(wsID, status string) ([]intel.Recomm
 	return out, rows.Err()
 }
 
+// CapabilityFeedback returns the workspace's approve/dismiss history per capability
+// (the learning signal). approved+executed count as approved; dismissed as dismissed.
+func (s *PostgresStore) CapabilityFeedback(wsID string) (map[string]intel.Feedback, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select capability_id,
+		        count(*) filter (where status in ('approved','executed')) as approved,
+		        count(*) filter (where status = 'dismissed') as dismissed
+		   from recommendations where workspace_id=$1 group by capability_id`, wsID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]intel.Feedback{}
+	for rows.Next() {
+		var cap string
+		var f intel.Feedback
+		if err := rows.Scan(&cap, &f.Approved, &f.Dismissed); err != nil {
+			return nil, err
+		}
+		out[cap] = f
+	}
+	return out, rows.Err()
+}
+
 // SetRecommendationStatus updates one recommendation's status (workspace-scoped).
 func (s *PostgresStore) SetRecommendationStatus(wsID, id, status string) error {
 	_, err := s.pool.Exec(context.Background(),

@@ -35,6 +35,36 @@ func TestEffectiveAgent(t *testing.T) {
 	})
 }
 
+func TestFeedbackWeightAndLearning(t *testing.T) {
+	// weight: no history neutral; all-approved boosts; all-dismissed dampens.
+	if w := (Feedback{}).weight(); w != 1.0 {
+		t.Errorf("no history weight = %v, want 1.0", w)
+	}
+	if w := (Feedback{Approved: 4}).weight(); w != 1.5 {
+		t.Errorf("all-approved weight = %v, want 1.5", w)
+	}
+	if w := (Feedback{Dismissed: 4}).weight(); w != 0.5 {
+		t.Errorf("all-dismissed weight = %v, want 0.5", w)
+	}
+
+	// Two equal findings; the one whose capability the owner keeps dismissing ranks lower.
+	findings := []Finding{
+		{CapabilityID: "winback_whatsapp", Title: "liked", Target: "a", Impact: 80, Confidence: 100},
+		{CapabilityID: "launch_campaign", Title: "disliked", Target: "b", Impact: 80, Confidence: 100},
+	}
+	fb := map[string]Feedback{
+		"winback_whatsapp": {Approved: 5},
+		"launch_campaign":  {Dismissed: 5},
+	}
+	recs := rankFindings("ws", findings, fb)
+	if recs[0].Title != "liked" {
+		t.Errorf("learning failed: expected the approved-history action first, got %q", recs[0].Title)
+	}
+	if recs[0].ImpactScore <= recs[1].ImpactScore {
+		t.Errorf("expected the liked capability to outrank the disliked one: %d vs %d", recs[0].ImpactScore, recs[1].ImpactScore)
+	}
+}
+
 func TestValidCapability(t *testing.T) {
 	if !ValidCapability("winback_whatsapp") {
 		t.Error("winback_whatsapp should be a real capability")
@@ -54,7 +84,7 @@ func TestRankFindings(t *testing.T) {
 		{AgentSlug: "c", CapabilityID: "winback_whatsapp", Title: "dup", Target: "x", Impact: 99, Confidence: 99}, // dup of first key
 		{AgentSlug: "d", CapabilityID: "request_review", Title: "", Target: "z", Impact: 80, Confidence: 80},      // dropped — no title? title empty kept here (ranking doesn't filter title)
 	}
-	recs := rankFindings("ws1", findings)
+	recs := rankFindings("ws1", findings, nil)
 	if len(recs) < 2 {
 		t.Fatalf("expected at least 2 recs, got %d", len(recs))
 	}
