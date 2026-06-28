@@ -33,17 +33,43 @@ function IReviews() {
 function IBack() {
   return <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M10 19l-7-7m0 0l7-7m-7 7h18" /></svg>;
 }
+function IIntel() {
+  return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M12 3a4 4 0 00-4 4c0 1.1.4 2 1 2.7V11a2 2 0 002 2h2a2 2 0 002-2V9.7c.6-.7 1-1.6 1-2.7a4 4 0 00-4-4zM9 17h6m-5 3h4" /></svg>;
+}
 
-const NAV = [
-  { href: "/admin", label: "Overview", icon: <IOverview />, exact: true, desc: "Platform snapshot" },
-  { href: "/admin/users", label: "Users", icon: <IUsers />, desc: "All accounts & plans" },
-  { href: "/admin/workspaces", label: "Workspaces", icon: <IWorkspaces />, desc: "Tenants & channels" },
-  { href: "/admin/bots", label: "Bots", icon: <IBots />, desc: "Every WhatsApp bot" },
-  { href: "/admin/tasks", label: "Tasks", icon: <ITasks />, desc: "Roadmap & to-dos" },
-  { href: "/admin/logs", label: "Logs & Analytics", icon: <ILogs />, desc: "Requests · AI · webhooks" },
-  { href: "/admin/pricing", label: "Pricing", icon: <IPricing />, desc: "Price book" },
-  { href: "/admin/reviews", label: "Reviews", icon: <IReviews />, desc: "Per-client reputation" },
+// Admin nav, grouped into clear sections so every tab is mapped to a purpose.
+const NAV_SECTIONS = [
+  {
+    title: "Platform",
+    items: [
+      { href: "/admin", label: "Overview", icon: <IOverview />, exact: true, desc: "Platform snapshot" },
+      { href: "/admin/users", label: "Users", icon: <IUsers />, desc: "All accounts & plans" },
+      { href: "/admin/workspaces", label: "Workspaces", icon: <IWorkspaces />, desc: "Tenants & channels" },
+      { href: "/admin/bots", label: "Bots", icon: <IBots />, desc: "Every WhatsApp bot" },
+    ],
+  },
+  {
+    title: "Intelligence",
+    items: [
+      { href: "/admin/agents", label: "Agents", icon: <IIntel />, desc: "The Brain — default skills" },
+    ],
+  },
+  {
+    title: "Operations",
+    items: [
+      { href: "/admin/tasks", label: "Tasks", icon: <ITasks />, desc: "Roadmap & to-dos" },
+      { href: "/admin/logs", label: "Logs & Analytics", icon: <ILogs />, desc: "Requests · AI · webhooks" },
+    ],
+  },
+  {
+    title: "Commerce",
+    items: [
+      { href: "/admin/pricing", label: "Pricing", icon: <IPricing />, desc: "Price book" },
+      { href: "/admin/reviews", label: "Reviews", icon: <IReviews />, desc: "Per-client reputation" },
+    ],
+  },
 ];
+const NAV = NAV_SECTIONS.flatMap((s) => s.items); // flat list for the mobile bar
 
 function NavLink({ href, label, icon, exact, desc }: (typeof NAV)[number]) {
   const pathname = usePathname();
@@ -83,8 +109,13 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               <p className="text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--brand)" }}>Admin Panel</p>
             </div>
           </div>
-          <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-            {NAV.map((n) => <NavLink key={n.href} {...n} />)}
+          <nav className="flex-1 overflow-y-auto p-3 space-y-4">
+            {NAV_SECTIONS.map((section) => (
+              <div key={section.title} className="space-y-1">
+                <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{section.title}</p>
+                {section.items.map((n) => <NavLink key={n.href} {...n} />)}
+              </div>
+            ))}
           </nav>
           <div className="p-3" style={{ borderTop: "1px solid var(--border)" }}>
             <Link href="/" className="flex items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors"

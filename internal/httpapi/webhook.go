@@ -15,6 +15,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
+	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/obs"
@@ -44,8 +45,13 @@ type Server struct {
 	captureBodies    bool               // store inbound request + response bodies (redacted, capped)
 	metaAppID        string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
 	metaConfigID     string             // FB-Login config_id for Embedded Signup ("" => disabled)
+	intel            *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
 	log              *slog.Logger
 }
+
+// SetIntelEngine attaches the Brain (Growth Intelligence Engine). nil leaves the
+// Daily Brief + agent endpoints disabled (graceful in file mode / when no LLM).
+func (s *Server) SetIntelEngine(e *intel.Engine) { s.intel = e }
 
 // SetMetaConfig attaches the Meta App ID + Embedded-Signup config_id (one-click
 // "Connect WhatsApp"). Empty values leave the embedded flow hidden; the app secret

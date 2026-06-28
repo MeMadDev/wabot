@@ -130,6 +130,15 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/orders/{id}", s.getOrder)
 		r.Put("/orders/{id}/status", s.updateOrderStatus)
 
+		// The Brain (Growth Intelligence Engine): the Daily Brief + per-business
+		// agent tuning + acting on recommendations.
+		r.Get("/brief", s.getBrief)
+		r.Post("/brief/refresh", s.refreshBrief)
+		r.Get("/intel/agents", s.getIntelAgents)
+		r.Put("/intel/agents/{slug}", s.updateIntelAgent)
+		r.Put("/intel/goals", s.updateIntelGoals)
+		r.Put("/recommendations/{id}", s.updateRecommendation)
+
 		// Unified Customers ("Customer 360"), driven by the persisted spine.
 		r.Get("/customers", s.listCustomers)
 		r.Get("/customers/{phone}", s.getCustomer)
