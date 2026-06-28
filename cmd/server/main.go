@@ -17,6 +17,7 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/config"
 	"github.com/memaddev/wabot/internal/httpapi"
+	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
@@ -194,8 +195,16 @@ func main() {
 	log.Info("image uploads", "enabled", uploader.Enabled(), "bucket", cfg.StorageBucket)
 
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
-	srv.SetObsLog(obslog, captureBodies) // attach the inbound request logger (Part B)
+	srv.SetObsLog(obslog, captureBodies)               // attach the inbound request logger (Part B)
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
+	// The Brain (Growth Intelligence Engine): tiered models — fast (flash) for routine
+	// extraction, smart (the website/pro provider) for synthesis/judgment. Both Gemini
+	// today; swappable to Claude per task later. Postgres-only (it reads the spine).
+	if pg, ok := botStore.(*bot.PostgresStore); ok {
+		engine := intel.New(pg, intel.Models{Fast: provider, Smart: websiteProvider})
+		srv.SetIntelEngine(engine)
+		log.Info("intelligence engine", "enabled", true)
+	}
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
 	log.Info("whatsapp embedded signup", "enabled", cfg.MetaAppID != "" && cfg.AppSecret != "" && cfg.MetaConfigID != "")
 

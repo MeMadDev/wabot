@@ -59,7 +59,7 @@ func (e *Engine) GenerateBrief(ctx context.Context, wsID string) (*Brief, error)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
-	agents, err := e.effectiveAgents(wsID)
+	agents, err := e.EffectiveAgents(wsID)
 	if err != nil {
 		return nil, fmt.Errorf("agents: %w", err)
 	}
@@ -94,8 +94,9 @@ func (e *Engine) GenerateBrief(ctx context.Context, wsID string) (*Brief, error)
 	return brief, nil
 }
 
-// effectiveAgents merges global templates with per-business overrides, ordered.
-func (e *Engine) effectiveAgents(wsID string) ([]Agent, error) {
+// EffectiveAgents merges global templates with per-business overrides, ordered. Used
+// by the engine and by the per-business roster view in the API.
+func (e *Engine) EffectiveAgents(wsID string) ([]Agent, error) {
 	templates, err := e.store.ListAgents()
 	if err != nil {
 		return nil, err

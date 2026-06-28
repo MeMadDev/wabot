@@ -3,7 +3,10 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/memaddev/wabot/internal/intel"
 )
@@ -138,6 +141,93 @@ func (s *PostgresStore) AgentOverrides(wsID string) ([]intel.Override, error) {
 		out = append(out, o)
 	}
 	return out, rows.Err()
+}
+
+// UpdateAgent edits a global agent template (admin). Only the editable fields.
+func (s *PostgresStore) UpdateAgent(a intel.Agent) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update intel_agents set name=$2, description=$3, skill_prompt=$4, model_tier=$5,
+		   data_scope=$6, enabled=$7, position=$8 where slug=$1`,
+		a.Slug, a.Name, a.Description, a.SkillPrompt, a.ModelTier, a.DataScope, a.Enabled, a.Position)
+	return err
+}
+
+// UpsertAgentOverride sets a workspace's per-business customization of an agent. A nil
+// skill/enabled clears that override (back to inheriting the global template).
+func (s *PostgresStore) UpsertAgentOverride(wsID string, o intel.Override) error {
+	var skill any
+	if o.SkillPrompt != nil {
+		skill = *o.SkillPrompt
+	}
+	var enabled any
+	if o.Enabled != nil {
+		enabled = *o.Enabled
+	}
+	_, err := s.pool.Exec(context.Background(),
+		`insert into workspace_intel_agents (workspace_id, agent_slug, skill_prompt, enabled, goal)
+		 values ($1,$2,$3,$4,$5)
+		 on conflict (workspace_id, agent_slug) do update set
+		   skill_prompt=excluded.skill_prompt, enabled=excluded.enabled, goal=excluded.goal, updated_at=now()`,
+		wsID, o.AgentSlug, skill, enabled, o.Goal)
+	return err
+}
+
+// SetWorkspaceGoals stores the business's overall growth goal (owner-set).
+func (s *PostgresStore) SetWorkspaceGoals(wsID, goals string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update workspaces set growth_goals=$2, updated_at=now() where id=$1`, wsID, goals)
+	return err
+}
+
+// LatestBrief returns the most recent persisted brief + its recommendations, or nil.
+func (s *PostgresStore) LatestBrief(wsID string) (*intel.Brief, error) {
+	ctx := context.Background()
+	var b intel.Brief
+	var metrics []byte
+	err := s.pool.QueryRow(ctx,
+		`select workspace_id::text, coalesce(metrics::text,'{}'), summary, generated_at
+		   from business_briefs where workspace_id=$1 order by generated_at desc limit 1`, wsID).
+		Scan(&b.WorkspaceID, &metrics, &b.Summary, &b.GeneratedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	_ = json.Unmarshal(metrics, &b.Snapshot)
+	b.Recommendations, _ = s.ListRecommendations(wsID, "suggested")
+	return &b, nil
+}
+
+// ListRecommendations returns a workspace's recommendations (status "" = all), newest first.
+func (s *PostgresStore) ListRecommendations(wsID, status string) ([]intel.Recommendation, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select id::text, workspace_id::text, agent_slug, capability_id, title, rationale,
+		        coalesce(target->>'target',''), impact_score, status, created_at
+		   from recommendations
+		  where workspace_id=$1 and ($2='' or status=$2)
+		  order by impact_score desc, created_at desc limit 50`, wsID, status)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []intel.Recommendation
+	for rows.Next() {
+		var r intel.Recommendation
+		if err := rows.Scan(&r.ID, &r.WorkspaceID, &r.AgentSlug, &r.CapabilityID, &r.Title,
+			&r.Rationale, &r.Target, &r.ImpactScore, &r.Status, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// SetRecommendationStatus updates one recommendation's status (workspace-scoped).
+func (s *PostgresStore) SetRecommendationStatus(wsID, id, status string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update recommendations set status=$3, acted_at=now() where id=$2 and workspace_id=$1`, wsID, id, status)
+	return err
 }
 
 // SaveBrief persists the brief + its recommendations (assigning ids), in one tx.
