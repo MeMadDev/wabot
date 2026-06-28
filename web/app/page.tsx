@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { api, storeUrl, type BotConfig, type DashboardStats, type Site, type Order, type CustomerSummary } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
+import DailyBrief from "@/components/DailyBrief";
 
 /* ── stat card ──────────────────────────────────────────────────────────── */
 function StatCard({
@@ -328,6 +329,9 @@ export default function Dashboard() {
           </Link>
         )}
       </div>
+
+      {/* The Brain — AI summary + approve-first recommended actions. */}
+      <DailyBrief />
 
       {/* Daily Business Brief — yesterday's numbers + what needs you today */}
       {loaded && (

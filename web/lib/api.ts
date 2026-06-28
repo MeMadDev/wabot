@@ -569,6 +569,54 @@ export type CustomerProfile = {
   timeline: CustomerEvent[];
 };
 
+// ── The Brain (Growth Intelligence Engine) ──────────────────────────────────
+export type IntelAgent = {
+  slug: string;
+  name: string;
+  description: string;
+  skill_prompt: string;
+  model_tier: string; // fast | smart
+  data_scope: string; // all|customers|orders|marketing|website|ads
+  enabled: boolean;
+  position: number;
+  goal?: string; // per-business override only
+};
+
+export type Recommendation = {
+  id: string;
+  agent_slug: string;
+  capability_id: string;
+  title: string;
+  rationale: string;
+  target?: string;
+  impact_score: number;
+  status: string; // suggested|approved|dismissed|executed
+  created_at: string;
+};
+
+export type BriefSnapshot = {
+  growth_goals?: string;
+  revenue_7d_paise: number;
+  revenue_30d_paise: number;
+  orders_total: number;
+  orders_paid: number;
+  customers_total: number;
+  winback_count: number;
+  dormant_count: number;
+  abandoned_count: number;
+  needs_reply_count: number;
+  opted_in_audience: number;
+};
+
+export type Brief = {
+  enabled?: boolean; // false when the engine is unavailable
+  workspace_id?: string;
+  snapshot?: BriefSnapshot;
+  summary?: string;
+  recommendations?: Recommendation[];
+  generated_at?: string;
+};
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -766,6 +814,21 @@ export const api = {
       body: JSON.stringify(body),
     }),
   // Admin: read + edit the price book.
+  // ── The Brain (Growth Intelligence Engine) ─────────────────────────────────
+  getBrief: () => req<Brief>("/api/brief"),
+  refreshBrief: () => req<Brief>("/api/brief/refresh", { method: "POST" }),
+  getIntelAgents: () => req<IntelAgent[]>("/api/intel/agents"),
+  updateIntelAgent: (slug: string, body: { skill_prompt: string | null; enabled: boolean | null; goal: string }) =>
+    req<void>(`/api/intel/agents/${slug}`, { method: "PUT", body: JSON.stringify(body) }),
+  updateIntelGoals: (goals: string) =>
+    req<void>("/api/intel/goals", { method: "PUT", body: JSON.stringify({ goals }) }),
+  updateRecommendation: (id: string, status: string) =>
+    req<void>(`/api/recommendations/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
+  // Admin: the global agent roster (default skills).
+  adminListAgents: () => req<IntelAgent[]>("/api/admin/agents"),
+  adminUpdateAgent: (slug: string, body: IntelAgent) =>
+    req<void>(`/api/admin/agents/${slug}`, { method: "PUT", body: JSON.stringify(body) }),
+
   adminGetPricing: () =>
     req<{ products: ProductPrice[] }>("/api/admin/pricing"),
   adminSetPrice: (sku: string, body: Omit<ProductPrice, "sku">) =>
