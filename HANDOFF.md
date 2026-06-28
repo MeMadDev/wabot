@@ -42,9 +42,11 @@ The CRM nav restructure + light-theme default are designed + PARKED in
    [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) P3. Plugs into the spine as a channel (seam ready).
 2. **Payments & Delivery** — SECOND. Razorpay test→live (real money loop) +
    Shiprocket delivery booking. [PAYMENTS_DELIVERY_PLAN.md](docs/plans/PAYMENTS_DELIVERY_PLAN.md).
-3. **Diverse test data + full system test** — when the founder shares the test login
-   (`smartseller.service@gmail.com` password): seed realistic businesses (salon w/ bookings, boutique w/
-   abandoned carts + lapsed customers, home chef w/ reviews) and exercise spine → 360 → Brain on real data.
+3. **Diverse test data + full system test** — ⚠️ `smartseller.service@gmail.com` is the **REAL/LIVE**
+   account (the Meera bot lives there; it's the Meta reviewer login) — **do NOT seed test data there or
+   disrupt it.** The founder will provide a **SEPARATE test account**. On that test account: seed realistic
+   businesses (salon w/ bookings, boutique w/ abandoned carts + lapsed customers, home chef w/ reviews) and
+   exercise spine → 360 → Brain on real data.
 4. **AFTER review passes:** apply [CRM_IA.md](docs/plans/CRM_IA.md) (concrete nav grouping + light default + toggle-at-top + 375px mobile audit).
 5. **Brain fast-follows:** per-business tuning UI for OWNERS (admin editor exists); conversion-attribution
    v2 (did the win-back drive a sale); LLM critic; Google/Meta-ads agents **only once ad data is ingested**.
