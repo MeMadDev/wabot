@@ -206,3 +206,37 @@ logged, rate-limited, tested).
 ## 7. After July 20 (post-onboarding sequence)
 Instagram → Operations (invoices/delivery) → Growth intelligence (segmentation, forecasting, Business Health) →
 the full Business Growth OS convergence (MANIFESTO_ALIGNMENT §5 Phases 3–4). Each gated by §2.
+
+## 8. Forward architecture — build the spine for what's coming (founder guidance 2026-06-28)
+
+The customer spine is not just for today's CRM; it is the **hub every future pillar plugs into**. Design
+current data decisions so these don't require a re-architecture:
+
+**8.1 Instagram (the next pillar).** Instagram DMs/comments are just another engagement surface. They plug
+into the spine exactly like WhatsApp: a new channel (`instagram`, already added to `knownChannels`) + stamp
+`customer_profile_id` at the Instagram message write-site. The 360 timeline, win-back, and Brief work
+unchanged. **Rule: never build a parallel "Instagram customer" — one person, one profile, many channels.**
+
+**8.2 Marketing is ad-intelligence, not just WhatsApp blasts.** The real Marketing pillar ingests and
+**analyzes Google Ads + Facebook/Meta Ads data** and turns it into guidance: *which ads/campaigns convert,
+which customers came from which ad, what to spend next, which audience to target, which creative to run.*
+This needs three things layered onto (not bolted beside) the spine:
+- **Ad-platform data ingestion** — `ad_accounts` (per-workspace OAuth connection, encrypted, mirrors the
+  per-merchant Razorpay/WhatsApp pattern) + raw metrics tables (`ad_campaigns`, `ad_insights` — spend,
+  impressions, clicks, CPA per campaign/ad/day). Leaf packages (`internal/ads/google`, `internal/ads/meta`)
+  behind one `ads.Provider` interface, same swappable-provider discipline as `llm`/`payment`.
+- **Attribution / touchpoints** — a `customer_touchpoints` table keyed to `customer_profiles`
+  (channel, campaign_id, ad_id, occurred_at, kind=impression|click|conversion). This is how we answer
+  *"which ad converted this customer"* and *"what did this spend actually buy."* The spine's `channels[]`
+  + `first_seen_at` are the seed; touchpoints are the depth. **Conversions already link** (orders →
+  `customer_profile_id`); attribution joins touchpoints→conversions.
+- **Intelligence layer** — reads attribution + ad metrics + the spine to recommend: *"₹X on campaign A
+  produced Y customers at ₹Z CPA — scale it / pause it,"* *"these 12 customers came from this ad — make a
+  lookalike,"* *"this creative converts; reuse the template."* This is the same engine that powers the Daily
+  Brief (Stage B), pointed at ad data. **Reuse, don't duplicate.**
+
+**8.3 The invariant that keeps us future-proof.** Every channel, order, ad touchpoint, and conversion
+resolves to ONE `customer_profiles` row (the Engineering Philosophy: one customer, one timeline, one
+analytics engine). New pillars **add a channel + a source table + stamp the FK** — they never fork identity.
+Analytics always reads from the spine, so "where did this customer come from / what did we do / what did it
+produce" is always answerable without re-deriving identity. Hold this line in every schema review.

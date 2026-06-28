@@ -5,8 +5,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type CustomerProfile, type CustomerEvent } from "@/lib/api";
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing", reviews: "Reviews" };
-const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", website: "Website", marketing: "Marketing", reviews: "Reviews" };
+const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", instagram: "#E1306C", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
 
 function rupees(paise: number) {
   return `₹${Math.round((paise || 0) / 100).toLocaleString("en-IN")}`;

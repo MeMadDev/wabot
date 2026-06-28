@@ -52,8 +52,14 @@ type Profile struct {
 	LastActivityAt       *time.Time `json:"last_activity_at,omitempty"`
 }
 
-// knownChannels is the canonical, ordered set a profile can belong to.
-var knownChannels = []string{"whatsapp", "website", "marketing", "reviews"}
+// knownChannels is the canonical, ordered set a profile can belong to. This is the
+// spine's extensibility seam for new pillars: a new acquisition/engagement surface
+// (Instagram next; ad platforms later) just adds a channel here + stamps the profile
+// at its write site. Attribution depth ("which ad/campaign converted this customer")
+// will layer on as a separate touchpoints table keyed to customer_profiles — see
+// EXECUTION_PLAN §8. Keep this list and that future table the single home of channel
+// identity so analytics never have to re-derive "where a customer came from."
+var knownChannels = []string{"whatsapp", "instagram", "website", "marketing", "reviews"}
 
 // mergeChannels returns the union of existing + add, deduped, in canonical order,
 // dropping anything empty or unrecognized.
