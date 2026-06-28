@@ -1,7 +1,7 @@
 # RUNBOOK — setup & migration steps
 
 Operational, copy-pasteable steps. For *what/why* see [DESIGN.md](DESIGN.md); for a fast
-orientation see [CLAUDE.md](CLAUDE.md).
+orientation see [CLAUDE.md](../../CLAUDE.md).
 
 ---
 

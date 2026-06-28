@@ -5,8 +5,8 @@ prompt** and a set of **canned reply templates**. Inbound messages are answered
 with a matching template when one fits, otherwise an AI reply (Gemini by default)
 that follows the prompt. A **Next.js console** configures bots.
 
-Docs: **[DESIGN.md](DESIGN.md)** (system design & roadmap) ·
-**[RUNBOOK.md](RUNBOOK.md)** (setup & migration steps) ·
+Docs: **[DESIGN.md](docs/reference/DESIGN.md)** (system design & roadmap) ·
+**[RUNBOOK.md](docs/reference/RUNBOOK.md)** (setup & migration steps) ·
 **[CLAUDE.md](CLAUDE.md)** (fast orientation for agents).
 
 - **Backend:** Go (`chi`) — webhook + processor + management API → **deployed on Render**
@@ -75,7 +75,7 @@ checks. A semantic *LLM-as-judge* layer can be added later per-bot. See
 ## Run locally
 
 Prereqs: Go 1.23+ and Node 18+. Full step-by-step (incl. WhatsApp + migrations) is in
-**[RUNBOOK.md](RUNBOOK.md)**.
+**[RUNBOOK.md](docs/reference/RUNBOOK.md)**.
 
 **Backend** (`:8080`):
 ```bash
@@ -90,7 +90,7 @@ set `LLM_PROVIDER=openai` and `OPENAI_API_KEY`.
 **Storage:** set `DATABASE_URL` (Supabase Postgres session-pooler URI) to use Postgres —
 the server runs `migrations/0001_init.sql` and seeds from the file bots on an empty DB.
 Leave it unset for file mode. Use an **alphanumeric** DB password (or URL-encode special
-chars). See [RUNBOOK.md](RUNBOOK.md) §5.1.
+chars). See [RUNBOOK.md](docs/reference/RUNBOOK.md) §5.1.
 
 **Web console** (`:3000`):
 ```bash
@@ -143,7 +143,7 @@ All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABAS
 
 Production runs on **Render** (backend, `render.yaml` + `Dockerfile`) + **Vercel** (`web/` CRM and
 `site/` marketing) + **Supabase** (Postgres + Auth). Both Render and Vercel auto-deploy on push to
-`main`. See **[RUNBOOK.md](RUNBOOK.md)** for the full setup/deploy/ops procedure (env vars, secrets,
+`main`. See **[RUNBOOK.md](docs/reference/RUNBOOK.md)** for the full setup/deploy/ops procedure (env vars, secrets,
 the Meta webhook URL, the smartseller.in domain layout).
 
 ## AI-judged template selection
@@ -173,5 +173,5 @@ messages also show delivery/read **✓✓** status.
 ## What's next
 
 Custom domain (`api.` → Render, `app.` → Vercel), then a durable job queue (River) and
-multi-tenancy. Deploy + migration steps are in [RUNBOOK.md](RUNBOOK.md); rationale in
-[DESIGN.md](DESIGN.md).
+multi-tenancy. Deploy + migration steps are in [RUNBOOK.md](docs/reference/RUNBOOK.md); rationale in
+[DESIGN.md](docs/reference/DESIGN.md).

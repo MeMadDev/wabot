@@ -4,10 +4,10 @@ Read this first. It orients you fast so you don't re-derive the project from scr
 **Positioning/vision is owned by [MANIFESTO.md](MANIFESTO.md); the reframe gap map + sequencing by
 [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) — read those for *what we're becoming*.**
 **If you're a new session continuing the work, read [HANDOFF.md](HANDOFF.md)** for exactly
-what's done and what's next. For design rationale see [DESIGN.md](DESIGN.md); for setup &
-deploy procedures see [RUNBOOK.md](RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](GUIDE.md).
-For the product spec & phased plan see [PRD.md](PRD.md); for how we build (roles + SOP) see
-[TEAM.md](TEAM.md); for LLM token/cost strategy see [TOKENS.md](TOKENS.md).
+what's done and what's next. For design rationale see [DESIGN.md](docs/reference/DESIGN.md); for setup &
+deploy procedures see [RUNBOOK.md](docs/reference/RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](docs/reference/GUIDE.md).
+For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how we build (roles + SOP) see
+[TEAM.md](docs/reference/TEAM.md); for LLM token/cost strategy see [TOKENS.md](docs/reference/TOKENS.md).
 
 ## What this is
 
@@ -156,7 +156,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   dashboard layout, onboarding tour spec, build order, definition of done.
 - **Marketing website** (`site/`): full SmartSeller landing page — Hero, Problem, 4 pillars,
   3-stage How It Works, Pricing (per-product à la carte ₹99/mo + All-Access bundle — see
-  [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)), CTA. Pushed to GitHub; deploy as a
+  [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md)), CTA. Pushed to GitHub; deploy as a
   second Vercel project with root dir `site/`.
 
 ## Roadmap (remaining) — details in [HANDOFF.md](HANDOFF.md)
@@ -193,14 +193,14 @@ Working end-to-end in production (Render + Vercel + Supabase):
   header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved to
   `settings/page.tsx`; new Overview `page.tsx` (stats + summary + Enable/Delete); dashboard cards
   link to the workspace; `BotModal` removed.
-- ✅ **User guide** (done): [GUIDE.md](GUIDE.md) + in-app `/help` page (linked from the nav).
+- ✅ **User guide** (done): [GUIDE.md](docs/reference/GUIDE.md) + in-app `/help` page (linked from the nav).
 - ✅ **Phase 0** (done): product descriptions fed to the LLM for better recommendations.
 - ✅ **Phase A — decouple WhatsApp + in-app test chat** (done): `phone_number_id` optional
   (nullable + partial unique index, migration `0002`); `buildRegistry` skips number-less bots +
   `Registry.ByID` (live bot protected); `Processor.Reply()` core + `TestReply()` + authed
   `POST /api/bots/{id}/message`; `/bots/[id]/test` tab; setup number optional → lands in test chat.
 - ✅ **Token optimization + per-bot cost** (done): history 20→12, catalogue cap; Tokens + estimated
-  Cost in the dashboard (`LLM_COST_PER_MTOK`). See [TOKENS.md](TOKENS.md).
+  Cost in the dashboard (`LLM_COST_PER_MTOK`). See [TOKENS.md](docs/reference/TOKENS.md).
 - ✅ **Phase B — connect WhatsApp** (done): per-bot **encrypted** `access_token` (AES-256-GCM,
   `ENCRYPTION_KEY`), write-only over the API; per-bot `whatsapp.Client` via `SendAs` with global
   fallback; "Connect WhatsApp" Settings card. Migration `0003`. **Set `ENCRYPTION_KEY` in Render.**

@@ -17,7 +17,7 @@ done / what's next" so a new session needs no re-explanation.
   handle the rest."), How-it-works (FlowScene), "What SmartSeller does for you" deliverables, Growth
   Lifecycle, Daily Business Brief section, modular pricing copy, honest FAQ; legal pages live with the
   registered address; new `/data-deletion` page.
-- **CRM reframe Steps 1–5** ([CRM_REFRAME_PLAN.md](CRM_REFRAME_PLAN.md)): positioning copy; dashboard
+- **CRM reframe Steps 1–5** ([CRM_REFRAME_PLAN.md](docs/plans/CRM_REFRAME_PLAN.md)): positioning copy; dashboard
   **Daily Business Brief** ("what needs you today" + yesterday's numbers); sidebar tidy; **unified
   Customer 360** (`/customers` + `/customers/[phone]`, read-only aggregation by phone — no schema
   change); win-back nudge. Conversations panel got a **refresh button**.
@@ -62,7 +62,7 @@ are stretch. **Start there.** Legacy backlog below for reference:
 
 ## ✅ DONE (deployed & verified)
 - **Marketing pillar — M0 contacts foundation (2026-06-21, in progress)** — first build of the
-  Marketing pillar (WhatsApp template/HSM broadcasts). Plan: [MARKETING_PLAN.md](MARKETING_PLAN.md).
+  Marketing pillar (WhatsApp template/HSM broadcasts). Plan: [MARKETING_PLAN.md](docs/plans/MARKETING_PLAN.md).
   Decisions locked with founder: templates will support **both** create-and-submit-to-Meta **and**
   paste-existing-name; audience = **both** CSV import + past customers (M2); the pillar **rides the
   `whatsapp` entitlement** (not a separate Marketing SKU). Connect MVP reuses `bots.phone_number_id`
@@ -124,7 +124,7 @@ are stretch. **Start there.** Legacy backlog below for reference:
     inbound **STOP→opt-out** handler (today opt-out is manual/at-import); set **`META_APP_ID`** on Render
     for image-header template submits. Opt-in + per-number quality rating remain non-negotiable (§8).
 - **Architecture / DB / route consistency program (2026-06-21)** — full read-only audit
-  ([ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
+  ([ARCHITECTURE_AUDIT.md](docs/reference/ARCHITECTURE_AUDIT.md)), verified against the live DB, then fixed in
   small pushed slices (each gated: build/vet/test + boot-against-DB + web build):
   - **Phase A:** rate-limited 4 open public routes (order-status/pay/confirm, product-review list);
     fixed stale route-collision comments.
@@ -358,8 +358,8 @@ are stretch. **Start there.** Legacy backlog below for reference:
   number is optional and create lands in the test chat. Regression-tested.
 - **Token optimization + cost** — history window 20→12, catalogue capped at 60 in the prompt;
   per-bot **Tokens + estimated Cost** on Overview (`bot_usage.calls`, `CostPerMillionTokens`,
-  `LLM_COST_PER_MTOK`). Test-chat tokens are excluded from a bot's cost. See [TOKENS.md](TOKENS.md).
-- **Process docs** — [TEAM.md](TEAM.md) (roles + SOP + definition-of-done) and a senior-engineer
+  `LLM_COST_PER_MTOK`). Test-chat tokens are excluded from a bot's cost. See [TOKENS.md](docs/reference/TOKENS.md).
+- **Process docs** — [TEAM.md](docs/reference/TEAM.md) (roles + SOP + definition-of-done) and a senior-engineer
   review gate are now part of the workflow.
 
 - **Phase B — Connect WhatsApp** (done): per-bot **encrypted** `access_token` (AES-256-GCM, key
@@ -392,7 +392,7 @@ are stretch. **Start there.** Legacy backlog below for reference:
   phone mockup), Problem (3 pain cards + advantage callout on "no website"), Features (4 pillars:
   Website Builder with SEO inside, WhatsApp AI, Instagram, Digital Marketing), How It Works
   (3 stages × 3 steps: website → WhatsApp → Instagram), Pricing (per-product à la carte + All-Access —
-  [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)),
+  [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md)),
   CTA Banner ("every channel" messaging), Footer. Deploy: new Vercel project, root dir = `site/`.
 
 - **CRM dark sidebar shell** (done, 2026-06-06, commit `ef0038f`) — full visual overhaul of `web/`:
@@ -556,7 +556,7 @@ every schema change is additive/idempotent + mirrored in `schemaSQL` + carries t
 ### After the website/orders work
 - **Website builder + orders/payments** — see the ⭐ section above + [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md)
   (this is now the next major build, not deferred).
-- **Per-product packaging + billing** — ⭐ **ACTIVE PLAN: [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)** (signed
+- **Per-product packaging + billing** — ⭐ **ACTIVE PLAN: [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md)** (signed
   off 2026-06-20). The 5 pillars become 5 sellable products (à la carte **₹99/mo · ₹1,200/yr** each +
   **All-Access ₹299/mo · ₹2,999/yr**, all **admin-configurable**); **free test forever, pay to go live**;
   multi-select signup; per-product entitlements (`workspace_products`, migration `0026`) gated server-side

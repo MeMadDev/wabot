@@ -2,14 +2,14 @@
 
 **Status**: 🟢 PARTIALLY SHIPPED. **P2 (WhatsApp Embedded Signup) is BUILT & LIVE** and Meta **App Review
 was submitted 2026-06-28** (`whatsapp_business_messaging` + `whatsapp_business_management` + `public_profile`;
-Business Verification approved) — see the `project_whatsapp_embedded_signup` memory + [HANDOFF.md](HANDOFF.md).
+Business Verification approved) — see the `project_whatsapp_embedded_signup` memory + [HANDOFF.md](../../HANDOFF.md).
 The in-app "Connect with WhatsApp" popup, code→token exchange, subscribe_apps, register, and encrypted
 storage (incl. waba_id) are done; it stores on the bot row (the `connections` table in §2 is deferred).
 **Next here: P3 Instagram** (its own App Review; no "Tech Provider"). The rest below remains plan-first.
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · Security · AI/Token · Docs)
 **Date**: 2026-06-13
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [DESIGN.md](DESIGN.md) ·
-[BUSINESS_IDEA.md](BUSINESS_IDEA.md) · [TEAM.md](TEAM.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [DESIGN.md](../reference/DESIGN.md) ·
+[BUSINESS_IDEA.md](../reference/BUSINESS_IDEA.md) · [TEAM.md](../reference/TEAM.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md)
 
 ---
 
@@ -21,7 +21,7 @@ self-onboards via OAuth. Our product's whole promise — *"make the seller's lif
 on this onboarding being effortless.
 
 Today connecting WhatsApp means the user **manually pastes a Phone Number ID + an access token** in
-Settings ([GUIDE.md](GUIDE.md) §6). That is the exact friction we are removing.
+Settings ([GUIDE.md](../reference/GUIDE.md) §6). That is the exact friction we are removing.
 
 ## 0.1 The most important finding (read this first)
 

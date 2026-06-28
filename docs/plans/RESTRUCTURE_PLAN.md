@@ -4,7 +4,7 @@
 should do and why. We move to execution *after* this is reviewed and signed off (TEAM.md SOP §1).
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · UI/UX · AI/Token · Security · QA · Docs)
 **Revised**: 2026-06-12 (v1 was 2026-06-07, before Phases F.5/G1/G1.5 + the SmartSeller rebrand shipped)
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [DESIGN.md](DESIGN.md) · [TEAM.md](TEAM.md) · [WEBSITE_PLAN.md](docs/archive/WEBSITE_PLAN.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [DESIGN.md](../reference/DESIGN.md) · [TEAM.md](../reference/TEAM.md) · [WEBSITE_PLAN.md](../archive/WEBSITE_PLAN.md)
 
 ---
 
@@ -57,7 +57,7 @@ Everything that follows is subordinate to this. The live surfaces — **`app.sma
 
 ## 1. Method
 
-Per [TEAM.md](TEAM.md), every hat re-reviewed the *current* repo (line counts, package boundaries,
+Per [TEAM.md](../reference/TEAM.md), every hat re-reviewed the *current* repo (line counts, package boundaries,
 the full web route map, doc inventory — all re-audited 2026-06-12) against: *"the codebase doubled
 once already; the next doubling (real Razorpay, photo storage, Instagram, billing) must not be
 painful."* We optimise for discoverability, change-locality, testability, and — above all — **not

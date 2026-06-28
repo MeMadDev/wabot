@@ -1,7 +1,7 @@
 # EXECUTION_PLAN.md — wind up to a real, production-safe product by ~July 20
 
 **Status**: 🟢 ACTIVE — the concrete "how we get from ~25% → 70-80% and onboard real customers" plan.
-**Created**: 2026-06-28. **Owner**: founder + cross-functional team ([TEAM.md](TEAM.md)).
+**Created**: 2026-06-28. **Owner**: founder + cross-functional team ([TEAM.md](docs/reference/TEAM.md)).
 **Subordinate to** [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) (gap map) and [MANIFESTO.md](MANIFESTO.md) (vision).
 This doc is the **sequencing + definition-of-done** for the next ~3 weeks. HANDOFF "NEXT" points here.
 
@@ -88,7 +88,7 @@ and becomes **writable** (merge two profiles, edit name/email) — the foundatio
 
 ## 2. The quality bar (gate on EVERY stage)
 
-Founder's #1 process concern. **A stage is "done" only when all of these hold** (extends [TEAM.md](TEAM.md) DoD):
+Founder's #1 process concern. **A stage is "done" only when all of these hold** (extends [TEAM.md](docs/reference/TEAM.md) DoD):
 
 1. **Schema**: migration is additive + idempotent (`IF NOT EXISTS`), **and** `0001_init.sql` matches prod
    (no nullable-where-prod-is-NOT-NULL drift). New tenancy columns get the right FK + `ON DELETE`.
@@ -171,8 +171,8 @@ Founder's #1 process concern. **A stage is "done" only when all of these hold** 
 ## 4. Stretch (only if core lands clean before July 20)
 
 - **Instagram pillar (Phase H)** — DM auto-reply + comment-to-DM, then submit its own Meta App Review
-  (parallelizes approval). [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) P3.
-- **Operations** — invoices + Shiprocket delivery booking. [PAYMENTS_DELIVERY_PLAN.md](PAYMENTS_DELIVERY_PLAN.md) B.
+  (parallelizes approval). [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) P3.
+- **Operations** — invoices + Shiprocket delivery booking. [PAYMENTS_DELIVERY_PLAN.md](docs/plans/PAYMENTS_DELIVERY_PLAN.md) B.
 - **STOP→opt-out** inbound handler (compliance; small — pull forward into Stage Q if time).
 
 ---

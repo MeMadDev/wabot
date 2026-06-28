@@ -1,13 +1,13 @@
 # WA-BOT — Product Requirements (PRD/SRS)
 
-> ⚠️ **Positioning superseded by [MANIFESTO.md](MANIFESTO.md) (2026-06-26):** SmartSeller is the
+> ⚠️ **Positioning superseded by [MANIFESTO.md](../../MANIFESTO.md) (2026-06-26):** SmartSeller is the
 > *Business Growth OS* (*"Grow your business. We'll handle the rest."*). The requirements below remain
 > the verified spec of the *engine*; for the new product direction + reprioritised roadmap read
-> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md).
+> [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md).
 
 > Status legend (current implementation, code-verified 2026-06-03):
 > ✅ Done · 🟡 Partial · ⬜ Missing. Effort: S (<½d) · M (~1d) · L (2–3d) · XL (week+).
-> See [CLAUDE.md](CLAUDE.md) for architecture, [HANDOFF.md](HANDOFF.md) for live state.
+> See [CLAUDE.md](../../CLAUDE.md) for architecture, [HANDOFF.md](../../HANDOFF.md) for live state.
 > This PRD was produced from a code-verified audit and a cross-functional team review
 > (PM, Architect, Backend, Frontend, QA/Security). Decisions in §0 are locked.
 
@@ -205,7 +205,7 @@ The pivot therefore needs:
   card), bot link + copy, quick actions, 4-pillar channel status cards. All bot sub-pages dark.
   WhatsApp chat uses WA dark colors (`#0B141A`/`#005C4B`/`#202C33`). New pages: /website,
   /instagram (locked teaser), /marketing (premium CTA). Branded dark login. 15 routes, zero
-  build errors. See [CRM_PLAN.md](docs/archive/CRM_PLAN.md) for the team design document.
+  build errors. See [CRM_PLAN.md](../archive/CRM_PLAN.md) for the team design document.
 
 - **Phase F — Accounts & scoping (remaining, atomic).** `1b` signup (Supabase, email-OTP) shipped
   **together with** ownership scoping: extract JWT `sub` in `requireAuth` → `owner_id` on

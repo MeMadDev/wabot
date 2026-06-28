@@ -1,7 +1,7 @@
 # DOCS_INDEX.md — the map of all project docs
 
 Too many markdown files to scan? Start here. Grouped by purpose; **bold = read-first.**
-(Physical folder reorg into `docs/` is proposed as a follow-up — see the note at the bottom.)
+Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `docs/` — see the bottom note.
 
 ## 🧭 Start here (entry + active)
 - **[README.md](README.md)** — project overview / quickstart.
@@ -13,36 +13,42 @@ Too many markdown files to scan? Start here. Grouped by purpose; **bold = read-f
 ## 🌟 Vision & strategy (the "why")
 - **[MANIFESTO.md](MANIFESTO.md)** — founder north star: Business Growth OS (source of truth for positioning).
 - **[MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md)** — gap map + sequencing from manifesto → plan.
-- [BUSINESS_IDEA.md](BUSINESS_IDEA.md) — market, GTM, competitive, financials.
-- [PRD.md](PRD.md) — product spec + phased plan.
+- [BUSINESS_IDEA.md](docs/reference/BUSINESS_IDEA.md) — market, GTM, competitive, financials.
+- [PRD.md](docs/reference/PRD.md) — product spec + phased plan.
 
 ## 🛠️ Process & reference (how we build / operate)
-- [TEAM.md](TEAM.md) — roles, SOP, definition-of-done.
-- [DESIGN.md](DESIGN.md) — design rationale.
-- [RUNBOOK.md](RUNBOOK.md) — setup & deploy procedures.
-- [GUIDE.md](GUIDE.md) — end-user walkthrough.
-- [TEST.md](TEST.md) — testing notes/procedures.
-- [TOKENS.md](TOKENS.md) — LLM token/cost strategy.
-- [ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md) — schema/route/consistency audit (debt tracker).
-- [ADMIN_FEATURES.md](ADMIN_FEATURES.md) — admin panel + observability.
+- [TEAM.md](docs/reference/TEAM.md) — roles, SOP, definition-of-done.
+- [DESIGN.md](docs/reference/DESIGN.md) — design rationale.
+- [RUNBOOK.md](docs/reference/RUNBOOK.md) — setup & deploy procedures.
+- [GUIDE.md](docs/reference/GUIDE.md) — end-user walkthrough.
+- [TEST.md](docs/reference/TEST.md) — testing notes/procedures.
+- [TOKENS.md](docs/reference/TOKENS.md) — LLM token/cost strategy.
+- [ARCHITECTURE_AUDIT.md](docs/reference/ARCHITECTURE_AUDIT.md) — schema/route/consistency audit (debt tracker).
+- [ADMIN_FEATURES.md](docs/reference/ADMIN_FEATURES.md) — admin panel + observability.
 
 ## 📋 Plans (active / upcoming pillars)
-- [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) — one-click OAuth onboarding (WhatsApp Embedded Signup ✓, Instagram, Google).
-- [WHATSAPP_EMBEDDED_SIGNUP_SETUP.md](WHATSAPP_EMBEDDED_SIGNUP_SETUP.md) — Embedded Signup setup steps.
-- [MARKETING_PLAN.md](MARKETING_PLAN.md) — WhatsApp marketing (M0–M3 ✓); evolves into ad-intelligence (EXECUTION_PLAN §8).
-- [PAYMENTS_DELIVERY_PLAN.md](PAYMENTS_DELIVERY_PLAN.md) — per-merchant Razorpay ✓; Shiprocket delivery next.
-- [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md) — per-pillar packaging + entitlements/billing (shipped).
-- [PILLARS_PLAN.md](PILLARS_PLAN.md) — making the live pillars best (activation journey).
-- [CRM_REFRAME_PLAN.md](CRM_REFRAME_PLAN.md) — CRM reframe toward the Business Growth OS feel.
-- [ADMIN_TASKS_LOGGING_PLAN.md](ADMIN_TASKS_LOGGING_PLAN.md) — admin Tasks board + Logs/Analytics.
-- [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md) — repo restructure + docs architecture + security hardening.
+- [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) — one-click OAuth onboarding (WhatsApp Embedded Signup ✓, Instagram, Google).
+- [WHATSAPP_EMBEDDED_SIGNUP_SETUP.md](docs/plans/WHATSAPP_EMBEDDED_SIGNUP_SETUP.md) — Embedded Signup setup steps.
+- [MARKETING_PLAN.md](docs/plans/MARKETING_PLAN.md) — WhatsApp marketing (M0–M3 ✓); evolves into ad-intelligence (EXECUTION_PLAN §8).
+- [PAYMENTS_DELIVERY_PLAN.md](docs/plans/PAYMENTS_DELIVERY_PLAN.md) — per-merchant Razorpay ✓; Shiprocket delivery next.
+- [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md) — per-pillar packaging + entitlements/billing (shipped).
+- [PILLARS_PLAN.md](docs/plans/PILLARS_PLAN.md) — making the live pillars best (activation journey).
+- [CRM_REFRAME_PLAN.md](docs/plans/CRM_REFRAME_PLAN.md) — CRM reframe toward the Business Growth OS feel.
+- [ADMIN_TASKS_LOGGING_PLAN.md](docs/plans/ADMIN_TASKS_LOGGING_PLAN.md) — admin Tasks board + Logs/Analytics.
+- [RESTRUCTURE_PLAN.md](docs/plans/RESTRUCTURE_PLAN.md) — repo restructure + docs architecture + security hardening.
 
 ## 🗄️ Archive
 - [docs/archive/](docs/archive/) — fully-shipped plans kept for history (WEBSITE_PLAN, WEBSITE_V2/V3, REVIEWS_PLAN, CRM_PLAN, …).
 
 ---
 
-**Proposed folder reorg (follow-up, needs link updates):** keep entry + vision docs at root
-(README, CLAUDE, HANDOFF, EXECUTION_PLAN, INTELLIGENCE_PLAN, MANIFESTO, MANIFESTO_ALIGNMENT); move
-process/reference → `docs/reference/`, plans → `docs/plans/`, shipped → `docs/archive/`. Deferred only
-because ~24 files cross-link each other and the links must be updated in lockstep — a clean standalone slice.
+**Folder layout (done 2026-06-29):** only **8 entry/vision docs stay at root** (README, CLAUDE, HANDOFF,
+EXECUTION_PLAN, INTELLIGENCE_PLAN, MANIFESTO, MANIFESTO_ALIGNMENT, DOCS_INDEX). Everything else moved under
+`docs/`, with all cross-links updated in lockstep:
+- `docs/reference/` — stable reference + process (DESIGN, PRD, TEAM, TOKENS, RUNBOOK, GUIDE, TEST,
+  ADMIN_FEATURES, ARCHITECTURE_AUDIT, BUSINESS_IDEA).
+- `docs/plans/` — active/upcoming plans (INTEGRATIONS, MARKETING, PAYMENTS_DELIVERY, PILLARS, PRODUCTS,
+  RESTRUCTURE, ADMIN_TASKS_LOGGING, CRM_REFRAME, WHATSAPP_EMBEDDED_SIGNUP_SETUP).
+- `docs/archive/` — fully-shipped plans kept for history.
+
+New docs: entry/vision at root, everything else under the right `docs/` subfolder; add a one-line pointer here.

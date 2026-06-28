@@ -1,7 +1,7 @@
 # ADMIN_FEATURES.md — Admin Panel: Tasks + Logs & Analytics (with Ask-AI)
 
 Reference for the **admin-only** features added in June 2026. For the original design
-rationale and decisions see [ADMIN_TASKS_LOGGING_PLAN.md](ADMIN_TASKS_LOGGING_PLAN.md).
+rationale and decisions see [ADMIN_TASKS_LOGGING_PLAN.md](../plans/ADMIN_TASKS_LOGGING_PLAN.md).
 
 These features are **platform-admin only** and **Postgres-only** (they return a graceful
 `503` in file mode). They never affect normal users or the public surface.

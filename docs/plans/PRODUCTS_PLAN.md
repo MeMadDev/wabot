@@ -1,12 +1,12 @@
 # Per-Product Packaging — 5 Pillars as 5 Sellable Products (try-free → pay-to-go-live)
 
-> ⚠️ **Packaging being reframed (2026-06-26, founder decision):** per [MANIFESTO.md](MANIFESTO.md) we
+> ⚠️ **Packaging being reframed (2026-06-26, founder decision):** per [MANIFESTO.md](../../MANIFESTO.md) we
 > sell **one SmartSeller — modular channels + All-Access** (outcome-named), not "5 pillars à la carte"
 > as a parts list. **The engine in this doc is
 > KEPT** (`workspace_products`, `EntitledTo`, Razorpay checkout + signature-verified idempotent
 > webhook, admin grant/revoke) — only the customer-facing **packaging/labels/SKUs** change, migrated
 > live-safe (backfill-before-enforce; no workspace loses access). New tier model + migration spec:
-> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) §4. Everything below remains the source of truth for
+> [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md) §4. Everything below remains the source of truth for
 > the billing *mechanics*.
 
 **Status**: 🟢 SIGNED OFF (2026-06-20) — §0 locked. **S0–S4 BUILT & GREEN** (not committed; on `main`):
@@ -14,7 +14,7 @@ S0 catalogue single-source; S1 entitlements (migration `0026` **applied to Supab
 + admin pricing editor + grant/revoke matrix; S2 signup multi-select + seed + `/billing` hub; S3 paywall
 on the 3 go-live endpoints (publish · whatsapp-connect · reviews-enable); S4 platform Razorpay checkout +
 signature-verify (**test keys verified — live order created**). **Remaining:** S5 (auto-renew + lapse
-pause), paywall-modal polish, optional Razorpay webhook hardening. Plan-first per [TEAM.md](TEAM.md) SOP §1.
+pause), paywall-modal polish, optional Razorpay webhook hardening. Plan-first per [TEAM.md](../reference/TEAM.md) SOP §1.
 
 > **Razorpay note (S4):** the generic "create-order + verify-signature" integration is **already
 > implemented** in `internal/payment/razorpay.go` (stdlib: `CreateIntent` → `POST /v1/orders`;
@@ -24,8 +24,8 @@ pause), paywall-modal polish, optional Razorpay webhook hardening. Plan-first pe
 > + a signature-verified, idempotent webhook that flips `workspace_products.state` → active.
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · UI/UX · Payments · Security · QA · Senior Reviewer)
 **Date**: 2026-06-20
-**Prereqs**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [TEAM.md](TEAM.md) · [PILLARS_PLAN.md](PILLARS_PLAN.md) ·
-[PAYMENTS_DELIVERY_PLAN.md](PAYMENTS_DELIVERY_PLAN.md) · [BUSINESS_IDEA.md](BUSINESS_IDEA.md)
+**Prereqs**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [TEAM.md](../reference/TEAM.md) · [PILLARS_PLAN.md](PILLARS_PLAN.md) ·
+[PAYMENTS_DELIVERY_PLAN.md](PAYMENTS_DELIVERY_PLAN.md) · [BUSINESS_IDEA.md](../reference/BUSINESS_IDEA.md)
 
 > **The brief (owner, 2026-06-20):** treat the 5 pillars as **5 separate products**. On the marketing
 > site, the CTA becomes a "try / live demo" that leads to **product cards** (pick the products you want),

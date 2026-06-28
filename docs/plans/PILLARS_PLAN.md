@@ -1,9 +1,9 @@
 # PILLARS_PLAN.md — make the two live pillars best-in-class
 
-**Status**: 🟡 DRAFT for sign-off (plan-first per [TEAM.md](TEAM.md) §3.1 — nothing built until §7 priorities are picked).
+**Status**: 🟡 DRAFT for sign-off (plan-first per [TEAM.md](../reference/TEAM.md) §3.1 — nothing built until §7 priorities are picked).
 **Scope**: Website Builder + WhatsApp AI **only**. Instagram + Facebook come *after* these two are excellent.
 **Author**: cross-functional team (PM · Architect · Backend · DB · Frontend · UI/UX · AI/Token · QA · Security · Senior Reviewer).
-**Date**: 2026-06-15. **Prereqs**: [PRD.md](PRD.md) · [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [TEAM.md](TEAM.md) · [TOKENS.md](TOKENS.md) · [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md).
+**Date**: 2026-06-15. **Prereqs**: [PRD.md](../reference/PRD.md) · [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [TEAM.md](../reference/TEAM.md) · [TOKENS.md](../reference/TOKENS.md) · [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md).
 
 > The brief: "make every pillar best — more integrated, more realistic. Think the new-user end-to-end
 > journey and what's required." This plan maps that journey, finds where a real SMB drops off, and

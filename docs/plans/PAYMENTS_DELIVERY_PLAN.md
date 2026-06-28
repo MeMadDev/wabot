@@ -2,7 +2,7 @@
 
 **Status**: 🟢 ACTIVE — Razorpay payments shipped; provider abstraction + delivery in progress. The
 **single** plan for both pillars (no per-feature MD sprawl). Decisions in §D.
-**Date**: 2026-06-16 (revamped post owner-research). **Prereqs**: [PILLARS_PLAN.md](PILLARS_PLAN.md) · [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [TEAM.md](TEAM.md).
+**Date**: 2026-06-16 (revamped post owner-research). **Prereqs**: [PILLARS_PLAN.md](PILLARS_PLAN.md) · [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [TEAM.md](../reference/TEAM.md).
 **Author**: cross-functional team (PM · Architect · Backend · DB · Frontend · UI/UX · Security · QA · Senior Reviewer).
 
 > SmartSeller is becoming a Shopify-lite + CRM + Payments + Logistics platform for Indian sellers:

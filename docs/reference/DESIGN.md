@@ -1,10 +1,10 @@
 # SmartSeller — System Design
 
-> **Positioning is owned by [MANIFESTO.md](MANIFESTO.md):** SmartSeller is the **Business Growth OS**
+> **Positioning is owned by [MANIFESTO.md](../../MANIFESTO.md):** SmartSeller is the **Business Growth OS**
 > (*"Grow your business. We'll handle the rest."*). This doc is the *technical* design of the engine
 > beneath it. The "platform / pillars" language below is the engineering surface; customer-facing it is
 > reframed as *what SmartSeller does for you* + the Growth Lifecycle (see
-> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md)).
+> [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md)).
 
 **SmartSeller** is a multi-tenant SaaS platform for Indian small businesses — architecturally, the
 foundation for the Business Growth OS. The engine gives a salon, boutique, clinic, or small brand a
@@ -23,7 +23,7 @@ Color palette matches the marketing site exactly: `#080E1C` navy + `#f97316` ora
 
 > Status: **WhatsApp AI live in production** — backend on Render, CRM panel on Vercel, data in
 > Supabase Postgres. Marketing site pushed to GitHub (deploy as a second Vercel project, root=`site/`).
-> See [CLAUDE.md](CLAUDE.md) for orientation and [RUNBOOK.md](RUNBOOK.md) for procedures.
+> See [CLAUDE.md](../../CLAUDE.md) for orientation and [RUNBOOK.md](RUNBOOK.md) for procedures.
 
 ---
 
@@ -287,9 +287,9 @@ web/                       Next.js console: dashboard, /setup wizard, /bots/[id]
   + latency strategy in [TOKENS.md](TOKENS.md); roles + SOP in [TEAM.md](TEAM.md); plan in [PRD.md](PRD.md).
 - **✅ Marketing site** (`site/`): SmartSeller landing page — live in repo.
 - **✅ CRM sidebar shell (done):** dark left-sidebar CRM — Dashboard, WhatsApp (6 sub-tabs),
-  Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](docs/archive/CRM_PLAN.md).
+  Website, Instagram (locked), Marketing (locked), branded login. See [CRM_PLAN.md](../archive/CRM_PLAN.md).
 - **Phase F (remaining):** self-serve signup + owner scoping (atomic) + onboarding tour (5-step
-  `react-joyride`) + Settings page + "Start Free Trial" on `site/`. See [HANDOFF.md](HANDOFF.md).
+  `react-joyride`) + Settings page + "Start Free Trial" on `site/`. See [HANDOFF.md](../../HANDOFF.md).
 - **Platform later:** billing (Razorpay), custom domain, website builder, Instagram automation,
   multi-tenancy (`tenant_id`/`owner_id` on all tables), River queue, LLM-as-judge.
 - **Phase 3 — scale/go-live:** business verification, Meta Message Templates + opt-in,

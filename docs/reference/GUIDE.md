@@ -1,7 +1,7 @@
 # SmartSeller — User Guide
 
 A step-by-step walkthrough of the CRM dashboard for business owners. For architecture and
-developer notes see [CLAUDE.md](CLAUDE.md); this guide is task-oriented and assumes no
+developer notes see [CLAUDE.md](../../CLAUDE.md); this guide is task-oriented and assumes no
 knowledge of the code.
 
 The CRM lives at **https://wabot-sooty.vercel.app**.

@@ -1,8 +1,8 @@
 # SmartSeller — Business Idea & Strategy
-*v2 — June 2026 — aligned to [MANIFESTO.md](MANIFESTO.md)*
+*v2 — June 2026 — aligned to [MANIFESTO.md](../../MANIFESTO.md)*
 
-> Positioning, vision, and philosophy are owned by [MANIFESTO.md](MANIFESTO.md). The reframe gap map
-> and sequencing live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). This doc carries the
+> Positioning, vision, and philosophy are owned by [MANIFESTO.md](../../MANIFESTO.md). The reframe gap map
+> and sequencing live in [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md). This doc carries the
 > market, go-to-market, competitive, financial, and "what's built" detail behind that vision.
 
 ---
@@ -126,7 +126,7 @@ specialty grocery.
 ## Business Model & Pricing
 
 **Model: "One SmartSeller — choose the channels it runs"** (founder decision 2026-06-26 — see
-[MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) §4). One product (SmartSeller) whose **core**
+[MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md) §4). One product (SmartSeller) whose **core**
 (unified customer profile + inbox/CRM + Daily Business Brief) is the connective tissue, plus
 **channels you activate only as you need them**, each priced and named as an *outcome*:
 
@@ -224,7 +224,7 @@ Auth). Reframed against what SmartSeller does for you:
 > The hardest part — the conversational engine that *engages and converts* — is done and deployed.
 > The next frontier is turning reactive tooling into the **proactive Business Growth OS** the manifesto
 > describes (it handles the work; the owner stays in control). See
-> [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) §5 for the phased roadmap.
+> [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md) §5 for the phased roadmap.
 
 ---
 

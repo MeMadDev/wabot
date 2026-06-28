@@ -4,7 +4,7 @@
 **live Supabase DB** (queried 2026-06-21), the Go router (`internal/httpapi/*`), the migrations + `schemaSQL`,
 and the Next.js app (`web/app`, `web/lib`). Correction is phased + live-safe (TEAM.md Principle #1).
 **Author**: senior DB + API + frontend review. **Date**: 2026-06-21.
-**Prereqs**: [TEAM.md](TEAM.md) · [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md) · [TEST.md](TEST.md) · [PRODUCTS_PLAN.md](PRODUCTS_PLAN.md)
+**Prereqs**: [TEAM.md](TEAM.md) · [RESTRUCTURE_PLAN.md](../plans/RESTRUCTURE_PLAN.md) · [TEST.md](TEST.md) · [PRODUCTS_PLAN.md](../plans/PRODUCTS_PLAN.md)
 
 > Method: backend routes, DB schema, and frontend routes were each audited independently, then the DB
 > findings were **verified against the live database** (the authoritative source). The live DB is the

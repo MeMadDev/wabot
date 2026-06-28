@@ -3,8 +3,8 @@
 We develop SmartSeller as a small, disciplined cross-functional team. This file is the
 **standard operating procedure (SOP)** *and* the **engineering standards** every change must
 follow. New contributors (human or AI) read this **before writing code**, alongside
-[CLAUDE.md](CLAUDE.md) (architecture), [PRD.md](PRD.md) (what & why), [HANDOFF.md](HANDOFF.md)
-(current state), and [RESTRUCTURE_PLAN.md](RESTRUCTURE_PLAN.md) (the structure we are converging on).
+[CLAUDE.md](../../CLAUDE.md) (architecture), [PRD.md](PRD.md) (what & why), [HANDOFF.md](../../HANDOFF.md)
+(current state), and [RESTRUCTURE_PLAN.md](../plans/RESTRUCTURE_PLAN.md) (the structure we are converging on).
 
 > **The quality bar.** We are building software meant to last and scale to thousands of paying
 > businesses. The goal is not "it works" — it is **the cleanest, clearest, best-structured code we

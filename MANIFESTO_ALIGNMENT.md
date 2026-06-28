@@ -1,7 +1,7 @@
 # MANIFESTO_ALIGNMENT.md — turning the manifesto into the plan
 
 **Status**: 🟢 ACTIVE — the master strategy + gap map + sequencing for the manifesto reframe.
-**Date**: 2026-06-26. **Author**: cross-functional team (per [TEAM.md](TEAM.md)).
+**Date**: 2026-06-26. **Author**: cross-functional team (per [TEAM.md](docs/reference/TEAM.md)).
 **Derives from**: [MANIFESTO.md](MANIFESTO.md) (vision) + `img&doc/SmartSeller_Official_Brand_Guidelines.pdf` (visual brand).
 **Subordinates**: every other plan doc (INTEGRATIONS, MARKETING, PRODUCTS, PILLARS, PAYMENTS_DELIVERY,
 RESTRUCTURE, ADMIN_*) is now an *execution plan for a piece of this* — re-sequenced below.
@@ -63,7 +63,7 @@ What each manifesto concept demands, and how close we are. ✅ done · 🟡 part
 
 The manifesto's heart — **a proactive manager that acts, recommends, and briefs from one unified
 view** — rests on two things we **don't have yet** (both already flagged in
-[ARCHITECTURE_AUDIT.md](ARCHITECTURE_AUDIT.md)):
+[ARCHITECTURE_AUDIT.md](docs/reference/ARCHITECTURE_AUDIT.md)):
 
 1. **One customer profile / one timeline (Engineering Philosophy).** Identity is fragmented today:
    `messages` (WhatsApp) · `customers` (storefront accounts) · `marketing_contacts` (marketing) ·
@@ -217,21 +217,21 @@ The manifesto's phases re-sequence our backlog. Existing plan docs slot in as th
   (messaging + management + public_profile). Stores on the bot row; `connections` table deferred.
 - ✅ **Customer 360 (read-only unified view)** — shipped (`/customers`, by phone). The deeper *write/identity
   spine* (true single profile/merge) is still pending — see §1.3.
-- 🔴 **Real payments live** (Razorpay test→live) — [PAYMENTS_DELIVERY_PLAN](PAYMENTS_DELIVERY_PLAN.md) A.
+- 🔴 **Real payments live** (Razorpay test→live) — [PAYMENTS_DELIVERY_PLAN](docs/plans/PAYMENTS_DELIVERY_PLAN.md) A.
 - 🔴 **Abandoned-cart recovery** + upsell (Sales Manager) — needs the deeper unified profile (§1.3).
-- 🟡 **Instagram** — [INTEGRATIONS_PLAN](INTEGRATIONS_PLAN.md) P3 (its own App Review; recommended next build to parallelise approvals).
+- 🟡 **Instagram** — [INTEGRATIONS_PLAN](docs/plans/INTEGRATIONS_PLAN.md) P3 (its own App Review; recommended next build to parallelise approvals).
 
 ### Phase 2 — Business Operations ("reduce manual work")
-- 🔴 **Delivery** (Shiprocket/NimbusPost) — [PAYMENTS_DELIVERY_PLAN](PAYMENTS_DELIVERY_PLAN.md) B.
+- 🔴 **Delivery** (Shiprocket/NimbusPost) — [PAYMENTS_DELIVERY_PLAN](docs/plans/PAYMENTS_DELIVERY_PLAN.md) B.
 - 🔴 **Invoices**, appointments/reminders.
-- ✅/🟡 Broadcasts + marketing automation — [MARKETING_PLAN](MARKETING_PLAN.md) M0–M3 (done), STOP opt-out TODO.
+- ✅/🟡 Broadcasts + marketing automation — [MARKETING_PLAN](docs/plans/MARKETING_PLAN.md) M0–M3 (done), STOP opt-out TODO.
 - 🟡 Advanced CRM = the unified inbox/profile from Phase 1.
 
 ### Phase 3 — Business Growth ("scale intelligently") — *the manifesto's soul; largely new*
 - 🔴 **Daily Business Brief** + **next-best-action** recommendations (the guidance layer).
 - 🔴 **Merchant analytics** (storefront + bot), **Business Health Score**, **revenue forecasting**.
 - 🔴 **Predictive** repeat-purchase, **segmentation**, **campaign generator**, win-back.
-- *Reuses* the internal observability engine (`internal/obs`, [ADMIN_FEATURES](ADMIN_FEATURES.md)) as a
+- *Reuses* the internal observability engine (`internal/obs`, [ADMIN_FEATURES](docs/reference/ADMIN_FEATURES.md)) as a
   proven pattern for capturing + reasoning over data — now turned merchant-facing.
 
 ### Phase 4 — Business Growth OS ("the intelligence layer")
@@ -241,7 +241,7 @@ The manifesto's phases re-sequence our backlog. Existing plan docs slot in as th
 ### Foundation that unblocks the above (do early, partly parallel)
 - **Unified customer profile** (merge identity) — the #1 enabler; aligns with ARCHITECTURE_AUDIT B3
   + RESTRUCTURE. Without it, Grow/Brief/recovery can't be built.
-- Schema single-source + god-package split — [RESTRUCTURE_PLAN](RESTRUCTURE_PLAN.md) / done where shipped.
+- Schema single-source + god-package split — [RESTRUCTURE_PLAN](docs/plans/RESTRUCTURE_PLAN.md) / done where shipped.
 
 ---
 

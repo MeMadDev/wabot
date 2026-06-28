@@ -1,8 +1,8 @@
 # CRM_REFRAME_PLAN.md — reframing the CRM into the Business Growth OS
 
 **Status**: 🟢 ACTIVE — step-by-step execution plan. **Date**: 2026-06-26.
-**Derives from**: [MANIFESTO.md](MANIFESTO.md) + [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) §5 (the
-"CRM reframe" follow-on). Quality bar + live-safety per [TEAM.md](TEAM.md) (Principle #1).
+**Derives from**: [MANIFESTO.md](../../MANIFESTO.md) + [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md) §5 (the
+"CRM reframe" follow-on). Quality bar + live-safety per [TEAM.md](../reference/TEAM.md) (Principle #1).
 
 > **Goal:** make the *product* embody the manifesto — the CRM should feel like "SmartSeller handles
 > it; you stay in control; here's what to do next," not "a CRM with dashboards." Manifesto UX law:

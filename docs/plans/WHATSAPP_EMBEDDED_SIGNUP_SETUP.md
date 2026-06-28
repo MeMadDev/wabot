@@ -6,7 +6,7 @@ popup — Meta handles the seller's business + number + OTP + PIN, and our backe
 `waba_id`/`phone_number_id`/token automatically. Same flow WATI / Interakt / AiSensy use.
 
 **Companion docs:** [INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) (the full engineering plan; this runbook is its §13.A expanded) ·
-[CLAUDE.md](CLAUDE.md) (project reference).
+[CLAUDE.md](../../CLAUDE.md) (project reference).
 
 **Starting point assumed:** you already have a **Meta Business Portfolio** (Business Manager). ✅
 

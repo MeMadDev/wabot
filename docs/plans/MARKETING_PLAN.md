@@ -4,8 +4,8 @@
 (TEAM.md SOP §1, RESTRUCTURE_PLAN review-first).
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · Payments · Security · Compliance · Docs)
 **Date**: 2026-06-16
-**Prerequisite reading**: [CLAUDE.md](CLAUDE.md) · [HANDOFF.md](HANDOFF.md) · [DESIGN.md](DESIGN.md) ·
-[INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) · [TOKENS.md](TOKENS.md) · [TEAM.md](TEAM.md)
+**Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [DESIGN.md](../reference/DESIGN.md) ·
+[INTEGRATIONS_PLAN.md](INTEGRATIONS_PLAN.md) · [TOKENS.md](../reference/TOKENS.md) · [TEAM.md](../reference/TEAM.md)
 
 ---
 
