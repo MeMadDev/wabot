@@ -2,6 +2,8 @@ package bot
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -46,9 +48,37 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load migrations: %w", err)
 	}
+	// schema_migrations records which files (by name + content hash) have run, so
+	// unchanged migrations are skipped on boot instead of re-executed every time
+	// (ARCHITECTURE_AUDIT.md / EXECUTION_PLAN Q1). The files stay idempotent, so an
+	// EDITED migration (new hash) safely re-runs; an unchanged one is a fast no-op.
+	if _, err := s.pool.Exec(ctx, `create table if not exists schema_migrations (
+	    name       text        primary key,
+	    sha256     text        not null,
+	    applied_at timestamptz not null default now()
+	)`); err != nil {
+		return fmt.Errorf("create schema_migrations: %w", err)
+	}
 	for _, m := range steps {
+		sum := sha256.Sum256([]byte(m.SQL))
+		hash := hex.EncodeToString(sum[:])
+		var applied bool
+		if err := s.pool.QueryRow(ctx,
+			`select exists(select 1 from schema_migrations where name=$1 and sha256=$2)`,
+			m.Name, hash).Scan(&applied); err != nil {
+			return fmt.Errorf("check migration %s: %w", m.Name, err)
+		}
+		if applied {
+			continue
+		}
 		if _, err := s.pool.Exec(ctx, m.SQL); err != nil {
 			return fmt.Errorf("migration %s: %w", m.Name, err)
+		}
+		if _, err := s.pool.Exec(ctx,
+			`insert into schema_migrations (name, sha256) values ($1, $2)
+			 on conflict (name) do update set sha256=excluded.sha256, applied_at=now()`,
+			m.Name, hash); err != nil {
+			return fmt.Errorf("record migration %s: %w", m.Name, err)
 		}
 	}
 	return nil

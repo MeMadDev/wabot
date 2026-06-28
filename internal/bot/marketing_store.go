@@ -107,7 +107,12 @@ func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact)
 		 returning `+marketingContactCols,
 		wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
 		marshalJSONArray(c.Tags), marshalJSONObject(c.Attributes))
-	return scanMarketingContact(row)
+	saved, err := scanMarketingContact(row)
+	if err == nil {
+		// Unified spine: link this contact to the one customer profile (best-effort).
+		s.linkContactProfile(wsID, saved.ID, saved.Phone, saved.Name)
+	}
+	return saved, err
 }
 
 // DeleteMarketingContact removes one contact (workspace-scoped — a foreign id is a
