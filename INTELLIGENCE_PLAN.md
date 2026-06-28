@@ -69,17 +69,38 @@ A declarative Go catalog so every recommendation is **actionable**, not abstract
 capabilities that exist → no hallucinated actions. This is also the "knows our capabilities" the founder asked for.
 Package `internal/intel/capabilities`.
 
-### Layer 3 — Agent Team (the "AI management team")
-Specialized agents, each one focused LLM call with a role + the relevant Context slice + the capability
-catalog, returning **validated JSON** (the same Generator→Validator discipline as the rest of the codebase —
-no free-form prose). v1 roster:
+### Layer 3 — Agent Team (the "AI management team") — DATA-DRIVEN + ADMIN-EDITABLE
+**The roster is data, not code** (founder, 2026-06-28): agents live in an `intel_agents` table and are
+**edited from the admin panel** — exactly like `bots` (DB config + UI editor). The admin can add a specialist,
+**edit its skill (prompt)**, set its model tier and data scope, enable/disable it. The orchestrator loads the
+enabled roster and runs each as a focused LLM call (skill prompt + its Context slice + the capability catalog),
+returning **validated JSON** (Generator→Validator discipline — no free-form prose). Each agent row:
+`{slug, name, description, skill_prompt (editable), model_tier (fast|smart), data_scope, allowed_capabilities,
+enabled, position}`.
+
+Seeded starter roster (all editable):
 - **Retention** — win-back, repeat-purchase, churn risk.
 - **Sales/Conversion** — abandoned carts, high-intent leads, upsell/cross-sell.
 - **Insights** — performance summary, anomalies, "what changed."
-- *(later)* **Marketing** — campaign/audience ideas → **ad-spend analysis** when ad data lands (§EXECUTION_PLAN §8).
-- *(later)* **Operations** — stock, fulfillment, response-time gaps.
+- **Marketing** — campaign/audience ideas (→ **ad-spend analysis** when ad data lands, EXECUTION_PLAN §8).
+- **Website analytics** — landings, traffic→buyer conversion (when site analytics land).
+- **Google Ads / Meta Ads** specialists — analyze ad data, recommend scale/pause/creative (when ad data lands).
+
 Each emits `findings[]` → `{observation, recommended_capability_id, target (audience/customer), rationale,
-impact_estimate, confidence}`. Package `internal/intel/agents`.
+impact_estimate, confidence}`. Package `internal/intel`. **Admin panel `/admin/agents`** = the roster editor.
+
+**Per-business customization (one-on-one mapping, founder 2026-06-28).** Every business has different goals,
+so each workspace gets its **own** intelligent system — not one global config. Two levels:
+- **Global templates** (`intel_agents`) — the default roster + skills the admin maintains ("initially similar
+  skills to all businesses").
+- **Per-business overrides** (`workspace_intel_agents`) — a workspace can override any agent's **skill prompt**,
+  enable/disable it, and set a per-agent **goal**; NULL = inherit the global template. Effective agent =
+  template ⊕ override.
+- **Business goals** (`workspaces.growth_goals`) — a short owner-set statement of what THIS business wants
+  (e.g. "grow repeat customers", "fill weekday slots"); fed into every agent's context so the whole roster
+  pulls toward that business's goal.
+Agents can be product/channel-oriented (a "push the website" sales agent, a "WhatsApp closer", a "Google Ads
+analyst") — all just rows with editable skills. A central default keeps new businesses productive from day one.
 
 ### Layer 4 — Orchestration + Synthesis
 An orchestrator runs the agents (parallel where independent), collects findings, then a **synthesizer agent**
