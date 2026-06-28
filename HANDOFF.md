@@ -31,6 +31,23 @@ done / what's next" so a new session needs no re-explanation.
   (WhatsApp/Web segmented), friendly names, in-panel scroll, mobile, working Needs-reply filter.
 - **Docs:** MD sprawl organized (root 27→8; rest under `docs/{reference,plans,archive}`, links rewritten).
 
+**Brain hardened via BLACK-BOX QA (2026-06-29).** An independent blind tester (no code access)
+designed 4 scenarios — salon (service) · boutique (product) · home-chef (mixed) · dry-cleaner
+(healthy "nothing's wrong" trap) — with expected actions + traps. Running them found + fixed 3 real
+defects (now all pass): (1) the Brain never acted on **customers waiting for a reply** or **complaints** →
+added `reply_enquiry` + `address_complaint` capabilities, a ComplaintsCount snapshot signal, and a
+**Customer Care agent** (migration `0013`) that surfaces them first; (2) agents **fabricated "no sales /
+get your first order"** on a thriving shop (scope-blindness — marketing scope lacked revenue) → every
+agent now sees the headline numbers + an anti-fabrication guardrail; the healthy shop now gets 2
+proportional actions, no lies; (3) "one-time" mislabels → order-count guardrail. Also: plain-language
+output (no jargon), one-rec-per-capability, no recommendation pile-up, approve/dismiss→learning re-ranks
+(all verified live). Test account = **`memadmax0309@gmail.com`** ("Noida Selon" workspace), seeded
+coherently (catalogue↔orders). **NEXT for the Brain (Wave 3): execution wiring — approve a recommendation
+→ draft a plain-language message + resolve the audience → create a DRAFT campaign the owner reviews & sends
+(live send needs a connected WhatsApp number + Meta-approved template, so it's gated on the review/connect);
++ exercise the order-lifecycle automations (confirmed→shipped→out-for-delivery→delivered) + more templates
+per business type.**
+
 **⛔ #1 PRIORITY — Meta App Review must go through smoothly.** The reviewer's recorded walkthrough must keep
 matching the live app. **Do NOT change navigation/routes or the default theme until the review is approved.**
 The CRM nav restructure + light-theme default are designed + PARKED in
