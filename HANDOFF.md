@@ -29,7 +29,11 @@ done / what's next" so a new session needs no re-explanation.
   token**. Reviewer login = `smartseller.service@gmail.com`. **State + Meta IDs are in the
   `project_whatsapp_embedded_signup` memory.**
 
-**🔜 NEXT — prioritised (pick up here):**
+**🔜 NEXT — ⭐ ACTIVE PLAN: [EXECUTION_PLAN.md](EXECUTION_PLAN.md) (2026-06-28).** The concrete 3-week sequence
+to reach ~70-80% + production-safe + onboard real customers by ~July 20. Founder-locked: persisted unified
+customer spine (phone-first `customer_profiles`, migration `0010`) → actionable approve-first Daily Brief →
+Razorpay LIVE → quality hardening (P0/P1 in EXECUTION_PLAN §2.1) gated on every stage; Instagram/Operations
+are stretch. **Start there.** Legacy backlog below for reference:
 1. **Watch App Review** — respond if Meta asks for more info / a clearer video (waiting on Meta's clock).
 2. **Instagram pillar (Phase H)** — build DM auto-reply + comment-to-DM, then submit **its own** App
    Review (no "Tech Provider"; Business Verification is shared). *Recommended next build — parallelises
