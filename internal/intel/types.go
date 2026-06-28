@@ -66,6 +66,7 @@ type Snapshot struct {
 	DormantCount    int `json:"dormant_count"`   // no activity 60d
 	AbandonedCount  int `json:"abandoned_count"` // orders left unpaid
 	NeedsReplyCount int `json:"needs_reply_count"`
+	ComplaintsCount int `json:"complaints_count"` // unhappy customers (low rating / complaint) to respond to
 	OptedInAudience int `json:"opted_in_audience"`
 
 	TopCustomers    []CustomerBrief `json:"top_customers,omitempty"`

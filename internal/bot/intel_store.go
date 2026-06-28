@@ -63,6 +63,13 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
 		Scan(&snap.OptedInAudience)
 
+	// Unhappy customers awaiting a response: low-star ratings or private feedback that
+	// hasn't been handled yet (the Reviews pillar routes ≤3★ to private feedback).
+	_ = s.pool.QueryRow(ctx, `
+		select count(*) from reputation_responses
+		 where workspace_id=$1 and not handled and (rating <= 3 or route='feedback')`, wsID).
+		Scan(&snap.ComplaintsCount)
+
 	snap.TopCustomers = s.topCustomers(ctx, wsID, false)
 	snap.AtRiskCustomers = s.topCustomers(ctx, wsID, true)
 	return snap, nil

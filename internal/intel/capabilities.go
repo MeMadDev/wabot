@@ -14,11 +14,13 @@ type Capability struct {
 
 // Registry is the catalog the agents are told about. Keep it small and real.
 var Registry = []Capability{
-	{"winback_whatsapp", "Win-back message", "Send a win-back WhatsApp message to lapsed customers (opted-in)."},
-	{"abandoned_cart_nudge", "Abandoned-cart nudge", "Remind customers who started but didn't finish checkout."},
-	{"launch_campaign", "Launch a campaign", "Send an approved WhatsApp template campaign to a chosen audience."},
-	{"recommend_upsell", "Upsell suggestion", "Offer a relevant product to recent or high-value buyers."},
-	{"request_review", "Request a review", "Ask happy customers for a Google review via the Reviews pillar."},
+	{"reply_enquiry", "Reply to waiting customers", "Reply to customers who asked something and are waiting for an answer (these are urgent — they want to buy)."},
+	{"address_complaint", "Make an unhappy customer happy", "Reach out to a customer who left a low rating or complaint, apologise, and make it right."},
+	{"winback_whatsapp", "Win-back message", "Send a friendly WhatsApp message to customers who haven't come back in a while."},
+	{"abandoned_cart_nudge", "Remind people who didn't pay", "Remind customers who started an order but didn't finish paying."},
+	{"launch_campaign", "Send an offer to your list", "Send a WhatsApp offer/announcement to customers who agreed to receive messages."},
+	{"recommend_upsell", "Suggest an add-on", "Suggest a relevant product/add-on to recent or repeat buyers."},
+	{"request_review", "Ask for a review", "Ask happy customers for a Google review."},
 	{"restock_alert", "Restock alert", "Flag a best-seller that is low or out of stock."},
 }
 

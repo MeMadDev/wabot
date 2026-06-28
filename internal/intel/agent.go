@@ -18,6 +18,15 @@ func buildAgentSystemPrompt(a Agent) string {
 		b.WriteString(g)
 		b.WriteString("\n")
 	}
+	// Anti-fabrication guardrail (from black-box testing: agents invented "no sales",
+	// "haven't come back", "first purchase" that contradicted the data). The numbers
+	// are facts; never contradict them; don't invent problems.
+	b.WriteString("\n\nTHE NUMBERS YOU ARE GIVEN ARE FACTS — never contradict them and never make up problems:\n" +
+		"- If revenue is more than 0, NEVER say 'no sales' or 'sales are low' or 'get your first sale'.\n" +
+		"- A customer's 'orders' number is how many times they have bought — NEVER call a customer with 2+ orders 'one-time' or 'first purchase'; they are a repeat customer.\n" +
+		"- If a customer's last activity was a few days ago, they are ACTIVE — never say they 'haven't come back' or 'lapsed'.\n" +
+		"- Only say there are people waiting / abandoned orders / unhappy customers / lapsed customers if the numbers say so (the counts are given).\n" +
+		"- If everything looks healthy (no one waiting, nothing abandoned, no complaints, nobody lapsed), it is FINE to return few or zero findings — suggest at most ONE gentle growth idea (like asking happy customers for a review). Do NOT invent urgency.")
 	// Plain-language rule (founder): the output is read by a busy, non-technical shop
 	// owner. Write like you're talking to a friend who runs a small shop — simple,
 	// warm, everyday English. NO business jargon.
@@ -74,12 +83,23 @@ func scopeSnapshot(scope string, s Snapshot) Snapshot {
 	if scopes["all"] {
 		return s
 	}
-	out := Snapshot{GrowthGoals: s.GrowthGoals}
+	// EVERY agent sees the headline numbers (revenue/orders/customers) regardless of
+	// scope — otherwise a scope-blind agent (e.g. marketing) wrongly assumes "no sales"
+	// and fabricates "get your first order" even when revenue is healthy (black-box bug).
+	out := Snapshot{
+		GrowthGoals:     s.GrowthGoals,
+		Revenue7dPaise:  s.Revenue7dPaise,
+		Revenue30dPaise: s.Revenue30dPaise,
+		OrdersTotal:     s.OrdersTotal,
+		OrdersPaid:      s.OrdersPaid,
+		CustomersTotal:  s.CustomersTotal,
+	}
 	if scopes["customers"] {
 		out.CustomersTotal = s.CustomersTotal
 		out.WinBackCount = s.WinBackCount
 		out.DormantCount = s.DormantCount
 		out.NeedsReplyCount = s.NeedsReplyCount
+		out.ComplaintsCount = s.ComplaintsCount
 		out.TopCustomers = s.TopCustomers
 		out.AtRiskCustomers = s.AtRiskCustomers
 	}
