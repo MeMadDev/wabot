@@ -82,3 +82,52 @@ func TestPostgresDedupLive(t *testing.T) {
 		t.Errorf("outbound status = %q, want read (no downgrade)", outStatus)
 	}
 }
+
+// TestPostgresConversationsExcludesCommentRows proves the inbox list (Conversations)
+// excludes the `instagram_comment` channel (an audit/dedup record, not a thread) while
+// keeping real `instagram` DM threads (H-9 Fix 2). Skipped unless DATABASE_URL is set.
+//
+//	DATABASE_URL=... go test -run TestPostgresConversationsExcludesCommentRows ./internal/bot/ -v
+func TestPostgresConversationsExcludesCommentRows(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL to run the live Postgres conversations test")
+	}
+	ctx := context.Background()
+	s, err := NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	botID := fmt.Sprintf("itest-convo-%d", time.Now().UnixNano())
+	var wsID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into workspaces (owner_id, name) values (gen_random_uuid(), 'itest-convo') returning id`).Scan(&wsID); err != nil {
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from workspaces where id=$1`, wsID)
+	if _, err := s.pool.Exec(ctx,
+		`insert into bots (id, name, workspace_id) values ($1, 'itest', $2) on conflict (id) do nothing`, botID, wsID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A real IG DM thread (contact key carries the ig: prefix, channel "instagram").
+	s.RecordInbound(botID, "ig:dm-user", "hi", fmt.Sprintf("itest-dm-%d", time.Now().UnixNano()), "instagram")
+	// A comment-to-DM audit row (channel "instagram_comment") — must NOT surface.
+	s.RecordInbound(botID, "comment-user", "PRICE?", fmt.Sprintf("itest-cmt-%d", time.Now().UnixNano()), "instagram_comment")
+
+	convos, err := s.Conversations(botID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(convos) != 1 {
+		t.Fatalf("conversations = %+v, want exactly 1 (DM thread; comment row excluded)", convos)
+	}
+	if convos[0].WaID != "ig:dm-user" {
+		t.Errorf("surfaced thread wa_id = %q, want the ig: DM thread (comment row leaked)", convos[0].WaID)
+	}
+}

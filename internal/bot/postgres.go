@@ -759,7 +759,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		    exists(select 1 from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new') as needs_attention,
 		    coalesce((select summary from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new'
 		              order by created_at desc limit 1),'') as note
-		 from messages m where m.bot_id=$1
+		 from messages m where m.bot_id=$1 and m.channel <> 'instagram_comment'
 		 group by m.wa_id
 		 order by needs_attention desc, last_at desc`, botID)
 	if err != nil {

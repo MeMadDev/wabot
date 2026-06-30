@@ -189,7 +189,11 @@ func (s *PostgresStore) GetProfileByPhone(wsID, rawPhone string) (Profile, error
 	return scanProfileRow(s.pool.QueryRow(context.Background(), profileSelectByPhone, wsID, phone))
 }
 
-const profileSelectBase = `select id, workspace_id, phone_normalized, coalesce(email,''), name,
+// NOTE: phone_normalized is coalesced to '' because Instagram profiles are
+// phone-LESS (NULL phone) since migration 0015 — Profile.Phone is a plain string,
+// so a raw NULL would fail the scan. Phone-based profiles are never NULL, so this
+// is transparent for them.
+const profileSelectBase = `select id, workspace_id, coalesce(phone_normalized,''), coalesce(email,''), name,
 	coalesce(storefront_customer_id::text,''), opt_in_status, total_spent_paise,
 	orders_count, conversations_count, channels, first_seen_at, last_activity_at
 	from customer_profiles`

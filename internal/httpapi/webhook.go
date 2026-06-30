@@ -16,6 +16,7 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/devflow"
+	"github.com/memaddev/wabot/internal/instagram"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
@@ -28,27 +29,29 @@ import (
 
 // Server holds dependencies for the HTTP handlers.
 type Server struct {
-	verifyToken      string
-	appSecret        string
-	processor        *bot.Processor
-	store            bot.Store
-	registry         *bot.Registry
-	provider         llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
-	payments         payment.Provider   // storefront payments (dummy now, Razorpay later)
-	billing          payment.Provider   // platform Razorpay for subscription go-live (nil => disabled)
-	billingWebhookSecret string         // verifies the platform billing webhook signature ("" => disabled)
-	uploads          storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
-	places           *reputation.Places // Reviews pillar: Google Places enrichment (no-op without a key)
-	customerSessions *customer.Sessions // signs storefront customer bearer tokens (W-E)
-	allowOrigin      string             // CORS origin for the management UI ("" => "*")
-	keyFunc          jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
-	obslog           *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
-	captureBodies    bool               // store inbound request + response bodies (redacted, capped)
-	metaAppID        string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
-	metaConfigID     string             // FB-Login config_id for Embedded Signup ("" => disabled)
-	intel            *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
-	devflow          devflow.Store      // dev-flow / agent-ticketing read API (admin-only); nil => disabled
-	log              *slog.Logger
+	verifyToken          string
+	appSecret            string
+	processor            *bot.Processor
+	store                bot.Store
+	registry             *bot.Registry
+	provider             llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
+	payments             payment.Provider   // storefront payments (dummy now, Razorpay later)
+	billing              payment.Provider   // platform Razorpay for subscription go-live (nil => disabled)
+	billingWebhookSecret string             // verifies the platform billing webhook signature ("" => disabled)
+	uploads              storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
+	places               *reputation.Places // Reviews pillar: Google Places enrichment (no-op without a key)
+	customerSessions     *customer.Sessions // signs storefront customer bearer tokens (W-E)
+	allowOrigin          string             // CORS origin for the management UI ("" => "*")
+	keyFunc              jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	obslog               *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
+	captureBodies        bool               // store inbound request + response bodies (redacted, capped)
+	metaAppID            string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
+	metaConfigID         string             // FB-Login config_id for Embedded Signup ("" => disabled)
+	ig                   InstagramConfig    // Instagram pillar config (DEV-002); zero value => disabled
+	igClient             *instagram.Client  // IG messaging transport (nil => disabled)
+	intel                *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
+	devflow              devflow.Store      // dev-flow / agent-ticketing read API (admin-only); nil => disabled
+	log                  *slog.Logger
 }
 
 // SetDevFlow attaches the dev-flow store backing the admin read API (developments +
@@ -66,6 +69,14 @@ func (s *Server) SetIntelEngine(e *intel.Engine) { s.intel = e }
 func (s *Server) SetMetaConfig(appID, configID string) {
 	s.metaAppID = appID
 	s.metaConfigID = configID
+}
+
+// SetInstagram attaches the Instagram pillar config + transport (DEV-002). When
+// cfg.Enabled() is false the connect endpoints + the IG webhook short-circuit to
+// disabled (the whole feature is inert). The token is never logged or returned.
+func (s *Server) SetInstagram(cfg InstagramConfig, client *instagram.Client) {
+	s.ig = cfg
+	s.igClient = client
 }
 
 // SetObsLog attaches the observability writer (Logs & Analytics, Part B). Called
@@ -95,21 +106,21 @@ func NewServer(
 	log *slog.Logger,
 ) *Server {
 	return &Server{
-		verifyToken:      verifyToken,
-		appSecret:        appSecret,
-		processor:        processor,
-		store:            store,
-		registry:         registry,
-		provider:         provider,
-		payments:         payments,
-		billing:          billing,
+		verifyToken:          verifyToken,
+		appSecret:            appSecret,
+		processor:            processor,
+		store:                store,
+		registry:             registry,
+		provider:             provider,
+		payments:             payments,
+		billing:              billing,
 		billingWebhookSecret: billingWebhookSecret,
-		uploads:          uploads,
-		places:           reputation.NewPlaces(placesKey, log),
-		customerSessions: customer.NewSessions(customerSessionSecret),
-		allowOrigin:      allowOrigin,
-		keyFunc:          keyFunc,
-		log:              log,
+		uploads:              uploads,
+		places:               reputation.NewPlaces(placesKey, log),
+		customerSessions:     customer.NewSessions(customerSessionSecret),
+		allowOrigin:          allowOrigin,
+		keyFunc:              keyFunc,
+		log:                  log,
 	}
 }
 
@@ -130,6 +141,16 @@ func (s *Server) Router() http.Handler {
 
 	r.Get("/webhook", s.verify)
 	r.Post("/webhook", s.receive)
+
+	// Instagram pillar webhook (DEV-002). Always registered; the handlers
+	// short-circuit to 404 when the feature is not configured, so an unconfigured
+	// deploy exposes nothing. The WhatsApp /webhook path above is untouched.
+	r.Get("/webhook/instagram", s.instagramVerify)
+	r.Post("/webhook/instagram", s.instagramReceive)
+	// Instagram OAuth callback (Meta redirects the BROWSER here — unauthenticated,
+	// the signed state recovers + trusts the workspace). Registered at the top
+	// level (not under /api) because no bearer token is present on the redirect.
+	r.Get("/instagram/callback", s.instagramCallback)
 
 	// Management API for the configuration UI (authed).
 	r.Route("/api", s.adminRoutes)

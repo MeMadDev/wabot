@@ -37,13 +37,17 @@ export default function Conversations() {
   const pickerRef = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
   const [needsOnly, setNeedsOnly] = useState(false);
-  const [source, setSource] = useState<"all" | "whatsapp" | "web">("all");
+  const [source, setSource] = useState<"all" | "whatsapp" | "web" | "instagram">("all");
 
   // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
-  // here with ?needs=1 so the list opens already filtered to who needs a reply.
+  // here with ?needs=1 so the list opens already filtered to who needs a reply; the
+  // Instagram pillar links here with ?source=instagram to pre-select that channel.
   useEffect(() => {
     try {
-      if (new URLSearchParams(window.location.search).get("needs") === "1") setNeedsOnly(true);
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("needs") === "1") setNeedsOnly(true);
+      const s = params.get("source");
+      if (s === "whatsapp" || s === "web" || s === "instagram") setSource(s);
     } catch {}
   }, []);
 
@@ -138,15 +142,21 @@ export default function Conversations() {
     }
   };
 
-  // Two kinds of contact: WhatsApp users (the number) and web-widget visitors
-  // (wa_id "web:<uuid>"). Show each with a friendly label + source so the owner can
-  // tell them apart and filter.
+  // Three kinds of contact, distinguished by the wa_id prefix: WhatsApp users (the
+  // bare number), web-widget visitors ("web:<uuid>") and Instagram DMs ("ig:<id>").
+  // Show each with a friendly label + source so the owner can tell them apart and filter.
   const isWeb = (waId: string) => waId.startsWith("web:");
-  const displayName = (waId: string) => (isWeb(waId) ? `Web visitor · ${waId.slice(4, 10)}` : waId);
+  const isInstagram = (waId: string) => waId.startsWith("ig:");
+  const displayName = (waId: string) =>
+    isWeb(waId) ? `Web visitor · ${waId.slice(4, 10)}`
+    : isInstagram(waId) ? `Instagram · ${waId.slice(3)}`
+    : waId;
+  // A "WhatsApp" contact is anything that isn't a tagged web/IG conversation.
+  const channelOf = (waId: string) => (isWeb(waId) ? "web" : isInstagram(waId) ? "instagram" : "whatsapp");
 
   const q = query.trim().toLowerCase();
   const visibleConvos = (convos ?? [])
-    .filter((c) => (source === "all" ? true : source === "web" ? isWeb(c.wa_id) : !isWeb(c.wa_id)))
+    .filter((c) => (source === "all" ? true : channelOf(c.wa_id) === source))
     .filter((c) => !needsOnly || c.needs_attention) // "Needs reply" actually filters now
     .filter(
       (c) =>
@@ -157,8 +167,9 @@ export default function Conversations() {
     .sort((a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
 
   // Counts for the filter chips.
-  const waCount = (convos ?? []).filter((c) => !isWeb(c.wa_id)).length;
+  const waCount = (convos ?? []).filter((c) => channelOf(c.wa_id) === "whatsapp").length;
   const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
+  const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
   const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
 
   return (
@@ -229,6 +240,9 @@ export default function Conversations() {
                   ["all", "All", convos?.length ?? 0],
                   ["whatsapp", "WhatsApp", waCount],
                   ["web", "Web", webCount],
+                  // Instagram only appears once there are IG conversations — keeps the
+                  // control identical for WhatsApp-only workspaces (and the Meta reviewer).
+                  ...(igCount > 0 ? [["instagram", "Instagram", igCount] as const] : []),
                 ] as const).map(([key, label, count]) => {
                   const on = source === key;
                   return (
@@ -283,11 +297,13 @@ export default function Conversations() {
                   <span className="flex min-w-0 items-center gap-1.5">
                     <span
                       className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
-                      style={isWeb(c.wa_id)
+                      style={isInstagram(c.wa_id)
+                        ? { backgroundColor: "rgba(236,72,153,0.15)", color: "#ec4899" }
+                        : isWeb(c.wa_id)
                         ? { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" }
                         : { backgroundColor: "rgba(37,211,102,0.15)", color: "#25D366" }}
                     >
-                      {isWeb(c.wa_id) ? "WEB" : "WA"}
+                      {isInstagram(c.wa_id) ? "IG" : isWeb(c.wa_id) ? "WEB" : "WA"}
                     </span>
                     <span
                       className="font-medium text-sm truncate"

@@ -169,6 +169,11 @@ type templatesFile struct {
 	Templates []Template `yaml:"templates"`
 }
 
+// ToBot converts a stored config into a runtime Bot. Exported for channels that
+// resolve a bot outside the registry (e.g. the Instagram webhook, which routes by
+// workspace rather than phone_number_id and may run before a registry reload).
+func (c BotConfig) ToBot() *Bot { return c.toBot() }
+
 // toBot converts a stored config into a runtime Bot.
 func (c BotConfig) toBot() *Bot {
 	return &Bot{

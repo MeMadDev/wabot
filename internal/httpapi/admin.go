@@ -149,6 +149,18 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// WhatsApp Embedded Signup (one-click connect) — gated on META_* config.
 		r.Get("/whatsapp/embedded-signup/config", s.embeddedSignupConfig)
 		r.Post("/whatsapp/embedded-signup", s.embeddedSignup)
+
+		// Instagram pillar (DEV-002) — gated on INSTAGRAM_* config. Read-only
+		// status + OAuth connect (returns the authorize URL) + disconnect. The
+		// callback + webhook are unauthenticated and live at the top level.
+		r.Get("/instagram/status", s.instagramStatus)
+		r.Get("/instagram/connect", s.instagramConnect)
+		r.Post("/instagram/disconnect", s.instagramDisconnect)
+		// Comment-to-DM funnels (H-7) — workspace-scoped CRUD; the UI (H-4) builds
+		// to this pinned contract.
+		r.Get("/instagram/funnels", s.instagramFunnelsList)
+		r.Post("/instagram/funnels", s.instagramFunnelsUpsert)
+		r.Delete("/instagram/funnels/{id}", s.instagramFunnelsDelete)
 	})
 }
 

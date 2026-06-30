@@ -510,9 +510,9 @@ export default function Sidebar() {
           )}
         </NavSection>
 
-        {/* Instagram — locked */}
-        <NavSection icon={<IconInstagram />} label="Instagram" locked>
-          <div />
+        {/* Instagram — entitlement-gated (locked teaser until the workspace owns it) */}
+        <NavSection icon={<IconInstagram />} label="Instagram" activePrefix="/instagram" locked={locked("instagram")} lockedHref="/billing">
+          <SubNavItem href="/instagram" label="Overview" />
         </NavSection>
 
         {/* Marketing — WhatsApp template broadcasts. Rides the WhatsApp entitlement. */}

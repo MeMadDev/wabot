@@ -18,9 +18,73 @@ func setValidEnv(t *testing.T) {
 	for _, k := range []string{
 		"PORT", "GEMINI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY",
 		"BOTS_DIR", "DATABASE_URL", "SUPABASE_URL", "ADMIN_CORS_ORIGIN",
+		"META_APP_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
+		"INSTAGRAM_CONFIG_ID", "INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_REDIRECT_URI",
+		"INSTAGRAM_STATE_SECRET", "ENCRYPTION_KEY", "CUSTOMER_SESSION_SECRET",
 	} {
 		t.Setenv(k, "")
 	}
+}
+
+func TestInstagramGating(t *testing.T) {
+	t.Run("disabled with no IG env", func(t *testing.T) {
+		setValidEnv(t)
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.InstagramEnabled() {
+			t.Error("InstagramEnabled() should be false with no IG env")
+		}
+	})
+
+	t.Run("enabled when all required IG env present", func(t *testing.T) {
+		setValidEnv(t)
+		t.Setenv("INSTAGRAM_APP_ID", "ig-app")
+		t.Setenv("INSTAGRAM_APP_SECRET", "ig-secret")
+		t.Setenv("INSTAGRAM_REDIRECT_URI", "https://api.example.com/instagram/callback")
+		t.Setenv("INSTAGRAM_VERIFY_TOKEN", "vtok")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !c.InstagramEnabled() {
+			t.Error("InstagramEnabled() should be true with full IG env")
+		}
+	})
+
+	t.Run("app id + secret fall back to Meta/WhatsApp app", func(t *testing.T) {
+		setValidEnv(t)
+		t.Setenv("META_APP_ID", "shared-app")        // IG app id falls back to this
+		t.Setenv("WHATSAPP_APP_SECRET", "shared-sec") // IG secret falls back to this
+		t.Setenv("INSTAGRAM_REDIRECT_URI", "https://api.example.com/instagram/callback")
+		t.Setenv("INSTAGRAM_VERIFY_TOKEN", "vtok")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.IGAppID != "shared-app" {
+			t.Errorf("IGAppID = %q, want fallback to META_APP_ID", c.IGAppID)
+		}
+		if c.IGAppSecret != "shared-sec" {
+			t.Errorf("IGAppSecret = %q, want fallback to WHATSAPP_APP_SECRET", c.IGAppSecret)
+		}
+		if !c.InstagramEnabled() {
+			t.Error("InstagramEnabled() should be true via fallbacks")
+		}
+	})
+
+	t.Run("state secret falls back to ENCRYPTION_KEY", func(t *testing.T) {
+		setValidEnv(t)
+		t.Setenv("ENCRYPTION_KEY", "enc-key-value")
+		c, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if c.IGStateSecret != "enc-key-value" {
+			t.Errorf("IGStateSecret = %q, want fallback to ENCRYPTION_KEY", c.IGStateSecret)
+		}
+	})
 }
 
 func TestLoadDefaults(t *testing.T) {

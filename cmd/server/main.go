@@ -18,6 +18,7 @@ import (
 	"github.com/memaddev/wabot/internal/config"
 	"github.com/memaddev/wabot/internal/devflow"
 	"github.com/memaddev/wabot/internal/httpapi"
+	"github.com/memaddev/wabot/internal/instagram"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/obs"
@@ -198,6 +199,18 @@ func main() {
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 	srv.SetObsLog(obslog, captureBodies)               // attach the inbound request logger (Part B)
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
+	// Instagram pillar (DEV-002): OAuth connect + DM webhook. Gated on config —
+	// when the IG env is absent the connect endpoints + webhook are inert. The IG
+	// client carries no default token (per-workspace tokens are passed per send).
+	srv.SetInstagram(httpapi.InstagramConfig{
+		AppID:       cfg.IGAppID,
+		AppSecret:   cfg.IGAppSecret,
+		ConfigID:    cfg.IGConfigID,
+		VerifyToken: cfg.IGVerifyToken,
+		RedirectURI: cfg.IGRedirectURI,
+		StateSecret: cfg.IGStateSecret,
+	}, instagram.NewClient(""))
+	log.Info("instagram pillar", "enabled", cfg.InstagramEnabled())
 	// The Brain (Growth Intelligence Engine): tiered models — fast (flash) for routine
 	// extraction, smart (the website/pro provider) for synthesis/judgment. Both Gemini
 	// today; swappable to Claude per task later. Postgres-only (it reads the spine).

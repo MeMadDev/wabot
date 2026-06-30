@@ -243,6 +243,14 @@ export interface Automation {
   updated_at?: string;
 }
 
+// A comment-to-DM funnel rule (Instagram pillar). PINNED CONTRACT with H-7.
+export interface InstagramFunnel {
+  id: string;
+  keyword: string;
+  response: string;
+  enabled: boolean;
+}
+
 export interface ConversationSummary {
   wa_id: string;
   last_message: string;
@@ -1070,6 +1078,27 @@ export const api = {
   embeddedSignupConfig: () => req<{ enabled: boolean; app_id: string; config_id: string }>("/api/whatsapp/embedded-signup/config"),
   embeddedSignup: (body: { code: string; waba_id?: string; phone_number_id: string; bot_id?: string }) =>
     req<{ ok: boolean; phone_number_id: string; bot_id: string }>("/api/whatsapp/embedded-signup", { method: "POST", body: JSON.stringify(body) }),
+
+  // ── Instagram pillar (DEV-002) ──────────────────────────────────────────────
+  // Read-only status (never returns the token). enabled=false => the pillar isn't
+  // configured on the server; connected=false => not yet linked. handle is the
+  // @username; expires_at the long-lived token expiry (RFC3339).
+  instagramStatus: () =>
+    req<{ enabled: boolean; connected: boolean; handle?: string; expires_at?: string; status?: string }>("/api/instagram/status"),
+  // Returns the IG authorize URL; the caller redirects the browser to it. After
+  // the OAuth round-trip Meta lands the browser on /instagram?connected=1.
+  instagramConnect: () => req<{ url: string }>("/api/instagram/connect"),
+  instagramDisconnect: () => req<{ ok: boolean }>("/api/instagram/disconnect", { method: "POST" }),
+
+  // Comment-to-DM funnels: when someone comments a keyword on a post, SmartSeller
+  // auto-DMs the configured response. PINNED CONTRACT (H-7 backend). Degrades to an
+  // empty list while the endpoints deploy (req surfaces 404 → caller catches → []).
+  listInstagramFunnels: () =>
+    req<{ funnels: InstagramFunnel[] }>("/api/instagram/funnels"),
+  saveInstagramFunnel: (body: { id?: string; keyword: string; response: string; enabled: boolean }) =>
+    req<{ id: string }>("/api/instagram/funnels", { method: "POST", body: JSON.stringify(body) }),
+  deleteInstagramFunnel: (id: string) =>
+    req<{ ok: boolean }>(`/api/instagram/funnels/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   // ── Storefront commerce (UNAUTHENTICATED) ───────────────────────────────────
   // Live total for a cart + optional coupon, computed server-side (the storefront

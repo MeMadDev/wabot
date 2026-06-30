@@ -17,6 +17,37 @@ import (
 // the correction loop, so the user is never left hanging.
 const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
 
+// Channel identifiers persisted on the `messages` table (and used for dedup +
+// the inbox view). The WhatsApp path uses ChannelWhatsApp; the public link/widget
+// uses "web". A second inbound channel (Instagram) adds its own constant here and
+// reuses the generic HandleInbound core.
+const (
+	ChannelWhatsApp  = "whatsapp"
+	ChannelInstagram = "instagram"
+)
+
+// Inbound is a channel-neutral inbound message: the minimum the reply engine
+// needs, with no transport-specific fields. The WhatsApp adapter maps a
+// whatsapp.ParsedMessage onto it; a future Instagram adapter maps its own
+// payload onto it. SenderID is the conversation peer (reply target / history
+// key); MessageID is the upstream id used to dedup provider retries ("" when the
+// channel has no dedup id).
+type Inbound struct {
+	SenderID    string // conversation peer (reply target, history key)
+	SenderName  string // peer profile name, if known
+	Body        string // text content (or interactive reply title)
+	MessageID   string // upstream message id for retry dedup ("" if none)
+	Interactive bool   // a button/list tap (routed to the LLM, not templates)
+}
+
+// InboundSender delivers one outbound message for a channel and returns the
+// upstream message id to persist with it (so later delivery/read status updates
+// match back). It is the only transport-specific seam in the inbound core: the
+// WhatsApp adapter wires media upload + whatsapp.Client.SendAs; other channels
+// supply their own. Returning a non-nil error skips persisting that one message
+// (the core continues with the rest).
+type InboundSender func(ctx context.Context, m outbound.Message) (messageID string, err error)
+
 // Processor turns an inbound message into one or more typed replies (template
 // or LLM) and sends them. It is deliberately decoupled from HTTP so it can
 // later run behind a job queue (River) without changes.
@@ -84,57 +115,38 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	if err != nil {
 		return err
 	}
-	p.convos.RecordOutbound(botID, to, text, wamid, "whatsapp")
+	p.convos.RecordOutbound(botID, to, text, wamid, ChannelWhatsApp)
 	p.convos.SetHandled(botID, to)
 	return nil
 }
 
-// Handle processes a single inbound text message end to end.
+// Handle processes a single inbound WhatsApp message end to end. It is now a thin
+// adapter over the channel-generic HandleInbound core: it resolves the bot by the
+// receiving phone_number_id, maps the WhatsApp parsed message onto the neutral
+// Inbound, and supplies a WhatsApp-specific sender (media upload + SendAs). All
+// shared logic — dedup, the reply engine, notify/sendable split, persistence —
+// lives in HandleInbound, which Instagram (a later ticket) reuses unchanged.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
-	start := time.Now()
 	b := p.registry.Lookup(msg.PhoneNumberID)
 	if b == nil {
 		p.log.Warn("no bot for phone_number_id", "phone_number_id", msg.PhoneNumberID)
 		return
 	}
-	if b.Disabled {
-		p.log.Info("bot disabled, ignoring message", "bot", b.Name, "from", msg.From)
-		return
-	}
 
-	// Dedupe Meta webhook retries: a redelivered message has the same id, so we
-	// skip re-processing (otherwise the user gets duplicate replies).
-	if !p.convos.RecordInbound(b.ID, msg.From, msg.Body, msg.MessageID, "whatsapp") {
-		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "from", msg.From, "wamid", msg.MessageID)
-		return
-	}
-
-	replies, source := p.reply(ctx, b, msg)
-	if len(replies) == 0 {
-		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "from", msg.From)
-		return
-	}
-
-	// Separate staff-notify signals (flag the conversation, never sent to the
-	// customer) from messages we actually send.
-	var sendable []outbound.Message
-	for _, m := range replies {
-		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, msg.From, m.Kind, m.Note)
-			p.log.Info("event flagged for staff", "bot", b.Name, "from", msg.From, "kind", m.Kind, "note", m.Note)
-			continue
+	// WhatsApp send: upload image bytes ourselves (with a browser User-Agent) so
+	// Meta needn't fetch the URL — hotlink/UA-protected CDNs 404 Meta's fetcher
+	// even when the link works in a browser. On any upload failure (unreachable,
+	// webp, too big), fall back to the caption as text so the message still
+	// delivers consistently. Then SendAs as the bot's number. The token is
+	// resolved lazily on first send (so a disabled/deduped message — which never
+	// reaches send — costs no token lookup, matching the prior ordering). send is
+	// invoked sequentially from one goroutine, so no synchronisation is needed.
+	var token string
+	tokenLoaded := false
+	send := func(ctx context.Context, m outbound.Message) (string, error) {
+		if !tokenLoaded {
+			token, tokenLoaded = p.botToken(b.ID), true
 		}
-		sendable = append(sendable, m)
-	}
-
-	token := p.botToken(b.ID)
-	types := make([]string, 0, len(sendable))
-	for _, m := range sendable {
-		// Robust media: upload the image bytes ourselves (with a browser
-		// User-Agent) so Meta needn't fetch the URL — hotlink/UA-protected CDNs
-		// 404 Meta's fetcher even when the link works in a browser. On any upload
-		// failure (unreachable, webp, too big), fall back to the caption as text so
-		// the message still delivers consistently.
 		if m.Type == outbound.TypeImage && m.ImageLink != "" && m.ImageID == "" {
 			if id, uerr := p.sender.UploadMediaFromURL(ctx, token, msg.PhoneNumberID, m.ImageLink); uerr == nil {
 				m.ImageLink, m.ImageID = "", id
@@ -145,32 +157,86 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 				}
 			}
 		}
-		wamid, err := p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
-		if err != nil {
-			// One bad part shouldn't abort the rest (e.g. a transient send error).
-			p.log.Error("send failed", "error", err, "type", m.Type, "to", msg.From)
-			continue
-		}
-		// Store each sent message individually with its wamid so delivery/read
-		// status webhooks can be matched back to it.
-		p.convos.RecordOutbound(b.ID, msg.From, transcript([]outbound.Message{m}), wamid, "whatsapp")
-		types = append(types, string(m.Type))
+		return p.sender.SendAs(ctx, token, msg.PhoneNumberID, msg.From, m)
 	}
-	p.log.Info("replied", "bot", b.Name, "from", msg.From, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+
+	p.HandleInbound(ctx, b, Inbound{
+		SenderID:    msg.From,
+		SenderName:  msg.Name,
+		Body:        msg.Body,
+		MessageID:   msg.MessageID,
+		Interactive: msg.Interactive,
+	}, ChannelWhatsApp, send)
 }
 
-// reply resolves the WhatsApp response, pulling conversation context from the
-// persisted history and recording token usage. It delegates the actual
-// generation to the channel-agnostic Reply core.
-func (p *Processor) reply(ctx context.Context, b *Bot, msg whatsapp.ParsedMessage) ([]outbound.Message, string) {
-	history := p.convos.History(b.ID, msg.From)
+// HandleInbound is the channel-generic inbound core. It dedupes provider retries,
+// runs the reply engine, splits staff-notify signals (flagged, never sent) from
+// customer-visible messages, sends each visible message via the channel's `send`
+// callback, and persists inbound + outbound on `channel`. The only
+// transport-specific concern — how a message is actually delivered — is injected
+// as `send`; everything here is identical across channels. The WhatsApp adapter
+// (Handle) and a future Instagram adapter both call this.
+func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) {
+	start := time.Now()
+	if b.Disabled {
+		p.log.Info("bot disabled, ignoring message", "bot", b.Name, "channel", channel, "from", in.SenderID)
+		return
+	}
+
+	// Dedupe provider retries: a redelivered message has the same id, so we skip
+	// re-processing (otherwise the user gets duplicate replies).
+	if !p.convos.RecordInbound(b.ID, in.SenderID, in.Body, in.MessageID, channel) {
+		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "channel", channel, "from", in.SenderID, "msgid", in.MessageID)
+		return
+	}
+
+	replies, source := p.reply(ctx, b, in)
+	if len(replies) == 0 {
+		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "channel", channel, "from", in.SenderID)
+		return
+	}
+
+	// Separate staff-notify signals (flag the conversation, never sent to the
+	// customer) from messages we actually send.
+	var sendable []outbound.Message
+	for _, m := range replies {
+		if m.Type == outbound.TypeNotify {
+			p.convos.Flag(b.ID, in.SenderID, m.Kind, m.Note)
+			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", m.Note)
+			continue
+		}
+		sendable = append(sendable, m)
+	}
+
+	types := make([]string, 0, len(sendable))
+	for _, m := range sendable {
+		msgID, err := send(ctx, m)
+		if err != nil {
+			// One bad part shouldn't abort the rest (e.g. a transient send error).
+			p.log.Error("send failed", "error", err, "channel", channel, "type", m.Type, "to", in.SenderID)
+			continue
+		}
+		// Store each sent message individually with its upstream id so delivery/read
+		// status webhooks can be matched back to it.
+		p.convos.RecordOutbound(b.ID, in.SenderID, transcript([]outbound.Message{m}), msgID, channel)
+		types = append(types, string(m.Type))
+	}
+	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", in.SenderID, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+}
+
+// reply resolves the bot's response for one inbound message, pulling conversation
+// context from the persisted history and recording token usage. It delegates the
+// actual generation to the channel-agnostic Reply core, so it is itself
+// channel-neutral.
+func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.Message, string) {
+	history := p.convos.History(b.ID, in.SenderID)
 	// History already includes the just-recorded user message as its last item;
 	// pass the prior turns as context and the latest message separately.
 	var prior []llm.Message
 	if len(history) > 0 {
 		prior = history[:len(history)-1]
 	}
-	msgs, source, tokens := p.Reply(ctx, b, msg.Body, msg.Interactive, prior)
+	msgs, source, tokens := p.Reply(ctx, b, in.Body, in.Interactive, prior)
 	if tokens > 0 {
 		p.convos.AddUsage(b.ID, tokens)
 	}

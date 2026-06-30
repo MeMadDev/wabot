@@ -30,6 +30,26 @@ type Config struct {
 	// embedded-signup flow is hidden; manual token connect still works.
 	MetaConfigID string
 
+	// Instagram pillar (DEV-002). The IG-with-Instagram-Login OAuth + messaging.
+	// Gated entirely on config: when the required creds are absent the connect
+	// endpoints + the IG webhook are inert (mirrors Embedded Signup gating).
+	//   - IGAppID: the Instagram app id (the app's "Instagram app ID", distinct
+	//     from META_APP_ID; falls back to META_APP_ID when the same app is used).
+	//   - IGAppSecret: signs the webhook signature + the code→token exchange.
+	//     Falls back to WHATSAPP_APP_SECRET when IG lives on the same Meta app.
+	//   - IGConfigID: optional Business-Login configuration id (configured login).
+	//   - IGVerifyToken: the IG webhook verify-token challenge value.
+	//   - IGRedirectURI: the OAuth redirect (must match the app dashboard exactly).
+	//   - IGStateSecret: HMAC key signing the OAuth `state` (CSRF defense). Falls
+	//     back to ENCRYPTION_KEY, then CUSTOMER_SESSION_SECRET, so it is never empty
+	//     in a configured prod deploy.
+	IGAppID       string
+	IGAppSecret   string
+	IGConfigID    string
+	IGVerifyToken string
+	IGRedirectURI string
+	IGStateSecret string
+
 	// LLM
 	Provider    LLMProvider
 	GeminiKey   string
@@ -93,16 +113,26 @@ func Load() (Config, error) {
 		GraphToken:   os.Getenv("WHATSAPP_GRAPH_TOKEN"),
 		MetaAppID:    os.Getenv("META_APP_ID"),
 		MetaConfigID: os.Getenv("META_CONFIG_ID"),
-		Provider:     LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
-		GeminiKey:    os.Getenv("GEMINI_API_KEY"),
-		GeminiModel:  getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-		OpenAIKey:    os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel:  getenv("OPENAI_MODEL", "gpt-4o-mini"),
-		WebsiteModel: getenv("WEBSITE_LLM_MODEL", "gemini-2.5-flash"),
-		BotsDir:      getenv("BOTS_DIR", "bots"),
-		DatabaseURL:  os.Getenv("DATABASE_URL"),
-		SupabaseURL:  strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
-		AdminOrigin:  os.Getenv("ADMIN_CORS_ORIGIN"),
+
+		// Instagram (DEV-002). IG app id falls back to META_APP_ID; the IG app
+		// secret falls back to WHATSAPP_APP_SECRET (same Meta app). The state
+		// secret falls back to ENCRYPTION_KEY then CUSTOMER_SESSION_SECRET.
+		IGAppID:       getenv("INSTAGRAM_APP_ID", os.Getenv("META_APP_ID")),
+		IGAppSecret:   getenv("INSTAGRAM_APP_SECRET", os.Getenv("WHATSAPP_APP_SECRET")),
+		IGConfigID:    os.Getenv("INSTAGRAM_CONFIG_ID"),
+		IGVerifyToken: os.Getenv("INSTAGRAM_VERIFY_TOKEN"),
+		IGRedirectURI: strings.TrimSpace(os.Getenv("INSTAGRAM_REDIRECT_URI")),
+		IGStateSecret: firstNonEmpty(os.Getenv("INSTAGRAM_STATE_SECRET"), os.Getenv("ENCRYPTION_KEY"), os.Getenv("CUSTOMER_SESSION_SECRET")),
+		Provider:      LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
+		GeminiKey:     os.Getenv("GEMINI_API_KEY"),
+		GeminiModel:   getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+		OpenAIKey:     os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel:   getenv("OPENAI_MODEL", "gpt-4o-mini"),
+		WebsiteModel:  getenv("WEBSITE_LLM_MODEL", "gemini-2.5-flash"),
+		BotsDir:       getenv("BOTS_DIR", "bots"),
+		DatabaseURL:   os.Getenv("DATABASE_URL"),
+		SupabaseURL:   strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
+		AdminOrigin:   os.Getenv("ADMIN_CORS_ORIGIN"),
 
 		SupabaseServiceKey:    os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
 		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),
@@ -110,8 +140,8 @@ func Load() (Config, error) {
 		GooglePlacesKey:       os.Getenv("GOOGLE_PLACES_API_KEY"),
 		// Trim whitespace — env values pasted into Render/dashboards often carry a
 		// stray space/newline, which silently makes Razorpay auth fail (401).
-		RazorpayKeyID:        strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
-		RazorpayKeySecret:    strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
+		RazorpayKeyID:         strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
+		RazorpayKeySecret:     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
 		RazorpayWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
 	}
 
@@ -147,4 +177,22 @@ func getenv(key, def string) string {
 		return v
 	}
 	return def
+}
+
+// firstNonEmpty returns the first non-empty value, or "".
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+// InstagramEnabled reports whether the Instagram pillar is configured. When false
+// the connect endpoints + the IG webhook short-circuit to disabled (the whole
+// feature is inert), exactly like Embedded Signup. Requires the app id, app secret
+// (for signature + token exchange), redirect URI, and the webhook verify token.
+func (c Config) InstagramEnabled() bool {
+	return c.IGAppID != "" && c.IGAppSecret != "" && c.IGRedirectURI != "" && c.IGVerifyToken != ""
 }
