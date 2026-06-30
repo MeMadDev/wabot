@@ -57,7 +57,10 @@ export default function Footer() {
         </div>
 
         <div className="flex flex-col items-center justify-between gap-4 border-t border-white/5 pt-8 sm:flex-row">
-          <p className="text-sm text-slate-500">© 2026 SmartSeller. All rights reserved.</p>
+          <p className="text-sm text-slate-500">
+            © 2026 SmartSeller. All rights reserved.{" "}
+            <span className="text-slate-600">· Operated by Smart Seller · Rajasthan, India</span>
+          </p>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-500">
             <a href={SUPPORT_MAILTO} className="transition-colors hover:text-orange-400">
               {SUPPORT_EMAIL}
