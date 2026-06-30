@@ -36,6 +36,9 @@ function IBack() {
 function IIntel() {
   return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M12 3a4 4 0 00-4 4c0 1.1.4 2 1 2.7V11a2 2 0 002 2h2a2 2 0 002-2V9.7c.6-.7 1-1.6 1-2.7a4 4 0 00-4-4zM9 17h6m-5 3h4" /></svg>;
 }
+function IDevFlow() {
+  return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M5 7a2 2 0 100-4 2 2 0 000 4zm0 0v10a2 2 0 002 2h2m10-2a2 2 0 11-4 0 2 2 0 014 0zm-2-2V9a2 2 0 00-2-2h-4" /></svg>;
+}
 
 // Admin nav, grouped into clear sections so every tab is mapped to a purpose.
 const NAV_SECTIONS = [
@@ -58,6 +61,7 @@ const NAV_SECTIONS = [
     title: "Operations",
     items: [
       { href: "/admin/tasks", label: "Tasks", icon: <ITasks />, desc: "Roadmap & to-dos" },
+      { href: "/admin/dev-flow", label: "Dev Flow", icon: <IDevFlow />, desc: "Agent ticket hand-offs" },
       { href: "/admin/logs", label: "Logs & Analytics", icon: <ILogs />, desc: "Requests · AI · webhooks" },
     ],
   },

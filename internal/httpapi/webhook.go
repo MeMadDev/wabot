@@ -15,6 +15,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
+	"github.com/memaddev/wabot/internal/devflow"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
@@ -46,8 +47,14 @@ type Server struct {
 	metaAppID        string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
 	metaConfigID     string             // FB-Login config_id for Embedded Signup ("" => disabled)
 	intel            *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
+	devflow          devflow.Store      // dev-flow / agent-ticketing read API (admin-only); nil => disabled
 	log              *slog.Logger
 }
+
+// SetDevFlow attaches the dev-flow store backing the admin read API (developments +
+// tickets + comments). Writes happen via the cmd/ticket CLI, not the API. nil leaves
+// the read endpoints returning 503 (e.g. file mode / no DATABASE_URL).
+func (s *Server) SetDevFlow(store devflow.Store) { s.devflow = store }
 
 // SetIntelEngine attaches the Brain (Growth Intelligence Engine). nil leaves the
 // Daily Brief + agent endpoints disabled (graceful in file mode / when no LLM).

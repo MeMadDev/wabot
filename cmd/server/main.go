@@ -16,6 +16,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/config"
+	"github.com/memaddev/wabot/internal/devflow"
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
@@ -204,6 +205,17 @@ func main() {
 		engine := intel.New(pg, intel.Models{Fast: provider, Smart: websiteProvider})
 		srv.SetIntelEngine(engine)
 		log.Info("intelligence engine", "enabled", true)
+	}
+	// Dev-flow / agent-ticketing read API (DEV-001 T2) — admin-only. Its own pool
+	// from the same DATABASE_URL; read-only over the API (writes via cmd/ticket).
+	if cfg.DatabaseURL != "" {
+		dfStore, err := devflow.NewPostgresStore(context.Background(), cfg.DatabaseURL)
+		if err != nil {
+			log.Warn("dev-flow store disabled", "error", err)
+		} else {
+			srv.SetDevFlow(dfStore)
+			log.Info("dev-flow read API", "enabled", true)
+		}
 	}
 	log.Info("google places enrichment", "enabled", cfg.GooglePlacesKey != "")
 	log.Info("whatsapp embedded signup", "enabled", cfg.MetaAppID != "" && cfg.AppSecret != "" && cfg.MetaConfigID != "")

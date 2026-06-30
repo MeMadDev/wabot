@@ -882,6 +882,13 @@ export const api = {
   adminDeleteTask: (id: string) =>
     req<void>(`/api/admin/tasks/${id}`, { method: "DELETE" }),
 
+  // ── Dev-flow / agent-ticketing (DEV-001) — READ-ONLY ────────────────────────
+  // Writes happen via the cmd/ticket CLI (monitor-not-editor); the UI only reads.
+  listDevelopments: () =>
+    req<{ developments: Development[]; total: number }>("/api/admin/developments"),
+  getDevelopment: (id: string) =>
+    req<Development>(`/api/admin/developments/${id}`),
+
   // ── Logs & Analytics (ADMIN_TASKS_LOGGING_PLAN.md Part B) ───────────────────
   adminLogStats: (hours: number) =>
     req<LogStats>(`/api/admin/logs/stats?hours=${hours}`),
@@ -1257,6 +1264,56 @@ export interface AdminTaskInput {
   source_doc?: string;
   sort_order?: number;
   due_date?: string | null;
+}
+
+// ── Dev-flow / agent-ticketing (DEV-001) ──────────────────────────────────────
+// Mirrors internal/devflow (the Go single source of truth). T3 builds the UI on these.
+
+export type DevAgent =
+  | "pm-tech-lead"
+  | "db-architect"
+  | "backend-engineer"
+  | "frontend-engineer"
+  | "security-auditor"
+  | "qa-blackbox";
+
+export type DevTicketStatus = "open" | "in_progress" | "in_review" | "done" | "blocked";
+export type DevStage = "scope" | "build" | "review";
+export type DevelopmentStatus = "active" | "done" | "paused";
+
+export interface Development {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  status: DevelopmentStatus;
+  created_at: string;
+  updated_at: string;
+  tickets?: Ticket[]; // present on the detail read; absent on the list read
+}
+
+export interface Ticket {
+  id: string;
+  development_id: string;
+  from_agent: DevAgent;
+  to_agent: DevAgent;
+  title: string;
+  detail: string;
+  status: DevTicketStatus;
+  stage: DevStage;
+  sort_order: number;
+  depends_on?: string;
+  created_at: string;
+  updated_at: string;
+  comments?: Comment[]; // present on the development detail read
+}
+
+export interface Comment {
+  id: string;
+  ticket_id: string;
+  from_agent: DevAgent;
+  body: string;
+  created_at: string;
 }
 
 // ── Logs & Analytics ──────────────────────────────────────────────────────────

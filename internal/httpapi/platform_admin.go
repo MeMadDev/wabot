@@ -59,6 +59,10 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Post("/tasks", s.adminCreateTask)
 		r.Put("/tasks/{id}", s.adminUpdateTask)
 		r.Delete("/tasks/{id}", s.adminDeleteTask)
+		// Dev-flow / agent-ticketing read API (DEV-001 T2). Read-only — writes go
+		// through the cmd/ticket CLI, not the API.
+		r.Get("/developments", s.adminListDevelopments)
+		r.Get("/developments/{id}", s.adminGetDevelopment)
 		// Logs & Analytics (ADMIN_TASKS_LOGGING_PLAN.md Part B).
 		r.Get("/logs/requests", s.adminLogRequests)
 		r.Get("/logs/outbound", s.adminLogOutbound)
