@@ -40,8 +40,8 @@ export const ALL_ACCESS = {
   yearly: "₹2,999",
   features: [
     "Every channel SmartSeller can run, unlocked",
-    "Website + WhatsApp + Reviews live today",
-    "Instagram + Marketing the moment they launch",
+    "Website + WhatsApp + Reviews + Instagram live today",
+    "Marketing the moment it launches",
     "One simple renewal",
   ],
 } as const;
@@ -86,9 +86,9 @@ export const PRODUCTS: Product[] = [
     outcome: "Turn followers into buyers",
     tagline: "Turn followers into WhatsApp chats",
     icon: "📸",
-    status: "coming_soon",
-    test: "Coming soon.",
-    live: "Coming soon.",
+    status: "live",
+    test: "Set up your comment-to-DM funnels and auto-replies free.",
+    live: "Connect your Instagram and turn followers into chats.",
     features: ["Comment-to-DM funnels", "Auto-reply to DMs", "Instagram → WhatsApp"],
   },
   {

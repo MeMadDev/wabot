@@ -30,8 +30,8 @@ export const ALL_ACCESS = {
   tagline: "Your full SmartSeller — every channel, one price, best value",
   features: [
     "Every channel SmartSeller can run, unlocked",
-    "Website + WhatsApp + Reviews live today",
-    "Instagram + Marketing the moment they launch",
+    "Website + WhatsApp + Reviews + Instagram live today",
+    "Marketing the moment it launches",
     "One simple renewal",
   ],
 } as const;
@@ -140,7 +140,7 @@ export const PRODUCTS: SiteProduct[] = [
     outcome: "Turn followers into buyers",
     tagline: "Turn followers into WhatsApp chats",
     icon: "📸",
-    status: "coming_soon",
+    status: "live",
     features: ["Comment-to-DM funnels", "Auto-reply to DMs", "Instagram → WhatsApp"],
   },
   {
