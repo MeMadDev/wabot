@@ -10,6 +10,53 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
+## 📍 Session status — 2026-07-01 (read this to resume)
+
+**New dev workflow — the agent team + dev-flow board (DEV-001, SHIPPED).** Development is now run by a
+**sub-agent team** in `.claude/agents/` (pm-tech-lead, db-architect, backend-engineer, frontend-engineer,
+security-auditor, qa-blackbox), orchestrated through an admin **dev-flow** ticket board
+(`/admin/dev-flow` + the `cmd/ticket` CLI; dev-flow tables in migration **0014**). DEV-001 = the dev-flow
+tool itself; **DEV-002 = the Instagram pillar** (below). Tickets are tracked on the board; this session
+closes ticket **H-12** (docs).
+
+**⭐ Instagram pillar (Phase H) v1 — BUILT, code-complete, all tests green; pending go-live (DEV-002).**
+v1 = **Connect Instagram + AI DM auto-reply + comment-to-DM funnels**, plugged into the unified customer
+spine as a new channel. Built **freeze-safely** — entitlement-gated, the Meta reviewer's CRM walkthrough
+untouched (see the freeze warning below).
+- **New package `internal/instagram`** — transport only: webhook parse, HMAC signature verify, Send
+  client, OAuth helpers. Mirrors `internal/whatsapp`; no coupling between the two.
+- **`internal/bot`** — `HandleInbound` channel-generic core (WhatsApp refactored onto it,
+  behaviour-identical); `instagram_store.go` (connection + funnel stores + `ResolveProfileByIGSID`).
+- **`internal/httpapi`** — `/api/instagram/{status,connect,disconnect,funnels}`, `/instagram/callback`
+  (OAuth, signed-state CSRF), `/webhook/instagram` (verify-token + signature + rate-limited).
+- **DB: migration 0015** — `instagram_connections`, `customer_identities`, `instagram_comment_funnels`;
+  `customer_profiles.phone_normalized` made **nullable** (a partial unique index preserves phone dedup) so
+  **phone-less IG contacts join the ONE customer spine**. ADR: `docs/adr/0001-phone-nullable-customer-profiles.md`.
+- **Gated-on-config + entitlement-gated** — inert until the Render IG env is set AND a workspace owns the
+  `instagram` entitlement. The Instagram product is now **unlocked/selectable** in signup + on the marketing site.
+
+**Go-live gate for Instagram (remaining, 2 items):**
+1. **Set Render env** — `INSTAGRAM_APP_ID` (or reuse `META_APP_ID`), `INSTAGRAM_APP_SECRET` (or reuse
+   `WHATSAPP_APP_SECRET`), `INSTAGRAM_VERIFY_TOKEN`, `INSTAGRAM_REDIRECT_URI`
+   (=`https://wabot-2v0w.onrender.com/instagram/callback`); optional `INSTAGRAM_CONFIG_ID` /
+   `INSTAGRAM_STATE_SECRET` (falls back to `ENCRYPTION_KEY`, already set).
+2. **Submit Instagram App Review** — `instagram_business_manage_messages` +
+   `instagram_business_manage_comments` (runs **parallel** to the in-flight WhatsApp review;
+   Business Verification is shared).
+
+**Instagram fast-follows (deferred):** merge IG + WhatsApp into one profile when the same person shares a
+phone (merge-on-phone TODO); per-commenter rate-limit on comment-to-DM; show `@handle` instead of the raw
+IGSID in the inbox.
+
+**⛔ Freeze still in force.** The WhatsApp App Review is still in flight — the reviewer's recorded
+walkthrough must keep matching the live app. The Instagram work was built freeze-safely (entitlement-gated;
+reviewer walkthrough untouched). **Keep the freeze warnings intact** (next block) — do NOT change
+navigation/routes or the default theme until the review is approved.
+
+> Older (2026-06-29 EOD) status below for reference.
+
+---
+
 ## 📍 Session status — 2026-06-29 (read this to resume) — END OF DAY
 
 **Shipped to `main` today (2026-06-29, all live + tested):**

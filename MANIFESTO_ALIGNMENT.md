@@ -44,7 +44,7 @@ What each manifesto concept demands, and how close we are. ✅ done · 🟡 part
 | Capability | Built today (reframed) | Gap to the manifesto |
 |---|---|---|
 | **Sales** | 🟡 WhatsApp AI bot ✅, AI website + storefront ✅, catalogue ✅, orders ✅, payments (sandbox + per-merchant Razorpay) ✅, related-products ✅ | abandoned-cart **recovery** 🔴, genuine **upsell/cross-sell** logic 🔴 |
-| **Marketing** | 🟡 WhatsApp marketing M0–M3 ✅ (contacts, templates, campaigns, order automations) | Instagram 🔴, Google/Meta ads 🔴, **content/campaign generation** 🔴, **audience segmentation** 🔴 |
+| **Marketing** | 🟡 WhatsApp marketing M0–M3 ✅ (contacts, templates, campaigns, order automations), Instagram v1 (DM auto-reply + comment-to-DM) 🟡 **built, pending App Review** | Google/Meta ads 🔴, **content/campaign generation** 🔴, **audience segmentation** 🔴 |
 | **Customer Success** | 🟡 bot Q&A ✅, bookings ✅, Reviews/QR pillar ✅, staff inbox ✅ | **appointment reminders** 🔴, **proactive follow-ups** 🔴 |
 | **Operations** | 🟡 orders ✅, inventory/stock ✅, order-status→WhatsApp ✅ | **invoices** 🔴, **delivery/AWB** 🔴 (Shiprocket planned), pickup/logistics 🔴 |
 | **Insights & guidance** | 🔴 admin-only logs/analytics ✅ (internal, not merchant-facing) | **merchant analytics** 🔴, **Daily Business Brief** 🔴, **predictions/forecasting** 🔴, **next-best-action recommendations** 🔴, **Business Health Dashboard** 🔴 |
@@ -53,7 +53,7 @@ What each manifesto concept demands, and how close we are. ✅ done · 🟡 part
 
 | Stage | State | Note |
 |---|---|---|
-| **Discover** | 🟡 | SEO + storefront ✅; Instagram, ads, broader discovery 🔴 |
+| **Discover** | 🟡 | SEO + storefront ✅; Instagram v1 🟡 built (pending App Review); ads, broader discovery 🔴 |
 | **Engage** | ✅ | the strongest stage — WhatsApp AI + catalogue + recommendations |
 | **Convert** | 🟡 | order + payment ✅; **invoice + delivery booking** missing from "everything happens automatically" |
 | **Deliver** | 🟡 | reviews ✅, status→WhatsApp ✅; **delivery tracking + proactive support/reminders** 🔴 |
@@ -219,7 +219,8 @@ The manifesto's phases re-sequence our backlog. Existing plan docs slot in as th
   spine* (true single profile/merge) is still pending — see §1.3.
 - 🔴 **Real payments live** (Razorpay test→live) — [PAYMENTS_DELIVERY_PLAN](docs/plans/PAYMENTS_DELIVERY_PLAN.md) A.
 - 🔴 **Abandoned-cart recovery** + upsell (Sales Manager) — needs the deeper unified profile (§1.3).
-- 🟡 **Instagram** — [INTEGRATIONS_PLAN](docs/plans/INTEGRATIONS_PLAN.md) P3 (its own App Review; recommended next build to parallelise approvals).
+- 🟡 **Instagram v1 — BUILT** (DM auto-reply + comment-to-DM, on the unified spine), **pending its own App
+  Review + Render env** — [INTEGRATIONS_PLAN](docs/plans/INTEGRATIONS_PLAN.md) P3; detail in [HANDOFF](HANDOFF.md) (2026-07-01).
 
 ### Phase 2 — Business Operations ("reduce manual work")
 - 🔴 **Delivery** (Shiprocket/NimbusPost) — [PAYMENTS_DELIVERY_PLAN](docs/plans/PAYMENTS_DELIVERY_PLAN.md) B.

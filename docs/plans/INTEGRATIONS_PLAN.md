@@ -5,7 +5,9 @@ was submitted 2026-06-28** (`whatsapp_business_messaging` + `whatsapp_business_m
 Business Verification approved) — see the `project_whatsapp_embedded_signup` memory + [HANDOFF.md](../../HANDOFF.md).
 The in-app "Connect with WhatsApp" popup, code→token exchange, subscribe_apps, register, and encrypted
 storage (incl. waba_id) are done; it stores on the bot row (the `connections` table in §2 is deferred).
-**Next here: P3 Instagram** (its own App Review; no "Tech Provider"). The rest below remains plan-first.
+**P3 Instagram v1 is BUILT** (2026-07-01, DEV-002): DM auto-reply + comment-to-DM on the unified spine
+(`internal/instagram`, migration 0015); **pending its own Instagram App Review + Render IG env** — detail
+in [HANDOFF.md](../../HANDOFF.md) (2026-07-01). P4+ (Google) remains plan-first.
 **Author**: Cross-functional team (PM · Architect · Backend · DB · Frontend · Security · AI/Token · Docs)
 **Date**: 2026-06-13
 **Prerequisite reading**: [CLAUDE.md](../../CLAUDE.md) · [HANDOFF.md](../../HANDOFF.md) · [DESIGN.md](../reference/DESIGN.md) ·
@@ -206,7 +208,11 @@ numbers.
 
 ---
 
-## 4. Instagram — connect + automation (the Instagram pillar, Phase H)
+## 4. Instagram — connect + automation (the Instagram pillar, Phase H) — ✅ v1 BUILT (2026-07-01)
+
+> **Status:** v1 BUILT & code-complete (Connect + DM auto-reply + comment-to-DM); pending Instagram App
+> Review + Render env. See [HANDOFF.md](../../HANDOFF.md) (2026-07-01) for the go-live gate + fast-follows.
+> The design below is the spec it was built to.
 
 **Use the "Instagram API with Instagram Login" path** (newer), **not** Facebook Login. Reason: Indian
 SMBs have Instagram but often **no Facebook Page**; Instagram Login lets a business/creator log in

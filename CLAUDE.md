@@ -8,6 +8,8 @@ what's done and what's next. For design rationale see [DESIGN.md](docs/reference
 deploy procedures see [RUNBOOK.md](docs/reference/RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](docs/reference/GUIDE.md).
 For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how we build (roles + SOP) see
 [TEAM.md](docs/reference/TEAM.md); for LLM token/cost strategy see [TOKENS.md](docs/reference/TOKENS.md).
+**Dev is now run by a sub-agent team (`.claude/agents/`) via the admin `/admin/dev-flow` ticket board +
+`cmd/ticket` CLI — see HANDOFF "Session status — 2026-07-01".**
 
 ## What this is
 
@@ -29,7 +31,9 @@ The **pillars** (the engineering surface behind what SmartSeller does):
    scans → branded landing page → taps stars → 4–5★ routed to Google (AI-drafted text) · 1–3★ to
    private CRM feedback. Pluggable `reputation.Connector` (manual Place-ID/link now, OAuth later);
    admin can customise per client; approved reviews optionally shown on the storefront.
-4. **Instagram Automation** — 🔒 upcoming (comment-to-DM funnels, auto-replies, IG→WhatsApp)
+4. **Instagram Automation** — ✅ **BUILT** (v1; gated on Instagram App Review + Render env): Connect
+   Instagram + AI DM auto-reply + comment-to-DM funnels, plugged into the unified customer spine as a
+   new channel (`internal/instagram`, migration 0015). See HANDOFF "Session status — 2026-07-01".
 5. **Digital Marketing** — 🔒 upcoming / premium (Google/Meta Ads, WhatsApp broadcasts)
 
 **Live on `smartseller.in`** (rebranded from "OnlineDukan", migrated 2026-06-12). Built & deployed:
@@ -65,6 +69,10 @@ Marketing are the two remaining pillars.** Next build: Instagram automation.
 cmd/server/main.go      entrypoint: config, registry, provider, HTTP server
 internal/config/        env loading + provider selection
 internal/whatsapp/      Cloud API typed Send, webhook parse, signature verify
+internal/instagram/     Instagram pillar (v1) transport: webhook parse, HMAC verify, Send client, OAuth
+                        helpers. Mirrors internal/whatsapp, no coupling. (Channel-generic inbound core
+                        lives in internal/bot HandleInbound; bot/instagram_store.go = connection +
+                        funnel stores + ResolveProfileByIGSID.) Gated on Render IG env + entitlement.
 internal/llm/           Provider interface + Gemini + OpenAI (JSON mode; temp 0.4; Gemini thinking off for flash, ON/dynamic for pro — pro rejects budget 0)
 internal/scrape/        fetch a site (+ a few internal pages) → text + image URLs (for AI generation)
 internal/reputation/    Reviews pillar (5th): Config/Response/Aggregate types, pluggable Connector
@@ -83,7 +91,10 @@ internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + COR
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             0001_init.sql = THE single schema source (embedded via embed.go, run on
                         boot by PostgresStore.Migrate). The old `schemaSQL` Go constant + the
-                        drifting 0002–0026 files were collapsed into it (see ARCHITECTURE_AUDIT.md)
+                        drifting 0002–0026 files were collapsed into it (see ARCHITECTURE_AUDIT.md).
+                        0014 = dev-flow board tables; 0015 = Instagram (instagram_connections,
+                        customer_identities, instagram_comment_funnels; customer_profiles.phone_normalized
+                        made nullable so phone-less IG contacts join the spine — ADR docs/adr/0001)
 cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
 bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
 web/                    Next.js 16 CRM: dark sidebar shell (Sidebar.tsx, Chrome.tsx), dashboard,
