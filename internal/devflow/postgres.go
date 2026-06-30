@@ -181,6 +181,26 @@ func (s *PostgresStore) UpdateTicketStatus(ctx context.Context, id, status strin
 	return nil
 }
 
+// ReassignTicket moves a ticket to the development identified by targetDevSlug,
+// stamping updated_at. Returns ErrNotFound if the slug is unknown or the ticket id
+// does not exist. Mirrors UpdateTicketStatus (parameterized, 0-rows → ErrNotFound).
+func (s *PostgresStore) ReassignTicket(ctx context.Context, ticketID, targetDevSlug string) error {
+	dev, err := s.DevelopmentBySlug(ctx, targetDevSlug)
+	if err != nil {
+		return err // ErrNotFound (unknown slug) or a wrapped query error
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE dev_tickets SET development_id=$2::uuid, updated_at=now() WHERE id=$1::uuid`,
+		ticketID, dev.ID)
+	if err != nil {
+		return fmt.Errorf("reassign ticket: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
 // ListTickets returns the tickets of a development, ordered for stable display.
 func (s *PostgresStore) ListTickets(ctx context.Context, devID string) ([]Ticket, error) {
 	rows, err := s.pool.Query(ctx, `

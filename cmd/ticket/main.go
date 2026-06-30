@@ -9,6 +9,7 @@
 //	                              [--detail <text>] [--stage scope|build|review] \
 //	                              [--depends <ticket-id>] [--order <n>]
 //	go run ./cmd/ticket move      --id <ticket-id> --status <status>
+//	go run ./cmd/ticket reassign  --id <ticket-id> --dev <target-slug>
 //	go run ./cmd/ticket comment   --id <ticket-id> --from <agent> --body <text>
 //	go run ./cmd/ticket list      --dev <slug>
 //
@@ -64,6 +65,8 @@ func main() {
 		cmdNew(ctx, store, args)
 	case "move":
 		cmdMove(ctx, store, args)
+	case "reassign":
+		cmdReassign(ctx, store, args)
 	case "comment":
 		cmdComment(ctx, store, args)
 	case "list":
@@ -156,6 +159,21 @@ func cmdMove(ctx context.Context, store devflow.Store, args []string) {
 	fmt.Printf("moved %s -> %s\n", *id, *status)
 }
 
+func cmdReassign(ctx context.Context, store devflow.Store, args []string) {
+	fs := flag.NewFlagSet("reassign", flag.ExitOnError)
+	id := fs.String("id", "", "ticket id (required)")
+	dev := fs.String("dev", "", "target development slug (required)")
+	_ = fs.Parse(args)
+
+	if *id == "" || *dev == "" {
+		fatal("reassign: --id and --dev are required")
+	}
+	if err := store.ReassignTicket(ctx, *id, *dev); err != nil {
+		fatal("%v", err)
+	}
+	fmt.Printf("reassigned %s -> %s\n", *id, *dev)
+}
+
 func cmdComment(ctx context.Context, store devflow.Store, args []string) {
 	fs := flag.NewFlagSet("comment", flag.ExitOnError)
 	id := fs.String("id", "", "ticket id (required)")
@@ -222,6 +240,7 @@ usage:
                   [--detail <text>] [--stage scope|build|review] \
                   [--depends <ticket-id>] [--order <n>]
   ticket move     --id <ticket-id> --status <open|in_progress|in_review|done|blocked>
+  ticket reassign --id <ticket-id> --dev <target-slug>
   ticket comment  --id <ticket-id> --from <agent> --body <text>
   ticket list     --dev <slug>
 

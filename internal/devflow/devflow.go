@@ -203,6 +203,9 @@ type Store interface {
 
 	CreateTicket(ctx context.Context, t Ticket) (Ticket, error)
 	UpdateTicketStatus(ctx context.Context, id, status string) error
+	// ReassignTicket moves a ticket to a different development (resolved by its slug).
+	// Returns ErrNotFound if either the target slug or the ticket id is unknown.
+	ReassignTicket(ctx context.Context, ticketID, targetDevSlug string) error
 	ListTickets(ctx context.Context, devID string) ([]Ticket, error)
 
 	CreateComment(ctx context.Context, ticketID, fromAgent, body string) (Comment, error)
