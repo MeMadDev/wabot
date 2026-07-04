@@ -356,8 +356,8 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 		if err := wsRows.Scan(&d.ID, &d.OwnerID, &d.OwnerEmail, &d.Name, &d.Plan, &d.CreatedAt); err != nil {
 			return nil, err
 		}
-		d.WebsiteStatus = "not_connected" // updated below from website_config
-		d.InstagramStatus = "coming_soon"
+		d.WebsiteStatus = "not_connected"   // updated below from website_config
+		d.InstagramStatus = "not_connected" // updated below from instagram_connections
 		d.MarketingStatus = "premium"
 		wsIndex[d.ID] = len(details)
 		details = append(details, d)
@@ -383,6 +383,20 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 			}
 		}
 		siteRows.Close()
+	}
+
+	// Instagram status per workspace (Instagram pillar is live): a connection row
+	// with a bound account id in active state → "active", otherwise "not_connected".
+	if igRows, err := s.pool.Query(ctx, `select workspace_id::text, ig_account_id, status from instagram_connections`); err == nil {
+		for igRows.Next() {
+			var wsid, igAccountID, status string
+			if igRows.Scan(&wsid, &igAccountID, &status) == nil {
+				if idx, ok := wsIndex[wsid]; ok && igAccountID != "" && status == "active" {
+					details[idx].InstagramStatus = "active"
+				}
+			}
+		}
+		igRows.Close()
 	}
 
 	// 2. All bots (workspace_id included via scanBot).

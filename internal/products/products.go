@@ -46,7 +46,7 @@ var Defaults = []Product{
 	{Website, "Website Builder", 9900, 120000, StatusLive},
 	{WhatsApp, "WhatsApp AI", 9900, 120000, StatusLive},
 	{Reviews, "Reviews", 9900, 120000, StatusLive},
-	{Instagram, "Instagram Automation", 9900, 120000, StatusComingSoon},
+	{Instagram, "Instagram Automation", 9900, 120000, StatusLive},
 	{Marketing, "Digital Marketing", 9900, 120000, StatusComingSoon},
 	{AllAccess, "All-Access", 29900, 299900, StatusLive},
 }

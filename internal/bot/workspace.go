@@ -62,7 +62,7 @@ type AdminWorkspaceDetail struct {
 	// Website is live (not_connected | draft | active); Instagram/Marketing are
 	// future pillars.
 	WebsiteStatus   string `json:"website_status"`   // not_connected | draft | active
-	InstagramStatus string `json:"instagram_status"` // always "coming_soon"
+	InstagramStatus string `json:"instagram_status"` // not_connected | active (derived from instagram_connections)
 	MarketingStatus string `json:"marketing_status"` // always "premium"
 }
 
