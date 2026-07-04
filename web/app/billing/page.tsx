@@ -205,7 +205,7 @@ export default function Billing() {
       ) : (
         <>
           {/* All-Access bundle */}
-          <div className="overflow-hidden rounded-2xl p-6 sm:p-7" style={{ background: "linear-gradient(135deg, #5448d9, #4a3fc4)" }}>
+          <div className="on-dark overflow-hidden rounded-2xl p-6 sm:p-7" style={{ background: "linear-gradient(135deg, #5448d9, #4a3fc4)" }}>
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-xl">
                 <div className="inline-block rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold text-white">BEST VALUE</div>

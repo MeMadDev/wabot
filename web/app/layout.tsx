@@ -23,12 +23,14 @@ export default async function RootLayout({
   const storefront = isStorefrontHost(host);
 
   return (
-    <html lang="en" suppressHydrationWarning className={inter.variable}>
+    <html lang="en" suppressHydrationWarning className={inter.variable} data-theme="light">
       <head>
-        {/* Anti-flash: apply saved theme before first paint */}
+        {/* Anti-flash: light is the default (stamped statically above so SSR HTML
+            never paints the :root dark values); this script corrects to the saved
+            preference before first paint for users who chose dark. */}
         <script
           dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem('od-theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}`,
+            __html: `try{var t=localStorage.getItem('od-theme')||'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}`,
           }}
         />
       </head>

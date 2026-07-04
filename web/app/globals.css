@@ -125,6 +125,12 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   color: #ffffff;
 }
 
+/* Surfaces marked `.on-dark` (brand-gradient cards, WhatsApp-dark chat chrome —
+   backgrounds that do NOT change with the theme) keep white text in light mode. */
+[data-theme="light"] main .on-dark .text-white {
+  color: #ffffff;
+}
+
 /* Cards and panels should use CSS-variable backgrounds in light mode */
 [data-theme="light"] main {
   background-color: var(--bg-app);

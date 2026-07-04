@@ -42,7 +42,7 @@ export default function RenewBanner() {
       </button>
       <button
         onClick={() => setDismissed(true)}
-        className="shrink-0 text-xs px-2 py-1 rounded-lg transition-colors hover:bg-white/5"
+        className="shrink-0 text-xs px-2 py-1 rounded-lg transition-colors hover:bg-[var(--bg-hover)]"
         style={{ color: "var(--text-muted)" }}
       >
         Dismiss

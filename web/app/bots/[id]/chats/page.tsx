@@ -353,7 +353,7 @@ export default function Conversations() {
             {/* Mobile thread header — back to the contacts list */}
             {active && (
               <div
-                className="flex items-center gap-2 px-3 py-2 lg:hidden"
+                className="on-dark flex items-center gap-2 px-3 py-2 lg:hidden"
                 style={{ backgroundColor: "#1F2C33", borderBottom: "1px solid #2A2440" }}
               >
                 <button

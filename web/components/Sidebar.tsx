@@ -333,7 +333,7 @@ export default function Sidebar() {
   const [email, setEmail] = useState<string | null>(null);
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [needsReply, setNeedsReply] = useState(0);
-  const [theme, setTheme] = useState<"dark" | "light">("dark");
+  const [theme, setTheme] = useState<"dark" | "light">("light");
   const [isAdmin, setIsAdmin] = useState(false);
   // Owned pillars (test or active). null = still loading (don't lock yet, avoids a flash).
   const [owned, setOwned] = useState<Set<string> | null>(null);
@@ -380,7 +380,7 @@ export default function Sidebar() {
 
     // read saved theme
     try {
-      const saved = (localStorage.getItem("od-theme") as "dark" | "light") || "dark";
+      const saved = (localStorage.getItem("od-theme") as "dark" | "light") || "light";
       setTheme(saved);
       document.documentElement.setAttribute("data-theme", saved);
     } catch {}

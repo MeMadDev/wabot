@@ -60,7 +60,7 @@ export default function PaywallModal() {
           </button>
           <button
             onClick={close}
-            className="rounded-xl px-4 py-3 text-sm font-semibold transition-all hover:bg-white/5"
+            className="rounded-xl px-4 py-3 text-sm font-semibold transition-all hover:bg-[var(--bg-hover)]"
             style={{ color: "var(--text-muted)", border: "1px solid var(--border)" }}
           >
             Maybe later
