@@ -123,6 +123,31 @@ function Bubble({ side, children }: { side: "left" | "right"; children: React.Re
   );
 }
 
+// Linkify plain https URLs in bot text (templates carry links as plain text —
+// WhatsApp auto-links them; the web bubble needs this to match).
+function Linkified({ text }: { text?: string }) {
+  if (!text) return null;
+  return (
+    <>
+      {text.split(/(https?:\/\/[^\s]+)/g).map((part, i) =>
+        /^https?:\/\//.test(part) ? (
+          <a
+            key={i}
+            href={part}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="break-all font-medium text-[#1ebe5b] underline"
+          >
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
+
 function BotTurn({
   messages,
   onOption,
@@ -147,7 +172,7 @@ function BotTurn({
                 onError={(e) => (e.currentTarget.style.display = "none")}
               />
             )}
-            {m.text}
+            <Linkified text={m.text} />
             {m.options && m.options.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {m.options.map((o, j) => (

@@ -1,0 +1,148 @@
+templates:
+    - name: greeting
+      trigger: exact
+      pattern: hi
+      priority: 10
+      description: visitor greets (hi/hello/namaste) or opens the chat without a real question
+      type: ""
+      response: "Hi! \U0001F44B I'm Meera from SmartSeller — we help Indian businesses grow with a website, WhatsApp AI, Google reviews and more, all from one dashboard. Tell me about your business, or ask me about packages and pricing \U0001F60A"
+    - name: what-is-smartseller
+      trigger: exact
+      pattern: what is smartseller?
+      priority: 10
+      description: visitor asks what SmartSeller is, what you do, or wants a general overview
+      type: ""
+      response: |-
+        SmartSeller is the Business Growth OS for Indian businesses — "Grow your business. We'll handle the rest." You list your products or services once; SmartSeller builds your website, answers your WhatsApp 24/7, collects Google reviews, and (soon) runs Instagram and marketing — all from one simple dashboard, with you in control.
+        See it working live on our homepage: https://smartseller.in/#demo
+    - name: live-demo
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor wants to see a demo, see it working, or asks for proof/examples before signing up
+      type: ""
+      response: |-
+        You can watch SmartSeller work right now — there's a live demo on our homepage showing the website, WhatsApp AI and dashboard in action: https://smartseller.in/#demo
+        When you're ready, build your own free at https://app.smartseller.in/signup — no card needed.
+    - name: pricing-overview
+      trigger: exact
+      pattern: how much does it cost?
+      priority: 10
+      description: visitor asks about pricing or cost in general, or wants all plans compared on one screen
+      type: ""
+      response: |-
+        Here's SmartSeller pricing — you build and test free, and pay only when you go live:
+        • Website + Store — ₹1,999/mo or ₹14,999/yr (live)
+        • WhatsApp AI — ₹999/mo or ₹9,999/yr (live)
+        • Reviews — ₹99/mo or ₹999/yr (live)
+        • Instagram — ₹99/mo (coming soon)
+        • Marketing — ₹99/mo (coming soon)
+        • All-Access — ₹1,499/mo or ₹14,999/yr — every channel, and it costs less than Website alone. Best value!
+        Start free (no card needed): https://app.smartseller.in/signup
+    - name: package-website
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks what the Website/online store package includes, what exactly they get, or its price
+      type: ""
+      response: |-
+        Website + Store — ₹1,999/mo or ₹14,999/yr. What you get:
+        • A professional storefront built for you — home, product pages, cart & checkout
+        • Your own store link on smartseller.in
+        • Online payments at checkout
+        • Every order lands in your dashboard — and on WhatsApp
+        • One shared catalogue — your website and WhatsApp AI always quote the same prices
+        • Design themes + an editor to change anything yourself
+        • SEO + branded share cards so customers find you on Google
+        Try it free (pay only to go live): https://app.smartseller.in/signup
+    - name: package-whatsapp
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks what the WhatsApp AI package includes, what exactly they get, or its price
+      type: ""
+      response: |-
+        WhatsApp AI — ₹999/mo or ₹9,999/yr. What you get:
+        • 24/7 automatic replies in Hindi, Hinglish & English
+        • Answers price & product questions from your exact catalogue — never makes up a price
+        • Takes orders & bookings right inside the chat
+        • Customisable message templates — you approve the exact wording
+        • Every enquiry captured as a lead in your dashboard
+        • Order status updates sent to customers automatically
+        • Step into any conversation yourself, anytime
+        Try it free (pay only to go live): https://app.smartseller.in/signup
+    - name: package-reviews
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks what the Reviews/Google reviews package includes, what exactly they get, or its price
+      type: ""
+      response: |-
+        Reviews — ₹99/mo or ₹999/yr. What you get:
+        • A scan-to-review QR stand for your counter, bills or deliveries
+        • Customers scan and tap stars — no app, no typing
+        • A review page branded to your business — your name, your look
+        • Happy customers (4–5★) get a ready-drafted review and land on your Google page
+        • Low ratings (1–3★) come to you as private feedback only you see
+        • You choose which reviews appear on your website
+        • Every rating tracked in your dashboard, next to your chats and orders
+        Try it free (pay only to go live): https://app.smartseller.in/signup
+    - name: package-instagram
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks about Instagram automation, DMs, comments or reels (coming soon — never present as live)
+      type: ""
+      response: |-
+        Instagram Automation is launching soon — ₹99/mo when it goes live. It will:
+        • Auto-reply to DMs, powered by the same AI as your WhatsApp
+        • Turn comments into conversations with comment-to-DM funnels
+        • Put every Instagram chat in the same inbox as WhatsApp
+        • Save Instagram contacts to the same customer list
+        It's included in All-Access the moment it launches — All-Access members get it automatically.
+    - name: package-marketing
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks about marketing, ads, broadcasts or campaigns (coming soon — never present as live)
+      type: ""
+      response: |-
+        Digital Marketing is launching soon — ₹99/mo when it goes live. It will:
+        • Send WhatsApp broadcasts & campaigns to your customer list
+        • Run Google & Meta ads from one place
+        • Put all reporting in one place — so you see what converts
+        It's included in All-Access the moment it launches — All-Access members get it automatically.
+    - name: all-access
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor asks about the All-Access bundle, the best value, or getting everything together
+      type: ""
+      response: |-
+        All-Access — ₹1,499/mo or ₹14,999/yr — the best value: it costs less than the Website package alone and unlocks everything:
+        • Every channel — Website, WhatsApp and Reviews live today
+        • Instagram and Marketing included the moment they launch
+        • The Daily Business Brief in your dashboard every morning
+        • One customer view — every chat, order and review in one place
+        • One simple renewal — nothing charged automatically
+        Try it free: https://app.smartseller.in/signup
+    - name: getting-started
+      trigger: exact
+      pattern: how do i get started?
+      priority: 10
+      description: visitor asks how to start, sign up, set up, or whether it's free to try
+      type: ""
+      response: |-
+        Getting started is simple:
+        1. Sign up free at https://app.smartseller.in/signup — no card needed
+        2. Pick the packages you want (or All-Access)
+        3. Build and test everything free
+        4. Pay only when you go live — most businesses are live in about 5 minutes
+        Want to see it first? Watch the live demo on our homepage: https://smartseller.in/#demo
+    - name: talk-to-human
+      trigger: ""
+      pattern: ""
+      priority: 0
+      description: visitor wants a human, support, sales contact, or has a problem the assistant can't solve
+      type: ""
+      response: "Of course! Email our team at smartseller.service@gmail.com and a real person will help you right away. You can also keep asking me here — I'm happy to help with anything about SmartSeller \U0001F60A"
