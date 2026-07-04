@@ -13,9 +13,12 @@ import Faq from "@/components/Faq";
 import CtaBanner from "@/components/CtaBanner";
 import Footer from "@/components/Footer";
 
-// One story: promise (we'll handle the rest) → the chaos of juggling tools → HOW IT WORKS
-// (every channel into one platform) → WHAT SmartSeller delivers → the lifecycle it runs →
-// the morning brief (the soul) → proof → pricing → CTA.
+// One story, one count: the promise (we'll handle the rest) → the three problems →
+// HOW IT WORKS (every channel into one platform) → the FIVE channels SmartSeller runs
+// (Website · WhatsApp · Reviews · Instagram · Marketing, from lib/products.ts) → the one
+// journey those channels run (lifecycle) → the morning brief (the soul) → the live demo
+// (#demo) → use-cases → pricing (the same five channels) → FAQ → CTA. Primary CTA is
+// always exactly "Try Free".
 export default function Home() {
   return (
     <>

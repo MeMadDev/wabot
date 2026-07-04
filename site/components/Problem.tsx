@@ -1,4 +1,4 @@
-import Reveal from "@/components/Reveal";
+import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import Meera from "@/components/Meera";
 import { Container, SectionHeading } from "@/components/ui";
 
@@ -26,25 +26,29 @@ const HeartIcon = (
   </svg>
 );
 
+// Three problems, three fixes — same shape, same weight, so the section scans as
+// one balanced argument instead of one long card between two short ones.
 const problems: Problem[] = [
   {
     title: "Answering WhatsApp at 2 AM",
     description:
-      "Every missed message is a lost customer — but you can't be on your phone 24/7. Your business can't scale when the owner is always on call.",
+      "Every missed message is a lost customer, but nobody can sit on their phone all day. The moment you put it down, your business goes quiet.",
     icon: MoonIcon,
+    fix: "SmartSeller answers every message in seconds, day and night. Orders taken, bookings confirmed, prices always exact.",
   },
   {
     title: "No website that actually works",
     description:
-      "You need to show up on Google, but Shopify is expensive and too complex. Most small businesses have nothing — or a dead page nobody visits.",
+      "Customers check Google before they buy. Shopify is expensive and complicated, so most small businesses have nothing, or a dead page nobody visits.",
     icon: GlobeIcon,
-    fix: "We build it for you. Pre-built templates, zero code — add your products and we design, host, and rank it on Google.",
+    fix: "SmartSeller builds, hosts and ranks your store for you. Add your products and you're live on your own address in minutes.",
   },
   {
     title: "Instagram followers, zero sales",
     description:
-      "300 likes, 0 orders. Customers ask prices in DMs — you reply to each by hand, for hours. Most never convert. All that effort, wasted.",
+      "300 likes, 0 orders. Price questions pile up in your DMs, you reply to each one by hand, and most people move on before you get there.",
     icon: HeartIcon,
+    fix: "SmartSeller answers every price question instantly and carries the chat through to a paid order, so interest becomes sales.",
   },
 ];
 
@@ -68,9 +72,9 @@ export default function Problem() {
           </div>
         </Reveal>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-          {problems.map((p, i) => (
-            <Reveal key={p.title} delay={i * 0.1} className="h-full">
+        <RevealGroup className="grid grid-cols-1 gap-6 md:grid-cols-3">
+          {problems.map((p) => (
+            <RevealItem key={p.title} className="h-full">
               <div className="card-light flex h-full flex-col p-8">
                 <div className="mb-6 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-900 text-white">
                   {p.icon}
@@ -89,18 +93,18 @@ export default function Problem() {
                   </div>
                 )}
               </div>
-            </Reveal>
+            </RevealItem>
           ))}
-        </div>
+        </RevealGroup>
 
-        <div className="mt-12 text-center">
+        <Reveal className="mt-12 text-center">
           <p className="text-lg text-slate-500">
-            SmartSeller handles all three — and the rest.{" "}
+            SmartSeller fixes all three, and handles the rest.{" "}
             <a href="/#what-it-does" className="font-semibold text-orange-600 hover:underline">
               See how →
             </a>
           </p>
-        </div>
+        </Reveal>
       </Container>
     </section>
   );

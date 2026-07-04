@@ -1,5 +1,5 @@
 import React from "react";
-import Reveal from "@/components/Reveal";
+import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 
 // The Business Growth Lifecycle (MANIFESTO). The product organised by the customer
@@ -19,7 +19,12 @@ const STAGES: Stage[] = [
     n: "01",
     name: "Discover",
     line: "Customers find you.",
-    points: ["SEO storefront on Google", "Instagram & ads (rolling out)", "Scan-to-chat QR codes"],
+    points: [
+      "SEO storefront on Google",
+      "Instagram DMs & comments (coming soon)",
+      "Ads (rolling out)",
+      "Scan-to-chat QR codes",
+    ],
     live: true,
     icon: (
       <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
@@ -89,7 +94,7 @@ export default function GrowthLifecycle() {
                 Every customer, handled end to end.
               </>
             }
-            sub="From the first “hi” to a repeat order, SmartSeller runs all five stages for you — so no lead falls through and growth never stops after the first sale."
+            sub="Those five channels run one journey. From the first “hi” to the repeat order, SmartSeller handles every stage for you, so no lead falls through and growth never stops after the first sale."
             className="mb-16"
           />
         </Reveal>
@@ -98,9 +103,9 @@ export default function GrowthLifecycle() {
           {/* Connecting line through the stages (desktop) */}
           <div className="pointer-events-none absolute left-0 right-0 top-[2.1rem] hidden h-px bg-gradient-to-r from-transparent via-slate-300 to-transparent lg:block" />
 
-          <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-4">
-            {STAGES.map((s, i) => (
-              <Reveal key={s.name} delay={i * 0.08} className="h-full">
+          <RevealGroup stagger={0.08} className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-5 lg:gap-4">
+            {STAGES.map((s) => (
+              <RevealItem key={s.name} className="h-full">
                 <div className="relative flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6">
                   <div className="mb-4 flex items-center justify-between">
                     <span
@@ -129,9 +134,9 @@ export default function GrowthLifecycle() {
                     ))}
                   </ul>
                 </div>
-              </Reveal>
+              </RevealItem>
             ))}
-          </div>
+          </RevealGroup>
         </div>
       </Container>
     </section>

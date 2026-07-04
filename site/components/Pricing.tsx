@@ -59,7 +59,7 @@ export default function Pricing() {
           <SectionHeading
             eyebrow="Pricing"
             title="One SmartSeller. Pay for what you need."
-            sub="Start with the channels you need and add more anytime. Try everything free — pay only when you go live. Or get All-Access and unlock it all."
+            sub="Pick the channels you want SmartSeller to run and add more anytime. Try everything free; you pay only when you go live. Or take All-Access and unlock all five."
             className="mb-12"
           />
         </Reveal>
@@ -160,7 +160,7 @@ export default function Pricing() {
                     <p className="mt-0.5 truncate text-xs text-slate-500">{p.outcome}</p>
                     {!soon && (
                       <a href={tryHref(p.sku)} className="mt-0.5 inline-block text-xs font-semibold text-orange-600 hover:underline">
-                        Try free →
+                        Try Free →
                       </a>
                     )}
                   </div>
@@ -170,12 +170,15 @@ export default function Pricing() {
           })}
         </div>
 
-        <p className="mt-10 text-center text-sm text-slate-500">
-          Free to try, no card needed — pay only when you go live. Need a managed marketing service?{" "}
-          <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
-            Talk to us →
-          </a>
-        </p>
+        <Reveal>
+          <p className="mt-10 text-center text-sm text-slate-500">
+            Free to try, no card needed. You pay only when you go live. Need a managed marketing
+            service?{" "}
+            <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
+              Talk to us →
+            </a>
+          </p>
+        </Reveal>
       </Container>
     </section>
   );

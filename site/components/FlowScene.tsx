@@ -39,14 +39,14 @@ function ChannelNode({ ch, p, factor }: { ch: (typeof CHANNELS)[number]; p: Moti
 
 const RESULTS = [
   { t: "📸→💬 IG comment → WhatsApp", c: "border-pink-400/30 bg-pink-500/15 text-pink-200" },
-  { t: "🛒 Cart recovered · ₹799", c: "border-amber-400/30 bg-amber-500/15 text-amber-200" },
+  { t: "🛒 Abandoned cart caught · ₹799", c: "border-amber-400/30 bg-amber-500/15 text-amber-200" },
   { t: "✓ Booking · 3 PM", c: "border-blue-400/30 bg-blue-500/15 text-blue-200" },
 ];
 
 const CAPS = [
   { t: "Customers find you everywhere.", s: "WhatsApp, your website, Instagram, your ads — leads scattered across every channel." },
   { t: "SmartSeller pulls them into one brain.", s: "Every channel converges into a single platform — nothing slips away." },
-  { t: "One platform does it all — for you.", s: "Replies, recovered carts, orders, bookings. You just list your products." },
+  { t: "One platform does it all — for you.", s: "Replies, abandoned carts caught, orders, bookings. You just list your products." },
 ];
 
 export default function FlowScene() {
@@ -103,7 +103,7 @@ export default function FlowScene() {
           <h2 className="text-3xl font-bold text-white sm:text-4xl">Every channel, into one platform.</h2>
           <p className="mx-auto mt-4 max-w-xl text-slate-400">
             WhatsApp, Instagram, your website and ads all flow into SmartSeller — the AI replies,
-            recovers carts, takes orders and books appointments, so you grow while you focus on your craft.
+            catches abandoned carts, takes orders and books appointments, so you grow while you focus on your craft.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-2">
             {CHANNELS.map((c) => (
@@ -123,7 +123,7 @@ export default function FlowScene() {
       <div ref={stageRef} className="grain sticky top-0 flex h-screen items-center justify-center overflow-hidden bg-ink">
         <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-40" />
         <div className="pointer-events-none absolute -left-40 top-1/4 h-[26rem] w-[26rem] rounded-full bg-orange-500/10 blur-[120px]" />
-        <div className="pointer-events-none absolute -right-40 bottom-1/4 h-[26rem] w-[26rem] rounded-full bg-blue-600/10 blur-[120px]" />
+        <div className="pointer-events-none absolute -right-40 bottom-1/4 h-[26rem] w-[26rem] rounded-full bg-brand-light/10 blur-[120px]" />
 
         <p className="eyebrow absolute top-[12%] left-1/2 -translate-x-1/2 text-orange-400">How it works</p>
 

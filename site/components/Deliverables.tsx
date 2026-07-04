@@ -1,4 +1,4 @@
-import Reveal from "@/components/Reveal";
+import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 import { BrandIcon } from "@/components/BrandIcons";
 import { PRODUCTS } from "@/lib/products";
@@ -42,16 +42,25 @@ export default function Deliverables() {
                 <span className="text-gradient">Handled.</span>
               </>
             }
-            sub="It's like hiring a whole team — sales, support, marketing and operations — without the cost. SmartSeller runs every channel for you, 24/7. One place, one customer, and you stay in control."
+            sub={
+              <>
+                One SmartSeller runs five channels for you — Website, WhatsApp and Reviews live
+                today; Instagram and Marketing are next. It works 24/7 like a full team, without
+                the cost.{" "}
+                <span className="font-semibold text-slate-700">
+                  And you&apos;re always in control: step into any conversation, anytime.
+                </span>
+              </>
+            }
             className="mb-16"
           />
         </Reveal>
 
-        <div className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {PRODUCTS.map((p, i) => {
+        <RevealGroup stagger={0.07} className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
+          {PRODUCTS.map((p) => {
             const live = p.status === "live";
             return (
-              <Reveal key={p.sku} delay={i * 0.06} className="h-full">
+              <RevealItem key={p.sku} className="h-full">
                 <div
                   className={`group relative flex h-full flex-col overflow-hidden rounded-2xl border p-7 transition-all duration-300 ${
                     live
@@ -83,27 +92,27 @@ export default function Deliverables() {
                     ))}
                   </ul>
                 </div>
-              </Reveal>
+              </RevealItem>
             );
           })}
 
           {/* The unifying idea — one SmartSeller, one customer. */}
-          <Reveal delay={0.36} className="h-full">
+          <RevealItem className="h-full">
             <div className="grain relative flex h-full flex-col justify-center overflow-hidden rounded-2xl bg-ink p-7 text-white">
               <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-40" />
               <div className="relative">
                 <h3 className="text-xl font-bold leading-snug">One SmartSeller. One customer.</h3>
                 <p className="mt-2 text-sm leading-relaxed text-slate-400">
-                  Add a product once and it powers every channel. Every chat, order and review lands in
-                  one place — so your business runs as one, not as ten apps you juggle.
+                  Add a product once and it powers all five channels. Every chat, order and review
+                  lands in one place, so your business runs as one, not as ten apps you juggle.
                 </p>
                 <p className="mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[#23b486]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" /> Everything connected
                 </p>
               </div>
             </div>
-          </Reveal>
-        </div>
+          </RevealItem>
+        </RevealGroup>
       </Container>
     </section>
   );

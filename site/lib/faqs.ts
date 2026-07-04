@@ -5,7 +5,7 @@
 export const FAQS: { q: string; a: string }[] = [
   {
     q: "What exactly is SmartSeller?",
-    a: "It's one platform that runs your business growth — your website, WhatsApp, orders, reviews and marketing, all in one place. SmartSeller handles the repetitive work (answering customers, taking orders, following up) while you stay in control.",
+    a: "It's one platform that runs your business growth across five channels: your website, WhatsApp, reviews, Instagram and marketing, all in one place. Website, WhatsApp and reviews are live today; Instagram and marketing are coming soon. SmartSeller handles the repetitive work (answering customers, taking orders, following up) while you stay in control.",
   },
   {
     q: "Is it really free to start?",
@@ -22,6 +22,10 @@ export const FAQS: { q: string; a: string }[] = [
   {
     q: "Will my website show up on Google?",
     a: "Yes. Every storefront is SEO-ready and gets its own address (yourshop.smartseller.in), built to rank for your business name and your city.",
+  },
+  {
+    q: "How do Google reviews work?",
+    a: "You get a scan-to-review QR code for your counter, bills or deliveries. Happy customers scan it, SmartSeller drafts the review text for them and takes them straight to your Google page. Low ratings come to you privately instead, so you can fix things quietly.",
   },
   {
     q: "How does pricing work?",

@@ -1,71 +1,183 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { motion, useInView } from "framer-motion";
 import Reveal from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
+import { SCENARIOS, type Scenario } from "@/components/demo/scenarios";
+import useDemoTimeline from "@/components/demo/useDemoTimeline";
+import WhatsAppDemo from "@/components/demo/WhatsAppDemo";
+import ReviewDemo from "@/components/demo/ReviewDemo";
+import DashboardMock from "@/components/demo/DashboardMock";
+import StorefrontMock from "@/components/demo/StorefrontMock";
 
-// A browser-framed mock of a generated storefront — shows what the AI website
-// builder produces. Pure CSS/SVG (no external images), on-brand, fast.
-const items = [
-  { emoji: "💄", name: "Bridal Makeup", price: "₹6,999", tint: "from-rose-100 to-orange-100" },
-  { emoji: "💇", name: "Haircut & Style", price: "₹499", tint: "from-violet-100 to-indigo-100" },
-  { emoji: "✨", name: "Facial & Glow", price: "₹899", tint: "from-orange-100 to-pink-100" },
-];
+// Showcase — "See SmartSeller work": the centerpiece live product demo. We have no
+// testimonials yet, so the product itself is the proof: one shared timeline plays
+// the customer side (WhatsApp chat typing itself / the review QR page) and, in sync,
+// the owner side (the outcome landing in the dashboard). Self-playing, loops with a
+// pause, only runs while in view, and renders its final state statically under
+// prefers-reduced-motion. Scenario tabs let visitors switch stories.
+
+function DemoStage({ scenario, active }: { scenario: Scenario; active: boolean }) {
+  const { step, loop } = useDemoTimeline({
+    delays: scenario.delays,
+    active,
+    resetKey: scenario.id,
+  });
+
+  return (
+    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-2 lg:gap-8">
+      {/* Customer side */}
+      <div>
+        <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+          What your customer sees
+        </p>
+        {scenario.demo === "whatsapp" && scenario.chat ? (
+          <WhatsAppDemo
+            contactName={scenario.contactName}
+            chat={scenario.chat}
+            step={step}
+            loop={loop}
+          />
+        ) : scenario.review ? (
+          <ReviewDemo
+            business={scenario.contactName}
+            question={scenario.review.question}
+            draft={scenario.review.draft}
+            footnote={scenario.review.footnote}
+            step={step}
+            loop={loop}
+          />
+        ) : null}
+      </div>
+
+      {/* Owner side */}
+      <div>
+        <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
+          What you see — without lifting a finger
+        </p>
+        <div className="mx-auto max-w-md lg:max-w-none">
+          <DashboardMock scenario={scenario} step={step} loop={loop} />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function Showcase() {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const inView = useInView(stageRef, { amount: 0.2 });
+  const [scenarioId, setScenarioId] = useState<Scenario["id"]>("salon");
+  const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
+
   return (
-    <section className="bg-white py-24">
+    // A softly indigo-tinted band (bg-orange-50 = brand-ramp indigo 50): keeps the
+    // white/paper alternation breathing and separates this dark demo card from the
+    // DailyBrief's dark card one section up.
+    <section id="demo" className="overflow-hidden bg-orange-50 py-24">
       <Container className="max-w-6xl">
         <Reveal>
           <SectionHeading
-            eyebrow="See it live"
-            title="Your store, live in minutes"
-            sub="Describe your business and AI builds a real storefront — your products, cart and checkout — on your own address, ready for Google."
-            className="mb-12"
+            eyebrow="Live demo"
+            title={
+              <>
+                Don’t take our word for it. <span className="text-gradient">Watch it work.</span>
+              </>
+            }
+            sub="No testimonials yet — so watch the product itself: it replies in seconds, takes the order, and lands it in your dashboard."
+            className="mb-10"
           />
         </Reveal>
 
+        {/* Scenario tabs */}
         <Reveal>
-          <div className="relative mx-auto max-w-4xl">
-            {/* Glow under the browser frame */}
-            <div className="pointer-events-none absolute -inset-x-10 -bottom-8 top-10 rounded-[2rem] bg-gradient-to-tr from-orange-200/40 to-blue-200/30 blur-2xl" />
-
-            <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl shadow-slate-900/10">
-              {/* Browser chrome */}
-              <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-100 px-4 py-3">
-                <span className="h-3 w-3 rounded-full bg-red-400" />
-                <span className="h-3 w-3 rounded-full bg-amber-400" />
-                <span className="h-3 w-3 rounded-full bg-emerald-400" />
-                <div className="ml-3 flex-1 rounded-md border border-slate-200 bg-white px-3 py-1 text-xs text-slate-400">
-                  🔒 glowsalon.smartseller.in
-                </div>
-              </div>
-
-              {/* Mini storefront */}
-              <div>
-                <div className="bg-gradient-to-br from-indigo-50 to-violet-50 px-8 py-12 text-center">
-                  <div className="text-2xl font-extrabold text-slate-900">Glow Family Salon</div>
-                  <div className="mt-1 text-sm text-slate-500">
-                    Bridal makeup & hair styling in Jaipur — 12 years
-                  </div>
-                  <div className="mt-5 inline-flex items-center gap-2 rounded-full bg-orange-500 px-5 py-2 text-xs font-semibold text-white shadow-lg shadow-orange-500/30">
-                    Book on WhatsApp
-                  </div>
-                </div>
-                <div className="grid grid-cols-3 gap-3 p-6 sm:gap-4 sm:p-8">
-                  {items.map((it) => (
-                    <div key={it.name} className="overflow-hidden rounded-xl border border-slate-100 shadow-sm">
-                      <div className={`flex aspect-[4/3] items-center justify-center bg-gradient-to-br text-4xl ${it.tint}`}>
-                        {it.emoji}
-                      </div>
-                      <div className="p-3">
-                        <div className="truncate text-xs font-semibold text-slate-800">{it.name}</div>
-                        <div className="mt-0.5 text-xs font-bold text-orange-500">{it.price}</div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+          <div className="mb-2 flex justify-center">
+            {/* Full-width equal thirds on mobile (44px touch targets), compact pill on sm+ */}
+            <div
+              role="tablist"
+              aria-label="Demo scenarios"
+              className="flex w-full max-w-md gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm sm:w-auto"
+            >
+              {SCENARIOS.map((s) => {
+                const activeTab = s.id === scenarioId;
+                return (
+                  <button
+                    key={s.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeTab}
+                    onClick={() => setScenarioId(s.id)}
+                    className={`relative inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-2 py-1.5 text-sm font-semibold leading-tight transition-colors sm:min-h-0 sm:flex-none sm:px-4 ${
+                      activeTab ? "text-white" : "text-slate-500 hover:text-slate-800"
+                    }`}
+                  >
+                    {activeTab && (
+                      <motion.span
+                        layoutId="showcase-tab-pill"
+                        className="absolute inset-0 rounded-full"
+                        style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
+                        transition={{ type: "spring", stiffness: 400, damping: 32 }}
+                      />
+                    )}
+                    <span className="relative">{s.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
+          <p className="mb-10 text-center text-[11px] text-slate-500">
+            Plays on its own · illustrative demo businesses, real product behaviour
+          </p>
         </Reveal>
+
+        {/* The synced two-sided demo */}
+        <div ref={stageRef}>
+          <DemoStage key={scenario.id} scenario={scenario} active={inView} />
+        </div>
+
+        {/* Storefront sub-band: the store selling on its own address */}
+        <div className="hairline mt-20" />
+        <div className="mt-16 grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
+          <Reveal>
+            <div>
+              <p className="eyebrow mb-4 text-orange-600">And your store?</p>
+              <h3 className="text-2xl font-bold leading-[1.15] text-slate-900 sm:text-3xl">
+                Already live — <span className="text-gradient">selling on its own.</span>
+              </h3>
+              <p className="mt-4 text-lg leading-relaxed text-slate-500">
+                Describe your business once and SmartSeller builds a real storefront on your own
+                address — products, cart, checkout and payments. Every order lands in the same
+                dashboard, and the customer gets WhatsApp updates automatically.
+              </p>
+              <ul className="mt-5 space-y-2.5">
+                {[
+                  "Your own address — yourshop.smartseller.in",
+                  "Cart → checkout → payment → order, end to end",
+                  "Order status updates sent on WhatsApp for you",
+                ].map((t) => (
+                  <li key={t} className="flex items-start gap-3 text-slate-600">
+                    <svg
+                      className="mt-0.5 h-5 w-5 shrink-0 text-orange-500"
+                      fill="currentColor"
+                      viewBox="0 0 20 20"
+                      aria-hidden
+                    >
+                      <path
+                        fillRule="evenodd"
+                        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
+                        clipRule="evenodd"
+                      />
+                    </svg>
+                    <span className="text-[15px]">{t}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </Reveal>
+          <Reveal delay={0.1}>
+            <StorefrontMock />
+          </Reveal>
+        </div>
       </Container>
     </section>
   );

@@ -27,6 +27,10 @@
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
+  /* Motion: THE site easing. Every transition/animation shares this curve
+     (framer-motion mirrors it as [0.22, 1, 0.36, 1] — see Reveal.tsx). */
+  --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
+
   /* Brand-ramp override: the old design used Tailwind `orange-*` as the accent.
      Remap the orange utility scale to the brand Indigo ramp in ONE place so every
      existing `*-orange-*` class renders on-brand. (amber-* left untouched.) */
@@ -79,17 +83,30 @@
 
   /* --- Buttons ----------------------------------------------------------- */
   .btn-primary {
-    @apply inline-flex items-center justify-center gap-2 rounded-xl px-7 py-3.5 text-base font-semibold text-white transition-all duration-200 will-change-transform;
-    background-image: linear-gradient(135deg, #5448d9 0%, #7b42e5 100%);
+    @apply inline-flex items-center justify-center gap-2 rounded-xl px-7 py-3.5 text-base font-semibold text-white will-change-transform;
+    /* Oversized gradient so hover can *travel* through it (gradient shift),
+       instead of swapping colors. */
+    background-image: linear-gradient(135deg, #5448d9 0%, #7b42e5 55%, #8f56f0 100%);
+    background-size: 180% 180%;
+    background-position: 0% 0%;
     box-shadow:
       0 1px 0 0 rgba(255, 255, 255, 0.25) inset,
       0 10px 30px -10px rgba(84, 72, 217, 0.55);
+    transition:
+      transform 0.25s var(--ease-brand),
+      box-shadow 0.25s var(--ease-brand),
+      background-position 0.45s var(--ease-brand);
   }
   .btn-primary:hover {
-    transform: translateY(-1px);
+    transform: translateY(-2px);
+    background-position: 90% 90%;
     box-shadow:
       0 1px 0 0 rgba(255, 255, 255, 0.3) inset,
-      0 18px 40px -12px rgba(123, 66, 229, 0.7);
+      0 20px 45px -12px rgba(123, 66, 229, 0.75);
+  }
+  .btn-primary:active {
+    transform: translateY(0);
+    transition-duration: 0.1s;
   }
   .btn-ghost-dark {
     @apply inline-flex items-center justify-center gap-2 rounded-xl border border-white/15 bg-white/5 px-7 py-3.5 text-base font-semibold text-slate-200 backdrop-blur-sm transition-all duration-200;
@@ -142,6 +159,30 @@
     background-size: 34px 34px;
   }
 
+  /* Gradient ink + a slow, subtle shine that sweeps through it. Same ramp as
+     .text-gradient with one lighter mid-stop; background-position only. */
+  .text-gradient-shimmer {
+    background-image: linear-gradient(
+      110deg,
+      #5448d9 0%,
+      #7b42e5 32%,
+      #b9a8ff 50%,
+      #7b42e5 68%,
+      #5448d9 100%
+    );
+    background-size: 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: shimmer 7s var(--ease-brand) infinite;
+  }
+
+  /* Fade the edges of a marquee strip so items dissolve in/out. */
+  .marquee-mask {
+    -webkit-mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent);
+    mask-image: linear-gradient(90deg, transparent, black 12%, black 88%, transparent);
+  }
+
   /* Soft hairline gradient divider */
   .hairline {
     height: 1px;
@@ -154,7 +195,14 @@
   }
 }
 
-/* --- Motion ------------------------------------------------------------- */
+/* --- Motion vocabulary ----------------------------------------------------
+   One easing (--ease-brand) + a small shared set of keyframes. Rules:
+   1. Animate ONLY transform / opacity / filter / background-position (cheap to
+      composite on low-end Android — no layout, no paint storms).
+   2. Every utility added here MUST also be listed in the reduced-motion guard
+      at the bottom of this block. */
+
+/* Gentle levitation for hero visuals / floating badges. */
 @keyframes float {
   0%,
   100% {
@@ -168,6 +216,7 @@
   animation: float 5s ease-in-out infinite;
 }
 
+/* Entrance: fade + lift. */
 @keyframes fade-up {
   from {
     opacity: 0;
@@ -179,9 +228,74 @@
   }
 }
 .animate-fade-up {
-  animation: fade-up 0.6s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: fade-up 0.6s var(--ease-brand) both;
 }
 
+/* Entrance: fade + lift + blur-in (the signature reveal — Reveal.tsx mirrors it). */
+@keyframes fade-up-blur {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
+    filter: blur(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: blur(0);
+  }
+}
+.animate-fade-up-blur {
+  animation: fade-up-blur 0.7s var(--ease-brand) both;
+}
+
+/* Entrance: soft scale-in for cards/visuals. */
+@keyframes scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.animate-scale-in {
+  animation: scale-in 0.6s var(--ease-brand) both;
+}
+
+/* Ambient: very slow drift for background glow blobs (transform-only, so the
+   expensive blur() renders once and is merely re-composited). */
+@keyframes drift {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  33% {
+    transform: translate3d(4%, -3%, 0) scale(1.08);
+  }
+  66% {
+    transform: translate3d(-3%, 2%, 0) scale(0.96);
+  }
+}
+.animate-drift {
+  animation: drift 16s ease-in-out infinite;
+}
+.animate-drift-slow {
+  animation: drift 26s ease-in-out infinite reverse;
+}
+
+/* Shine sweep used by .text-gradient-shimmer. */
+@keyframes shimmer {
+  from {
+    background-position: 125% 50%;
+  }
+  to {
+    background-position: -25% 50%;
+  }
+}
+
+/* Marquee: track holds its content TWICE (second pass = .marquee-clone,
+   aria-hidden) and slides half its own width for a seamless loop. */
 @keyframes marquee {
   from {
     transform: translateX(0);
@@ -193,11 +307,55 @@
 .animate-marquee {
   animation: marquee 26s linear infinite;
 }
+.marquee-group:hover .animate-marquee {
+  animation-play-state: paused;
+}
 
+/* Reduced-motion guard — EVERY animation utility above must appear here. */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   .animate-float,
-  .animate-marquee {
+  .animate-fade-up,
+  .animate-fade-up-blur,
+  .animate-scale-in,
+  .animate-drift,
+  .animate-drift-slow,
+  .animate-marquee,
+  .animate-ping,
+  .animate-pulse,
+  .animate-bounce,
+  .text-gradient-shimmer {
     animation: none;
+  }
+  /* Entrance utilities must land visible when their animation is disabled. */
+  .animate-fade-up,
+  .animate-fade-up-blur,
+  .animate-scale-in {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  /* Marquee degrades to a static, wrapped, centered strip. */
+  .marquee-clone {
+    display: none;
+  }
+  .marquee-track {
+    width: 100%;
+    flex-wrap: wrap;
+    justify-content: center;
+    row-gap: 0.75rem;
+  }
+  .marquee-mask {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .btn-primary,
+  .btn-primary:hover,
+  .btn-primary:active {
+    transition: none;
+    transform: none;
   }
 }
 

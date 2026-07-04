@@ -22,6 +22,11 @@ export default function CountUp({
   const rafRef = useRef<number | null>(null);
 
   useEffect(() => {
+    // Reduced motion: no roll-up — snap straight to the real value.
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setDisplay(value);
+      return;
+    }
     const start = performance.now();
     const easeOutCubic = (x: number) => 1 - Math.pow(1 - x, 3);
     const tick = (now: number) => {
