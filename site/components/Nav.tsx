@@ -7,7 +7,7 @@ import Logo from "@/components/Logo";
 import { EASE } from "@/components/Reveal";
 
 const navLinks = [
-  { label: "How it works", href: "/#how-it-works", id: "how-it-works" },
+  { label: "Live demo", href: "/#demo", id: "demo" },
   { label: "What it does", href: "/#what-it-does", id: "what-it-does" },
   { label: "Pricing", href: "/#pricing", id: "pricing" },
   { label: "FAQ", href: "/#faq", id: "faq" },
@@ -16,7 +16,6 @@ const navLinks = [
 export default function Nav() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [hidden, setHidden] = useState(false); // hidden while the immersive scroll scene is pinned
   const [active, setActive] = useState<string | null>(null);
   const reduced = useReducedMotion();
 
@@ -24,12 +23,7 @@ export default function Nav() {
     const onScroll = () => setScrolled(window.scrollY > 16);
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
-    const onFlow = (e: Event) => setHidden((e as CustomEvent).detail === true);
-    window.addEventListener("flowscene-active", onFlow as EventListener);
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-      window.removeEventListener("flowscene-active", onFlow as EventListener);
-    };
+    return () => window.removeEventListener("scroll", onScroll);
   }, []);
 
   // Active-section awareness: one IntersectionObserver over the linked section
@@ -59,8 +53,6 @@ export default function Nav() {
   return (
     <nav
       className={`fixed inset-x-0 top-0 z-50 transition-all duration-300 ${
-        hidden ? "-translate-y-full opacity-0 pointer-events-none" : ""
-      } ${
         scrolled
           ? "border-b border-slate-200/70 bg-white/80 backdrop-blur-xl shadow-[0_1px_20px_-12px_rgba(15,23,42,0.4)]"
           : "border-b border-transparent bg-transparent backdrop-blur-none"

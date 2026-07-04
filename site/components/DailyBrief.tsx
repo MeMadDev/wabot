@@ -6,13 +6,18 @@ import Reveal from "@/components/Reveal";
 import { Container } from "@/components/ui";
 import useDemoTimeline from "@/components/demo/useDemoTimeline";
 import Ticker from "@/components/demo/Ticker";
+import { WaTicks } from "@/components/demo/WhatsAppDemo";
 
 // The Daily Business Brief — the product's soul (MANIFESTO) and the "smarter
 // decisions" proof. The brief card visibly assembles itself: stats count up,
-// the attention line writes itself word by word, and the recommended action
-// arrives with an Approve affordance that gets approved. Copy left, live
+// the attention line writes itself word by word, and a concrete recommended
+// action arrives with an Approve affordance. Then the PAYOFF: on approve, the
+// three WhatsApp cart reminders visibly go out (mini chat bubbles, ✓✓ ticks
+// landing) — approve → sent, cause and effect on one card. Copy left, live
 // self-playing dark brief-card right. In-view gated + reduced-motion safe
-// (final state rendered statically). Loops with a long hold.
+// (final state rendered statically). Loops with a long hold; the whole card
+// body is keyed on the timeline's `loop` counter so the reset crossfades
+// (same pattern as DashboardMock) instead of visibly unwinding.
 
 const STATS = [
   { v: 12400, money: true, l: "Revenue", up: "+18%" },
@@ -21,10 +26,37 @@ const STATS = [
 ];
 
 const ATTENTION_TEXT =
-  "3 customers haven’t ordered in 30 days · Hair Spa is nearly fully booked tomorrow.";
+  "3 customers added products to their cart yesterday but didn’t check out · Hair Spa is nearly fully booked tomorrow.";
 
-// events: 0 header · 1 stats · 2 attention line · 3 recommended action · 4 approved
-const DELAYS = [500, 700, 1300, 2100, 2000];
+const ACTION_TEXT =
+  "Those 3 carts are worth ₹2,150. Send each customer a WhatsApp reminder with 10% off to finish checkout?";
+
+// The payoff: the approved reminders actually going out on WhatsApp.
+// (WhatsApp green lives ONLY inside these chat-bubble elements, per brand rules.)
+const REMINDERS = [
+  {
+    name: "Priya",
+    text: "Hi Priya! Your Rose Face Mist is still in your cart — complete your order with 10% off ✨",
+    time: "8:02 AM",
+  },
+  {
+    name: "Aman",
+    text: "Hi Aman! Your Argan Hair Serum is waiting in your cart — finish your order with 10% off 🌿",
+    time: "8:02 AM",
+  },
+  {
+    name: "Kavita",
+    text: "Hi Kavita! Your Vitamin C Glow Kit is still in your cart — it’s 10% off if you order today 💜",
+    time: "8:02 AM",
+  },
+];
+
+// events: 0 header · 1 stats · 2 attention line · 3 recommended action ·
+//         4 approved · 5–7 reminder bubbles going out · 8 ✓✓ delivered + counter
+// Pacing: ~200ms/word before the next beat (the action line gets a long read
+// before the auto-approve), then the sends fire like a quick queue and the
+// delivered state holds for a generous finale.
+const DELAYS = [500, 700, 1400, 3000, 3800, 900, 700, 700, 1100];
 
 /** Words fading in one after another — the brief "being written". */
 function WrittenLine({ text, on }: { text: string; on: boolean }) {
@@ -50,12 +82,14 @@ function BriefCard() {
   const reduced = useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const inView = useInView(ref, { amount: 0.35 });
-  const { step } = useDemoTimeline({ delays: DELAYS, active: inView, loopPauseMs: 4600 });
+  const { step, loop } = useDemoTimeline({ delays: DELAYS, active: inView, loopPauseMs: 6000 });
 
   const showStats = step >= 2;
   const showAttention = step >= 3;
   const showAction = step >= 4;
   const approved = step >= 5;
+  const sentCount = Math.max(0, Math.min(REMINDERS.length, step - 5)); // reminders visible
+  const delivered = step >= 9;
 
   return (
     // Framing distinct from the dashboard demo card further down the page: a thin
@@ -66,7 +100,18 @@ function BriefCard() {
       className="rounded-3xl bg-gradient-to-br from-brand/60 via-brand-light/25 to-white/10 p-px shadow-2xl shadow-[#5448d9]/20"
     >
       <div className="grain relative overflow-hidden rounded-[calc(1.5rem-1px)] bg-ink">
-        <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-30" />
+        {/* Loop-keyed crossfade reset: exiting children are frozen by
+            AnimatePresence, so the finished brief fades out whole and a fresh
+            run fades in — no stats unwinding, no rows vanishing mid-air. Under
+            reduced motion the timeline never loops, so this never fires. */}
+        <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={loop}
+          initial={reduced ? false : { opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={reduced ? undefined : { opacity: 0 }}
+          transition={{ duration: 0.35, ease: "easeOut" }}
+        >
 
         {/* Header band — lighter treatment, separated from the body */}
         <motion.div
@@ -135,9 +180,7 @@ function BriefCard() {
           <p className="text-[11px] font-semibold uppercase tracking-wider text-white/80">
             Recommended action
           </p>
-          <p className="mt-1.5 text-sm font-medium leading-relaxed text-white">
-            Send a 10% win-back offer to those 3 customers — likely <b>+₹2,100</b> this week.
-          </p>
+          <p className="mt-1.5 text-sm font-medium leading-relaxed text-white">{ACTION_TEXT}</p>
           <div className="mt-3 h-8">
             <AnimatePresence mode="wait" initial={false}>
               {!approved ? (
@@ -169,7 +212,64 @@ function BriefCard() {
             </AnimatePresence>
           </div>
         </motion.div>
+
+        {/* The payoff — approve → the reminders visibly go out on WhatsApp */}
+        <motion.div
+          initial={reduced ? false : { opacity: 0, y: 12 }}
+          animate={sentCount > 0 ? { opacity: 1, y: 0 } : {}}
+          transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
+          style={sentCount > 0 ? undefined : { opacity: 0 }}
+          className="mt-3 rounded-xl border border-white/10 bg-white/[0.03] p-3"
+        >
+          <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+            Going out on WhatsApp
+          </p>
+          <div className="mt-2 space-y-1.5">
+            {REMINDERS.map((r, i) => {
+              const sent = sentCount >= i + 1;
+              return (
+                <motion.div
+                  key={r.name}
+                  initial={reduced ? false : { opacity: 0, y: 8, scale: 0.98 }}
+                  animate={sent ? { opacity: 1, y: 0, scale: 1 } : {}}
+                  transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+                  // display (not unmount) keeps the copy in the SSR markup while
+                  // the queue still visibly grows row by row as each send fires.
+                  style={sent ? undefined : { display: "none" }}
+                  className="flex items-start gap-2"
+                >
+                  <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded-full bg-white/10 text-[10px] font-bold text-slate-300">
+                    {r.name.charAt(0)}
+                  </span>
+                  {/* Mini outgoing WhatsApp bubble — WA green only inside chat elements */}
+                  <div className="min-w-0 rounded-lg rounded-tl-none bg-[#005C4B] px-2.5 py-1.5">
+                    <p className="text-[11px] leading-relaxed text-[#E9EDEF]">{r.text}</p>
+                    <span className="mt-0.5 flex items-center justify-end gap-1 text-[9px] text-[#8696A0]">
+                      {r.time}
+                      <WaTicks read={delivered} />
+                    </span>
+                  </div>
+                </motion.div>
+              );
+            })}
+          </div>
+          {/* Counter — fixed-height slot so its arrival doesn't jump the card */}
+          <div className="mt-2 h-4 text-center">
+            <motion.p
+              initial={reduced ? false : { opacity: 0, y: 4 }}
+              animate={delivered ? { opacity: 1, y: 0 } : {}}
+              transition={{ duration: 0.3 }}
+              style={delivered ? undefined : { opacity: 0 }}
+              className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-slate-300"
+            >
+              3 reminders sent · <WaTicks read /> delivered
+            </motion.p>
+          </div>
+        </motion.div>
         </div>
+
+        </motion.div>
+        </AnimatePresence>
       </div>
     </div>
   );
@@ -190,14 +290,14 @@ export default function DailyBrief() {
               </h2>
               <p className="mt-5 text-lg leading-relaxed text-slate-500">
                 Every morning, SmartSeller briefs you on what happened yesterday and the single best
-                thing to do today — revenue, lost opportunities, and one-tap actions. No dashboards to
-                dig through. The answers come to you.
+                thing to do today — revenue, lost opportunities, and one-tap actions. You approve;
+                SmartSeller does the work.
               </p>
               <ul className="mt-6 space-y-3">
                 {[
                   "What happened yesterday — revenue, orders, new customers",
                   "What you’re losing — abandoned carts, customers slipping away",
-                  "Your next best action — recommended, ready to approve in one tap",
+                  "Your next best action — approve it, and SmartSeller sends the messages for you",
                 ].map((t) => (
                   <li key={t} className="flex items-start gap-3 text-slate-600">
                     <svg className="mt-0.5 h-5 w-5 shrink-0 text-orange-500" fill="currentColor" viewBox="0 0 20 20">

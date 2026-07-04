@@ -28,7 +28,6 @@ export default function DashboardMock({
 
   return (
     <div className="grain relative w-full overflow-hidden rounded-2xl border border-white/10 bg-ink p-5 shadow-2xl shadow-[#5448d9]/15 sm:p-6">
-      <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-25" />
       <div className="relative">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">

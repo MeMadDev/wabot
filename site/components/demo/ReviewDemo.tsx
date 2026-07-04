@@ -34,8 +34,20 @@ export default function ReviewDemo({
   const posted = step >= 4;
 
   return (
-    <div className="mx-auto w-full max-w-[340px]">
-      <div className="overflow-hidden rounded-[1.9rem] border border-slate-200 bg-white shadow-2xl shadow-slate-900/15">
+    // Same phone family as the hero mockup: dark bezel gradient, big radius,
+    // notch + home indicator, layered drifting glow — just with a light screen
+    // (it's a web page, not a chat).
+    <div className="relative mx-auto w-full max-w-[300px]">
+      <div className="pointer-events-none absolute -inset-10 animate-drift rounded-full bg-orange-500/15 blur-3xl" aria-hidden />
+      <div className="pointer-events-none absolute -inset-2 animate-drift-slow rounded-full bg-brand-light/10 blur-2xl" aria-hidden />
+
+      <div className="relative rounded-[3rem] bg-gradient-to-b from-slate-700 to-slate-900 p-[3px] shadow-2xl shadow-slate-900/40">
+      <div className="overflow-hidden rounded-[2.9rem] bg-white">
+        {/* Notch */}
+        <div className="flex h-7 items-center justify-center bg-white">
+          <div className="h-4 w-20 rounded-full bg-slate-900/90" />
+        </div>
+
         {/* Phone status strip */}
         <div className="flex items-center justify-between bg-slate-50 px-5 py-2 text-[9px] font-medium text-slate-400">
           <span>9:41</span>
@@ -154,6 +166,12 @@ export default function ReviewDemo({
           </motion.div>
           </AnimatePresence>
         </div>
+
+        {/* Home indicator */}
+        <div className="flex h-5 items-center justify-center bg-white">
+          <div className="h-1 w-24 rounded-full bg-slate-300" />
+        </div>
+      </div>
       </div>
 
       {/* The honest fork — the differentiator */}

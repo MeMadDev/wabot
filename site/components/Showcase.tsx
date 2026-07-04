@@ -71,10 +71,10 @@ export default function Showcase() {
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
 
   return (
-    // A softly indigo-tinted band (bg-orange-50 = brand-ramp indigo 50): keeps the
-    // white/paper alternation breathing and separates this dark demo card from the
-    // DailyBrief's dark card one section up.
-    <section id="demo" className="overflow-hidden bg-orange-50 py-24">
+    // Neutral paper band: the phones + dark dashboard card carry the color, so the
+    // backdrop stays calm (founder feedback: the tinted "colour grid" backdrop was
+    // fighting the demo). The soft glow lives behind each phone, hero-style.
+    <section id="demo" className="overflow-hidden bg-paper-warm py-24">
       <Container className="max-w-6xl">
         <Reveal>
           <SectionHeading

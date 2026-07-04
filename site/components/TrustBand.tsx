@@ -13,7 +13,7 @@ const outcomes = [
   "Sends order updates on WhatsApp",
   "Collects Google reviews",
   "Speaks Hindi, Hinglish & English",
-  "Built for salons, boutiques, clinics & home chefs",
+  "Built for every growing business",
 ];
 
 function Item({ text, clone = false }: { text: string; clone?: boolean }) {

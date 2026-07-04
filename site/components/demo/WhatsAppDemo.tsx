@@ -17,7 +17,9 @@ const WA_OUT = "#005C4B"; // outgoing (SmartSeller) bubble
 const WA_MUTED = "#8696A0";
 const WA_TICK_READ = "#53BDEB";
 
-function Ticks({ read }: { read: boolean }) {
+/** WhatsApp delivery ticks (grey sent → blue read). Shared with the DailyBrief
+    payoff rows so every chat mockup speaks the same tick language. */
+export function WaTicks({ read }: { read: boolean }) {
   return (
     <svg
       viewBox="0 0 16 11"
@@ -71,11 +73,20 @@ export default function WhatsAppDemo({
   const isTypingNow = chat.some((e, i) => e.kind === "typing" && step === i + 1);
 
   return (
-    <div className="mx-auto w-full max-w-[340px]">
-      <div
-        className="overflow-hidden rounded-[1.9rem] border border-slate-800/80 shadow-2xl shadow-slate-900/30"
-        style={{ backgroundColor: WA_BG }}
-      >
+    // Phone framed exactly like the hero mockup (same bezel gradient, radius,
+    // notch + home indicator, layered drifting glow) so the hero snapshot and the
+    // live demo read as the same device family.
+    <div className="relative mx-auto w-full max-w-[300px]">
+      <div className="pointer-events-none absolute -inset-10 animate-drift rounded-full bg-orange-500/15 blur-3xl" aria-hidden />
+      <div className="pointer-events-none absolute -inset-2 animate-drift-slow rounded-full bg-brand-light/10 blur-2xl" aria-hidden />
+
+      <div className="relative rounded-[3rem] bg-gradient-to-b from-slate-700 to-slate-900 p-[3px] shadow-2xl shadow-slate-900/40">
+      <div className="overflow-hidden rounded-[2.9rem]" style={{ backgroundColor: WA_BG }}>
+        {/* Notch */}
+        <div className="flex h-7 items-center justify-center" style={{ backgroundColor: WA_BG }}>
+          <div className="h-4 w-20 rounded-full bg-black/70" />
+        </div>
+
         {/* Chat header */}
         <div className="flex items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
           <span
@@ -101,7 +112,6 @@ export default function WhatsAppDemo({
             oldest bubble scrolls off the top, so a fade mask makes that crop
             read as intentional (older messages dissolving upward). */}
         <div className="relative flex h-[380px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8">
-          <div className="bg-dotgrid pointer-events-none absolute inset-0 opacity-[0.12]" />
           {/* Top fade mask — background-colored, so cropped bubbles dissolve out */}
           <div
             className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"
@@ -168,7 +178,7 @@ export default function WhatsAppDemo({
                     style={{ color: WA_MUTED }}
                   >
                     {e.time}
-                    {mine && <Ticks read={read} />}
+                    {mine && <WaTicks read={read} />}
                   </span>
                 </div>
               </motion.div>
@@ -199,6 +209,12 @@ export default function WhatsAppDemo({
             </svg>
           </span>
         </div>
+
+        {/* Home indicator */}
+        <div className="flex h-5 items-center justify-center" style={{ backgroundColor: WA_BG }}>
+          <div className="h-1 w-24 rounded-full bg-slate-700" />
+        </div>
+      </div>
       </div>
     </div>
   );

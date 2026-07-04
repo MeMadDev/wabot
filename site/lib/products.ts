@@ -20,19 +20,26 @@ export type SiteProduct = {
   tagline: string;
   icon: string;
   status: "live" | "coming_soon";
+  /** Short 3-row summary — rendered by Deliverables cards. Keep terse. */
   features: string[];
+  /** Concrete "What you get" deliverables — rendered by the Pricing cards so a
+   *  first-time buyer knows exactly what they're paying for. Honest by rule:
+   *  every line must match the LIVE product (or the announced coming-soon scope). */
+  included: string[];
 };
 
 /** All-Access — your full SmartSeller, every channel at one price. Its PRICE comes from the
- *  backend price book (sku "all_access"), the single source of truth shared with admin. */
+ *  backend price book (sku "all_access"), the single source of truth shared with admin.
+ *  Consumed only by Pricing.tsx. */
 export const ALL_ACCESS = {
   name: "All-Access",
   tagline: "Your full SmartSeller — every channel, one price, best value",
-  features: [
-    "Every channel SmartSeller can run, unlocked",
-    "Website, WhatsApp and Reviews live today",
-    "Instagram and Marketing the moment they launch",
-    "One simple renewal",
+  included: [
+    "Every channel, unlocked — Website, WhatsApp and Reviews live today",
+    "Instagram and Marketing included the moment they launch",
+    "The Daily Business Brief in your dashboard every morning",
+    "One customer view — every chat, order and review in one place",
+    "One simple renewal — nothing charged automatically",
   ],
 } as const;
 
@@ -115,6 +122,14 @@ export const PRODUCTS: SiteProduct[] = [
     icon: "🛍️",
     status: "live",
     features: ["AI-generated storefront", "Cart, checkout & orders", "SEO + branded share cards"],
+    included: [
+      "A professional storefront built for you — home, product pages, cart & checkout",
+      "Your own store link on smartseller.in",
+      "Online payments at checkout",
+      "Every order lands in your dashboard — and on WhatsApp",
+      "Design themes + an editor to change anything yourself",
+      "SEO + branded share cards so customers find you on Google",
+    ],
   },
   {
     sku: "whatsapp",
@@ -124,6 +139,15 @@ export const PRODUCTS: SiteProduct[] = [
     icon: "💬",
     status: "live",
     features: ["Answers in seconds, in Hindi/Hinglish", "Takes orders & bookings", "Exact prices — never guessed"],
+    included: [
+      "24/7 automatic replies in Hindi, Hinglish & English",
+      "Answers price & product questions from your exact catalogue — never makes up a price",
+      "Takes orders & bookings right inside the chat",
+      "Customisable message templates — you approve the exact wording",
+      "Every enquiry captured as a lead in your dashboard",
+      "Order status updates sent to customers automatically",
+      "Step into any conversation yourself, anytime",
+    ],
   },
   {
     sku: "reviews",
@@ -133,6 +157,13 @@ export const PRODUCTS: SiteProduct[] = [
     icon: "⭐",
     status: "live",
     features: ["Scan-to-review QR", "AI-drafted review text", "Private low-star feedback"],
+    included: [
+      "A scan-to-review QR stand for your counter, bills or deliveries",
+      "Customers scan and tap stars — no app, no typing",
+      "Happy customers (4–5★) get a ready-drafted review and land on your Google page",
+      "Low ratings (1–3★) come to you as private feedback only you see",
+      "Approved reviews shown on your website",
+    ],
   },
   {
     sku: "instagram",
@@ -142,6 +173,11 @@ export const PRODUCTS: SiteProduct[] = [
     icon: "📸",
     status: "coming_soon",
     features: ["Comment-to-DM funnels", "Auto-reply to DMs", "Instagram → WhatsApp"],
+    included: [
+      "Auto-replies to DMs, powered by the same AI as your WhatsApp",
+      "Comment-to-DM funnels that turn comments into conversations",
+      "Every Instagram chat in the same inbox as WhatsApp",
+    ],
   },
   {
     sku: "marketing",
@@ -151,6 +187,11 @@ export const PRODUCTS: SiteProduct[] = [
     icon: "📣",
     status: "coming_soon",
     features: ["Google & Meta ads", "WhatsApp broadcasts", "All reporting in one place"],
+    included: [
+      "WhatsApp broadcasts & campaigns to your customer list",
+      "Google & Meta ads run from one place",
+      "All reporting in one place",
+    ],
   },
 ];
 

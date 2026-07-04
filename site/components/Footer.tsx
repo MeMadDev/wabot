@@ -3,7 +3,6 @@ import { BrandMark, Wordmark } from "@/components/Logo";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
   Product: [
-    { label: "How it works", href: "/#how-it-works" },
     { label: "What it does", href: "/#what-it-does" },
     { label: "See it work", href: "/#demo" },
     { label: "Pricing", href: "/#pricing" },
