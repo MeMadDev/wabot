@@ -1,6 +1,7 @@
 package marketing
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -93,5 +94,42 @@ func TestParseContactsCSV_NoPhoneColumn(t *testing.T) {
 	_, _, err := ParseContactsCSV(strings.NewReader("name,email\nA,a@x.com\n"), SourceImport, OptInUnknown)
 	if err == nil {
 		t.Fatal("expected an error when no phone column is present")
+	}
+}
+
+// TestSampleContactsCSVFile pins the downloadable sample (web/public/samples/
+// contacts-sample.csv — the "Download sample CSV" link next to both Import
+// buttons) to what ParseContactsCSV actually accepts. If the parser's column
+// contract changes, this fails and the sample must be updated with it.
+func TestSampleContactsCSVFile(t *testing.T) {
+	f, err := os.Open("../../web/public/samples/contacts-sample.csv")
+	if err != nil {
+		t.Fatalf("sample CSV missing: %v", err)
+	}
+	defer f.Close()
+
+	contacts, warnings, err := ParseContactsCSV(f, SourceImport, OptedIn)
+	if err != nil {
+		t.Fatalf("sample must parse cleanly: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("sample must have zero skipped rows, got warnings: %v", warnings)
+	}
+	if len(contacts) != 3 {
+		t.Fatalf("contacts = %d, want 3", len(contacts))
+	}
+	// Every phone format in the sample normalizes to full international form.
+	wantPhones := []string{"919876543210", "919123456789", "919812345670"}
+	for i, c := range contacts {
+		if c.Phone != wantPhones[i] {
+			t.Errorf("row %d phone = %q, want %q", i, c.Phone, wantPhones[i])
+		}
+		if c.Name == "" {
+			t.Errorf("row %d name empty", i)
+		}
+	}
+	// Extra columns become attributes (template variables).
+	if contacts[0].Attributes["city"] != "Jaipur" || contacts[0].Attributes["last order"] != "Cotton kurta" {
+		t.Errorf("attributes not captured: %v", contacts[0].Attributes)
 	}
 }

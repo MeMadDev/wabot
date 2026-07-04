@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
@@ -191,5 +192,47 @@ func TestSanitizeText(t *testing.T) {
 	long := strings.Repeat("₹", 300)
 	if got := sanitizeText(long, 50); len([]rune(got)) != 50 {
 		t.Errorf("cap = %d runes, want 50", len([]rune(got)))
+	}
+}
+
+// TestSampleProductsCSVFile pins the downloadable sample (web/public/samples/
+// products-sample.csv — the "Download sample CSV" link in the product import
+// modal) to what ParseShopifyCSV actually accepts. If the header contract
+// changes, this fails and the sample must be updated with it.
+func TestSampleProductsCSVFile(t *testing.T) {
+	data, err := os.ReadFile("../../web/public/samples/products-sample.csv")
+	if err != nil {
+		t.Fatalf("sample CSV missing: %v", err)
+	}
+	products, warnings, err := ParseShopifyCSV(data)
+	if err != nil {
+		t.Fatalf("sample must parse cleanly: %v", err)
+	}
+	if len(warnings) != 0 {
+		t.Fatalf("sample must have zero job warnings, got: %v", warnings)
+	}
+	if len(products) != 3 {
+		t.Fatalf("products = %d, want 3", len(products))
+	}
+	kurta := products[0]
+	if kurta.Name != "Blue Cotton Kurta" {
+		t.Errorf("name = %q", kurta.Name)
+	}
+	if kurta.PricePaise != 79900 || kurta.MRPPaise != 99900 {
+		t.Errorf("price/mrp = %d/%d paise, want 79900/99900", kurta.PricePaise, kurta.MRPPaise)
+	}
+	if kurta.Category != "Clothing" { // taxonomy path → last segment
+		t.Errorf("category = %q, want Clothing", kurta.Category)
+	}
+	if kurta.Stock != "25" {
+		t.Errorf("stock = %q, want \"25\"", kurta.Stock)
+	}
+	if len(kurta.ImageURLs) != 1 {
+		t.Errorf("images = %v, want 1 url", kurta.ImageURLs)
+	}
+	for i, p := range products {
+		if len(p.Warnings) != 0 {
+			t.Errorf("row %d has warnings: %v (sample rows must be clean)", i, p.Warnings)
+		}
 	}
 }

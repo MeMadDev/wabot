@@ -88,7 +88,7 @@ export default function DailyBrief() {
 
   const recs = brief.recommendations ?? [];
   return (
-    <div className="rounded-2xl p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+    <div className="rounded-2xl p-4 sm:p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="grid h-6 w-6 place-items-center rounded-lg text-xs" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>✨</span>

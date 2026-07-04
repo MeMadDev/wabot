@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { AddContactModal, ImportContactsModal } from "@/components/contacts/ContactModals";
 import { api, type CustomerSummary } from "@/lib/api";
 
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing" };
@@ -43,9 +44,12 @@ export default function Customers() {
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [segment, setSegment] = useState("");
+  const [showAdd, setShowAdd] = useState(false);
+  const [showImport, setShowImport] = useState(false);
 
+  const load = () => api.listCustomers().then(setRows).catch((e) => setErr((e as Error).message));
   useEffect(() => {
-    api.listCustomers().then(setRows).catch((e) => setErr((e as Error).message));
+    load();
     // Read the segment from the URL (client-side, no Suspense needed).
     try { setSegment(new URLSearchParams(window.location.search).get("segment") || ""); } catch {}
   }, []);
@@ -69,13 +73,17 @@ export default function Customers() {
             Everyone who&apos;s contacted or bought from you — one profile per person, across every channel.
           </p>
         </div>
-        <input
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          placeholder="Search name or phone…"
-          className="w-full sm:w-64 h-11 sm:h-9 rounded-xl px-3 text-sm focus:outline-none"
-          style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-        />
+        <div className="flex w-full sm:w-auto flex-wrap items-center gap-2">
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search name or phone…"
+            className="w-full sm:w-64 h-11 sm:h-9 rounded-xl px-3 text-sm focus:outline-none"
+            style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+          />
+          <button onClick={() => setShowImport(true)} className="rounded-xl px-4 py-2 text-sm font-semibold transition-all" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Import CSV</button>
+          <button onClick={() => setShowAdd(true)} className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>Add contact</button>
+        </div>
       </div>
 
       {/* Pre-applied segment from a dashboard action / brief — shows only the people
@@ -104,7 +112,7 @@ export default function Customers() {
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            {q ? "No customers match that search." : seg ? "Nobody is in this group right now — that's good news!" : "No customers yet. As people message your bot or place orders, they'll appear here — automatically."}
+            {q ? "No customers match that search." : seg ? "Nobody is in this group right now — that's good news!" : "No customers yet. As people message your bot or place orders, they'll appear here — automatically. You can also add a contact by hand or import a CSV."}
           </p>
         </div>
       ) : (
@@ -147,6 +155,12 @@ export default function Customers() {
           ))}
         </div>
       )}
+
+      {/* One contact store: these write through /api/marketing/contacts, which
+          also resolves the unified customer spine — so the person appears here
+          AND in Marketing → Contacts. */}
+      {showAdd && <AddContactModal onClose={() => setShowAdd(false)} onSaved={() => { setShowAdd(false); load(); }} />}
+      {showImport && <ImportContactsModal onClose={() => setShowImport(false)} onDone={() => load()} />}
     </div>
   );
 }

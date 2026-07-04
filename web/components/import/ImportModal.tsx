@@ -353,7 +353,10 @@ function StartForm({
             <button onClick={() => setFile(null)} className="shrink-0 text-sm text-red-400" aria-label="Remove file">✕</button>
           )}
         </div>
-        <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>A Shopify products export works out of the box (max 5MB).</p>
+        <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+          A Shopify products export works out of the box (max 5MB).{" "}
+          <a href="/samples/products-sample.csv" download className="font-semibold hover:underline" style={{ color: "var(--brand)" }}>Download sample CSV</a>
+        </p>
       </div>
 
       {/* Ownership attestation */}

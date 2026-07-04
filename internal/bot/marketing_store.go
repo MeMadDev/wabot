@@ -159,10 +159,58 @@ func (s *PostgresStore) ImportMarketingContacts(wsID string, contacts []marketin
 			res.Updated++
 		}
 	}
+	// Unified spine: fold the whole batch into customer_profiles inside the SAME
+	// transaction — the batch analogue of linkContactProfile. Without this, CSV-
+	// imported contacts stayed invisible to the Customers panel until a backfill.
+	if err := linkImportedProfilesTx(ctx, tx, wsID); err != nil {
+		return marketing.ImportResult{}, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return marketing.ImportResult{}, err
 	}
 	return res, nil
+}
+
+// linkImportedProfilesTx links a workspace's marketing contacts to the unified
+// customer spine, SET-BASED (three statements, not per-row — an import can be
+// 50k rows): (1) create missing customer_profiles for unlinked contacts,
+// (2) stamp customer_profile_id on those contacts, (3) merge into pre-existing
+// profiles (add the 'marketing' channel, fill an empty name). Merge semantics
+// mirror applyProfileMerge: a name only fills an empty profile name, never
+// overwrites. Idempotent and self-healing — it also repairs older unlinked rows.
+func linkImportedProfilesTx(ctx context.Context, tx pgx.Tx, wsID string) error {
+	// 1. New people → new spine rows. Contact phones are already normalized by
+	// marketing.CleanContact (same NormalizePhone as ResolveProfile), so the
+	// (workspace, phone_normalized) unique index dedups; concurrent races fold
+	// into "do nothing" and are stamped by step 2.
+	if _, err := tx.Exec(ctx, `
+		insert into customer_profiles (workspace_id, phone_normalized, name, channels, last_activity_at)
+		select mc.workspace_id, mc.phone, mc.name, '{marketing}'::text[], now()
+		  from marketing_contacts mc
+		 where mc.workspace_id=$1 and mc.customer_profile_id is null
+		on conflict do nothing`, wsID); err != nil {
+		return err
+	}
+	// 2. Stamp the FK on every still-unlinked contact.
+	if _, err := tx.Exec(ctx, `
+		update marketing_contacts mc set customer_profile_id = cp.id
+		  from customer_profiles cp
+		 where mc.workspace_id=$1 and mc.customer_profile_id is null
+		   and cp.workspace_id = mc.workspace_id and cp.phone_normalized = mc.phone`, wsID); err != nil {
+		return err
+	}
+	// 3. Merge into profiles that already existed (e.g. a WhatsApp customer who is
+	// now also in the audience): add the channel once, fill an empty name only.
+	_, err := tx.Exec(ctx, `
+		update customer_profiles cp set
+		   channels = case when 'marketing' = any(cp.channels) then cp.channels
+		                   else cp.channels || '{marketing}'::text[] end,
+		   name = case when cp.name = '' then mc.name else cp.name end,
+		   last_activity_at = now()
+		  from marketing_contacts mc
+		 where mc.workspace_id=$1 and cp.workspace_id=$1 and mc.customer_profile_id = cp.id
+		   and ((cp.name = '' and mc.name <> '') or not ('marketing' = any(cp.channels)))`, wsID)
+	return err
 }
 
 // marshalJSONArray serialises a string slice to JSONB ("[]" when empty/nil).

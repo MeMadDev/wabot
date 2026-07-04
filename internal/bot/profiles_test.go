@@ -5,6 +5,8 @@ import (
 	"os"
 	"reflect"
 	"testing"
+
+	"github.com/memaddev/wabot/internal/marketing"
 )
 
 // --- Pure unit tests (no DB): the merge semantics that are the single source of
@@ -251,5 +253,112 @@ func TestWritableProfilesLive(t *testing.T) {
 	// Conversations rollup reflects the moved message.
 	if merged.ConversationsCount != 1 {
 		t.Errorf("conversations_count = %d, want 1 after merge", merged.ConversationsCount)
+	}
+}
+
+// TestImportContactsSpineLive verifies the founder's "one contact store" rule end
+// to end: a CSV batch import of marketing contacts must land in the unified spine
+// (customer_profiles) in the SAME transaction — new people get a profile, people
+// already known on another channel get the 'marketing' channel merged (and an
+// empty name filled), and every contact row is FK-stamped. Uses a throwaway
+// workspace (cascade-deleted) so it never touches real data or the live bot.
+//
+//	DATABASE_URL=... go test -run TestImportContactsSpineLive ./internal/bot/ -v
+func TestImportContactsSpineLive(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL to run the live import→spine integration test")
+	}
+	ctx := context.Background()
+	s, err := NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	var wsID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into workspaces (owner_id, name) values (gen_random_uuid(), 'itest-import-spine') returning id`,
+	).Scan(&wsID); err != nil {
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from workspaces where id=$1`, wsID) // cascades to contacts + profiles
+
+	// A pre-existing WhatsApp-only profile with no name — the import must MERGE
+	// into it (add 'marketing', fill the name), not create a duplicate.
+	pre, err := s.ResolveProfile(wsID, "919876511111", "", "", "whatsapp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := s.ImportMarketingContacts(wsID, []marketing.Contact{
+		{Phone: "919876511111", Name: "Asha Devi", OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceImport},
+		{Phone: "919876522222", Name: "Ravi Kumar", OptInStatus: marketing.OptInUnknown, OptInSource: marketing.SourceImport},
+	})
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	if res.Added != 2 {
+		t.Errorf("added = %d, want 2", res.Added)
+	}
+
+	// Exactly two profiles — the existing one was reused, one new one created.
+	var n int
+	s.pool.QueryRow(ctx, `select count(*) from customer_profiles where workspace_id=$1`, wsID).Scan(&n)
+	if n != 2 {
+		t.Fatalf("profiles = %d, want 2 (import must not duplicate the WhatsApp profile)", n)
+	}
+
+	// The pre-existing profile got the marketing channel + the imported name.
+	merged, err := s.GetProfileByPhone(wsID, "919876511111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if merged.ID != pre.ID {
+		t.Errorf("identity split: %s vs %s", merged.ID, pre.ID)
+	}
+	if merged.Name != "Asha Devi" {
+		t.Errorf("empty name not filled from import: %q", merged.Name)
+	}
+	hasMk := false
+	for _, ch := range merged.Channels {
+		if ch == "marketing" {
+			hasMk = true
+		}
+	}
+	if !hasMk {
+		t.Errorf("channels = %v, want marketing merged in", merged.Channels)
+	}
+
+	// Every contact row is FK-stamped in the same import.
+	var unlinked int
+	s.pool.QueryRow(ctx,
+		`select count(*) from marketing_contacts where workspace_id=$1 and customer_profile_id is null`, wsID).Scan(&unlinked)
+	if unlinked != 0 {
+		t.Errorf("unlinked contacts after import = %d, want 0", unlinked)
+	}
+
+	// And the Customers panel read path sees both people.
+	list, err := s.ListCustomersByWorkspace(wsID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 {
+		t.Errorf("ListCustomersByWorkspace = %d rows, want 2", len(list))
+	}
+
+	// Re-import is idempotent: no new profiles, counts flip to updated.
+	res2, err := s.ImportMarketingContacts(wsID, []marketing.Contact{
+		{Phone: "919876522222", Name: "Ravi Kumar", OptInStatus: marketing.OptInUnknown, OptInSource: marketing.SourceImport},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.Updated != 1 || res2.Added != 0 {
+		t.Errorf("re-import: added=%d updated=%d, want 0/1", res2.Added, res2.Updated)
+	}
+	s.pool.QueryRow(ctx, `select count(*) from customer_profiles where workspace_id=$1`, wsID).Scan(&n)
+	if n != 2 {
+		t.Errorf("profiles after re-import = %d, want 2", n)
 	}
 }
