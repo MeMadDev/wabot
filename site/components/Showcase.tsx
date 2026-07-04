@@ -7,22 +7,39 @@ import { Container, SectionHeading } from "@/components/ui";
 import { SCENARIOS, type Scenario } from "@/components/demo/scenarios";
 import useDemoTimeline from "@/components/demo/useDemoTimeline";
 import WhatsAppDemo from "@/components/demo/WhatsAppDemo";
+import InstagramDemo from "@/components/demo/InstagramDemo";
+import BroadcastDemo from "@/components/demo/BroadcastDemo";
+import StorefrontDemo from "@/components/demo/StorefrontDemo";
 import ReviewDemo from "@/components/demo/ReviewDemo";
 import DashboardMock from "@/components/demo/DashboardMock";
-import StorefrontMock from "@/components/demo/StorefrontMock";
 
-// Showcase — "See SmartSeller work": the centerpiece live product demo. We have no
-// testimonials yet, so the product itself is the proof: one shared timeline plays
-// the customer side (WhatsApp chat typing itself / the review QR page) and, in sync,
-// the owner side (the outcome landing in the dashboard). Self-playing, loops with a
-// pause, only runs while in view, and renders its final state statically under
-// prefers-reduced-motion. Scenario tabs let visitors switch stories.
+// Showcase — "See SmartSeller work": the centerpiece live product demo, now one
+// tab per pillar (Online Store · WhatsApp · Instagram · Reviews · Marketing).
+// We have no testimonials yet, so the product itself is the proof: one shared
+// timeline plays the customer side (storefront checkout / WhatsApp chat typing
+// itself / Instagram DM / review QR page / a broadcast landing) and, in sync,
+// the owner side (the outcome landing in the dashboard). Self-playing, loops
+// with a pause, only runs while in view, and renders its final state statically
+// under prefers-reduced-motion. Instagram + Marketing are coming-soon pillars —
+// their tabs carry a visible "Soon" chip and the caption says so. All five
+// stages stay mounted (inactive ones display:none) so every scenario's copy
+// ships in the SSR markup.
 
-function DemoStage({ scenario, active }: { scenario: Scenario; active: boolean }) {
+function DemoStage({
+  scenario,
+  selected,
+  inView,
+}: {
+  scenario: Scenario;
+  selected: boolean;
+  inView: boolean;
+}) {
   const { step, loop } = useDemoTimeline({
     delays: scenario.delays,
-    active,
-    resetKey: scenario.id,
+    // Only the visible tab plays; scrolling away pauses in place (resetKey
+    // unchanged), switching tabs restarts the story from the top.
+    active: selected && inView,
+    resetKey: `${scenario.id}-${selected ? "on" : "off"}`,
   });
 
   return (
@@ -32,9 +49,25 @@ function DemoStage({ scenario, active }: { scenario: Scenario; active: boolean }
         <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
           What your customer sees
         </p>
-        {scenario.demo === "whatsapp" && scenario.chat ? (
+        {scenario.demo === "storefront" && scenario.store ? (
+          <StorefrontDemo store={scenario.store} step={step} loop={loop} />
+        ) : scenario.demo === "whatsapp" && scenario.chat ? (
           <WhatsAppDemo
             contactName={scenario.contactName}
+            chat={scenario.chat}
+            step={step}
+            loop={loop}
+          />
+        ) : scenario.demo === "instagram" && scenario.chat ? (
+          <InstagramDemo
+            contactName={scenario.contactName}
+            chat={scenario.chat}
+            step={step}
+            loop={loop}
+          />
+        ) : scenario.demo === "broadcast" && scenario.chat ? (
+          <BroadcastDemo
+            businessName={scenario.contactName}
             chat={scenario.chat}
             step={step}
             loop={loop}
@@ -54,7 +87,9 @@ function DemoStage({ scenario, active }: { scenario: Scenario; active: boolean }
       {/* Owner side */}
       <div>
         <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-          What you see — without lifting a finger
+          {scenario.id === "marketing"
+            ? "What you see — one tap, whole campaign"
+            : "What you see — without lifting a finger"}
         </p>
         <div className="mx-auto max-w-md lg:max-w-none">
           <DashboardMock scenario={scenario} step={step} loop={loop} />
@@ -67,8 +102,7 @@ function DemoStage({ scenario, active }: { scenario: Scenario; active: boolean }
 export default function Showcase() {
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { amount: 0.2 });
-  const [scenarioId, setScenarioId] = useState<Scenario["id"]>("salon");
-  const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
+  const [scenarioId, setScenarioId] = useState<Scenario["id"]>(SCENARIOS[0].id);
 
   return (
     // Neutral paper band: the phones + dark dashboard card carry the color, so the
@@ -84,99 +118,82 @@ export default function Showcase() {
                 Don’t take our word for it. <span className="text-gradient">Watch it work.</span>
               </>
             }
-            sub="No testimonials yet — so watch the product itself: it replies in seconds, takes the order, and lands it in your dashboard."
+            sub="No testimonials yet — so watch the product itself: all five things SmartSeller runs for you, each landing in the same dashboard."
             className="mb-10"
           />
         </Reveal>
 
-        {/* Scenario tabs */}
+        {/* Pillar tabs — five of them, so on mobile the row scrolls sideways
+            behind edge fades (44px targets); on sm+ it's the centered pill. */}
         <Reveal>
-          <div className="mb-2 flex justify-center">
-            {/* Full-width equal thirds on mobile (44px touch targets), compact pill on sm+ */}
+          <div className="relative mb-2">
             <div
-              role="tablist"
-              aria-label="Demo scenarios"
-              className="flex w-full max-w-md gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm sm:w-auto"
-            >
-              {SCENARIOS.map((s) => {
-                const activeTab = s.id === scenarioId;
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    role="tab"
-                    aria-selected={activeTab}
-                    onClick={() => setScenarioId(s.id)}
-                    className={`relative inline-flex min-h-11 flex-1 items-center justify-center rounded-full px-2 py-1.5 text-sm font-semibold leading-tight transition-colors sm:min-h-0 sm:flex-none sm:px-4 ${
-                      activeTab ? "text-white" : "text-slate-500 hover:text-slate-800"
-                    }`}
-                  >
-                    {activeTab && (
-                      <motion.span
-                        layoutId="showcase-tab-pill"
-                        className="absolute inset-0 rounded-full"
-                        style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
-                        transition={{ type: "spring", stiffness: 400, damping: 32 }}
-                      />
-                    )}
-                    <span className="relative">{s.label}</span>
-                  </button>
-                );
-              })}
+              className="pointer-events-none absolute inset-y-0 left-0 z-10 w-8 bg-gradient-to-r from-paper-warm to-transparent sm:hidden"
+              aria-hidden
+            />
+            <div
+              className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-paper-warm to-transparent sm:hidden"
+              aria-hidden
+            />
+            <div className="overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex sm:justify-center sm:overflow-visible sm:px-0">
+              <div
+                role="tablist"
+                aria-label="Demo scenarios — one per pillar"
+                className="flex w-max gap-1 rounded-full border border-slate-200 bg-white p-1 shadow-sm"
+              >
+                {SCENARIOS.map((s) => {
+                  const activeTab = s.id === scenarioId;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeTab}
+                      onClick={() => setScenarioId(s.id)}
+                      className={`relative inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full px-3.5 text-sm font-semibold leading-tight transition-colors sm:px-4 ${
+                        activeTab ? "text-white" : "text-slate-500 hover:text-slate-800"
+                      }`}
+                    >
+                      {activeTab && (
+                        <motion.span
+                          layoutId="showcase-tab-pill"
+                          className="absolute inset-0 rounded-full"
+                          style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
+                          transition={{ type: "spring", stiffness: 400, damping: 32 }}
+                        />
+                      )}
+                      <span className="relative flex items-center gap-1.5">
+                        {s.label}
+                        {s.soon && (
+                          <span
+                            className={`rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wide ${
+                              activeTab ? "bg-white/20 text-white" : "bg-orange-50 text-orange-700"
+                            }`}
+                          >
+                            Soon
+                          </span>
+                        )}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
           <p className="mb-10 text-center text-[11px] text-slate-500">
-            Plays on its own · illustrative demo businesses, real product behaviour
+            Plays on its own · illustrative demo businesses, real product behaviour · Instagram
+            &amp; Marketing coming soon
           </p>
         </Reveal>
 
-        {/* The synced two-sided demo */}
+        {/* The synced two-sided demo — every pillar stays mounted (SSR carries
+            the copy); only the selected one is visible and playing. */}
         <div ref={stageRef}>
-          <DemoStage key={scenario.id} scenario={scenario} active={inView} />
-        </div>
-
-        {/* Storefront sub-band: the store selling on its own address */}
-        <div className="hairline mt-20" />
-        <div className="mt-16 grid grid-cols-1 items-center gap-10 lg:grid-cols-2 lg:gap-16">
-          <Reveal>
-            <div>
-              <p className="eyebrow mb-4 text-orange-600">And your store?</p>
-              <h3 className="text-2xl font-bold leading-[1.15] text-slate-900 sm:text-3xl">
-                Already live — <span className="text-gradient">selling on its own.</span>
-              </h3>
-              <p className="mt-4 text-lg leading-relaxed text-slate-500">
-                Describe your business once and SmartSeller builds a real storefront on your own
-                address — products, cart, checkout and payments. Every order lands in the same
-                dashboard, and the customer gets WhatsApp updates automatically.
-              </p>
-              <ul className="mt-5 space-y-2.5">
-                {[
-                  "Your own address — yourshop.smartseller.in",
-                  "Cart → checkout → payment → order, end to end",
-                  "Order status updates sent on WhatsApp for you",
-                ].map((t) => (
-                  <li key={t} className="flex items-start gap-3 text-slate-600">
-                    <svg
-                      className="mt-0.5 h-5 w-5 shrink-0 text-orange-500"
-                      fill="currentColor"
-                      viewBox="0 0 20 20"
-                      aria-hidden
-                    >
-                      <path
-                        fillRule="evenodd"
-                        d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
-                        clipRule="evenodd"
-                      />
-                    </svg>
-                    <span className="text-[15px]">{t}</span>
-                  </li>
-                ))}
-              </ul>
+          {SCENARIOS.map((s) => (
+            <div key={s.id} className={s.id === scenarioId ? undefined : "hidden"}>
+              <DemoStage scenario={s} selected={s.id === scenarioId} inView={inView} />
             </div>
-          </Reveal>
-          <Reveal delay={0.1}>
-            <StorefrontMock />
-          </Reveal>
+          ))}
         </div>
       </Container>
     </section>

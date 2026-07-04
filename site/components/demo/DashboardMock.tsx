@@ -24,6 +24,9 @@ export default function DashboardMock({
 }) {
   const reduced = useReducedMotion();
   const landed = step >= scenario.outcomeIndex + 1;
+  // Optional earlier beat (Marketing): "48 sent" ticks the moment the broadcast
+  // goes out, replies + revenue climb later at the outcome.
+  const midLanded = scenario.midIndex !== undefined && step >= scenario.midIndex + 1;
   const { dash } = scenario;
 
   return (
@@ -63,7 +66,10 @@ export default function DashboardMock({
             return (
               <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 sm:p-3">
                 <p className="text-[15px] font-bold text-white sm:text-base">
-                  <Ticker value={landed ? s.after : s.before} money={s.money} />
+                  <Ticker
+                    value={landed ? s.after : midLanded && s.mid !== undefined ? s.mid : s.before}
+                    money={s.money}
+                  />
                 </p>
                 <p className="mt-0.5 text-[9.5px] leading-tight text-slate-500 sm:text-[10px]">
                   {s.label}
@@ -116,33 +122,31 @@ export default function DashboardMock({
           </div>
 
           <div className="mt-2 space-y-2">
-            {/* The outcome sliding in */}
-            <AnimatePresence initial={false}>
-              {landed && (
-                <motion.div
-                  key="new-row"
-                  initial={reduced ? false : { opacity: 0, y: -16, scale: 0.98 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
-                  className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-3"
+            {/* The outcome sliding in — display (not unmount) keeps the copy in
+                the SSR markup; the loop-keyed crossfade handles the reset. */}
+            <motion.div
+              key="new-row"
+              initial={reduced ? false : { opacity: 0, y: -16, scale: 0.98 }}
+              animate={landed ? { opacity: 1, y: 0, scale: 1 } : {}}
+              transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+              style={landed ? undefined : { display: "none" }}
+              className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-3"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="truncate text-[12.5px] font-semibold text-white">
+                    {dash.newRow.title}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-400">{dash.newRow.sub}</p>
+                </div>
+                <span
+                  className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white"
+                  style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="truncate text-[12.5px] font-semibold text-white">
-                        {dash.newRow.title}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-slate-400">{dash.newRow.sub}</p>
-                    </div>
-                    <span
-                      className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white"
-                      style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
-                    >
-                      {dash.newRow.tag}
-                    </span>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                  {dash.newRow.tag}
+                </span>
+              </div>
+            </motion.div>
 
             {dash.baseRows.map((r) => (
               <motion.div
