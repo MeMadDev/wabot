@@ -1300,6 +1300,7 @@ export interface AdminTaskInput {
 
 export type DevAgent =
   | "pm-tech-lead"
+  | "product-designer"
   | "db-architect"
   | "backend-engineer"
   | "frontend-engineer"

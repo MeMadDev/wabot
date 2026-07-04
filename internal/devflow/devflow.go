@@ -21,10 +21,11 @@ import (
 	"time"
 )
 
-// Agent names — the fixed roster of the six SmartSeller build agents. This slice is
+// Agent names — the fixed roster of the seven SmartSeller build agents. This slice is
 // the single source of truth (R1); validators and any UI list derive from it.
 const (
 	AgentPMTechLead       = "pm-tech-lead"
+	AgentProductDesigner  = "product-designer"
 	AgentDBArchitect      = "db-architect"
 	AgentBackendEngineer  = "backend-engineer"
 	AgentFrontendEngineer = "frontend-engineer"
@@ -32,9 +33,11 @@ const (
 	AgentQABlackbox       = "qa-blackbox"
 )
 
-// Agents is the ordered roster. Order is meaningful (scope→build→review flow).
+// Agents is the ordered roster. Order is meaningful (scope→build→review flow;
+// the designer specs right after the PM scopes).
 var Agents = []string{
 	AgentPMTechLead,
+	AgentProductDesigner,
 	AgentDBArchitect,
 	AgentBackendEngineer,
 	AgentFrontendEngineer,
@@ -91,7 +94,7 @@ func toSet(xs []string) map[string]bool {
 	return m
 }
 
-// ValidAgent reports whether name is one of the six known agents.
+// ValidAgent reports whether name is one of the seven known agents.
 func ValidAgent(name string) bool { return agentSet[name] }
 
 // ValidStatus reports whether s is an allowed ticket status.

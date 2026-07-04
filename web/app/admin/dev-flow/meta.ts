@@ -11,6 +11,7 @@ import type {
 // Short, human labels for the agent hats (the hand-off arrow shows these).
 export const AGENT_LABEL: Record<DevAgent, string> = {
   "pm-tech-lead": "PM / Tech Lead",
+  "product-designer": "Product Designer",
   "db-architect": "DB Architect",
   "backend-engineer": "Backend",
   "frontend-engineer": "Frontend",

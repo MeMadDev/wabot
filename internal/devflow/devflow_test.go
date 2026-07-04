@@ -22,8 +22,23 @@ func TestValidAgent(t *testing.T) {
 			t.Errorf("CheckAgent(%q) = nil, want error", bad)
 		}
 	}
-	if len(Agents) != 6 {
-		t.Errorf("expected 6 agents, got %d", len(Agents))
+	if len(Agents) != 7 {
+		t.Errorf("expected 7 agents, got %d", len(Agents))
+	}
+	// Order is meaningful (scope→build→review flow; designer specs right after PM).
+	wantOrder := []string{
+		AgentPMTechLead,
+		AgentProductDesigner,
+		AgentDBArchitect,
+		AgentBackendEngineer,
+		AgentFrontendEngineer,
+		AgentSecurityAuditor,
+		AgentQABlackbox,
+	}
+	for i, w := range wantOrder {
+		if Agents[i] != w {
+			t.Errorf("Agents[%d] = %q, want %q", i, Agents[i], w)
+		}
 	}
 }
 
