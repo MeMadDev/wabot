@@ -5,7 +5,7 @@ Read this first. It orients you fast so you don't re-derive the project from scr
 [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) — read those for *what we're becoming*.**
 **If you're a new session continuing the work, read [HANDOFF.md](HANDOFF.md)** for exactly
 what's done and what's next. For design rationale see [DESIGN.md](docs/reference/DESIGN.md); for setup &
-deploy procedures see [RUNBOOK.md](docs/reference/RUNBOOK.md); for an end-user walkthrough see [GUIDE.md](docs/reference/GUIDE.md).
+deploy procedures see [RUNBOOK.md](docs/reference/RUNBOOK.md); the end-user guide is the in-app Documentation Center at **app.smartseller.in/help** (source: `web/lib/help/`; [GUIDE.md](docs/reference/GUIDE.md) is now a pointer).
 For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how we build (roles + SOP) see
 [TEAM.md](docs/reference/TEAM.md); for LLM token/cost strategy see [TOKENS.md](docs/reference/TOKENS.md).
 **Dev is now run by a sub-agent team (`.claude/agents/`) via the admin `/admin/dev-flow` ticket board +
@@ -204,7 +204,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved to
   `settings/page.tsx`; new Overview `page.tsx` (stats + summary + Enable/Delete); dashboard cards
   link to the workspace; `BotModal` removed.
-- ✅ **User guide** (done): [GUIDE.md](docs/reference/GUIDE.md) + in-app `/help` page (linked from the nav).
+- ✅ **User guide** (done): the in-app **Documentation Center** at `/help` (app.smartseller.in/help) is the single end-user docs source — content in `web/lib/help/`; [GUIDE.md](docs/reference/GUIDE.md) folds into a pointer.
 - ✅ **Phase 0** (done): product descriptions fed to the LLM for better recommendations.
 - ✅ **Phase A — decouple WhatsApp + in-app test chat** (done): `phone_number_id` optional
   (nullable + partial unique index, migration `0002`); `buildRegistry` skips number-less bots +

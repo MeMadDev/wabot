@@ -1,19 +1,38 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import {
   ARTICLES,
-  CATEGORIES,
   POPULAR_SLUGS,
-  articlesInCategory,
   getArticle,
+  getCategory,
+  articlesInCategory,
+  visibleCategories,
   type HelpArticle,
 } from "@/lib/help";
+import { ArticleRow, IconTile } from "./ui";
+
+function MagnifierIcon({ className }: { className: string }) {
+  return (
+    <svg
+      className={className}
+      style={{ color: "var(--text-muted)" }}
+      fill="none"
+      viewBox="0 0 24 24"
+      stroke="currentColor"
+      strokeWidth={2}
+      aria-hidden
+    >
+      <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
+    </svg>
+  );
+}
 
 function matches(a: HelpArticle, q: string): boolean {
-  const hay = `${a.title} ${a.summary} ${a.keywords}`.toLowerCase();
+  // Category titles are part of the haystack (spec §1.4).
+  const hay = `${a.title} ${a.summary} ${a.keywords} ${getCategory(a.category)?.title ?? ""}`.toLowerCase();
   return q
     .toLowerCase()
     .split(/\s+/)
@@ -24,42 +43,57 @@ function matches(a: HelpArticle, q: string): boolean {
 export default function HelpPage() {
   const [query, setQuery] = useState("");
   const q = query.trim();
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  // "/" focuses search from anywhere on the page (never steals from a field).
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
 
   const results = useMemo(
     () => (q ? ARTICLES.filter((a) => matches(a, q)) : []),
     [q]
   );
+  // Group results by category, in CATEGORIES order (spec §1.4).
+  const grouped = useMemo(
+    () =>
+      visibleCategories()
+        .map((c) => ({ category: c, items: results.filter((a) => a.category === c.slug) }))
+        .filter((g) => g.items.length > 0),
+    [results]
+  );
   const popular = POPULAR_SLUGS.map(getArticle).filter(Boolean) as HelpArticle[];
+  const categories = visibleCategories();
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
       {/* Hero + search */}
       <section
-        className="rounded-2xl px-6 py-12 text-center"
+        className="rounded-2xl px-6 py-10 sm:py-12 text-center"
         style={{
-          background: "linear-gradient(135deg, rgba(84, 72, 217,0.12) 0%, rgba(37,211,102,0.08) 100%)",
-          border: "1px solid rgba(84, 72, 217,0.2)",
+          background: "linear-gradient(135deg, var(--brand-soft) 0%, transparent 70%)",
+          backgroundColor: "var(--bg-card-alt)",
+          border: "1px solid var(--border)",
         }}
       >
-        <h1 className="text-3xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>
+        <h1 className="text-2xl sm:text-3xl font-bold mb-2" style={{ color: "var(--text-primary)" }}>
           How can we help?
         </h1>
-        <p className="mb-6" style={{ color: "var(--text-secondary)" }}>
+        <p className="mb-6 text-[15px]" style={{ color: "var(--text-secondary)" }}>
           Search our guides or browse by topic below.
         </p>
         <div className="relative mx-auto max-w-xl">
-          <svg
-            className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2"
-            style={{ color: "var(--text-muted)" }}
-            fill="none"
-            viewBox="0 0 24 24"
-            stroke="currentColor"
-            strokeWidth={2}
-          >
-            <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-4.35-4.35M11 19a8 8 0 100-16 8 8 0 000 16z" />
-          </svg>
+          <MagnifierIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2" />
           <input
-            autoFocus
+            ref={inputRef}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search for answers…"
@@ -71,65 +105,87 @@ export default function HelpPage() {
               color: "var(--text-primary)",
             }}
           />
-          {query && (
+          {query ? (
             <button
               type="button"
               onClick={() => setQuery("")}
               aria-label="Clear search"
-              className="absolute right-3 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded-md transition-colors hover:bg-white/10"
+              className="absolute right-3 top-1/2 -translate-y-1/2 grid h-6 w-6 place-items-center rounded-md transition-colors hover:bg-[var(--bg-hover)]"
               style={{ color: "var(--text-muted)" }}
             >
               ✕
             </button>
+          ) : (
+            <span
+              aria-hidden
+              className="pointer-events-none absolute right-3 top-1/2 hidden h-5 w-5 -translate-y-1/2 place-items-center rounded-md text-[11px] lg:grid"
+              style={{
+                color: "var(--text-muted)",
+                border: "1px solid var(--border)",
+                backgroundColor: "var(--bg-card)",
+              }}
+            >
+              /
+            </span>
           )}
         </div>
       </section>
 
       {q ? (
-        /* ── Search results ─────────────────────────────────────────────── */
+        /* ── Search results (grouped by category) ───────────────────────── */
         <section>
-          <p className="mb-4 text-sm" style={{ color: "var(--text-muted)" }}>
-            {results.length === 0
-              ? "No results — try different words, or contact us below."
-              : `${results.length} result${results.length === 1 ? "" : "s"} for “${q}”`}
-          </p>
-          <div className="space-y-2">
-            {results.map((a) => (
-              <ArticleRow key={a.slug} article={a} showCategory />
-            ))}
-          </div>
+          {results.length === 0 ? (
+            <div className="py-10 text-center">
+              <MagnifierIcon className="mx-auto h-6 w-6" />
+              <p className="mt-3 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                No results for &ldquo;{q}&rdquo;
+              </p>
+              <p className="mt-1 text-[13px]" style={{ color: "var(--text-muted)" }}>
+                Check the spelling or try more general words.
+              </p>
+              <div className="mt-4 flex justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="h-11 sm:h-9 rounded-lg border px-4 text-sm font-medium transition-colors hover:bg-[var(--bg-hover)]"
+                  style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
+                >
+                  Browse all topics
+                </button>
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="inline-flex h-11 sm:h-9 items-center px-2 text-sm font-medium"
+                  style={{ color: "var(--brand)" }}
+                >
+                  Contact support
+                </a>
+              </div>
+            </div>
+          ) : (
+            <>
+              <p className="mb-4 text-sm" style={{ color: "var(--text-muted)" }}>
+                {results.length} result{results.length === 1 ? "" : "s"} for &ldquo;{q}&rdquo;
+              </p>
+              {grouped.map((g) => (
+                <div key={g.category.slug} className="mt-6 first:mt-0">
+                  <div
+                    className="mb-2 text-[11px] font-semibold uppercase tracking-wider"
+                    style={{ color: "var(--text-muted)" }}
+                  >
+                    {g.category.title}
+                  </div>
+                  <div className="space-y-2">
+                    {g.items.map((a) => (
+                      <ArticleRow key={a.slug} article={a} />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </>
+          )}
         </section>
       ) : (
         <>
-          {/* Browse by category */}
-          <section>
-            <h2 className="mb-4 text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
-              Browse by topic
-            </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {CATEGORIES.map((c) => {
-                const count = articlesInCategory(c.slug).length;
-                return (
-                  <a
-                    key={c.slug}
-                    href={`#${c.slug}`}
-                    className="rounded-xl p-4 transition-all hover:-translate-y-0.5"
-                    style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-                  >
-                    <div className="mb-2 text-2xl">{c.icon}</div>
-                    <div className="font-semibold text-sm mb-1" style={{ color: "var(--text-primary)" }}>
-                      {c.title}
-                    </div>
-                    <p className="text-sm mb-2" style={{ color: "var(--text-muted)" }}>{c.description}</p>
-                    <span className="text-xs font-medium" style={{ color: "var(--brand)" }}>
-                      {count} article{count === 1 ? "" : "s"} →
-                    </span>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-
           {/* Popular */}
           <section>
             <h2 className="mb-4 text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
@@ -142,19 +198,37 @@ export default function HelpPage() {
             </div>
           </section>
 
-          {/* Full list per category */}
-          {CATEGORIES.map((c) => (
-            <section key={c.slug} id={c.slug} className="scroll-mt-6">
-              <h2 className="mb-4 flex items-center gap-2 text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
-                <span>{c.icon}</span> {c.title}
-              </h2>
-              <div className="space-y-2">
-                {articlesInCategory(c.slug).map((a) => (
-                  <ArticleRow key={a.slug} article={a} />
-                ))}
-              </div>
-            </section>
-          ))}
+          {/* Browse by topic */}
+          <section>
+            <h2 className="mb-4 text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
+              Browse by topic
+            </h2>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {categories.map((c) => {
+                const count = articlesInCategory(c.slug).length;
+                return (
+                  <Link
+                    key={c.slug}
+                    href={`/help/${c.slug}`}
+                    className="group block rounded-xl p-4 transition-all hover:-translate-y-0.5 hover:bg-[var(--bg-hover)]"
+                    style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+                  >
+                    <IconTile slug={c.slug} emoji={c.icon} size="sm" />
+                    <div className="mt-3 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                      {c.title}
+                    </div>
+                    <p className="mt-1 text-[13px] line-clamp-2" style={{ color: "var(--text-muted)" }}>
+                      {c.description}
+                    </p>
+                    <div className="mt-3 text-xs font-medium" style={{ color: "var(--brand)" }}>
+                      {count} article{count === 1 ? "" : "s"}{" "}
+                      <span className="inline-block transition-transform group-hover:translate-x-0.5">→</span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </section>
         </>
       )}
 
@@ -178,39 +252,5 @@ export default function HelpPage() {
         </a>
       </section>
     </div>
-  );
-}
-
-function ArticleRow({ article, showCategory }: { article: HelpArticle; showCategory?: boolean }) {
-  const category = CATEGORIES.find((c) => c.slug === article.category);
-  return (
-    <Link
-      href={`/help/${article.slug}`}
-      className="group flex items-center gap-3 rounded-xl px-4 py-3 transition-all"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-    >
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-sm truncate" style={{ color: "var(--text-primary)" }}>
-            {article.title}
-          </span>
-          {showCategory && category && (
-            <span
-              className="hidden sm:inline rounded-full px-2 py-0.5 text-[10px] font-medium shrink-0"
-              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
-            >
-              {category.title}
-            </span>
-          )}
-        </div>
-        <p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>{article.summary}</p>
-      </div>
-      <span
-        className="shrink-0 transition-transform group-hover:translate-x-0.5"
-        style={{ color: "var(--text-muted)" }}
-      >
-        →
-      </span>
-    </Link>
   );
 }

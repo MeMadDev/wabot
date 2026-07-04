@@ -492,7 +492,7 @@ are stretch. **Start there.** Legacy backlog below for reference:
   bot-name header + tab bar (Overview | Conversations | Orders | Products | Settings); editor moved
   to `settings/page.tsx`; new Overview `page.tsx` (stat cards + summary + Enable/Delete); per-page
   back-headers trimmed; dashboard cards link to the workspace; `BotModal` removed (superseded).
-- **User guide** — `GUIDE.md` (repo) + in-app `/help` page, linked from the console nav.
+- **User guide** — the in-app **Documentation Center** at `/help` (app.smartseller.in/help), sourced from `web/lib/help/`; `GUIDE.md` is now a pointer to it.
 - **Phase 0** — product **descriptions** now fed to the LLM (`productInstructions`) so it
   recommends the best-fit item, not just name/price.
 - **Phase A — decouple WhatsApp + in-app test chat** (done): `phone_number_id` nullable + partial unique index (migration `0002`, mirrored in
