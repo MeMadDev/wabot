@@ -627,6 +627,78 @@ export type Brief = {
   generated_at?: string;
 };
 
+// ── Product import — "bring your store with you" (WEBSITE_V4 S1) ──────────────
+// Mirrors internal/importer (the Go single source of truth). Money is integer
+// paise everywhere (render ₹ with formatINR). The preview is only populated by
+// the backend while status === "preview_ready".
+export type ImportPlatform = "shopify" | "csv" | "";
+export type ImportStatus =
+  | "pending" | "fetching" | "preview_ready" | "importing" | "done" | "failed";
+
+// ImportWarning is one human-readable issue (job-level or per-row). `value`
+// carries context (e.g. the detected currency code on a "currency" warning).
+export interface ImportWarning {
+  code: string; // currency | variants | truncated | product_cap | images | price | row_failed | row_status | unkeyed_row | image_budget
+  message: string;
+  value?: string;
+  count?: number;
+}
+export interface ImportVariantOption {
+  label: string;
+  price_paise?: number;
+  stock?: string;
+}
+export interface ImportVariantGroup {
+  name?: string;
+  options?: ImportVariantOption[];
+}
+// ImportPreviewRow is one normalized product awaiting the owner's confirmation.
+// Keyed by source_id (used for select/deselect + category overrides on confirm).
+export interface ImportPreviewRow {
+  name: string;
+  price_paise: number;
+  mrp_paise?: number;
+  description?: string;
+  category?: string;
+  image_urls?: string[];
+  stock?: string; // "" untracked | "0" sold out | "N" count
+  variants?: ImportVariantGroup;
+  kind?: string; // product | service
+  currency?: string; // detected ISO code; "" = undetected
+  source_id: string;
+  source_url?: string;
+  warnings?: ImportWarning[];
+}
+export interface ImportJob {
+  id: string;
+  source: ImportPlatform;
+  source_url?: string;
+  status: ImportStatus;
+  total: number;
+  imported: number;
+  failed: number;
+  warnings: ImportWarning[];
+  preview?: ImportPreviewRow[]; // present ONLY while status === "preview_ready"
+  error?: string;
+  created_at?: string;
+  updated_at?: string;
+}
+// ImportConfirm is the owner's preview decision. Omit selected_ids to import all;
+// category_overrides maps source_id → category. currency_decision must be "keep"
+// when the job carries a "currency" warning (numerals import as-is in ₹).
+export interface ImportConfirm {
+  selected_ids?: string[];
+  category_overrides?: Record<string, string>;
+  bulk_category?: string;
+  currency_decision?: "keep";
+}
+
+// hasImportWarning reports whether a job carries a warning with the given code
+// (the currency gate keys off code === "currency").
+export function hasImportWarning(job: ImportJob | null, code: string): boolean {
+  return !!job?.warnings?.some((w) => w.code === code);
+}
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -658,6 +730,37 @@ export const api = {
       : req<Product>(`/api/products`, { method: "POST", body: JSON.stringify(p) }),
   deleteCatalogueProduct: (pid: number) =>
     req<void>(`/api/products/${pid}`, { method: "DELETE" }),
+
+  // ── Product import ("bring your store with you", WEBSITE_V4 S1) ─────────────
+  // Start from a store URL (JSON) → 202 async job (poll getImport). Errors:
+  // 400 bad url, 422 unsupported platform (message suggests CSV), 409 already
+  // running, 429 rate limited.
+  startImport: (url: string) =>
+    req<ImportJob>("/api/import", { method: "POST", body: JSON.stringify({ url }) }),
+  // Start from an uploaded export CSV (Shopify product export, ≤5MB). Multipart,
+  // so it bypasses req() (which forces JSON). Lands directly in preview_ready.
+  startImportCSV: async (file: File): Promise<ImportJob> => {
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const fd = new FormData();
+    fd.append("file", file);
+    const res = await fetch(`${API_BASE}/api/import`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let msg = `HTTP ${res.status}`;
+      try { const b = await res.json(); if (b?.error) msg = b.error; } catch {}
+      throw new Error(msg);
+    }
+    return (await res.json()) as ImportJob;
+  },
+  // Poll job status/progress. The preview array is present only at preview_ready.
+  getImport: (id: string) => req<ImportJob>(`/api/import/${id}`),
+  // Apply the preview decision and start the import phase → 202 job (poll again).
+  confirmImport: (id: string, body: ImportConfirm) =>
+    req<ImportJob>(`/api/import/${id}/confirm`, { method: "POST", body: JSON.stringify(body) }),
 
   // Payments — per-merchant gateway connection (Razorpay).
   getPaymentAccount: () => req<PaymentAccount>(`/api/payments`),

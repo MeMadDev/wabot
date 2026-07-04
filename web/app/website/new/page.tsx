@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, type WebsiteTheme } from "@/lib/api";
 import VoiceInput from "@/components/website/VoiceInput";
 import { recommendTemplateId } from "@/components/website/templateStyles";
+import ImportModal from "@/components/import/ImportModal";
 
 // Cap the description so it stays cheap for the AI (it's the one generation input).
 const MAX_DESC = 1000;
@@ -44,6 +45,7 @@ export default function NewWebsite() {
   const [building, setBuilding] = useState(false);
   const [stepIdx, setStepIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [showImport, setShowImport] = useState(false);
 
   useEffect(() => {
     // Pre-fill the business name (workspace → bot) so the form is never blank.
@@ -157,6 +159,21 @@ export default function NewWebsite() {
           />
         </div>
 
+        {/* Import entry — stock the new site from an existing store in one step. */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3.5" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Already selling online?</span>{" "}
+            Import your products so your new site is stocked from day one.
+          </p>
+          <button
+            onClick={() => setShowImport(true)}
+            className="shrink-0 rounded-lg px-3.5 py-2 text-sm font-semibold transition-all"
+            style={{ backgroundColor: "var(--bg-card)", color: "var(--brand)", border: "1px solid var(--border)" }}
+          >
+            Import products
+          </button>
+        </div>
+
         <button
           onClick={generate}
           disabled={!businessName.trim()}
@@ -169,6 +186,8 @@ export default function NewWebsite() {
           Your products are added automatically — and if you haven&apos;t added any yet, we&apos;ll start you with samples you can edit.
         </p>
       </div>
+
+      {showImport && <ImportModal context="website" onClose={() => setShowImport(false)} />}
     </div>
   );
 }
