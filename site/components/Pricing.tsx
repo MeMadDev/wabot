@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SUPPORT_MAILTO } from "@/lib/config";
 import {
   PRODUCTS,
@@ -9,6 +9,8 @@ import {
   fetchLivePrices,
   DEFAULT_PRICES,
   type LivePrices,
+  type Money,
+  type SiteProduct,
 } from "@/lib/products";
 import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import CountUp from "@/components/CountUp";
@@ -41,6 +43,249 @@ function yearlySavePct(monthly: number, yearly: number): number {
   if (monthly <= 0 || yearly <= 0 || yearly >= monthly * 12) return 0;
   return Math.round((1 - yearly / (monthly * 12)) * 100);
 }
+
+// ── Checklist (shared card internals) ─────────────────────────────────────────
+// On the mobile carousel long included-lists collapse behind "See everything
+// included" so all cards keep a comparable height; nothing is ever removed —
+// every fact stays one tap away. Desktop always shows the full list.
+const COLLAPSED_COUNT = 4;
+
+function IncludedList({
+  items,
+  tone = "emerald",
+  collapsible = false,
+}: {
+  items: readonly string[];
+  tone?: "emerald" | "light" | "muted";
+  collapsible?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  // Only collapse when it hides ≥2 rows — a "+1 more" button is worse than the row.
+  const canCollapse = collapsible && items.length > COLLAPSED_COUNT + 1;
+  const shown = canCollapse && !open ? items.slice(0, COLLAPSED_COUNT) : items;
+  const textColor =
+    tone === "light" ? "text-orange-50" : tone === "muted" ? "text-slate-500" : "text-slate-600";
+  const btnColor =
+    tone === "light" ? "text-white hover:text-orange-100" : "text-orange-600 hover:text-orange-700";
+  return (
+    <>
+      <ul className="mt-3 space-y-2.5">
+        {shown.map((f) => (
+          <li key={f} className={`flex items-start gap-2.5 text-sm leading-relaxed ${textColor}`}>
+            <CheckIcon tone={tone} />
+            <span>{f}</span>
+          </li>
+        ))}
+      </ul>
+      {canCollapse && (
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          className={`mt-1 min-h-[44px] self-start text-left text-sm font-semibold ${btnColor}`}
+        >
+          {open ? "Show less" : `See everything included (+${items.length - COLLAPSED_COUNT} more)`}
+        </button>
+      )}
+    </>
+  );
+}
+
+// ── The three card faces (shared by the desktop grid and the mobile carousel) ─
+
+/** A live, purchasable channel card. */
+function LiveCard({
+  p,
+  price,
+  yearly,
+  collapsible = false,
+}: {
+  p: SiteProduct;
+  price: Money;
+  yearly: boolean;
+  collapsible?: boolean;
+}) {
+  const savePct = yearlySavePct(price.monthly, price.yearly);
+  return (
+    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-[0_30px_60px_-30px_rgba(15,23,42,0.25)] sm:p-7">
+      <div className="flex items-start justify-between gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50">
+          <BrandIcon name={p.sku} className="h-6 w-6" />
+        </span>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" /> Live now
+        </span>
+      </div>
+
+      <h3 className="mt-4 text-lg font-bold text-slate-900">{p.name}</h3>
+      {/* min-h keeps every card's price row on the same baseline across the set. */}
+      <p className="mt-0.5 min-h-10 text-sm text-slate-500">{p.outcome}</p>
+
+      <div className="mt-4 flex items-baseline gap-1.5">
+        <CountUp
+          value={yearly ? price.yearly : price.monthly}
+          className="text-3xl font-bold tracking-tight text-slate-900"
+        />
+        <span className="text-sm font-medium text-slate-400">{yearly ? "/yr" : "/mo"}</span>
+        {yearly && savePct > 0 && (
+          <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+            save {savePct}%
+          </span>
+        )}
+      </div>
+
+      <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+        What you get
+      </p>
+      <IncludedList items={p.included} collapsible={collapsible} />
+
+      <div className="mt-auto pt-6">
+        <a href={tryHref(p.sku)} className="btn-primary w-full">
+          Try Free
+        </a>
+        <p className="mt-2 text-center text-xs text-slate-400">
+          Free to build & test · pay only to go live
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** A coming-soon channel card — same honesty, clearly not purchasable yet. */
+function SoonCard({ p, collapsible = false }: { p: SiteProduct; collapsible?: boolean }) {
+  return (
+    <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-slate-50/60 p-6 transition-colors hover:border-slate-300 sm:p-7">
+      <div className="flex items-start justify-between gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white">
+          <BrandIcon name={p.sku} className="h-6 w-6" />
+        </span>
+        <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
+          Coming soon
+        </span>
+      </div>
+
+      <h3 className="mt-4 text-lg font-bold text-slate-700">{p.name}</h3>
+      <p className="mt-0.5 min-h-10 text-sm text-slate-500">{p.outcome}</p>
+
+      <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
+        What&apos;s coming
+      </p>
+      <IncludedList items={p.included} tone="muted" collapsible={collapsible} />
+
+      <div className="mt-auto pt-6">
+        <p className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-center text-xs font-medium text-slate-500">
+          Included in All-Access the moment it launches
+        </p>
+      </div>
+    </div>
+  );
+}
+
+/** All-Access as a carousel card — the same gradient-hero elevation as the
+ *  desktop banner, condensed to card format for the mobile swipe deck. */
+function AllAccessCard({
+  bundle,
+  bundleSavePct,
+  yearly,
+  allAccessYearly,
+  href,
+}: {
+  bundle: number;
+  bundleSavePct: number;
+  yearly: boolean;
+  allAccessYearly: number;
+  href: string;
+}) {
+  return (
+    <div
+      className="relative flex h-full flex-col overflow-hidden rounded-2xl p-6 shadow-2xl shadow-[#5448d9]/30 ring-1 ring-white/20 sm:p-7"
+      style={{ background: "linear-gradient(150deg, #4f43d6 0%, #5b4bdd 45%, #7b42e5 100%)" }}
+    >
+      {/* Same minimal depth language as the desktop banner — one soft top light
+          and a grounding shadow. */}
+      <div aria-hidden className="pointer-events-none absolute inset-0">
+        <div
+          className="absolute -inset-x-10 -top-28 h-56"
+          style={{ background: "radial-gradient(60% 80% at 32% 0%, rgba(255,255,255,0.20), transparent 70%)" }}
+        />
+        <div
+          className="absolute inset-x-0 bottom-0 h-1/2"
+          style={{ background: "linear-gradient(to top, rgba(18,10,54,0.35), transparent)" }}
+        />
+      </div>
+
+      <div className="relative z-10 flex h-full flex-col">
+        <div className="flex items-start justify-between gap-3">
+          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15">
+            <span className="text-xl" aria-hidden>
+              ✨
+            </span>
+          </span>
+          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
+            BEST VALUE
+          </span>
+        </div>
+
+        <h3 className="mt-4 text-lg font-bold text-white">{ALL_ACCESS.name}</h3>
+        <p className="mt-0.5 min-h-10 text-sm text-orange-100">{ALL_ACCESS.tagline}</p>
+
+        <div className="mt-4 flex items-baseline gap-1.5">
+          <CountUp value={bundle} className="text-3xl font-bold tracking-tight text-white" />
+          <span className="text-sm font-medium text-orange-200">{yearly ? "/yr" : "/mo"}</span>
+        </div>
+        <p className="mt-1 text-xs text-orange-200">
+          {yearly ? (
+            <>≈ ₹{Math.round(allAccessYearly / 12).toLocaleString("en-IN")}/mo, billed yearly</>
+          ) : (
+            <>
+              or <CountUp value={allAccessYearly} />/year
+            </>
+          )}
+        </p>
+        {bundleSavePct > 0 && (
+          <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
+            Save {bundleSavePct}% vs channels bought separately
+          </p>
+        )}
+
+        {/* The 5 channels as chips — instantly scannable on a phone. */}
+        <div className="mt-4 flex flex-wrap gap-1.5">
+          {PRODUCTS.map((p) => (
+            <span
+              key={p.sku}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-800 shadow-sm"
+            >
+              <BrandIcon name={p.sku} className="h-3.5 w-3.5" />
+              {SHORT[p.sku] ?? p.name}
+              {p.status === "coming_soon" && (
+                <span className="rounded-full bg-orange-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-orange-600">
+                  Soon
+                </span>
+              )}
+            </span>
+          ))}
+        </div>
+
+        <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-orange-200">
+          What you get
+        </p>
+        <IncludedList items={ALL_ACCESS.included} tone="light" collapsible />
+
+        <div className="mt-auto pt-6">
+          <a
+            href={href}
+            className="block w-full rounded-xl bg-white px-6 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
+          >
+            Try Free
+          </a>
+          <p className="mt-2 text-center text-xs text-orange-200">No card needed · pay only to go live</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── The section ────────────────────────────────────────────────────────────────
 
 export default function Pricing() {
   // Seed with the code defaults (so SSR / pre-fetch shows real numbers, never ₹0),
@@ -80,6 +325,72 @@ export default function Pricing() {
   }, [prices, yearly, liveProducts]);
 
   const allAccessHref = tryHref(...liveProducts.map((p) => p.sku));
+
+  // ── Mobile carousel — card order puts All-Access in the middle, featured:
+  // [Website, WhatsApp, ALL-ACCESS, Reviews, Instagram, Marketing].
+  const mobileOrder: (SiteProduct | "bundle")[] = useMemo(
+    () => [...liveProducts.slice(0, 2), "bundle", ...liveProducts.slice(2), ...soonProducts],
+    [liveProducts, soonProducts],
+  );
+  const featuredIndex = mobileOrder.indexOf("bundle");
+
+  const trackRef = useRef<HTMLDivElement>(null);
+  const scrollRaf = useRef<number | null>(null);
+  const [active, setActive] = useState(featuredIndex);
+
+  /** Center card `i` in the scrollport. behavior "auto" = instant (no animation). */
+  const centerCard = useCallback((i: number, smooth: boolean) => {
+    const track = trackRef.current;
+    const card = track?.children[i] as HTMLElement | undefined;
+    if (!track || !card) return;
+    const left = card.offsetLeft - (track.clientWidth - card.clientWidth) / 2;
+    track.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
+  }, []);
+
+  // On mount, start the deck centered on the featured All-Access card. This is an
+  // instant scroll position (never animated), so it's reduced-motion-safe.
+  useEffect(() => {
+    centerCard(featuredIndex, false);
+  }, [centerCard, featuredIndex]);
+
+  // Scroll-driven slide indicator — passive listener, work throttled to one rAF.
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const onScroll = () => {
+      if (scrollRaf.current !== null) return;
+      scrollRaf.current = requestAnimationFrame(() => {
+        scrollRaf.current = null;
+        const center = track.scrollLeft + track.clientWidth / 2;
+        let best = 0;
+        let bestDist = Infinity;
+        Array.from(track.children).forEach((el, i) => {
+          const c = el as HTMLElement;
+          const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - center);
+          if (d < bestDist) {
+            bestDist = d;
+            best = i;
+          }
+        });
+        setActive(best);
+      });
+    };
+    track.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      track.removeEventListener("scroll", onScroll);
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    };
+  }, []);
+
+  const goTo = useCallback(
+    (i: number) => {
+      const reduce =
+        typeof window !== "undefined" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      centerCard(i, !reduce);
+    },
+    [centerCard],
+  );
 
   return (
     <section id="pricing" className="bg-white py-24">
@@ -122,7 +433,73 @@ export default function Pricing() {
             </div>
           </div>
         </Reveal>
+      </Container>
 
+      {/* ── Mobile / tablet: swipeable snap deck, All-Access centered & featured.
+          Full-bleed on purpose; the track is the ONE intentional horizontal
+          scroller on the page and is self-contained (overscroll-x-contain). */}
+      <Reveal className="lg:hidden">
+        <p className="mb-4 text-center text-sm text-slate-500">
+          Swipe to compare — <span className="font-semibold text-slate-700">All-Access</span> unlocks
+          every channel
+        </p>
+        <div
+          ref={trackRef}
+          aria-roledescription="carousel"
+          aria-label="Pricing plans"
+          className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto overscroll-x-contain scrollbar-none px-[calc((100vw-min(85vw,400px))/2)] pb-10 pt-2"
+        >
+          {mobileOrder.map((entry) =>
+            entry === "bundle" ? (
+              <div key="all-access" className="w-[85vw] max-w-[400px] shrink-0 snap-center snap-always">
+                <AllAccessCard
+                  bundle={derived.bundle}
+                  bundleSavePct={derived.bundleSavePct}
+                  yearly={yearly}
+                  allAccessYearly={prices.allAccessYearly}
+                  href={allAccessHref}
+                />
+              </div>
+            ) : (
+              <div key={entry.sku} className="w-[85vw] max-w-[400px] shrink-0 snap-center snap-always">
+                {entry.status === "live" ? (
+                  <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} collapsible />
+                ) : (
+                  <SoonCard p={entry} collapsible />
+                )}
+              </div>
+            ),
+          )}
+        </div>
+
+        {/* Slide indicator — scroll-driven dots, 44px touch targets. */}
+        <div className="flex items-center justify-center" role="tablist" aria-label="Go to pricing card">
+          {mobileOrder.map((entry, i) => {
+            const name = entry === "bundle" ? ALL_ACCESS.name : entry.name;
+            const isActive = i === active;
+            return (
+              <button
+                key={name}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                aria-label={`Go to ${name}`}
+                onClick={() => goTo(i)}
+                className="grid h-11 w-11 place-items-center"
+              >
+                <span
+                  className={`block rounded-full motion-safe:transition-all motion-safe:duration-300 ${
+                    isActive ? "h-2 w-6 bg-orange-600" : "h-2 w-2 bg-slate-300"
+                  }`}
+                />
+              </button>
+            );
+          })}
+        </div>
+      </Reveal>
+
+      {/* ── Desktop (lg+): the classic grid — All-Access banner + channel cards. */}
+      <Container className="hidden lg:block">
         {/* All-Access bundle — the headline offer */}
         <Reveal>
           <div
@@ -219,99 +596,25 @@ export default function Pricing() {
           </p>
         </Reveal>
 
-        <RevealGroup stagger={0.07} className="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-3">
-          {liveProducts.map((p) => {
-            const price = prices.bySku[p.sku];
-            const savePct = yearlySavePct(price.monthly, price.yearly);
-            return (
-              <RevealItem key={p.sku} className="h-full">
-                <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-[0_30px_60px_-30px_rgba(15,23,42,0.25)] sm:p-7">
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50">
-                      <BrandIcon name={p.sku} className="h-6 w-6" />
-                    </span>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                      <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" /> Live now
-                    </span>
-                  </div>
-
-                  <h3 className="mt-4 text-lg font-bold text-slate-900">{p.name}</h3>
-                  <p className="mt-0.5 text-sm text-slate-500">{p.outcome}</p>
-
-                  <div className="mt-4 flex items-baseline gap-1.5">
-                    <CountUp
-                      value={yearly ? price.yearly : price.monthly}
-                      className="text-3xl font-bold tracking-tight text-slate-900"
-                    />
-                    <span className="text-sm font-medium text-slate-400">{yearly ? "/yr" : "/mo"}</span>
-                    {yearly && savePct > 0 && (
-                      <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
-                        save {savePct}%
-                      </span>
-                    )}
-                  </div>
-
-                  <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                    What you get
-                  </p>
-                  <ul className="mt-3 space-y-2.5">
-                    {p.included.map((f) => (
-                      <li key={f} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-600">
-                        <CheckIcon />
-                        <span>{f}</span>
-                      </li>
-                    ))}
-                  </ul>
-
-                  <a href={tryHref(p.sku)} className="btn-primary mt-6 w-full">
-                    Try Free
-                  </a>
-                  <p className="mt-2 text-center text-xs text-slate-400">
-                    Free to build & test · pay only to go live
-                  </p>
-                </div>
-              </RevealItem>
-            );
-          })}
-        </RevealGroup>
-
-        {/* Coming-soon channels — same honesty, clearly not purchasable yet. */}
-        <RevealGroup stagger={0.07} className="mt-6 grid grid-cols-1 gap-6 md:grid-cols-2">
-          {soonProducts.map((p) => (
+        <RevealGroup stagger={0.07} className="grid grid-cols-3 gap-6">
+          {liveProducts.map((p) => (
             <RevealItem key={p.sku} className="h-full">
-              <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-slate-50/60 p-6 transition-colors hover:border-slate-300 sm:p-7">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white">
-                    <BrandIcon name={p.sku} className="h-6 w-6" />
-                  </span>
-                  <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
-                    Coming soon
-                  </span>
-                </div>
-
-                <h3 className="mt-4 text-lg font-bold text-slate-700">{p.name}</h3>
-                <p className="mt-0.5 text-sm text-slate-500">{p.outcome}</p>
-
-                <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
-                  What&apos;s coming
-                </p>
-                <ul className="mt-3 space-y-2.5">
-                  {p.included.map((f) => (
-                    <li key={f} className="flex items-start gap-2.5 text-sm leading-relaxed text-slate-500">
-                      <CheckIcon tone="muted" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <p className="mt-6 rounded-xl border border-dashed border-slate-300 px-4 py-3 text-center text-xs font-medium text-slate-500">
-                  Included in All-Access the moment it launches
-                </p>
-              </div>
+              <LiveCard p={p} price={prices.bySku[p.sku]} yearly={yearly} />
             </RevealItem>
           ))}
         </RevealGroup>
 
+        {/* Coming-soon channels — same honesty, clearly not purchasable yet. */}
+        <RevealGroup stagger={0.07} className="mt-6 grid grid-cols-2 gap-6">
+          {soonProducts.map((p) => (
+            <RevealItem key={p.sku} className="h-full">
+              <SoonCard p={p} />
+            </RevealItem>
+          ))}
+        </RevealGroup>
+      </Container>
+
+      <Container>
         {/* Trust strip — only claims made elsewhere on the site (Hero/CTA/FAQ). */}
         <Reveal>
           <div className="mt-12 flex flex-wrap items-center justify-center gap-x-6 gap-y-2.5">
