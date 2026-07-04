@@ -32,12 +32,14 @@ export type Product = {
   features: string[];
 };
 
-export const PER_PRODUCT = { monthly: "₹99", yearly: "₹1,200" } as const;
+// NOTE: prices are per-SKU in the product_pricing price book (served by
+// GET /api/products) — never one shared number. These strings are display
+// fallbacks only; keep them matching the price book (updated 2026-07-04).
 export const ALL_ACCESS = {
   name: "All-Access",
   tagline: "Your full SmartSeller — every channel, one price",
-  monthly: "₹299",
-  yearly: "₹2,999",
+  monthly: "₹1,999",
+  yearly: "₹19,999",
   features: [
     "Every channel SmartSeller can run, unlocked",
     "Website + WhatsApp + Reviews + Instagram live today",

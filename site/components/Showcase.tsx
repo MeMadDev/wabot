@@ -47,9 +47,14 @@ function DemoStage({
   return (
     // Mobile = split view: shortened phone + slim dashboard strip stacked tight,
     // so BOTH panels share one viewport and the outcome visibly lands while the
-    // chat finishes. lg+ = side-by-side pair stretched to EQUAL height: the
-    // phone column is the taller one in every scenario, so it sets the row
-    // height and the dashboard card fills to match (see DashboardMock).
+    // chat finishes. lg+ = side-by-side pair stretched to EQUAL height.
+    // Equal heights across ALL five tabs, at every breakpoint: every phone is a
+    // fixed-height PhoneFrame `fill` shell (h-[440px] mobile / h-[540px] lg —
+    // per-scenario chrome flexes inside), the caption under the phone renders in
+    // a fixed h-10 slot on every tab, and the dashboard skeleton is identical
+    // per scenario. The phone column is therefore the same total in every
+    // scenario, it sets the lg row height, and the dashboard card fills to
+    // match (see DashboardMock) — so switching tabs never moves the stage.
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:items-stretch lg:gap-8">
       {/* Customer side */}
       <div>
@@ -85,11 +90,16 @@ function DemoStage({
             business={scenario.contactName}
             question={scenario.review.question}
             draft={scenario.review.draft}
-            footnote={scenario.review.footnote}
             step={step}
             loop={loop}
           />
         ) : null}
+        {/* The honesty caption — a FIXED-height slot on every tab (not just the
+            two that used to carry one) so all five phone columns total the same
+            height and tab switches never shift the stage. */}
+        <p className="mx-auto mt-2 flex h-10 max-w-[300px] items-start justify-center text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
+          {scenario.footnote}
+        </p>
       </div>
 
       {/* Owner side — a flex column at lg so the dashboard card can grow to

@@ -33,7 +33,7 @@ export type SiteProduct = {
  *  Consumed only by Pricing.tsx. */
 export const ALL_ACCESS = {
   name: "All-Access",
-  tagline: "Your full SmartSeller — every channel, one price, best value",
+  tagline: "Your full SmartSeller — every channel, one plan, one renewal",
   included: [
     "Every channel, unlocked — Website, WhatsApp and Reviews live today",
     "Instagram and Marketing included the moment they launch",
@@ -44,8 +44,9 @@ export const ALL_ACCESS = {
 } as const;
 
 /** Numeric range for SEO structured data (AggregateOffer). Static fallback; the
- *  live figures come from the backend at runtime (see LivePrices). */
-export const PRICE_RANGE = { low: "99", high: "1999" } as const;
+ *  live figures come from the backend at runtime (see LivePrices). Spans the
+ *  cheapest product (Reviews, monthly) to the All-Access bundle (monthly). */
+export const PRICE_RANGE = { low: "399", high: "1999" } as const;
 
 // ── Live pricing — single source of truth: the backend price book ─────────────
 // The admin sets prices per product in product_pricing (admin/pricing page); the
@@ -67,14 +68,14 @@ export type LivePrices = {
  *  so the page never flashes a bare ₹0. Mirrors the code defaults. */
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
-    website: { monthly: 1999, yearly: 14999 },
-    whatsapp: { monthly: 999, yearly: 9999 },
-    reviews: { monthly: 99, yearly: 999 },
-    instagram: { monthly: 99, yearly: 1200 },
-    marketing: { monthly: 99, yearly: 1200 },
+    website: { monthly: 499, yearly: 4999 },
+    whatsapp: { monthly: 699, yearly: 6999 },
+    reviews: { monthly: 399, yearly: 3999 },
+    instagram: { monthly: 699, yearly: 6999 },
+    marketing: { monthly: 699, yearly: 6999 },
   },
-  allAccessMonthly: 1499,
-  allAccessYearly: 14999,
+  allAccessMonthly: 1999,
+  allAccessYearly: 19999,
 };
 
 type PlanRow = {

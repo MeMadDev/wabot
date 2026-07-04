@@ -32,13 +32,13 @@ templates:
       type: ""
       response: |-
         Here's SmartSeller pricing — you build and test free, and pay only when you go live:
-        • Website + Store — ₹1,999/mo or ₹14,999/yr (live)
-        • WhatsApp AI — ₹999/mo or ₹9,999/yr (live)
-        • Reviews — ₹99/mo or ₹999/yr (live)
-        • Instagram — ₹99/mo (coming soon)
-        • Marketing — ₹99/mo (coming soon)
-        • All-Access — ₹1,499/mo or ₹14,999/yr — every channel, and it costs less than Website alone. Best value!
-        Start free (no card needed): https://app.smartseller.in/signup
+        • Website + Store — ₹499/mo or ₹4,999/yr (live)
+        • WhatsApp AI — ₹699/mo or ₹6,999/yr (live)
+        • Reviews — ₹399/mo or ₹3,999/yr (live)
+        • Instagram — ₹699/mo (coming soon)
+        • Marketing — ₹699/mo (coming soon)
+        • All-Access — ₹1,999/mo or ₹19,999/yr — every channel in one plan, including Instagram & Marketing the moment they launch
+        Yearly plans give you roughly 2 months free. Start free (no card needed): https://app.smartseller.in/signup
     - name: package-website
       trigger: ""
       pattern: ""
@@ -46,7 +46,7 @@ templates:
       description: visitor asks what the Website/online store package includes, what exactly they get, or its price
       type: ""
       response: |-
-        Website + Store — ₹1,999/mo or ₹14,999/yr. What you get:
+        Website + Store — ₹499/mo, or ₹4,999/yr (~2 months free). What you get:
         • A professional storefront built for you — home, product pages, cart & checkout
         • Your own store link on smartseller.in
         • Online payments at checkout
@@ -62,7 +62,7 @@ templates:
       description: visitor asks what the WhatsApp AI package includes, what exactly they get, or its price
       type: ""
       response: |-
-        WhatsApp AI — ₹999/mo or ₹9,999/yr. What you get:
+        WhatsApp AI — ₹699/mo, or ₹6,999/yr (~2 months free). What you get:
         • 24/7 automatic replies in Hindi, Hinglish & English
         • Answers price & product questions from your exact catalogue — never makes up a price
         • Takes orders & bookings right inside the chat
@@ -78,7 +78,7 @@ templates:
       description: visitor asks what the Reviews/Google reviews package includes, what exactly they get, or its price
       type: ""
       response: |-
-        Reviews — ₹99/mo or ₹999/yr. What you get:
+        Reviews — ₹399/mo, or ₹3,999/yr (~2 months free). What you get:
         • A scan-to-review QR stand for your counter, bills or deliveries
         • Customers scan and tap stars — no app, no typing
         • A review page branded to your business — your name, your look
@@ -94,7 +94,7 @@ templates:
       description: visitor asks about Instagram automation, DMs, comments or reels (coming soon — never present as live)
       type: ""
       response: |-
-        Instagram Automation is launching soon — ₹99/mo when it goes live. It will:
+        Instagram Automation is launching soon — ₹699/mo when it goes live. It will:
         • Auto-reply to DMs, powered by the same AI as your WhatsApp
         • Turn comments into conversations with comment-to-DM funnels
         • Put every Instagram chat in the same inbox as WhatsApp
@@ -107,7 +107,7 @@ templates:
       description: visitor asks about marketing, ads, broadcasts or campaigns (coming soon — never present as live)
       type: ""
       response: |-
-        Digital Marketing is launching soon — ₹99/mo when it goes live. It will:
+        Digital Marketing is launching soon — ₹699/mo when it goes live. It will:
         • Send WhatsApp broadcasts & campaigns to your customer list
         • Run Google & Meta ads from one place
         • Put all reporting in one place — so you see what converts
@@ -116,10 +116,10 @@ templates:
       trigger: ""
       pattern: ""
       priority: 0
-      description: visitor asks about the All-Access bundle, the best value, or getting everything together
+      description: visitor asks about the All-Access bundle or getting everything together
       type: ""
       response: |-
-        All-Access — ₹1,499/mo or ₹14,999/yr — the best value: it costs less than the Website package alone and unlocks everything:
+        All-Access — ₹1,999/mo, or ₹19,999/yr (~2 months free) — every channel in one plan:
         • Every channel — Website, WhatsApp and Reviews live today
         • Instagram and Marketing included the moment they launch
         • The Daily Business Brief in your dashboard every morning

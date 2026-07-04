@@ -8,10 +8,13 @@ import type { ChatEvent } from "./scenarios";
 // BroadcastDemo — the customer side of the Marketing pillar (coming soon), with
 // the direction flipped: the OWNER initiates. This is the CUSTOMER's phone, so
 // the business's broadcast arrives on the LEFT as a WhatsApp template message
-// (image header + body + CTA row, like real approved templates) and the
+// (a REAL saree photo header + body + CTA row, like real approved templates —
+// the campaign is Indian Block Print, the founder's actual shop) and the
 // customer's replies sit on the RIGHT. WhatsApp's chat palette is reused from
 // WhatsAppDemo — WA greens live only inside WhatsApp mockups, per brand rules.
 // Same engineering: parent timeline `step`, display:none for unrevealed copy.
+// The honesty footnote lives in Showcase's shared fixed-height slot (equal
+// column heights across all five tabs); PhoneFrame runs in `fill` mode.
 
 export default function BroadcastDemo({
   businessName,
@@ -30,10 +33,9 @@ export default function BroadcastDemo({
   const isTypingNow = chat.some((e, i) => e.kind === "typing" && step === i + 1);
 
   return (
-    <div>
-      <PhoneFrame screen={WA_BG} dark>
+    <PhoneFrame screen={WA_BG} dark fill>
         {/* Chat header — the business, on the customer's phone */}
-        <div className="flex items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
+        <div className="flex shrink-0 items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
           <span
             className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold text-white"
             style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
@@ -48,8 +50,8 @@ export default function BroadcastDemo({
           </div>
         </div>
 
-        {/* Messages — shorter on mobile (split view shares the viewport) */}
-        <div className="relative flex h-[240px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8 lg:h-[380px]">
+        {/* Messages — flex-1 inside the fixed-height PhoneFrame `fill` screen */}
+        <div className="relative flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-3 pb-3 pt-8">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"
             style={{ backgroundImage: `linear-gradient(to bottom, ${WA_BG}, transparent)` }}
@@ -109,11 +111,18 @@ export default function BroadcastDemo({
                   }`}
                   style={{ backgroundColor: fromBusiness ? WA_IN : WA_OUT }}
                 >
-                  {/* Template image header (approved broadcast template) */}
+                  {/* Template image header (approved broadcast template) — a
+                      real Indian Block Print saree photo, self-hosted */}
                   {"template" in e && e.template && (
-                    <div className="mb-1.5 grid h-20 place-items-center rounded-md bg-gradient-to-br from-amber-400/80 to-orange-600/80 text-3xl">
-                      {e.template.header}
-                    </div>
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={e.template.image}
+                      alt={e.template.alt}
+                      width={360}
+                      height={540}
+                      loading="lazy"
+                      className="mb-1.5 h-24 w-full rounded-md bg-black/20 object-cover object-[center_25%]"
+                    />
                   )}
                   <p className="whitespace-pre-line text-[12.5px] leading-[1.45] text-[#E9EDEF]">
                     {e.text}
@@ -150,12 +159,6 @@ export default function BroadcastDemo({
         </div>
 
         <WaInputBar />
-      </PhoneFrame>
-
-      {/* Honesty note — broadcasts are permissioned, approved templates */}
-      <p className="mx-auto mt-2 max-w-[300px] text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
-        Sent as an approved WhatsApp template — only to customers who opted in.
-      </p>
-    </div>
+    </PhoneFrame>
   );
 }

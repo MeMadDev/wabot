@@ -84,7 +84,9 @@ const STAGES: Stage[] = [
 
 export default function GrowthLifecycle() {
   return (
-    <section id="lifecycle" className="bg-paper-warm py-24">
+    // orange-50 tint (v2.5): Pricing moved above this section (white band) and
+    // FAQ below stays paper-warm — the tint keeps the no-adjacent-repeat rhythm.
+    <section id="lifecycle" className="bg-orange-50 py-24">
       <Container>
         <Reveal>
           <SectionHeading

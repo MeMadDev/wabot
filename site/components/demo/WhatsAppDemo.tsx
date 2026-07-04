@@ -62,7 +62,7 @@ export function WaTypingDots() {
 /** Decorative WhatsApp input bar (shared with the broadcast phone). */
 export function WaInputBar() {
   return (
-    <div className="flex items-center gap-2 px-3 pb-3">
+    <div className="flex shrink-0 items-center gap-2 px-3 pb-3">
       <div
         className="flex-1 rounded-full px-3.5 py-2 text-[11px]"
         style={{ backgroundColor: WA_IN, color: WA_MUTED }}
@@ -100,9 +100,9 @@ export default function WhatsAppDemo({
   const isTypingNow = chat.some((e, i) => e.kind === "typing" && step === i + 1);
 
   return (
-    <PhoneFrame screen={WA_BG} dark>
+    <PhoneFrame screen={WA_BG} dark fill>
       {/* Chat header */}
-      <div className="flex items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
+      <div className="flex shrink-0 items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
         <span
           className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold text-white"
           style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
@@ -124,10 +124,11 @@ export default function WhatsAppDemo({
 
       {/* Messages — bottom-aligned like the real app; on longer scripts the
           oldest bubble scrolls off the top, so a fade mask makes that crop
-          read as intentional (older messages dissolving upward). Mobile gets a
-          shorter window (split view: the dashboard strip must share the
-          viewport); the fade mask absorbs the extra crop. */}
-      <div className="relative flex h-[240px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8 lg:h-[380px]">
+          read as intentional (older messages dissolving upward). flex-1 inside
+          the fixed-height PhoneFrame `fill` screen: the window height is
+          whatever the frame leaves after header + input bar, so every
+          Showcase phone lands on the identical total. */}
+      <div className="relative flex min-h-0 flex-1 flex-col justify-end overflow-hidden px-3 pb-3 pt-8">
         {/* Top fade mask — background-colored, so cropped bubbles dissolve out */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"

@@ -44,12 +44,14 @@ export const articles: HelpArticle[] = [
         title: "What it costs",
         body: (
           <>
-            <P>Each channel is one simple price. Or take <strong>All-Access</strong> and get everything — the best value if you want more than one channel.</P>
+            <P>Each channel has its own simple price. Or take <strong>All-Access</strong> and get every channel in one plan — including Instagram and Marketing the moment they launch.</P>
             <Table
               head={["Plan", "Monthly", "Yearly"]}
               rows={[
-                ["Any single channel", "₹99", "₹1,200"],
-                ["All-Access (everything)", "₹299", "₹2,999"],
+                ["Website + Store", "₹499", "₹4,999"],
+                ["WhatsApp AI", "₹699", "₹6,999"],
+                ["Reviews", "₹399", "₹3,999"],
+                ["All-Access (everything)", "₹1,999", "₹19,999"],
               ]}
             />
             <Tip>The live price is always shown on the <strong>Subscriptions</strong> page — switch between Monthly and Yearly with the toggle at the top.</Tip>

@@ -232,7 +232,7 @@ function AllAccessCard({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
-            BEST VALUE
+            EVERYTHING INCLUDED
           </span>
         </div>
 
@@ -556,7 +556,7 @@ export default function Pricing() {
             <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-2xl">
                 <div className="mb-3 inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">
-                  BEST VALUE
+                  EVERYTHING INCLUDED
                 </div>
                 <h3 className="text-2xl font-bold text-white">{ALL_ACCESS.name}</h3>
                 <p className="mt-1 text-orange-100">{ALL_ACCESS.tagline}</p>

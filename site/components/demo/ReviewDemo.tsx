@@ -12,20 +12,20 @@ import PhoneFrame from "./PhoneFrame";
 //   event 3 → posted confirmation
 // (event 4 is the dashboard outcome, rendered by DashboardMock.)
 // Every stage stays mounted (display:none until revealed) so the copy is in the
-// SSR markup while the reveals still animate.
+// SSR markup while the reveals still animate. The honest-fork footnote lives in
+// Showcase's shared fixed-height slot (equal column heights across all tabs);
+// PhoneFrame runs in `fill` mode so this phone matches the chat phones exactly.
 
 export default function ReviewDemo({
   business,
   question,
   draft,
-  footnote,
   step,
   loop = 0,
 }: {
   business: string;
   question: string;
   draft: string;
-  footnote: string;
   step: number;
   /** Timeline loop counter — page content keyed on it so the wrap crossfades. */
   loop?: number;
@@ -37,16 +37,15 @@ export default function ReviewDemo({
   const posted = step >= 4;
 
   return (
-    <div>
-      <PhoneFrame>
+    <PhoneFrame fill>
         {/* Phone status strip */}
-        <div className="flex items-center justify-between bg-slate-50 px-5 py-2 text-[9px] font-medium text-slate-400">
+        <div className="flex shrink-0 items-center justify-between bg-slate-50 px-5 py-2 text-[9px] font-medium text-slate-400">
           <span>9:41</span>
           <span>review.smartseller.in</span>
         </div>
 
-        {/* Shorter on mobile (split view shares the viewport with the dashboard) */}
-        <div className="flex h-[360px] flex-col px-5 pb-4 pt-5 lg:h-[420px] lg:pb-5 lg:pt-6">
+        {/* flex-1 inside the fixed-height PhoneFrame `fill` screen */}
+        <div className="flex min-h-0 flex-1 flex-col px-5 pb-4 pt-5 lg:pb-5 lg:pt-6">
           <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={loop}
@@ -159,12 +158,6 @@ export default function ReviewDemo({
           </motion.div>
           </AnimatePresence>
         </div>
-      </PhoneFrame>
-
-      {/* The honest fork — the differentiator */}
-      <p className="mx-auto mt-2 max-w-[300px] text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
-        {footnote}
-      </p>
-    </div>
+    </PhoneFrame>
   );
 }

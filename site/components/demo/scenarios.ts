@@ -2,9 +2,12 @@
 // pillar (Online Store · WhatsApp · Instagram · Reviews · Marketing). One
 // timeline drives BOTH panels: the customer-side demo (storefront / WhatsApp /
 // Instagram DM / review page / received broadcast) and the owner-side dashboard.
-// Every scenario is a clearly illustrative demo business — never presented as a
-// real customer or testimonial. Instagram + Marketing are coming-soon products
-// and carry `soon: true` (a visible "Soon" chip on their tabs).
+// The Online Store + Marketing scenarios run on Indian Block Print — the
+// founder's real Jaipur saree shop (real catalogue names, prices and photos,
+// self-hosted under /public/demo/) — deliberate realism; the other scenarios
+// stay clearly illustrative demo businesses, never presented as testimonials.
+// Instagram + Marketing are coming-soon products and carry `soon: true` (a
+// visible "Soon" chip on their tabs).
 // Copy rule: SmartSeller is the doer ("SmartSeller replies / takes the order").
 
 export type ChatEvent =
@@ -15,7 +18,7 @@ export type ChatEvent =
       text: string;
       time: string;
       /** Renders the message as a WhatsApp template card (Marketing broadcast). */
-      template?: { header: string; cta: string };
+      template?: { image: string; alt: string; cta: string };
     };
 
 export type DashStat = {
@@ -37,7 +40,7 @@ export type StoreScript = {
   url: string;
   shopName: string;
   tagline: string;
-  items: { emoji: string; name: string; price: string; tint: string }[];
+  items: { image: string; alt: string; name: string; price: string }[];
   /** Index of the item that gets bought during the demo. */
   featured: number;
   /** Quick-view + checkout details for the featured item. */
@@ -67,12 +70,16 @@ export type Scenario = {
   outcomeIndex: number;
   /** Optional earlier event index for a first stat tick (campaign "48 sent"). */
   midIndex?: number;
+  /**
+   * The honesty caption under the phone. Rendered by Showcase in a fixed-height
+   * slot on EVERY tab so all five scenarios keep identical column heights.
+   */
+  footnote: string;
   chat?: ChatEvent[];
   store?: StoreScript;
   review?: {
     question: string;
     draft: string;
-    footnote: string;
   };
   dash: {
     business: string;
@@ -87,46 +94,70 @@ export type Scenario = {
 
 export const SCENARIOS: Scenario[] = [
   // 1 — Website pillar (LIVE): the storefront takes a paid order on its own.
+  // Indian Block Print — the founder's real saree shop: real names, prices
+  // and product photos (self-hosted under /demo/).
   {
     id: "store",
     label: "Online Store",
     demo: "storefront",
-    contactName: "Indigo Threads",
+    contactName: "Indian Block Print",
     // events: 0 product quick-view · 1 added to cart · 2 checkout · 3 paid ✓
     delays: [1300, 1700, 1800, 1800],
     outcomeIndex: 3,
+    footnote:
+      "Your own store link — payment collected online, the order lands in your dashboard.",
     store: {
-      url: "indigothreads.smartseller.in",
-      shopName: "Indigo Threads",
-      tagline: "Hand block-printed clothing · Surat",
+      url: "indianblockprint.smartseller.in",
+      shopName: "Indian Block Print",
+      tagline: "Hand block-printed mulmul sarees · Jaipur",
       items: [
-        { emoji: "🧵", name: "Block-Print Kurta", price: "₹1,299", tint: "from-indigo-100 to-violet-100" },
-        { emoji: "🥻", name: "Cotton Saree", price: "₹2,499", tint: "from-rose-100 to-orange-100" },
-        { emoji: "🧣", name: "Dupatta Set", price: "₹799", tint: "from-amber-100 to-rose-100" },
-        { emoji: "👗", name: "Kurta Set", price: "₹1,799", tint: "from-violet-100 to-indigo-100" },
+        {
+          image: "/demo/saree-gulaabo.webp",
+          alt: "Gulaabo — pink pure mulmul cotton saree with hand block-printed florals",
+          name: "Gulaabo",
+          price: "₹1,999",
+        },
+        {
+          image: "/demo/saree-shahi-nazrana.webp",
+          alt: "Shahi Nazrana — black mulmul cotton saree with booti block print",
+          name: "Shahi Nazrana",
+          price: "₹1,899",
+        },
+        {
+          image: "/demo/saree-dilruba-red.webp",
+          alt: "Dilruba Red — red pure mulmul cotton saree with heart-motif block print",
+          name: "Dilruba Red",
+          price: "₹1,899",
+        },
+        {
+          image: "/demo/saree-siyah-lakeer.webp",
+          alt: "Black Siyah Lakeer — black striped mulmul cotton saree",
+          name: "Black Siyah Lakeer",
+          price: "₹1,799",
+        },
       ],
       featured: 0,
-      variant: "Size M · Indigo",
-      total: "₹1,299",
+      variant: "Pink · Pure mulmul cotton",
+      total: "₹1,999",
       confirmTitle: "Order confirmed 🎉",
-      confirmSub: "#1043 · ₹1,299 paid online",
+      confirmSub: "#1043 · ₹1,999 paid online",
       confirmNote: "WhatsApp order updates go out automatically",
     },
     dash: {
-      business: "Indigo Threads · Surat",
+      business: "Indian Block Print · Jaipur",
       stats: [
         { label: "Orders today", before: 11, after: 12 },
-        { label: "Revenue today", before: 14150, after: 15449, money: true },
+        { label: "Revenue today", before: 14150, after: 16149, money: true },
         { label: "New customers", before: 4, after: 5 },
       ],
       listTitle: "Latest orders",
       baseRows: [
-        { title: "#1042 · Cotton Saree — Kavita", sub: "Paid online · ₹2,499" },
-        { title: "#1041 · Kurta Set — Rohan", sub: "Shipped · ₹1,799" },
+        { title: "#1042 · Shahi Nazrana — Kavita", sub: "Paid online · ₹1,899" },
+        { title: "#1041 · Black Siyah Lakeer — Nisha", sub: "Shipped · ₹1,799" },
       ],
       newRow: {
-        title: "#1043 · Block-Print Kurta (M) — Riya",
-        sub: "Paid online · ₹1,299",
+        title: "#1043 · Gulaabo (Pink Mulmul) — Riya",
+        sub: "Paid online · ₹1,999",
         tag: "Sold on your website",
       },
     },
@@ -140,6 +171,7 @@ export const SCENARIOS: Scenario[] = [
     contactName: "Priya",
     delays: [700, 900, 1600, 3800, 700, 1500, 1200],
     outcomeIndex: 6,
+    footnote: "SmartSeller replies from your own WhatsApp Business number — every chat, 24/7.",
     chat: [
       { kind: "customer", text: "Hi! Do you have bridal packages? What’s the price? 💍", time: "11:02" },
       { kind: "typing" },
@@ -189,6 +221,7 @@ export const SCENARIOS: Scenario[] = [
     contactName: "sana_k",
     delays: [700, 900, 1700, 4200, 800, 1500, 1200],
     outcomeIndex: 6,
+    footnote: "SmartSeller answers reel and story replies in your DMs — every lead captured.",
     chat: [
       {
         kind: "customer",
@@ -240,12 +273,12 @@ export const SCENARIOS: Scenario[] = [
     contactName: "Ambar Café",
     delays: [700, 1000, 1700, 4400, 1200],
     outcomeIndex: 4,
+    footnote:
+      "Had a rough day? 1–3★ never goes public — it reaches the owner as private feedback instead.",
     review: {
       question: "How was your visit today?",
       draft:
         "Lovely coffee and quick, friendly service — the almond croissant is a must-try. Cosy place, will be back!",
-      footnote:
-        "Had a rough day? 1–3★ never goes public — it reaches the owner as private feedback instead.",
     },
     dash: {
       business: "Ambar Café · Indore",
@@ -270,46 +303,55 @@ export const SCENARIOS: Scenario[] = [
   // 5 — Marketing pillar (COMING SOON): the OWNER initiates — a festive
   // broadcast lands on a customer's phone; the campaign card + revenue climb
   // in the dashboard. Final delay = the campaign-results beat (no chat event).
+  // Same real shop as the Online Store tab: Indian Block Print, Jaipur.
+  // Campaign revenue = 3 saree orders at the campaign's 10% off (list ₹1,999 /
+  // ₹1,899 / ₹1,799 → ₹1,799 + ₹1,709 + ₹1,619 = ₹5,127) — matches the chat,
+  // where SmartSeller quotes Gulaabo at ₹1,999 → ₹1,799.
   {
     id: "marketing",
     label: "Marketing",
     demo: "broadcast",
     soon: true,
-    contactName: "Indigo Threads",
+    contactName: "Indian Block Print",
     delays: [800, 3400, 900, 1600, 1400],
     outcomeIndex: 4,
     midIndex: 0,
+    footnote: "Sent as an approved WhatsApp template — only to customers who opted in.",
     chat: [
       {
         kind: "bot",
         text:
-          "Festive sale at Indigo Threads ✨\n\n10% off everything this weekend — sarees, kurtas & more. Reply to grab yours before Sunday!",
+          "New mulmul sarees just in ✨\n\n10% off everything this weekend at Indian Block Print — Gulaabo, Dilruba Red & more. Reply to grab yours before Sunday!",
         time: "10:00",
-        template: { header: "🪔", cta: "Order now" },
+        template: {
+          image: "/demo/saree-dilruba-red.webp",
+          alt: "Dilruba Red — red pure mulmul cotton saree from the festive broadcast",
+          cta: "Order now",
+        },
       },
-      { kind: "customer", text: "10% off! 😍 Is the mustard kurta set available in size M?", time: "10:04" },
+      { kind: "customer", text: "10% off! 😍 Is the Gulaabo pink saree still available?", time: "10:04" },
       { kind: "typing" },
       {
         kind: "bot",
         text:
-          "Yes Kavita! Mustard Kurta Set (M) — ₹1,799 → ₹1,619 with your festive 10% off. Shall I place the order? 🧵",
+          "Yes Kavita! Gulaabo — pink pure mulmul cotton, ₹1,999 → ₹1,799 with your festive 10% off. Shall I place the order? 🥻",
         time: "10:04",
       },
     ],
     dash: {
-      business: "Indigo Threads · Surat",
+      business: "Indian Block Print · Jaipur",
       stats: [
         { label: "Messages sent", before: 0, mid: 48, after: 48 },
         { label: "Replies", before: 0, after: 12 },
-        { label: "Campaign revenue", before: 0, after: 5820, money: true },
+        { label: "Campaign revenue", before: 0, after: 5127, money: true },
       ],
       listTitle: "Campaigns",
       baseRows: [
-        { title: "New arrivals — silk sarees", sub: "Last week · 51 sent · 9 replies" },
-        { title: "Restock — block-print kurtas", sub: "2 weeks ago · 43 sent · 7 replies" },
+        { title: "New arrivals — mulmul sarees", sub: "Last week · 51 sent · 9 replies" },
+        { title: "Restock — Dilruba Red", sub: "2 weeks ago · 43 sent · 7 replies" },
       ],
       newRow: {
-        title: "Diwali offer — festive sale",
+        title: "Diwali offer — 10% off sarees",
         sub: "Sent to 48 customers · 12 replies",
         tag: "Sent by SmartSeller",
       },

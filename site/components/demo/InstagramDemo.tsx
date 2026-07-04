@@ -53,9 +53,9 @@ export default function InstagramDemo({
   const finished = step >= chat.length + 1;
 
   return (
-    <PhoneFrame>
+    <PhoneFrame fill>
       {/* DM thread header */}
-      <div className="flex items-center gap-2.5 border-b border-slate-100 bg-white px-3 py-2.5">
+      <div className="flex shrink-0 items-center gap-2.5 border-b border-slate-100 bg-white px-3 py-2.5">
         <svg viewBox="0 0 24 24" className="h-4 w-4 shrink-0 text-slate-500" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
           <path d="M15 18 9 12l6-6" />
         </svg>
@@ -79,8 +79,9 @@ export default function InstagramDemo({
       </div>
 
       {/* Messages — bottom-aligned, white thread, top fade like the WA phone.
-          Shorter on mobile (split view shares the viewport with the dashboard). */}
-      <div className="relative flex h-[240px] flex-col justify-end overflow-hidden bg-white px-3 pb-3 pt-8 lg:h-[380px]">
+          flex-1 inside the fixed-height PhoneFrame `fill` screen so every
+          Showcase phone lands on the identical total height. */}
+      <div className="relative flex min-h-0 flex-1 flex-col justify-end overflow-hidden bg-white px-3 pb-3 pt-8">
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14 bg-gradient-to-b from-white to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
           <span className="text-[9px] font-medium text-slate-400">Today 2:14 PM</span>
@@ -161,7 +162,7 @@ export default function InstagramDemo({
       </div>
 
       {/* Input bar (decorative) */}
-      <div className="flex items-center gap-2 bg-white px-3 pb-3">
+      <div className="flex shrink-0 items-center gap-2 bg-white px-3 pb-3">
         <div className="flex flex-1 items-center gap-2 rounded-full border border-slate-200 py-1 pl-1 pr-3">
           <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full text-white" style={{ backgroundImage: IG_RING }} aria-hidden>
             <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">

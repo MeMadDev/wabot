@@ -6,7 +6,9 @@ import type { StoreScript } from "./scenarios";
 
 // StorefrontDemo — the customer side of the Website pillar: a SmartSeller
 // storefront on the demo phone that quietly takes a paid order while you watch.
-// Driven by the parent timeline `step`:
+// The shop is Indian Block Print — the founder's real saree store — so the
+// product cards carry REAL photos (self-hosted /demo/*.webp, 360×540, lazy,
+// width/height set so there's no CLS). Driven by the parent timeline `step`:
 //   event 0 → product quick-view sheet slides up
 //   event 1 → added to cart (badge ticks, "In cart ✓")
 //   event 2 → checkout summary
@@ -14,7 +16,9 @@ import type { StoreScript } from "./scenarios";
 // Absorbs the old standalone StorefrontMock sub-band into the pillar tab — same
 // product-card design, now inside the hero phone family. Sheet stages stay
 // mounted (display:none) so the copy is in the SSR markup; reduced motion
-// renders the final confirmed state statically.
+// renders the final confirmed state statically. PhoneFrame runs in `fill` mode:
+// the browser strip + shop header are fixed chrome and the grid area flexes, so
+// this phone is pixel-identical in height to every other Showcase phone.
 
 const BRAND_GRAD = "linear-gradient(135deg,#5448d9,#7b42e5)";
 
@@ -58,16 +62,16 @@ export default function StorefrontDemo({
   const featured = store.items[store.featured];
 
   return (
-    <PhoneFrame>
+    <PhoneFrame fill>
       {/* Browser status strip — the "your own address" point, made visible */}
-      <div className="flex items-center justify-between bg-slate-50 px-5 py-2 text-[9px] font-medium text-slate-400">
+      <div className="flex shrink-0 items-center justify-between bg-slate-50 px-5 py-2 text-[9px] font-medium text-slate-400">
         <span>9:41</span>
         <span className="truncate">🔒 {store.url}</span>
       </div>
 
-      {/* Shorter on mobile (split view shares the viewport with the dashboard);
-          the bottom sheet keeps the story readable at the reduced height. */}
-      <div className="relative h-[310px] overflow-hidden lg:h-[420px]">
+      {/* flex-1 inside the fixed-height frame — the bottom sheet keeps the
+          story readable whatever height the frame hands this area. */}
+      <div className="relative min-h-0 flex-1 overflow-hidden">
         <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={loop}
@@ -78,7 +82,7 @@ export default function StorefrontDemo({
           className="flex h-full flex-col"
         >
           {/* Shop header */}
-          <div className="flex items-center justify-between gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-3">
+          <div className="flex shrink-0 items-center justify-between gap-3 bg-gradient-to-br from-indigo-50 to-violet-50 px-4 py-3">
             <div className="min-w-0">
               <p className="truncate text-sm font-extrabold text-slate-900">{store.shopName}</p>
               <p className="truncate text-[10px] text-slate-500">{store.tagline}</p>
@@ -104,8 +108,9 @@ export default function StorefrontDemo({
             </span>
           </div>
 
-          {/* Product grid */}
-          <div className="grid flex-1 grid-cols-2 content-start gap-2 px-3 py-3">
+          {/* Product grid — real Indian Block Print photos; cropped landscape
+              (the full portrait shot shows in the quick-view thumb) */}
+          <div className="grid min-h-0 flex-1 grid-cols-2 content-start gap-2 overflow-hidden px-3 py-3">
             {store.items.map((it, i) => {
               const isFeatured = i === store.featured;
               const highlight = isFeatured && viewing;
@@ -118,9 +123,15 @@ export default function StorefrontDemo({
                     highlight ? "border-[#bcaef2]" : "border-slate-100"
                   }`}
                 >
-                  <div className={`flex aspect-[5/3] items-center justify-center bg-gradient-to-br text-2xl ${it.tint}`}>
-                    {it.emoji}
-                  </div>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={it.image}
+                    alt={it.alt}
+                    width={360}
+                    height={540}
+                    loading="lazy"
+                    className="aspect-[4/3] w-full bg-slate-100 object-cover object-[center_22%]"
+                  />
                   <div className="p-2">
                     <div className="truncate text-[10.5px] font-semibold text-slate-800">{it.name}</div>
                     <div className="mt-0.5 flex items-center justify-between gap-1">
@@ -147,9 +158,15 @@ export default function StorefrontDemo({
             {/* Stage 1 — product quick view → added */}
             <SheetStage on={viewing && !checkout} reduced={reduced}>
               <div className="flex items-center gap-3">
-                <span className={`grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gradient-to-br text-2xl ${featured.tint}`}>
-                  {featured.emoji}
-                </span>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={featured.image}
+                  alt={featured.alt}
+                  width={360}
+                  height={540}
+                  loading="lazy"
+                  className="h-14 w-12 shrink-0 rounded-xl bg-slate-100 object-cover object-[center_20%]"
+                />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[12.5px] font-bold text-slate-900">{featured.name}</p>
                   <p className="text-[10.5px] text-slate-500">{store.variant}</p>
