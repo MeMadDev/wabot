@@ -10,12 +10,44 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
-## 📍 Session status — 2026-07-04 (read this to resume)
+## 📍 Session status — 2026-07-05 (read this to resume)
 
-**⭐ Website Builder v4 — "the builder that wins switchers" — SCOPED, board live, build not started.**
-Founder brief: Shopify-class builder so switchers never feel a downgrade; personalised sites; flawless
-mobile/tablet/laptop; **product import from the user's existing store (paste a Shopify URL)**; smoother
-onboarding; builder = acquisition wedge for WhatsApp. This session produced:
+**⭐ Website Builder v4 — the builder that wins switchers — S1–S4 BUILT, REVIEWED, COMMITTED (local, NOT pushed).**
+Full plan [docs/plans/WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md); specs
+[WEBSITE_V4_EDITOR_SPEC.md](docs/plans/WEBSITE_V4_EDITOR_SPEC.md) + [WEBSITE_V4_S4_SECTIONS_SPEC.md](docs/plans/WEBSITE_V4_S4_SECTIONS_SPEC.md).
+Board: dev-flow `website-v4`. Local commits (push HELD pending founder — deploy runs migrations 0016/0017):
+- `907f0f1` v4 backend — **S1 product import** (paste Shopify URL → catalogue imports; +CSV; SSRF-safe,
+  image-bomb + XSS guards) + **S2 foundation** (section registry, config-v2 upgrade-on-read, draft/publish
+  + versions). Migrations 0016 + 0017 apply on deploy boot, **not yet run on live**.
+- `65b25e9`/`647df7aa` S1 import UI (paste-URL + preview/confirm; E2E QA'd vs 4 real Indian Shopify stores).
+- `a25c91c` **S3 design system** (7-role schemes + 10 contrast-verified looks + tokens; 0-token
+  role→CSS-var render) + **editor** (settings-from-registry panel, Theme gear w/ scheme editor + Looks
+  gallery, draft/publish + version history) + **S4 India sections** (price-list, google-reviews [honest,
+  no fake names], hours-location [allow-listed Maps embed], trust-strip, whatsapp-banner + floating WA
+  button, booking-cta, offer-festival [CCPA-safe countdown]). Security: 2 HIGH found+closed+re-verified
+  (embed traversal → strict char allowlist; color CSS-injection → safeColor cage + CSS-var routing; CSP
+  added). QA SHIP. **All opt-in + freeze-safe (existing storefronts pixel-identical).**
+- `a0a77b9` **Documentation Center** — 37 articles under /help (killed stale Razorpay/billing claims).
+- `edf978c` product-designer agent on the dev-flow roster (7 agents now).
+
+**⏳ REMAINING:** (1) **S5 full editor UX** (section-tree drag-reorder, Add-section drawer w/ preset
+previews, undo/redo — the editor WORKS today; S5 is Shopify-familiar polish; tickets not yet cut).
+(2) **Deploy-gate:** confirm the storefront CSP header lands on a real `*.smartseller.in` subdomain
+(Next `headers()` scoping vs the middleware rewrite — flagged in `web/next.config.ts`). (3) **Deploy
+decision (founder):** push → Render deploy + live migrations. Rec: push once S5 lands. (4) **Non-blocking:**
+S4 body copy ignores `body_scale`; google-reviews summary can exceed shown cards; DC-S5 docs wave 2 (gated).
+
+**⚠️ Coordination:** a second cloud agent works `site/` + CRM (`bots/` prompts, **light-theme-default +
+dashboard redesign** = CRM_IA items it shipped — the Meta-review freeze posture may have shifted; confirm
+with founder). Always `git add` explicit paths; never stage `site/`/`bots/`.
+
+> Older (2026-07-04, scoping) status below for reference.
+
+---
+
+### Older 2026-07-04 (v4 scoping)
+
+**Website Builder v4 SCOPED, board live** — the founder brief + research phase. This session produced:
 - **Research (verified 2026-07-04):** [docs/research/WEBSITE_V4_MARKET_RESEARCH.md](docs/research/WEBSITE_V4_MARKET_RESEARCH.md)
   (Shopify OS 2.0 sections/blocks/presets model, 20-section library w/ India P0 spine, competitor lane
   verified open, onboarding evidence, mobile CWV bar) + [docs/research/PRODUCT_IMPORT_RESEARCH.md](docs/research/PRODUCT_IMPORT_RESEARCH.md)
