@@ -1,0 +1,286 @@
+package website
+
+// The SECTION REGISTRY is the single source of truth for what a website section
+// is: its editable settings, its repeatable blocks, and its presets. Go is the
+// authority; the editor consumes it verbatim from GET /api/website/registry and
+// hand-writes matching TS renderers, with a CI contract test both directions
+// (WEBSITE_V4_PLAN §8.1). The settings vocabulary below is the API FOREVER — add
+// kinds with care, never repurpose one.
+//
+// This ticket (S2) registers the EXISTING 7 legacy types describing their CURRENT
+// fields, so they flow through one registry-driven validation. It deliberately
+// adds NO new section types (that is S4) — but it proves the registry can carry
+// richer types via ValidateValue (every setting kind), typed blocks with max
+// counts, and preset validity (see registry_test.go).
+
+// SettingKind enumerates the editor controls / server validators a setting can
+// use. This closed set is the shared Go↔TS contract; ValidateValue below handles
+// every member, and an unknown kind is rejected.
+type SettingKind string
+
+const (
+	KindText        SettingKind = "text"         // single-line copy
+	KindTextarea    SettingKind = "textarea"     // multi-line plain copy
+	KindRichText    SettingKind = "richtext"     // multi-line (sanitized rich copy — flat string today)
+	KindImage       SettingKind = "image"        // uploaded/hosted URL + optional focal point
+	KindColorScheme SettingKind = "color_scheme" // references a global scheme id (schemes land in S3)
+	KindRange       SettingKind = "range"        // numeric slider (Min/Max/Step/Unit)
+	KindSelect      SettingKind = "select"       // one of Options
+	KindCheckbox    SettingKind = "checkbox"     // bool toggle
+	KindProductList SettingKind = "product_list" // ids from the shared catalogue
+	KindURL         SettingKind = "url"          // http(s) link
+)
+
+// settingKinds is the ordered vocabulary served to the editor + used to validate
+// registry definitions. Order is stable (the TS enum mirrors it).
+var settingKinds = []SettingKind{
+	KindText, KindTextarea, KindRichText, KindImage, KindColorScheme,
+	KindRange, KindSelect, KindCheckbox, KindProductList, KindURL,
+}
+
+// SettingKinds returns a copy of the full setting-kind vocabulary (the TS enum).
+func SettingKinds() []SettingKind { return append([]SettingKind(nil), settingKinds...) }
+
+func validKind(k SettingKind) bool {
+	for _, x := range settingKinds {
+		if x == k {
+			return true
+		}
+	}
+	return false
+}
+
+// Option is one allowed value for a KindSelect setting.
+type Option struct {
+	Value string `json:"value"`
+	Label string `json:"label"`
+}
+
+// Setting declares one editable field on a section (or a block). ID is the JSON
+// key the value is stored under; Kind picks the control + validator. The bound
+// fields apply per kind (MaxLen for text/url, MaxItems for product_list,
+// Min/Max/Step/Unit for range, Options for select) — zero means unset.
+type Setting struct {
+	ID      string      `json:"id"`
+	Label   string      `json:"label"`
+	Kind    SettingKind `json:"kind"`
+	Help    string      `json:"help,omitempty"`
+	Default any         `json:"default,omitempty"`
+
+	MaxLen   int      `json:"max_len,omitempty"`   // text/textarea/richtext/url/color_scheme rune cap
+	MaxItems int      `json:"max_items,omitempty"` // product_list id cap
+	Min      float64  `json:"min,omitempty"`       // range minimum
+	Max      float64  `json:"max,omitempty"`       // range maximum
+	Step     float64  `json:"step,omitempty"`      // range step
+	Unit     string   `json:"unit,omitempty"`      // range display unit (px, %, …)
+	Options  []Option `json:"options,omitempty"`   // select allowed values
+}
+
+// BlockDef declares a repeatable typed sub-element of a section (Shopify's
+// "blocks": a testimonial item, a gallery slide). Max bounds how many of this
+// block type a section may contain.
+type BlockDef struct {
+	Type     string    `json:"type"`
+	Label    string    `json:"label"`
+	Max      int       `json:"max"`
+	Settings []Setting `json:"settings"`
+}
+
+// Preset is a named, pre-filled starting point for a section — the "Add section"
+// contract (§2 rule): adding a preset must never render an empty grey box.
+// Settings holds default field values; Blocks holds starter blocks.
+type Preset struct {
+	ID       string         `json:"id"`
+	Name     string         `json:"name"`
+	Settings map[string]any `json:"settings,omitempty"`
+	Blocks   []PresetBlock  `json:"blocks,omitempty"`
+}
+
+// PresetBlock is one starter block inside a preset.
+type PresetBlock struct {
+	Type     string         `json:"type"`
+	Settings map[string]any `json:"settings,omitempty"`
+}
+
+// SectionDef is the registry entry for one section type: its settings, the block
+// types it accepts (with per-type max counts), and its presets.
+type SectionDef struct {
+	Type     string     `json:"type"`
+	Label    string     `json:"label"`
+	Legacy   bool       `json:"legacy"` // one of the original 7 shipped types
+	Settings []Setting  `json:"settings"`
+	Blocks   []BlockDef `json:"blocks,omitempty"`
+	Presets  []Preset   `json:"presets"`
+}
+
+// setting/blockDef lookups keep validation readable.
+func (d SectionDef) setting(id string) (Setting, bool) {
+	for _, s := range d.Settings {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Setting{}, false
+}
+
+func (d SectionDef) blockDef(t string) (BlockDef, bool) {
+	for _, b := range d.Blocks {
+		if b.Type == t {
+			return b, true
+		}
+	}
+	return BlockDef{}, false
+}
+
+func (b BlockDef) setting(id string) (Setting, bool) {
+	for _, s := range b.Settings {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return Setting{}, false
+}
+
+// legacyItemBlock is the repeated element shared by legacy sections that carry
+// Items (testimonials/features) — modeled once so the caps live in one place and
+// match the historical Section.Items handling in Validate.
+var legacyItemBlock = BlockDef{
+	Type: "item", Label: "Item", Max: maxItems,
+	Settings: []Setting{
+		{ID: "title", Label: "Title", Kind: KindText, MaxLen: maxHeading},
+		{ID: "body", Label: "Text", Kind: KindTextarea, MaxLen: maxItemBody},
+		{ID: "author", Label: "Author", Kind: KindText, MaxLen: maxHeading},
+	},
+}
+
+// sectionRegistry is the authoritative ordered list. Caps reference the package
+// length constants so the registry and Validate share ONE source of truth for the
+// numbers (byte-identical legacy trimming, provable and drift-proof).
+var sectionRegistry = []SectionDef{
+	{
+		Type: "hero", Label: "Hero banner", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
+			{ID: "cta", Label: "Button text", Kind: KindText, MaxLen: maxCTA},
+			{ID: "image", Label: "Background image", Kind: KindImage},
+		},
+		Presets: []Preset{{
+			ID: "hero-default", Name: "Hero banner",
+			Settings: map[string]any{
+				"heading":    "Welcome",
+				"subheading": "Tell customers what you do — in one warm line.",
+				"cta":        "Chat on WhatsApp",
+			},
+		}},
+	},
+	{
+		Type: "services", Label: "Featured products", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
+			{ID: "product_ids", Label: "Products", Kind: KindProductList, MaxItems: maxProductIDs},
+		},
+		Presets: []Preset{{
+			ID: "services-default", Name: "Featured products",
+			Settings: map[string]any{"heading": "What we offer"},
+		}},
+	},
+	{
+		Type: "gallery", Label: "Gallery", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
+			{ID: "product_ids", Label: "Products to feature", Kind: KindProductList, MaxItems: maxProductIDs},
+		},
+		Presets: []Preset{{
+			ID: "gallery-default", Name: "Gallery",
+			Settings: map[string]any{"heading": "Gallery"},
+		}},
+	},
+	{
+		Type: "about", Label: "About", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "body", Label: "Text", Kind: KindRichText, MaxLen: maxBody},
+			{ID: "image", Label: "Photo", Kind: KindImage},
+		},
+		Presets: []Preset{{
+			ID: "about-default", Name: "About us",
+			Settings: map[string]any{
+				"heading": "About us",
+				"body":    "Share your story — who you are, what you make, and why customers love you.",
+			},
+		}},
+	},
+	{
+		Type: "testimonials", Label: "Testimonials", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+		},
+		Blocks: []BlockDef{legacyItemBlock},
+		Presets: []Preset{{
+			ID: "testimonials-default", Name: "Customer reviews",
+			Settings: map[string]any{"heading": "What our customers say"},
+			Blocks: []PresetBlock{
+				{Type: "item", Settings: map[string]any{"body": "Absolutely lovely service — highly recommend!", "author": "Priya"}},
+				{Type: "item", Settings: map[string]any{"body": "Great quality and so friendly.", "author": "Aarav"}},
+			},
+		}},
+	},
+	{
+		Type: "contact", Label: "Contact", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
+		},
+		Presets: []Preset{{
+			ID: "contact-default", Name: "Get in touch",
+			Settings: map[string]any{"heading": "Get in touch", "subheading": "We'd love to hear from you."},
+		}},
+	},
+	{
+		Type: "cta", Label: "Call to action", Legacy: true,
+		Settings: []Setting{
+			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			{ID: "body", Label: "Text", Kind: KindTextarea, MaxLen: maxBody},
+			{ID: "cta", Label: "Button text", Kind: KindText, MaxLen: maxCTA},
+		},
+		Presets: []Preset{{
+			ID: "cta-default", Name: "Call to action",
+			Settings: map[string]any{"heading": "Ready to order?", "cta": "Chat on WhatsApp"},
+		}},
+	},
+}
+
+var sectionByType = func() map[string]SectionDef {
+	m := make(map[string]SectionDef, len(sectionRegistry))
+	for _, d := range sectionRegistry {
+		m[d.Type] = d
+	}
+	return m
+}()
+
+// RegistryDefs returns the ordered section definitions (read-only — callers must
+// not mutate the shared slice).
+func RegistryDefs() []SectionDef { return sectionRegistry }
+
+// SectionDefByType returns the definition for a section type.
+func SectionDefByType(t string) (SectionDef, bool) { d, ok := sectionByType[t]; return d, ok }
+
+// HasSectionType reports whether the registry knows a section type — the closed
+// set Validate uses to drop unknown/hallucinated sections (replaces the old
+// hardcoded knownSectionTypes map).
+func HasSectionType(t string) bool { _, ok := sectionByType[t]; return ok }
+
+// RegistryView is the JSON payload GET /api/website/registry returns.
+type RegistryView struct {
+	Sections     []SectionDef  `json:"sections"`
+	SettingKinds []SettingKind `json:"setting_kinds"`
+}
+
+// Registry returns the full registry view for the editor (authority for its
+// settings panels + the add-section drawer). Pure, 0 tokens.
+func Registry() RegistryView {
+	return RegistryView{Sections: sectionRegistry, SettingKinds: SettingKinds()}
+}

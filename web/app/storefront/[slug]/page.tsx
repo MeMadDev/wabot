@@ -115,6 +115,20 @@ function jsonLd(site: PublicSite, slug: string): object[] {
   return [store, ...products];
 }
 
+// safeJsonLd serializes structured data for embedding in a <script> tag. JSON.stringify
+// does not escape "<", ">", "&", or the JS line separators, so a value containing
+// "</script>" (e.g. a merchant/product name imported from an external store) would break
+// out of the tag. Escaping these to their \uXXXX forms keeps the JSON identical to parsers
+// while making tag/attribute breakout impossible.
+function safeJsonLd(data: object[]): string {
+  return JSON.stringify(data)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
 export default async function Storefront({
   params,
 }: {
@@ -128,7 +142,7 @@ export default async function Storefront({
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd(site, slug)) }}
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd(site, slug)) }}
       />
       <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} ratings={site.ratings} categoryOrder={site.categories} testimonials={site.testimonials} />
     </>

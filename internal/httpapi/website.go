@@ -20,23 +20,78 @@ import (
 // bot-gen-sized LLM call, so we still rate-limit to keep cost bounded).
 var websiteGenRL = newRateLimiter(10, time.Minute)
 
-const maxWebsiteDescription = 4000
+// websiteWriteRL bounds the workspace-scoped website WRITE routes (save/autosave/
+// publish/restore). Autosave is frequent, so it is far looser than websiteGenRL —
+// but it caps runaway write amplification (each draft write = a capped-size row
+// write + a version insert + a prune). 120/min ≈ 2 writes/sec/workspace.
+var websiteWriteRL = newRateLimiter(120, time.Minute)
+
+const (
+	maxWebsiteDescription = 4000
+	// maxDraftBodyBytes caps save/autosave request bodies so an oversized body
+	// can't exhaust memory BEFORE the 256KB config cap runs in Validate. Comfortably
+	// above 256KB for JSON overhead.
+	maxDraftBodyBytes = 512 << 10 // 512 KiB
+	// maxWebsiteReqBody caps the small website request bodies (generate/publish/
+	// restore): generous for a description + URL, tiny for a slug / version id.
+	maxWebsiteReqBody = 64 << 10 // 64 KiB
+)
 
 // websiteRoutes are registered inside the authed, workspace-scoped group.
 func (s *Server) websiteRoutes(r chi.Router) {
 	r.Get("/website", s.getWebsite)
+	r.Get("/website/registry", s.getWebsiteRegistry)
 	r.Get("/website/templates", s.websiteTemplates)
 	r.Post("/website/generate", s.generateWebsite)
-	r.Put("/website", s.saveWebsite)
-	r.Post("/website/publish", s.publishWebsite)
+	r.Put("/website", s.saveWebsite) // writes DRAFT (v4 S2) — no longer straight to live
+	r.Post("/website/autosave", s.autosaveWebsite)
+	r.Post("/website/publish", s.publishWebsite) // atomic promote draft→live + snapshot
 	r.Post("/website/unpublish", s.unpublishWebsite)
+	r.Get("/website/versions", s.listWebsiteVersions)
+	r.Post("/website/restore", s.restoreWebsiteVersion)
 	r.Delete("/website", s.deleteWebsite)
+}
+
+// getWebsiteRegistry serves the section registry (single source of truth) so the
+// editor can build settings panels + the add-section drawer. Pure, 0 tokens, no
+// secrets; authed (inside the workspace-scoped group) but the payload is static.
+func (s *Server) getWebsiteRegistry(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Cache-Control", "private, max-age=300")
+	writeJSON(w, http.StatusOK, website.Registry())
 }
 
 // websiteStore returns the website.Store if the backend supports it (Postgres).
 func (s *Server) websiteStore() (website.Store, bool) {
 	ws, ok := s.store.(website.Store)
 	return ws, ok
+}
+
+// allowWebsiteWrite applies the per-workspace write limiter; on trip it writes 429
+// and returns false (the caller returns).
+func (s *Server) allowWebsiteWrite(w http.ResponseWriter, wsID string) bool {
+	if !websiteWriteRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many changes, please slow down"))
+		return false
+	}
+	return true
+}
+
+// decodeWebsiteBody wraps r.Body in a MaxBytesReader — so an oversized body can't
+// exhaust memory before validation runs — and decodes JSON into dst. On overflow
+// it writes 413, on a malformed body 400, and returns ok=false (callers just
+// return). Mirrors the repo-wide MaxBytesReader pattern.
+func decodeWebsiteBody(w http.ResponseWriter, r *http.Request, limit int64, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, errors.New("request body too large"))
+		} else {
+			writeErr(w, http.StatusBadRequest, err)
+		}
+		return false
+	}
+	return true
 }
 
 // websiteTemplates returns the static template + theme metadata (no LLM, no auth
@@ -48,7 +103,10 @@ func (s *Server) websiteTemplates(w http.ResponseWriter, _ *http.Request) {
 	})
 }
 
-// getWebsite returns the workspace's current site (or {exists:false}).
+// getWebsite returns the workspace's EDITABLE site: the draft if one is open, else
+// the published config, upgraded-on-read (or {exists:false}). This is the editor's
+// read — the public storefront reads the live config via a separate path
+// (publicSite → GetPublishedBySlug), so unpublished edits never leak.
 func (s *Server) getWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
@@ -60,7 +118,7 @@ func (s *Server) getWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
 		return
 	}
-	site, err := ws.GetByWorkspace(wsID)
+	site, err := ws.GetEditable(wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -94,8 +152,7 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body generateWebsiteReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !decodeWebsiteBody(w, r, maxWebsiteReqBody, &body) {
 		return
 	}
 	tmpl, ok := website.TemplateByID(body.Template)
@@ -162,7 +219,29 @@ type saveWebsiteReq struct {
 	Config   website.Config `json:"config"`
 }
 
-// saveWebsite persists the (edited) config — a pure 0-token write.
+// decodeValidDraft decodes + validates a save/autosave body into a renderable
+// config. It writes an error response and returns ok=false on failure. Validation
+// filters product ids against the CURRENT catalogue and enforces the size cap, so
+// a draft can never carry a deleted product or an unknown section/template.
+func (s *Server) decodeValidDraft(w http.ResponseWriter, r *http.Request, wsID string) (website.Config, bool) {
+	var body saveWebsiteReq
+	if !decodeWebsiteBody(w, r, maxDraftBodyBytes, &body) {
+		return website.Config{}, false
+	}
+	if body.Template != "" {
+		body.Config.Template = body.Template
+	}
+	validIDs := s.workspaceProductIDSet(wsID)
+	if err := body.Config.Validate(website.TemplateExists, validIDs); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return website.Config{}, false
+	}
+	return body.Config, true
+}
+
+// saveWebsite persists the (edited) config into the DRAFT — a pure 0-token write.
+// CRITICAL behaviour change (v4 S2): this NO LONGER writes the live config the
+// storefront renders; the owner promotes a draft to live via POST /website/publish.
 func (s *Server) saveWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
@@ -174,22 +253,43 @@ func (s *Server) saveWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
 		return
 	}
-	var body saveWebsiteReq
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if !s.allowWebsiteWrite(w, wsID) {
 		return
 	}
-	if body.Template != "" {
-		body.Config.Template = body.Template
-	}
-	// Validate against the catalogue so a saved site never references a deleted
-	// product or an unknown section/template.
-	validIDs := s.workspaceProductIDSet(wsID)
-	if err := body.Config.Validate(website.TemplateExists, validIDs); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	cfg, ok := s.decodeValidDraft(w, r, wsID)
+	if !ok {
 		return
 	}
-	site, err := ws.SaveSite(wsID, body.Config.Template, body.Config)
+	site, err := ws.SaveDraft(wsID, cfg.Template, cfg)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, site)
+}
+
+// autosaveWebsite writes the draft AND appends a kind='autosave' snapshot (pruned
+// to the retention window), so periodic autosaves feed the version history without
+// unbounded growth. Same 0-token draft write as saveWebsite, plus the snapshot.
+func (s *Server) autosaveWebsite(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	if !s.allowWebsiteWrite(w, wsID) {
+		return
+	}
+	cfg, ok := s.decodeValidDraft(w, r, wsID)
+	if !ok {
+		return
+	}
+	site, err := ws.AppendAutosave(wsID, cfg.Template, cfg)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -201,7 +301,26 @@ type publishWebsiteReq struct {
 	Slug string `json:"slug"`
 }
 
-// publishWebsite ensures a valid, unique slug then marks the site live.
+// websiteErrStatus maps the website package's orchestration errors to HTTP status.
+// Sentinels get specific codes; an ErrInvalidConfig (wrapped Validate failure) is
+// a 400; anything else is a store/internal error (500).
+func websiteErrStatus(err error) int {
+	switch {
+	case errors.Is(err, website.ErrNoSite), errors.Is(err, website.ErrBadSlug),
+		errors.Is(err, website.ErrInvalidConfig):
+		return http.StatusBadRequest
+	case errors.Is(err, website.ErrSlugTaken):
+		return http.StatusConflict
+	case errors.Is(err, website.ErrVersionNotFound):
+		return http.StatusNotFound
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// publishWebsite promotes the draft to live (atomic) behind the go-live gate. The
+// orchestration (slug resolution, catalogue re-validation, atomic promote) lives
+// in website.PublishSite; this handler only gates + maps errors.
 func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
@@ -213,54 +332,83 @@ func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
 		return
 	}
+	if !s.allowWebsiteWrite(w, wsID) {
+		return
+	}
 	// Go-live gate (PRODUCTS_PLAN): publishing requires the Website product.
 	if !s.requireEntitlement(w, wsID, products.Website) {
 		return
 	}
-	site, err := ws.GetByWorkspace(wsID)
+	// Body is optional ({slug?}); cap it for memory safety and tolerate absence.
+	r.Body = http.MaxBytesReader(w, r.Body, maxWebsiteReqBody)
+	var body publishWebsiteReq
+	_ = json.NewDecoder(r.Body).Decode(&body)
+
+	updated, err := website.PublishSite(ws, wsID, body.Slug, s.workspaceProductIDSet(wsID))
+	if err != nil {
+		writeErr(w, websiteErrStatus(err), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// listWebsiteVersions returns the version history (newest first, metadata only).
+func (s *Server) listWebsiteVersions(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	versions, err := ws.ListVersions(wsID, 100)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if !site.Exists {
-		writeErr(w, http.StatusBadRequest, errors.New("build your site before publishing"))
-		return
+	if versions == nil {
+		versions = []website.Version{}
 	}
+	writeJSON(w, http.StatusOK, map[string]any{"versions": versions})
+}
 
-	var body publishWebsiteReq
-	_ = json.NewDecoder(r.Body).Decode(&body)
+type restoreWebsiteReq struct {
+	VersionID string `json:"version_id"`
+}
 
-	// Determine the slug: an explicit choice, the existing slug, or one derived
-	// from the business name.
-	slug := strings.ToLower(strings.TrimSpace(body.Slug))
-	if slug == "" {
-		slug = site.Slug
-	}
-	if slug == "" {
-		slug = website.Slugify(site.Config.Business.Name)
-	}
-	if !website.ValidSlug(slug) {
-		writeErr(w, http.StatusBadRequest, errors.New("invalid address: use 3-40 letters, numbers, or hyphens"))
+// restoreWebsiteVersion restores a snapshot into the DRAFT (never live). The
+// workspace-scoped read + draft write live in website.RestoreVersion.
+func (s *Server) restoreWebsiteVersion(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
 		return
 	}
-	// Only check uniqueness when the slug is changing/new.
-	if slug != site.Slug {
-		taken, terr := ws.SlugTaken(slug, wsID)
-		if terr != nil {
-			writeErr(w, http.StatusInternalServerError, terr)
-			return
-		}
-		if taken {
-			writeErr(w, http.StatusConflict, errors.New("that address is taken, try another"))
-			return
-		}
-	}
-	if err := ws.Publish(wsID, slug); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
 		return
 	}
-	updated, _ := ws.GetByWorkspace(wsID)
-	writeJSON(w, http.StatusOK, updated)
+	if !s.allowWebsiteWrite(w, wsID) {
+		return
+	}
+	var body restoreWebsiteReq
+	if !decodeWebsiteBody(w, r, maxWebsiteReqBody, &body) {
+		return
+	}
+	if strings.TrimSpace(body.VersionID) == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("version_id is required"))
+		return
+	}
+	es, err := website.RestoreVersion(ws, wsID, body.VersionID)
+	if err != nil {
+		writeErr(w, websiteErrStatus(err), err)
+		return
+	}
+	writeJSON(w, http.StatusOK, es)
 }
 
 // deleteWebsite removes the workspace's website entirely so the owner can start

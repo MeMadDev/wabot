@@ -9,6 +9,7 @@
 package website
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"strings"
@@ -31,6 +32,11 @@ const (
 	maxItems      = 12 // testimonials / feature items per section
 	maxItemBody   = 400
 	maxProductIDs = 60
+	// maxConfigBytes caps the total stored config JSON (§7.6): a pathological draft
+	// can't bloat the row or the render payload. Deliberately a Go check (not a DB
+	// constraint) so a cap change is a deploy, not a migration. Existing sites are
+	// orders of magnitude smaller. Pages (S9) stay INSIDE the config under this cap.
+	maxConfigBytes = 256 * 1024
 )
 
 // Config is the entire website as data (never HTML). Products are referenced by
@@ -243,20 +249,11 @@ type SEO struct {
 	Keywords    []string `json:"keywords,omitempty"`
 }
 
-// knownSectionTypes is the closed set the renderer can draw. The validator drops
-// anything else so a hallucinated section can never break a published site.
-var knownSectionTypes = map[string]bool{
-	"hero":         true,
-	"services":     true,
-	"gallery":      true,
-	"about":        true,
-	"testimonials": true,
-	"contact":      true,
-	"cta":          true,
-}
-
-// SectionTypeKnown reports whether the renderer can draw this section type.
-func SectionTypeKnown(t string) bool { return knownSectionTypes[t] }
+// SectionTypeKnown reports whether the renderer can draw this section type. The
+// closed set is now the section registry (registry.go) — the single source of
+// truth — so the validator drops anything else and a hallucinated section can
+// never break a published site.
+func SectionTypeKnown(t string) bool { return HasSectionType(t) }
 
 // Validate makes a generated/edited Config safe to store and render. It is
 // deterministic Go (no LLM): it drops unknown sections, trims over-length copy,
@@ -286,39 +283,16 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		c.SEO.Keywords = c.SEO.Keywords[:maxKeywords]
 	}
 
-	// Sanitise sections: keep known types only, trim copy, filter product ids.
+	// Sanitise sections: keep registry-known types only, trim copy, filter product
+	// ids. normalizeSection is the closed-set gate (registry) + the byte-identical
+	// field trimming (proven by golden tests in upgrade_test.go).
 	if len(c.Sections) > maxSections {
 		c.Sections = c.Sections[:maxSections]
 	}
 	clean := c.Sections[:0]
 	for _, s := range c.Sections {
-		if !knownSectionTypes[s.Type] {
-			continue // drop unknown section types
-		}
-		s.Heading = trim(s.Heading, maxHeading)
-		s.Subheading = trim(s.Subheading, maxSubheading)
-		s.Body = trim(s.Body, maxBody)
-		s.CTA = trim(s.CTA, maxCTA)
-		s.Image = safeImageURL(s.Image) // only keep real http(s) image URLs (uploads/paste)
-		if len(s.ProductIDs) > maxProductIDs {
-			s.ProductIDs = s.ProductIDs[:maxProductIDs]
-		}
-		if validProductIDs != nil {
-			kept := s.ProductIDs[:0]
-			for _, id := range s.ProductIDs {
-				if validProductIDs[id] {
-					kept = append(kept, id)
-				}
-			}
-			s.ProductIDs = kept
-		}
-		if len(s.Items) > maxItems {
-			s.Items = s.Items[:maxItems]
-		}
-		for i := range s.Items {
-			s.Items[i].Title = trim(s.Items[i].Title, maxHeading)
-			s.Items[i].Body = trim(s.Items[i].Body, maxItemBody)
-			s.Items[i].Author = trim(s.Items[i].Author, maxHeading)
+		if !normalizeSection(&s, validProductIDs) {
+			continue // unknown section type → drop
 		}
 		clean = append(clean, s)
 	}
@@ -326,7 +300,52 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 	if len(c.Sections) == 0 {
 		return fmt.Errorf("no renderable sections")
 	}
+
+	// Size cap (§7.6): bound the stored JSON so a pathological draft can't bloat the
+	// row or the render payload. Runs last, after normalisation.
+	if raw, err := json.Marshal(c); err == nil && len(raw) > maxConfigBytes {
+		return fmt.Errorf("website content is too large (%dKB, max %dKB) — please shorten it",
+			len(raw)/1024, maxConfigBytes/1024)
+	}
 	return nil
+}
+
+// normalizeSection trims a section's fields to the historical caps and filters its
+// product ids, returning false when the type is unknown to the registry (the
+// caller drops it). The trimming is byte-identical to the pre-registry validator —
+// same operations, same constants — so legacy configs normalise unchanged; the
+// registry supplies ONLY the closed known-type set. validProductIDs=nil skips the
+// catalogue-existence filter (editing without the catalogue handy).
+func normalizeSection(s *Section, validProductIDs map[int64]bool) bool {
+	if !HasSectionType(s.Type) {
+		return false
+	}
+	s.Heading = trim(s.Heading, maxHeading)
+	s.Subheading = trim(s.Subheading, maxSubheading)
+	s.Body = trim(s.Body, maxBody)
+	s.CTA = trim(s.CTA, maxCTA)
+	s.Image = safeImageURL(s.Image) // only keep real http(s) image URLs (uploads/paste)
+	if len(s.ProductIDs) > maxProductIDs {
+		s.ProductIDs = s.ProductIDs[:maxProductIDs]
+	}
+	if validProductIDs != nil {
+		kept := s.ProductIDs[:0]
+		for _, id := range s.ProductIDs {
+			if validProductIDs[id] {
+				kept = append(kept, id)
+			}
+		}
+		s.ProductIDs = kept
+	}
+	if len(s.Items) > maxItems {
+		s.Items = s.Items[:maxItems]
+	}
+	for i := range s.Items {
+		s.Items[i].Title = trim(s.Items[i].Title, maxHeading)
+		s.Items[i].Body = trim(s.Items[i].Body, maxItemBody)
+		s.Items[i].Author = trim(s.Items[i].Author, maxHeading)
+	}
+	return true
 }
 
 // safeImageURL keeps only real http(s) image URLs (from our uploads or a pasted

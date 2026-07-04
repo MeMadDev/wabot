@@ -80,6 +80,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
 		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
+		// Product import — "bring your store with you" (website-v4 S1):
+		// paste a Shopify URL / upload an export CSV → preview → confirm →
+		// idempotent catalogue upsert. Handlers in imports.go.
+		r.Post("/import", s.createImport)
+		r.Get("/import/{id}", s.getImport)
+		r.Post("/import/{id}/confirm", s.confirmImport)
+
 		// Reviews pillar — Google reputation collection via QR (workspace-scoped).
 		// Path is /reputation (NOT /reviews) to disambiguate from storefront product
 		// star-ratings (/public/site/{slug}/reviews). The CRM sidebar label stays

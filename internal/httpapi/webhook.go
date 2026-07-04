@@ -16,6 +16,7 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/devflow"
+	"github.com/memaddev/wabot/internal/importer"
 	"github.com/memaddev/wabot/internal/instagram"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
@@ -51,6 +52,7 @@ type Server struct {
 	igClient             *instagram.Client  // IG messaging transport (nil => disabled)
 	intel                *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
 	devflow              devflow.Store      // dev-flow / agent-ticketing read API (admin-only); nil => disabled
+	importsvc            *importer.Service  // product import (website-v4 S1); nil => file mode, endpoints 503
 	log                  *slog.Logger
 }
 
@@ -105,7 +107,7 @@ func NewServer(
 	keyFunc jwt.Keyfunc,
 	log *slog.Logger,
 ) *Server {
-	return &Server{
+	s := &Server{
 		verifyToken:          verifyToken,
 		appSecret:            appSecret,
 		processor:            processor,
@@ -122,6 +124,12 @@ func NewServer(
 		keyFunc:              keyFunc,
 		log:                  log,
 	}
+	// Product import (website-v4 S1): available when the store persists jobs
+	// (Postgres). provider powers the optional category/kind enhancement only.
+	if ist, ok := store.(importer.Store); ok {
+		s.importsvc = importer.New(ist, uploads, provider, log)
+	}
+	return s
 }
 
 // Router returns the configured chi router.
