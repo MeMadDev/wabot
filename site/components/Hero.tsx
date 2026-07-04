@@ -44,7 +44,9 @@ const word = {
 // A small, readable story: customer asks → bot sends a catalogue card (with a
 // product photo) → customer shares address → bot confirms the order. Styled in
 // the same WhatsApp visual language as the live-demo phone (WaTicks / typing
-// dots / encrypted chip reused); the proof cards float OFF the chat, see below.
+// dots / encrypted chip reused). Once the booking confirms, the visual
+// crossfades to the owner's side — a mini dashboard snap where THAT booking
+// lands — then back, so the hero shows cause → effect on loop.
 type ChatItem =
   | { type: "in"; text: string; time: string }
   | { type: "out"; text: string; time: string }
@@ -86,22 +88,115 @@ function CheckIcon() {
   );
 }
 
+// HeroDashSnap — the owner's side of the hero story: a compact, static-ish
+// dashboard snapshot in the SAME visual language as the demo section's
+// DashboardMock (ink card, Live pill, stat tiles, purple-tag landing row), so
+// it reads as the same product. Its content mirrors the hero chat exactly —
+// the ₹799 Hair Spa booking at 12 Green Park is the highlighted new row.
+function HeroDashSnap() {
+  return (
+    <div className="grain relative w-full overflow-hidden rounded-[2rem] border border-white/10 bg-ink p-4 shadow-2xl shadow-[#5448d9]/15">
+      {/* Header — mirrors DashboardMock's header treatment */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="truncate text-sm font-semibold text-white">Seema&#39;s Salon</p>
+          <p className="text-[11px] text-slate-500">Your SmartSeller dashboard</p>
+        </div>
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#23b486]/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#23b486]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" />
+          Live
+        </span>
+      </div>
+
+      {/* Stats — the booking just ticked them up */}
+      <div className="mt-3 grid grid-cols-3 gap-2">
+        {[
+          { value: "7", label: "Bookings today", tick: "▲ 1" },
+          { value: "₹6,240", label: "Revenue today", tick: "▲ ₹799" },
+          { value: "0", label: "Needs a reply", tick: null },
+        ].map((s) => (
+          <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+            <p className="text-[15px] font-bold text-white">{s.value}</p>
+            <p className="mt-0.5 text-[9.5px] leading-tight text-slate-500">{s.label}</p>
+            <div className="mt-1 h-[14px]">
+              {s.tick && (
+                <p className="text-[10px] font-semibold text-[#bcaef2]">{s.tick}</p>
+              )}
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Activity — the chat's booking lands as the highlighted new row */}
+      <div className="mt-3">
+        <div className="flex items-center justify-between">
+          <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            Latest bookings
+          </p>
+          <span className="rounded-full bg-white/5 px-2 py-0.5 text-[10px] font-semibold text-slate-400">
+            All caught up ✓
+          </span>
+        </div>
+
+        <div className="mt-2 space-y-2">
+          <div className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-[12.5px] font-semibold text-white">
+                  Hair Spa · At Home — ₹799
+                </p>
+                <p className="mt-0.5 text-[11px] text-slate-400">Tomorrow, 3 PM · 12 Green Park</p>
+              </div>
+              <span
+                className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white"
+                style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
+              >
+                Booked by SmartSeller
+              </span>
+            </div>
+          </div>
+
+          {[
+            { title: "Party makeup · Anjali", sub: "Today, 6 PM · Paid ₹2,400" },
+            { title: "Bridal trial · Kavya", sub: "Sat, 11 AM · Advance paid" },
+          ].map((r) => (
+            <div key={r.title} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <p className="truncate text-[12.5px] font-medium text-slate-200">{r.title}</p>
+              <p className="mt-0.5 text-[11px] text-slate-500">{r.sub}</p>
+            </div>
+          ))}
+        </div>
+
+        <p className="mt-3 text-center text-[10px] text-slate-400">
+          You didn&#39;t touch your phone. SmartSeller handled it.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 function PhoneMockup() {
   const reduced = useReducedMotion();
-  // Reveal messages one by one (typing → bubble), then loop — the bot feels live.
+  // Reveal messages one by one (typing → bubble). After the booking confirms,
+  // hold ~2s, crossfade to the owner's dashboard snap (~5.5s) showing that
+  // booking landed, crossfade back, and the chat loop restarts.
   const [shown, setShown] = useState(0);
   const [typing, setTyping] = useState(false);
+  const [view, setView] = useState<"chat" | "dash">("chat");
   useEffect(() => {
-    // Reduced motion: show the full conversation statically, no loop.
+    // Reduced motion: show the full conversation statically — no loop, no
+    // alternation, no timers.
     if (reduced) {
       setShown(chatMessages.length);
       setTyping(false);
+      setView("chat");
       return;
     }
     let cancelled = false;
     const timers: ReturnType<typeof setTimeout>[] = [];
     const at = (ms: number, fn: () => void) => timers.push(setTimeout(() => !cancelled && fn(), ms));
     const run = () => {
+      setView("chat");
       setShown(0);
       setTyping(false);
       let t = 600;
@@ -111,7 +206,9 @@ function PhoneMockup() {
         at(t, () => { setTyping(false); setShown(i + 1); });
         t += 650;
       });
-      at(t + 2800, run);
+      // Booking confirmed → hold 2s → owner's dashboard for 5.5s → loop.
+      at(t + 2000, () => setView("dash"));
+      at(t + 7500, run);
     };
     run();
     return () => { cancelled = true; timers.forEach(clearTimeout); };
@@ -127,6 +224,16 @@ function PhoneMockup() {
       <div className="pointer-events-none absolute -inset-10 animate-drift rounded-full bg-orange-500/25 blur-3xl" />
       <div className="pointer-events-none absolute -inset-2 animate-drift-slow rounded-full bg-brand-light/10 blur-2xl" />
 
+      {/* Alternating visual: the customer's chat (phone) ⇄ the owner's
+          dashboard snap. Both share the phone's footprint — the dash layer is
+          absolutely positioned over it — so the crossfade never shifts layout. */}
+      <div className="relative w-full max-w-[300px]">
+        <motion.div
+          initial={false}
+          animate={{ opacity: view === "chat" ? 1 : 0, scale: view === "chat" ? 1 : 0.985 }}
+          transition={{ duration: 0.6, ease: EASE }}
+          className="will-change-transform"
+        >
       {/* Shared demo-phone shell — same device family + WhatsApp treatment as
           the live-demo section (WaTicks / WaTypingDots / WaInputBar reused). */}
       <PhoneFrame screen={WA_BG} dark>
@@ -261,36 +368,23 @@ function PhoneMockup() {
 
         <WaInputBar />
       </PhoneFrame>
+        </motion.div>
 
-      {/* Floating proof badges — hover at the phone's corners, clear of the chat
-          so the conversation stays fully readable. They pop in after the phone. */}
-      <motion.div
-        initial={reduced ? false : { opacity: 0, y: 12, scale: 0.85 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ delay: 1.15, duration: 0.55, ease: EASE }}
-        className="absolute -right-4 -top-4 z-10 flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl sm:-right-8"
-      >
-        <span className="flex h-6 w-6 items-center justify-center rounded-full bg-orange-100 text-xs text-orange-600">
-          ✓
-        </span>
-        <div className="text-xs">
-          <p className="font-semibold text-slate-900">Booking confirmed</p>
-          <p className="text-slate-400">Tomorrow, 3PM · Seema&#39;s</p>
-        </div>
-      </motion.div>
-
-      <motion.div
-        initial={reduced ? false : { opacity: 0, y: -12, scale: 0.85 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ delay: 1.35, duration: 0.55, ease: EASE }}
-        className="absolute -bottom-4 -left-4 z-10 flex items-center gap-2 rounded-2xl border border-slate-100 bg-white px-4 py-2.5 shadow-xl sm:-left-8"
-      >
-        <span className="text-lg">🛍️</span>
-        <div className="text-xs">
-          <p className="font-semibold text-slate-900">New order · ₹799</p>
-          <p className="text-slate-400">Paid online · Hair Spa</p>
-        </div>
-      </motion.div>
+        {/* The owner's view — crossfades in over the phone's exact footprint
+            (vertically centered; decorative twin of the chat, so aria-hidden).
+            Under reduced motion it never renders: no timers, no alternation. */}
+        {!reduced && (
+          <motion.div
+            initial={false}
+            animate={{ opacity: view === "dash" ? 1 : 0, scale: view === "dash" ? 1 : 0.985 }}
+            transition={{ duration: 0.6, ease: EASE }}
+            className="pointer-events-none absolute inset-0 flex items-center will-change-transform"
+            aria-hidden
+          >
+            <HeroDashSnap />
+          </motion.div>
+        )}
+      </div>
     </div>
   );
 }
