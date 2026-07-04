@@ -45,7 +45,8 @@ export default function ReviewDemo({
           <span>review.smartseller.in</span>
         </div>
 
-        <div className="flex h-[400px] flex-col px-5 pb-5 pt-6 sm:h-[420px]">
+        {/* Shorter on mobile (split view shares the viewport with the dashboard) */}
+        <div className="flex h-[360px] flex-col px-5 pb-4 pt-5 lg:h-[420px] lg:pb-5 lg:pt-6">
           <AnimatePresence mode="wait" initial={false}>
           <motion.div
             key={loop}
@@ -161,7 +162,7 @@ export default function ReviewDemo({
       </PhoneFrame>
 
       {/* The honest fork — the differentiator */}
-      <p className="mx-auto mt-3 max-w-[300px] text-center text-[11px] leading-relaxed text-slate-400">
+      <p className="mx-auto mt-2 max-w-[300px] text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
         {footnote}
       </p>
     </div>

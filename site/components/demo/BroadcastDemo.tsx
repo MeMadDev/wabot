@@ -48,8 +48,8 @@ export default function BroadcastDemo({
           </div>
         </div>
 
-        {/* Messages */}
-        <div className="relative flex h-[380px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8">
+        {/* Messages — shorter on mobile (split view shares the viewport) */}
+        <div className="relative flex h-[240px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8 lg:h-[380px]">
           <div
             className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"
             style={{ backgroundImage: `linear-gradient(to bottom, ${WA_BG}, transparent)` }}
@@ -153,7 +153,7 @@ export default function BroadcastDemo({
       </PhoneFrame>
 
       {/* Honesty note — broadcasts are permissioned, approved templates */}
-      <p className="mx-auto mt-3 max-w-[300px] text-center text-[11px] leading-relaxed text-slate-400">
+      <p className="mx-auto mt-2 max-w-[300px] text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
         Sent as an approved WhatsApp template — only to customers who opted in.
       </p>
     </div>

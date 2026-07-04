@@ -12,6 +12,8 @@ import Ticker, { formatTick } from "./Ticker";
 // the demo wraps, the finished state crossfades out and the reset state fades in
 // as a fresh mount — no stats easing downward, no rows vanishing mid-air. Under
 // reduced motion the timeline never loops, so the crossfade never fires.
+// On mobile it renders as a slim strip (tighter padding, one context row —
+// extra base rows appear at lg+) so it shares the viewport with the phone.
 
 export default function DashboardMock({
   scenario,
@@ -30,7 +32,7 @@ export default function DashboardMock({
   const { dash } = scenario;
 
   return (
-    <div className="grain relative w-full overflow-hidden rounded-2xl border border-white/10 bg-ink p-5 shadow-2xl shadow-[#5448d9]/15 sm:p-6">
+    <div className="grain relative w-full overflow-hidden rounded-2xl border border-white/10 bg-ink p-4 shadow-2xl shadow-[#5448d9]/15 sm:p-5 lg:p-6">
       <div className="relative">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
@@ -60,18 +62,18 @@ export default function DashboardMock({
           transition={{ duration: 0.35, ease: "easeOut" }}
         >
         {/* Stats */}
-        <div className="mt-4 grid grid-cols-3 gap-2">
+        <div className="mt-3 grid grid-cols-3 gap-2 lg:mt-4">
           {dash.stats.map((s) => {
             const changed = s.after !== s.before;
             return (
-              <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2.5 sm:p-3">
-                <p className="text-[15px] font-bold text-white sm:text-base">
+              <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2 sm:p-2.5 lg:p-3">
+                <p className="text-sm font-bold text-white sm:text-[15px] lg:text-base">
                   <Ticker
                     value={landed ? s.after : midLanded && s.mid !== undefined ? s.mid : s.before}
                     money={s.money}
                   />
                 </p>
-                <p className="mt-0.5 text-[9.5px] leading-tight text-slate-500 sm:text-[10px]">
+                <p className="mt-0.5 text-[9px] leading-tight text-slate-500 sm:text-[9.5px] lg:text-[10px]">
                   {s.label}
                 </p>
                 <div className="mt-1 h-[14px]">
@@ -92,7 +94,7 @@ export default function DashboardMock({
         </div>
 
         {/* Activity list */}
-        <div className="mt-4">
+        <div className="mt-3 lg:mt-4">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {dash.listTitle}
@@ -130,7 +132,7 @@ export default function DashboardMock({
               animate={landed ? { opacity: 1, y: 0, scale: 1 } : {}}
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               style={landed ? undefined : { display: "none" }}
-              className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-3"
+              className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-2.5 lg:p-3"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -148,12 +150,17 @@ export default function DashboardMock({
               </div>
             </motion.div>
 
-            {dash.baseRows.map((r) => (
+            {/* On mobile only the first context row shows (the strip must stay
+                slim enough to share the viewport with the phone); the rest of
+                the list fills back in at lg+. Hidden rows stay in the markup. */}
+            {dash.baseRows.map((r, i) => (
               <motion.div
                 key={r.title}
                 layout={!reduced}
                 transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                className="rounded-xl border border-white/10 bg-white/[0.03] p-3"
+                className={`rounded-xl border border-white/10 bg-white/[0.03] p-2.5 lg:p-3 ${
+                  i > 0 ? "hidden lg:block" : ""
+                }`}
               >
                 <p className="truncate text-[12.5px] font-medium text-slate-200">{r.title}</p>
                 <p className="mt-0.5 text-[11px] text-slate-500">{r.sub}</p>
@@ -161,7 +168,7 @@ export default function DashboardMock({
             ))}
           </div>
 
-          <p className="mt-3 text-center text-[10.5px] text-slate-400">
+          <p className="mt-2.5 text-center text-[10px] text-slate-400 lg:mt-3 lg:text-[10.5px]">
             You didn’t touch your phone. SmartSeller handled it.
           </p>
         </div>

@@ -5,6 +5,17 @@ import { motion, useReducedMotion } from "framer-motion";
 import { SIGNUP_URL } from "@/lib/config";
 import { Container } from "@/components/ui";
 import Reveal, { EASE } from "@/components/Reveal";
+import PhoneFrame from "@/components/demo/PhoneFrame";
+import {
+  WA_BG,
+  WA_IN,
+  WA_OUT,
+  WA_MUTED,
+  WA_TICK_READ,
+  WaTicks,
+  WaTypingDots,
+  WaInputBar,
+} from "@/components/demo/WhatsAppDemo";
 
 // --- Entrance choreography (eyebrow → headline words → subhead → CTAs → proof) ---
 const stagger = {
@@ -31,11 +42,12 @@ const word = {
 };
 
 // A small, readable story: customer asks → bot sends a catalogue card (with a
-// product photo) → customer shares address → bot confirms the order. Kept short so
-// every bubble stays fully visible (the proof cards float OFF the chat, see below).
+// product photo) → customer shares address → bot confirms the order. Styled in
+// the same WhatsApp visual language as the live-demo phone (WaTicks / typing
+// dots / encrypted chip reused); the proof cards float OFF the chat, see below.
 type ChatItem =
-  | { type: "in"; text: string }
-  | { type: "out"; text: string }
+  | { type: "in"; text: string; time: string }
+  | { type: "out"; text: string; time: string }
   | {
       type: "card";
       image: string;
@@ -43,10 +55,11 @@ type ChatItem =
       price: string;
       meta: string;
       cta: string;
+      time: string;
     };
 
 const chatMessages: ChatItem[] = [
-  { type: "in", text: "Hi! 👋 Do you do a hair spa at home?" },
+  { type: "in", text: "Hi! 👋 Do you do a hair spa at home?", time: "11:02" },
   {
     type: "card",
     image:
@@ -55,14 +68,15 @@ const chatMessages: ChatItem[] = [
     price: "₹799",
     meta: "60 min · with Seema",
     cta: "Book now",
+    time: "11:02",
   },
-  { type: "in", text: "Perfect! Tomorrow 3 PM 🙏\n12 Green Park, New Delhi" },
-  { type: "out", text: "✅ Booked! Tomorrow, 3 PM at 12 Green Park. See you then 🎉" },
+  { type: "in", text: "Perfect! Tomorrow 3 PM 🙏\n12 Green Park, New Delhi", time: "11:03" },
+  { type: "out", text: "✅ Booked! Tomorrow, 3 PM at 12 Green Park. See you then 🎉", time: "11:03" },
 ];
 
 function CheckIcon() {
   return (
-    <svg className="h-4 w-4 shrink-0 text-orange-400" fill="currentColor" viewBox="0 0 20 20">
+    <svg className="h-3.5 w-3.5 shrink-0 text-orange-400 sm:h-4 sm:w-4" fill="currentColor" viewBox="0 0 20 20">
       <path
         fillRule="evenodd"
         d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z"
@@ -103,104 +117,150 @@ function PhoneMockup() {
     return () => { cancelled = true; timers.forEach(clearTimeout); };
   }, [reduced]);
 
+  // The typing bubble sits on the side of whoever sends the NEXT message,
+  // exactly like the live-demo WhatsApp phone.
+  const nextIsCustomer = chatMessages[shown]?.type === "in";
+
   return (
     <div className="relative flex animate-float justify-center">
-      {/* Layered glow behind the phone */}
+      {/* Extra hero-strength glow (PhoneFrame carries the base glow) */}
       <div className="pointer-events-none absolute -inset-10 animate-drift rounded-full bg-orange-500/25 blur-3xl" />
       <div className="pointer-events-none absolute -inset-2 animate-drift-slow rounded-full bg-brand-light/10 blur-2xl" />
 
-      {/* Phone frame */}
-      <div className="relative w-72 rounded-[3rem] bg-gradient-to-b from-slate-700 to-slate-900 p-[3px] shadow-2xl shadow-black/60">
-        <div className="overflow-hidden rounded-[2.9rem] bg-[#0B141A]">
-          {/* Notch */}
-          <div className="flex h-7 items-center justify-center bg-[#0B141A]">
-            <div className="h-4 w-20 rounded-full bg-black/70" />
+      {/* Shared demo-phone shell — same device family + WhatsApp treatment as
+          the live-demo section (WaTicks / WaTypingDots / WaInputBar reused). */}
+      <PhoneFrame screen={WA_BG} dark>
+        {/* WhatsApp header */}
+        <div className="flex items-center gap-3 px-4 py-3" style={{ backgroundColor: WA_IN }}>
+          <span
+            className="grid h-9 w-9 shrink-0 place-items-center rounded-full text-sm font-bold text-white"
+            style={{ backgroundImage: "linear-gradient(135deg,#5448d9,#7b42e5)" }}
+          >
+            S
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold text-[#E9EDEF]">Seema&#39;s Salon</p>
+            <p className="text-[11px]" style={{ color: WA_MUTED }}>
+              online
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-white/5 px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-[#E9EDEF]/70">
+            <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" />
+            SmartSeller replying
+          </span>
+        </div>
+
+        {/* Chat — messages stream in live (typing → bubble), then loop. Fixed
+            height + bottom-aligned so the phone never resizes; the top fade
+            mask dissolves older bubbles like the live demo. */}
+        <div
+          className="relative flex h-[300px] flex-col justify-end gap-1.5 overflow-hidden p-3 pt-8"
+          style={{ backgroundColor: WA_BG }}
+        >
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"
+            style={{ backgroundImage: `linear-gradient(to bottom, ${WA_BG}, transparent)` }}
+          />
+          <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
+            <span
+              className="rounded-md px-2 py-0.5 text-[9px]"
+              style={{ backgroundColor: "#182229", color: WA_MUTED }}
+            >
+              🔒 Messages are end-to-end encrypted
+            </span>
           </div>
 
-          {/* WhatsApp header */}
-          <div className="flex items-center gap-3 bg-[#202C33] px-4 py-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-700 text-sm font-bold text-white">
-              S
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-semibold text-white">Seema&#39;s Salon</p>
-              <p className="flex items-center gap-1 text-xs text-emerald-400">
-                <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                online · AI bot
-              </p>
-            </div>
-          </div>
-
-          {/* Chat — messages stream in live (typing → bubble), then loop. Fixed height
-              + bottom-aligned so the phone never resizes as bubbles appear. */}
-          <div className="flex h-[268px] flex-col justify-end gap-2 overflow-hidden bg-[#0B141A] p-3">
-            {chatMessages.slice(0, shown).map((m, i) =>
-              m.type === "card" ? (
+          {chatMessages.slice(0, shown).map((m, i) => {
+            // SmartSeller's ticks turn blue (read) once the customer acts next.
+            const read = shown >= i + 2;
+            if (m.type === "card") {
+              return (
                 <motion.div
                   key={i}
-                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
+                  initial={reduced ? false : { opacity: 0, y: 10, scale: 0.96 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   transition={{ duration: 0.3 }}
-                  className="ml-auto w-[78%] overflow-hidden rounded-xl rounded-tr-none bg-[#005C4B] p-1.5"
+                  className="flex justify-end"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={m.image}
-                    alt={m.title}
-                    className="h-24 w-full rounded-lg object-cover"
-                  />
-                  <div className="px-1.5 pb-1 pt-2 text-white">
-                    <div className="flex items-baseline justify-between gap-2">
-                      <p className="text-xs font-semibold">{m.title}</p>
-                      <p className="text-xs font-bold text-emerald-200">{m.price}</p>
-                    </div>
-                    <p className="mt-0.5 text-[10px] text-emerald-100/70">{m.meta}</p>
-                    <div className="mt-2 rounded-md bg-white/15 py-1 text-center text-[11px] font-semibold text-white">
-                      {m.cta}
+                  <div
+                    className="w-[80%] overflow-hidden rounded-lg rounded-tr-none p-1.5 shadow-sm"
+                    style={{ backgroundColor: WA_OUT }}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={m.image} alt={m.title} className="h-20 w-full rounded-md object-cover" />
+                    <div className="px-1 pb-0.5 pt-1.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-xs font-semibold text-[#E9EDEF]">{m.title}</p>
+                        <p className="text-xs font-bold text-[#E9EDEF]">{m.price}</p>
+                      </div>
+                      <p className="mt-0.5 text-[10px] text-[#E9EDEF]/70">{m.meta}</p>
+                      <span
+                        className="mt-0.5 flex items-center justify-end gap-1 text-[9.5px]"
+                        style={{ color: WA_MUTED }}
+                      >
+                        {m.time}
+                        <WaTicks read={read} />
+                      </span>
+                      {/* Template CTA row — same treatment as approved WA templates */}
+                      <div
+                        className="mt-1 flex items-center justify-center border-t pt-1.5 text-[12px] font-medium"
+                        style={{ borderColor: "rgba(134,150,160,0.25)", color: WA_TICK_READ }}
+                      >
+                        {m.cta}
+                      </div>
                     </div>
                   </div>
                 </motion.div>
-              ) : (
-                <motion.div
-                  key={i}
-                  initial={{ opacity: 0, y: 10, scale: 0.96 }}
-                  animate={{ opacity: 1, y: 0, scale: 1 }}
-                  transition={{ duration: 0.3 }}
-                  className={`max-w-[82%] whitespace-pre-line rounded-xl px-3 py-2 text-xs leading-relaxed text-white ${
-                    m.type === "in"
-                      ? "rounded-tl-none bg-[#202C33]"
-                      : "ml-auto rounded-tr-none bg-[#005C4B]"
+              );
+            }
+            const mine = m.type === "out";
+            return (
+              <motion.div
+                key={i}
+                initial={reduced ? false : { opacity: 0, y: 10, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ duration: 0.3 }}
+                className={`flex ${mine ? "justify-end" : "justify-start"}`}
+              >
+                <div
+                  className={`max-w-[82%] rounded-lg px-2.5 py-1.5 shadow-sm ${
+                    mine ? "rounded-tr-none" : "rounded-tl-none"
                   }`}
+                  style={{ backgroundColor: mine ? WA_OUT : WA_IN }}
                 >
-                  {m.text}
-                </motion.div>
-              ),
-            )}
-            {typing && (
-              <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="flex w-12 items-center gap-1 rounded-xl rounded-tl-none bg-[#202C33] px-3 py-3">
-                {[0, 0.15, 0.3].map((d) => (
-                  <span key={d} className="h-1.5 w-1.5 animate-bounce rounded-full bg-slate-400" style={{ animationDelay: `${d}s` }} />
-                ))}
+                  <p className="whitespace-pre-line text-[12.5px] leading-[1.45] text-[#E9EDEF]">
+                    {m.text}
+                  </p>
+                  <span
+                    className="mt-0.5 flex items-center justify-end gap-1 text-[9.5px]"
+                    style={{ color: WA_MUTED }}
+                  >
+                    {m.time}
+                    {mine && <WaTicks read={read} />}
+                  </span>
+                </div>
               </motion.div>
-            )}
-          </div>
-
-          {/* Input bar */}
-          <div className="flex items-center gap-2 bg-[#0B141A] px-3 py-3">
-            <div className="flex-1 rounded-full bg-[#2A3942] px-3 py-2 text-xs text-slate-500">
-              Message…
-            </div>
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600">
-              <svg className="h-4 w-4 text-white" fill="currentColor" viewBox="0 0 24 24">
-                <path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z" />
-              </svg>
-            </div>
-          </div>
-          <div className="flex h-5 items-center justify-center bg-[#0B141A]">
-            <div className="h-1 w-24 rounded-full bg-slate-700" />
-          </div>
+            );
+          })}
+          {typing && (
+            <motion.div
+              initial={{ opacity: 0, y: 8, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              transition={{ duration: 0.25 }}
+              className={`flex ${nextIsCustomer ? "justify-start" : "justify-end"}`}
+            >
+              <span
+                className={`rounded-lg px-2 py-1 ${nextIsCustomer ? "rounded-tl-none" : "rounded-tr-none"}`}
+                style={{ backgroundColor: nextIsCustomer ? WA_IN : WA_OUT }}
+              >
+                <WaTypingDots />
+              </span>
+            </motion.div>
+          )}
         </div>
-      </div>
+
+        <WaInputBar />
+      </PhoneFrame>
 
       {/* Floating proof badges — hover at the phone's corners, clear of the chat
           so the conversation stays fully readable. They pop in after the phone. */}
@@ -306,12 +366,16 @@ export default function Hero() {
               </a>
             </motion.div>
 
+            {/* Proof checks — one thin inline strip on mobile, roomier on sm+ */}
             <motion.div
               variants={rise}
-              className="mt-9 flex flex-wrap items-center justify-center gap-x-6 gap-y-3 lg:justify-start"
+              className="mt-7 flex flex-wrap items-center justify-center gap-x-3.5 gap-y-1.5 sm:mt-9 sm:gap-x-6 sm:gap-y-3 lg:justify-start"
             >
               {["Free to build & test", "No card needed", "Pay only to go live"].map((t) => (
-                <div key={t} className="flex items-center gap-2 text-sm text-slate-400">
+                <div
+                  key={t}
+                  className="flex items-center gap-1.5 text-[11px] text-slate-400 sm:gap-2 sm:text-sm"
+                >
                   <CheckIcon />
                   {t}
                 </div>
@@ -330,17 +394,26 @@ export default function Hero() {
           </motion.div>
         </div>
 
-        {/* Stats bar — cells cascade in on scroll */}
-        <div className="mt-20 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-white/10 bg-white/5 md:grid-cols-4">
+        {/* Stats bar — a 4-in-a-row micro strip on mobile (one thin band),
+            the roomy 4-cell bar on desktop. Cells cascade in on scroll. */}
+        <div className="mt-12 grid grid-cols-4 gap-px overflow-hidden rounded-xl border border-white/10 bg-white/5 sm:mt-20 sm:grid-cols-2 sm:rounded-2xl md:grid-cols-4">
           {[
-            { value: "24/7", label: "Always answered — never miss a sale" },
-            { value: "5 min", label: "To go live — no code" },
-            { value: "3", label: "Languages: Hindi · Hinglish · English" },
-            { value: "₹0", label: "To start — pay only to go live" },
+            { value: "24/7", short: "Always answered", label: "Always answered — never miss a sale" },
+            { value: "5 min", short: "To go live", label: "To go live — no code" },
+            { value: "3", short: "Languages", label: "Languages: Hindi · Hinglish · English" },
+            { value: "₹0", short: "To start", label: "To start — pay only to go live" },
           ].map((s, i) => (
-            <Reveal key={s.label} delay={i * 0.07} y={16} className="bg-ink-2 px-6 py-6 text-center">
-              <p className="text-2xl font-bold text-orange-400 sm:text-3xl">{s.value}</p>
-              <p className="mt-1 text-xs text-slate-500">{s.label}</p>
+            <Reveal
+              key={s.label}
+              delay={i * 0.07}
+              y={16}
+              className="bg-ink-2 px-1.5 py-3 text-center sm:px-6 sm:py-6"
+            >
+              <p className="text-sm font-bold text-orange-400 sm:text-2xl md:text-3xl">{s.value}</p>
+              <p className="mt-0.5 text-[9px] leading-tight text-slate-500 sm:mt-1 sm:text-xs">
+                <span className="sm:hidden">{s.short}</span>
+                <span className="hidden sm:inline">{s.label}</span>
+              </p>
             </Reveal>
           ))}
         </div>

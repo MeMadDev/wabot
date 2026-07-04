@@ -127,6 +127,7 @@ export const PRODUCTS: SiteProduct[] = [
       "Your own store link on smartseller.in",
       "Online payments at checkout",
       "Every order lands in your dashboard — and on WhatsApp",
+      "One shared catalogue — your website and WhatsApp AI always quote the same prices",
       "Design themes + an editor to change anything yourself",
       "SEO + branded share cards so customers find you on Google",
     ],
@@ -160,9 +161,11 @@ export const PRODUCTS: SiteProduct[] = [
     included: [
       "A scan-to-review QR stand for your counter, bills or deliveries",
       "Customers scan and tap stars — no app, no typing",
+      "A review page branded to your business — your name, your look",
       "Happy customers (4–5★) get a ready-drafted review and land on your Google page",
       "Low ratings (1–3★) come to you as private feedback only you see",
-      "Approved reviews shown on your website",
+      "You choose which reviews appear on your website",
+      "Every rating tracked in your dashboard, next to your chats and orders",
     ],
   },
   {
@@ -177,6 +180,7 @@ export const PRODUCTS: SiteProduct[] = [
       "Auto-replies to DMs, powered by the same AI as your WhatsApp",
       "Comment-to-DM funnels that turn comments into conversations",
       "Every Instagram chat in the same inbox as WhatsApp",
+      "Instagram contacts saved to the same customer list as WhatsApp",
     ],
   },
   {

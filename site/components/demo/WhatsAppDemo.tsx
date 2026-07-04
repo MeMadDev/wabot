@@ -124,8 +124,10 @@ export default function WhatsAppDemo({
 
       {/* Messages — bottom-aligned like the real app; on longer scripts the
           oldest bubble scrolls off the top, so a fade mask makes that crop
-          read as intentional (older messages dissolving upward). */}
-      <div className="relative flex h-[380px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8">
+          read as intentional (older messages dissolving upward). Mobile gets a
+          shorter window (split view: the dashboard strip must share the
+          viewport); the fade mask absorbs the extra crop. */}
+      <div className="relative flex h-[240px] flex-col justify-end overflow-hidden px-3 pb-3 pt-8 lg:h-[380px]">
         {/* Top fade mask — background-colored, so cropped bubbles dissolve out */}
         <div
           className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14"

@@ -13,12 +13,14 @@ import StorefrontDemo from "@/components/demo/StorefrontDemo";
 import ReviewDemo from "@/components/demo/ReviewDemo";
 import DashboardMock from "@/components/demo/DashboardMock";
 
-// Showcase — "See SmartSeller work": the centerpiece live product demo, now one
+// Showcase — "See SmartSeller work": the centerpiece live product demo, one
 // tab per pillar (Online Store · WhatsApp · Instagram · Reviews · Marketing).
-// We have no testimonials yet, so the product itself is the proof: one shared
+// The product itself is the proof — watch the AI mind work: one shared
 // timeline plays the customer side (storefront checkout / WhatsApp chat typing
 // itself / Instagram DM / review QR page / a broadcast landing) and, in sync,
-// the owner side (the outcome landing in the dashboard). Self-playing, loops
+// the owner side (the outcome landing in the dashboard). On mobile both panels
+// share one viewport (split view: shortened phone + slim dashboard strip
+// directly beneath) so the cause→effect sync stays visible. Self-playing, loops
 // with a pause, only runs while in view, and renders its final state statically
 // under prefers-reduced-motion. Instagram + Marketing are coming-soon pillars —
 // their tabs carry a visible "Soon" chip and the caption says so. All five
@@ -43,11 +45,15 @@ function DemoStage({
   });
 
   return (
-    <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-2 lg:gap-8">
+    // Mobile = split view: shortened phone + slim dashboard strip stacked tight,
+    // so BOTH panels share one viewport and the outcome visibly lands while the
+    // chat finishes. lg+ keeps the original side-by-side grid untouched.
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-8">
       {/* Customer side */}
       <div>
-        <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-          What your customer sees
+        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
+          <span className="lg:hidden">Your customer</span>
+          <span className="hidden lg:inline">What your customer sees</span>
         </p>
         {scenario.demo === "storefront" && scenario.store ? (
           <StorefrontDemo store={scenario.store} step={step} loop={loop} />
@@ -86,10 +92,13 @@ function DemoStage({
 
       {/* Owner side */}
       <div>
-        <p className="mb-4 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400">
-          {scenario.id === "marketing"
-            ? "What you see — one tap, whole campaign"
-            : "What you see — without lifting a finger"}
+        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
+          <span className="lg:hidden">You — live in your dashboard</span>
+          <span className="hidden lg:inline">
+            {scenario.id === "marketing"
+              ? "What you see — one tap, whole campaign"
+              : "What you see — without lifting a finger"}
+          </span>
         </p>
         <div className="mx-auto max-w-md lg:max-w-none">
           <DashboardMock scenario={scenario} step={step} loop={loop} />
@@ -118,7 +127,7 @@ export default function Showcase() {
                 Don’t take our word for it. <span className="text-gradient">Watch it work.</span>
               </>
             }
-            sub="No testimonials yet — so watch the product itself: all five things SmartSeller runs for you, each landing in the same dashboard."
+            sub="This is a live demo — watch the AI mind behind SmartSeller run a business in real time: it replies in seconds, takes the order, and lands it in your dashboard."
             className="mb-10"
           />
         </Reveal>

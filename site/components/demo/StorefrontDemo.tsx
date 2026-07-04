@@ -65,7 +65,9 @@ export default function StorefrontDemo({
         <span className="truncate">🔒 {store.url}</span>
       </div>
 
-      <div className="relative h-[400px] overflow-hidden sm:h-[420px]">
+      {/* Shorter on mobile (split view shares the viewport with the dashboard);
+          the bottom sheet keeps the story readable at the reduced height. */}
+      <div className="relative h-[310px] overflow-hidden lg:h-[420px]">
         <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={loop}

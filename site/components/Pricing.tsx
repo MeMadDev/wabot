@@ -48,7 +48,9 @@ function yearlySavePct(monthly: number, yearly: number): number {
 // On the mobile carousel long included-lists collapse behind "See everything
 // included" so all cards keep a comparable height; nothing is ever removed —
 // every fact stays one tap away. Desktop always shows the full list.
-const COLLAPSED_COUNT = 4;
+// 5 = every live channel (7 items each) shows exactly 5 rows + "+2 more", so the
+// carousel cards read equally dense with no blank belly in shorter cards.
+const COLLAPSED_COUNT = 5;
 
 function IncludedList({
   items,
@@ -134,12 +136,16 @@ function LiveCard({
         )}
       </div>
 
+      {/* Equal-height rows: any leftover height splits 50/50 across these two
+          spacers instead of pooling into one visible void above the CTA. */}
+      <div aria-hidden className="grow" />
       <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         What you get
       </p>
       <IncludedList items={p.included} collapsible={collapsible} />
+      <div aria-hidden className="grow" />
 
-      <div className="mt-auto pt-6">
+      <div className="pt-6">
         <a href={tryHref(p.sku)} className="btn-primary w-full">
           Try Free
         </a>
@@ -167,12 +173,16 @@ function SoonCard({ p, collapsible = false }: { p: SiteProduct; collapsible?: bo
       <h3 className="mt-4 text-lg font-bold text-slate-700">{p.name}</h3>
       <p className="mt-0.5 min-h-10 text-sm text-slate-500">{p.outcome}</p>
 
+      {/* Same two-spacer trick as LiveCard — teaser cards have less content, so
+          the extra height reads as even breathing room, not one blank belly. */}
+      <div aria-hidden className="grow" />
       <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-slate-400">
         What&apos;s coming
       </p>
       <IncludedList items={p.included} tone="muted" collapsible={collapsible} />
+      <div aria-hidden className="grow" />
 
-      <div className="mt-auto pt-6">
+      <div className="pt-6">
         <p className="rounded-xl border border-dashed border-slate-300 px-4 py-3 text-center text-xs font-medium text-slate-500">
           Included in All-Access the moment it launches
         </p>
@@ -248,12 +258,14 @@ function AllAccessCard({
           </p>
         )}
 
-        {/* The 5 channels as chips — instantly scannable on a phone. */}
-        <div className="mt-4 flex flex-wrap gap-1.5">
+        {/* The 5 channels as chips — instantly scannable on a phone. Kept compact:
+            this card is the deck's tallest and sets the stretch height for every
+            other card, so every saved chip row shrinks the whole deck's voids. */}
+        <div className="mt-4 flex flex-wrap gap-1">
           {PRODUCTS.map((p) => (
             <span
               key={p.sku}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-xs font-medium text-slate-800 shadow-sm"
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-800 shadow-sm"
             >
               <BrandIcon name={p.sku} className="h-3.5 w-3.5" />
               {SHORT[p.sku] ?? p.name}
@@ -443,33 +455,51 @@ export default function Pricing() {
           Swipe to compare — <span className="font-semibold text-slate-700">All-Access</span> unlocks
           every channel
         </p>
+        {/* Geometry (at 375px): card = 78vw ≈ 293px (cap 340px); track padding =
+            (100vw − card)/2 ≈ 41px, so the centered card is exactly centered and
+            BOTH neighbours peek by padding − gap(16px) ≈ 25px — clearly "more
+            cards" on each side. The active (nearest-to-centre) slide, tracked by
+            the existing rAF listener, renders full-opacity + lifted; off-centre
+            slides dim + scale down (app-store carousel). The transform lives on an
+            INNER wrapper so scroll-snap geometry never shifts mid-animation; scale
+            is motion-safe only — reduced-motion users get the dim (a state, not
+            motion) with no animation. */}
         <div
           ref={trackRef}
           aria-roledescription="carousel"
           aria-label="Pricing plans"
-          className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto overscroll-x-contain scrollbar-none px-[calc((100vw-min(85vw,400px))/2)] pb-10 pt-2"
+          className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto overscroll-x-contain scrollbar-none px-[calc((100vw-min(78vw,340px))/2)] pb-10 pt-2"
         >
-          {mobileOrder.map((entry) =>
-            entry === "bundle" ? (
-              <div key="all-access" className="w-[85vw] max-w-[400px] shrink-0 snap-center snap-always">
-                <AllAccessCard
-                  bundle={derived.bundle}
-                  bundleSavePct={derived.bundleSavePct}
-                  yearly={yearly}
-                  allAccessYearly={prices.allAccessYearly}
-                  href={allAccessHref}
-                />
+          {mobileOrder.map((entry, i) => {
+            const fx = `h-full rounded-2xl motion-safe:transition-[transform,opacity,box-shadow] motion-safe:duration-300 motion-safe:ease-out ${
+              i === active
+                ? "opacity-100 shadow-[0_30px_60px_-30px_rgba(15,23,42,0.35)]"
+                : "opacity-60 motion-safe:scale-[0.95]"
+            }`;
+            return entry === "bundle" ? (
+              <div key="all-access" className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
+                <div className={fx}>
+                  <AllAccessCard
+                    bundle={derived.bundle}
+                    bundleSavePct={derived.bundleSavePct}
+                    yearly={yearly}
+                    allAccessYearly={prices.allAccessYearly}
+                    href={allAccessHref}
+                  />
+                </div>
               </div>
             ) : (
-              <div key={entry.sku} className="w-[85vw] max-w-[400px] shrink-0 snap-center snap-always">
-                {entry.status === "live" ? (
-                  <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} collapsible />
-                ) : (
-                  <SoonCard p={entry} collapsible />
-                )}
+              <div key={entry.sku} className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
+                <div className={fx}>
+                  {entry.status === "live" ? (
+                    <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} collapsible />
+                  ) : (
+                    <SoonCard p={entry} collapsible />
+                  )}
+                </div>
               </div>
-            ),
-          )}
+            );
+          })}
         </div>
 
         {/* Slide indicator — scroll-driven dots, 44px touch targets. */}

@@ -78,8 +78,9 @@ export default function InstagramDemo({
         </span>
       </div>
 
-      {/* Messages — bottom-aligned, white thread, top fade like the WA phone */}
-      <div className="relative flex h-[380px] flex-col justify-end overflow-hidden bg-white px-3 pb-3 pt-8">
+      {/* Messages — bottom-aligned, white thread, top fade like the WA phone.
+          Shorter on mobile (split view shares the viewport with the dashboard). */}
+      <div className="relative flex h-[240px] flex-col justify-end overflow-hidden bg-white px-3 pb-3 pt-8 lg:h-[380px]">
         <div className="pointer-events-none absolute inset-x-0 top-0 z-10 h-14 bg-gradient-to-b from-white to-transparent" />
         <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center">
           <span className="text-[9px] font-medium text-slate-400">Today 2:14 PM</span>
