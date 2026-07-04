@@ -10,6 +10,41 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
+## 📍 Session status — 2026-07-04 (read this to resume)
+
+**⭐ Website Builder v4 — "the builder that wins switchers" — SCOPED, board live, build not started.**
+Founder brief: Shopify-class builder so switchers never feel a downgrade; personalised sites; flawless
+mobile/tablet/laptop; **product import from the user's existing store (paste a Shopify URL)**; smoother
+onboarding; builder = acquisition wedge for WhatsApp. This session produced:
+- **Research (verified 2026-07-04):** [docs/research/WEBSITE_V4_MARKET_RESEARCH.md](docs/research/WEBSITE_V4_MARKET_RESEARCH.md)
+  (Shopify OS 2.0 sections/blocks/presets model, 20-section library w/ India P0 spine, competitor lane
+  verified open, onboarding evidence, mobile CWV bar) + [docs/research/PRODUCT_IMPORT_RESEARCH.md](docs/research/PRODUCT_IMPORT_RESEARCH.md)
+  (**empirical: Shopify `products.json` is public/zero-auth and works on Indian stores; WooCommerce Store
+  API public; CSV formats; full pipeline design + field mapping**).
+- **Plan:** [docs/plans/WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md) — 11 slices: S1 import ∥ S2
+  foundation (registry+blocks+presets, config v2 upgrade-on-read, draft/publish+versions) → S3 design
+  system (color schemes) → S4 India-spine sections → S5 Shopify-familiar editor → S6 sections wave 2 ∥
+  S7 onboarding funnel → S8 AI chat-to-edit → S9 multi-page → S10 code hatches (CSS+embeds; NO raw JS)
+  → S11 mobile CWV gate. All freeze-safe (inside `/website` routes; storefronts byte-identical via
+  golden snapshots). **Founder decisions LOCKED (2026-07-04, plan §6):** pay-to-go-live stays ·
+  pages = product + About/Contact/Policies only · custom-HTML section held to v2 · vernacular not now ·
+  booking = "Book on WhatsApp" CTA.
+- **Board:** dev-flow development **`website-v4`** — scope ticket done; S0 (add product-designer to the
+  devflow roster) + S1 (db/backend/frontend + SSRF security gate + QA) + S2 (db/backend/frontend +
+  security + **the byte-identical compat gate**) tickets open with dependencies.
+- **New agent:** `.claude/agents/product-designer.md` (design specs before frontend work, design-QA
+  after; read-only) — spawnable now; board roster addition is ticket S0.
+**NEXT:** S1 + S2 running in parallel through the agent pipeline (db-architect first).
+**ALSO STARTED — CRM Documentation Center (dev-flow `docs-center`):** founder ask (2026-07-04): a
+Google/Facebook-grade help center documenting every pillar (WhatsApp, Website Builder, Products/Orders,
+Reviews, Instagram, Marketing, Billing) for end users. **Freeze-safe placement: lives under the
+existing `/help` route** (already in the nav — no sidebar/nav change); renaming the nav item to
+"Documentation" is parked until the Meta review clears.
+**⚠️ Coordination:** a second cloud agent works on `site/` in this same tree — do NOT touch/commit
+`site/*` from this line of work; commit specific paths only, pull before committing.
+
+---
+
 ## 📍 Session status — 2026-07-01 (read this to resume)
 
 **New dev workflow — the agent team + dev-flow board (DEV-001, SHIPPED).** Development is now run by a

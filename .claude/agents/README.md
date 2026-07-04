@@ -16,6 +16,7 @@ before production.
 | Agent | Hat | Tools | Writes code? |
 |---|---|---|---|
 | **pm-tech-lead** | Product Manager + Tech Lead — scopes first, reviews last | read-only + web | no (directs) |
+| **product-designer** | Visual-quality bar — design specs before frontend work, design QA after | read + bash + web (no edit) | no (specs) |
 | **db-architect** | Schema, migrations, indexes, the customer spine, data-model health | read + write migrations | schema only |
 | **backend-engineer** | Go `internal/*` / `cmd/*` — APIs, processor, stores, integrations | read + edit + bash | yes |
 | **frontend-engineer** | Next.js `web/` + `site/` + storefront | read + edit + bash | yes |

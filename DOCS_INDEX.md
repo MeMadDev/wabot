@@ -27,6 +27,8 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - [ADMIN_FEATURES.md](docs/reference/ADMIN_FEATURES.md) — admin panel + observability.
 
 ## 📋 Plans (active / upcoming pillars)
+- **[WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md)** — 🟢 ACTIVE (2026-07-04): the builder that wins switchers — product import, section registry/blocks/presets, design system, Shopify-familiar editor, AI chat-to-edit. Board: dev-flow `website-v4`.
+- [docs/research/](docs/research/) — WEBSITE_V4_MARKET_RESEARCH.md + PRODUCT_IMPORT_RESEARCH.md (verified 2026-07-04; feed WEBSITE_V4_PLAN).
 - [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) — one-click OAuth onboarding (WhatsApp Embedded Signup ✓, Instagram, Google).
 - [WHATSAPP_EMBEDDED_SIGNUP_SETUP.md](docs/plans/WHATSAPP_EMBEDDED_SIGNUP_SETUP.md) — Embedded Signup setup steps.
 - [MARKETING_PLAN.md](docs/plans/MARKETING_PLAN.md) — WhatsApp marketing (M0–M3 ✓); evolves into ad-intelligence (EXECUTION_PLAN §8).
