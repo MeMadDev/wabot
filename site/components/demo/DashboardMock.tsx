@@ -14,6 +14,10 @@ import Ticker, { formatTick } from "./Ticker";
 // reduced motion the timeline never loops, so the crossfade never fires.
 // On mobile it renders as a slim strip (tighter padding, one context row —
 // extra base rows appear at lg+) so it shares the viewport with the phone.
+// At lg+ the card fills the stretched grid column (Showcase pairs it with the
+// taller phone panel): a flex-column chain lets the activity list grow to
+// absorb the extra height while the closing caption stays pinned at the
+// bottom — so both sides of the pair always end on the same edge.
 
 export default function DashboardMock({
   scenario,
@@ -32,8 +36,8 @@ export default function DashboardMock({
   const { dash } = scenario;
 
   return (
-    <div className="grain relative w-full overflow-hidden rounded-2xl border border-white/10 bg-ink p-4 shadow-2xl shadow-[#5448d9]/15 sm:p-5 lg:p-6">
-      <div className="relative">
+    <div className="grain relative w-full overflow-hidden rounded-2xl border border-white/10 bg-ink p-4 shadow-2xl shadow-[#5448d9]/15 sm:p-5 lg:flex lg:flex-1 lg:flex-col lg:p-6">
+      <div className="relative lg:flex lg:flex-1 lg:flex-col">
         {/* Header */}
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0">
@@ -60,13 +64,14 @@ export default function DashboardMock({
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
           transition={{ duration: 0.35, ease: "easeOut" }}
+          className="lg:flex lg:flex-1 lg:flex-col"
         >
         {/* Stats */}
         <div className="mt-3 grid grid-cols-3 gap-2 lg:mt-4">
           {dash.stats.map((s) => {
             const changed = s.after !== s.before;
             return (
-              <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2 sm:p-2.5 lg:p-3">
+              <div key={s.label} className="rounded-xl border border-white/10 bg-white/[0.03] p-2 sm:p-2.5 lg:p-3.5">
                 <p className="text-sm font-bold text-white sm:text-[15px] lg:text-base">
                   <Ticker
                     value={landed ? s.after : midLanded && s.mid !== undefined ? s.mid : s.before}
@@ -93,8 +98,9 @@ export default function DashboardMock({
           })}
         </div>
 
-        {/* Activity list */}
-        <div className="mt-3 lg:mt-4">
+        {/* Activity list — grows at lg to soak up the stretched-card height;
+            the rows area takes the slack so the caption stays pinned bottom. */}
+        <div className="mt-3 lg:mt-4 lg:flex lg:flex-1 lg:flex-col">
           <div className="flex items-center justify-between">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
               {dash.listTitle}
@@ -123,7 +129,7 @@ export default function DashboardMock({
             )}
           </div>
 
-          <div className="mt-2 space-y-2">
+          <div className="mt-2 space-y-2 lg:flex-1">
             {/* The outcome sliding in — display (not unmount) keeps the copy in
                 the SSR markup; the loop-keyed crossfade handles the reset. */}
             <motion.div
@@ -132,7 +138,7 @@ export default function DashboardMock({
               animate={landed ? { opacity: 1, y: 0, scale: 1 } : {}}
               transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
               style={landed ? undefined : { display: "none" }}
-              className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-2.5 lg:p-3"
+              className="rounded-xl border border-[#5448d9]/50 bg-[#5448d9]/10 p-2.5 lg:p-3.5"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
@@ -158,7 +164,7 @@ export default function DashboardMock({
                 key={r.title}
                 layout={!reduced}
                 transition={{ duration: 0.4, ease: [0.22, 1, 0.36, 1] }}
-                className={`rounded-xl border border-white/10 bg-white/[0.03] p-2.5 lg:p-3 ${
+                className={`rounded-xl border border-white/10 bg-white/[0.03] p-2.5 lg:p-3.5 ${
                   i > 0 ? "hidden lg:block" : ""
                 }`}
               >

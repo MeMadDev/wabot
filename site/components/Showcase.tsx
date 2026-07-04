@@ -47,8 +47,10 @@ function DemoStage({
   return (
     // Mobile = split view: shortened phone + slim dashboard strip stacked tight,
     // so BOTH panels share one viewport and the outcome visibly lands while the
-    // chat finishes. lg+ keeps the original side-by-side grid untouched.
-    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:gap-8">
+    // chat finishes. lg+ = side-by-side pair stretched to EQUAL height: the
+    // phone column is the taller one in every scenario, so it sets the row
+    // height and the dashboard card fills to match (see DashboardMock).
+    <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:items-stretch lg:gap-8">
       {/* Customer side */}
       <div>
         <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
@@ -90,8 +92,9 @@ function DemoStage({
         ) : null}
       </div>
 
-      {/* Owner side */}
-      <div>
+      {/* Owner side — a flex column at lg so the dashboard card can grow to
+          the stretched grid-row height (label on top, card fills the rest). */}
+      <div className="lg:flex lg:flex-col">
         <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
           <span className="lg:hidden">You — live in your dashboard</span>
           <span className="hidden lg:inline">
@@ -100,7 +103,7 @@ function DemoStage({
               : "What you see — without lifting a finger"}
           </span>
         </p>
-        <div className="mx-auto max-w-md lg:max-w-none">
+        <div className="mx-auto max-w-md lg:flex lg:max-w-none lg:flex-1 lg:flex-col">
           <DashboardMock scenario={scenario} step={step} loop={loop} />
         </div>
       </div>
