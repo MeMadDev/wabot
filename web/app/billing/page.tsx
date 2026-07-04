@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
 import { supabase } from "@/lib/supabase";
@@ -59,9 +59,9 @@ function CheckIcon({ tone = "default" }: { tone?: Tone }) {
 }
 
 // ── "What you get" checklist (shared card internals, mirrors site Pricing) ─────
-// On the mobile carousel long lists collapse behind "See everything included" so
-// all cards keep a comparable height; nothing is removed — every fact stays one
-// tap away. Desktop always shows the full list.
+// On the mobile stack long lists collapse behind "See everything included" so
+// cards stay compact in a vertical flow; nothing is removed — every fact stays
+// one tap away. Desktop always shows the full list.
 const COLLAPSED_COUNT = 5;
 
 function IncludedList({ items, tone = "default", collapsible = false }: { items: readonly string[]; tone?: Tone; collapsible?: boolean }) {
@@ -228,7 +228,7 @@ function AllAccessBanner(a: AaProps) {
   );
 }
 
-/** All-Access as a mobile-deck card — the banner condensed to card format. */
+/** All-Access as a mobile card — the banner condensed to card format. */
 function AllAccessCard(a: AaProps) {
   return (
     <div className="on-dark relative flex h-full flex-col overflow-hidden rounded-2xl p-6" style={{ background: "var(--brand-gradient)", boxShadow: "0 25px 50px -12px var(--brand-glow)" }}>
@@ -436,106 +436,6 @@ function ProductCard({
   );
 }
 
-// ── Mobile / tablet swipe deck (site Pricing carousel, adapted to the CRM) ─────
-// One card ~78vw (cap 340px) snap-centered; both neighbours peek ≈25px; the
-// nearest-to-centre card renders full-opacity + lifted, off-centre cards dim +
-// scale down. Scroll-driven dots with 44px targets. Reduced-motion-safe.
-function MobileDeck({ slides, featuredIndex }: { slides: { key: string; label: string; node: React.ReactNode }[]; featuredIndex: number }) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const scrollRaf = useRef<number | null>(null);
-  const [active, setActive] = useState(featuredIndex);
-
-  /** Center card `i` in the scrollport. behavior "auto" = instant (no animation). */
-  const centerCard = useCallback((i: number, smooth: boolean) => {
-    const track = trackRef.current;
-    const card = track?.children[i] as HTMLElement | undefined;
-    if (!track || !card) return;
-    const left = card.offsetLeft - (track.clientWidth - card.clientWidth) / 2;
-    track.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
-  }, []);
-
-  // On mount, start the deck centered on the featured All-Access card (instant
-  // scroll position, never animated → reduced-motion-safe).
-  useEffect(() => {
-    centerCard(featuredIndex, false);
-  }, [centerCard, featuredIndex]);
-
-  // Scroll-driven slide indicator — passive listener, work throttled to one rAF.
-  useEffect(() => {
-    const track = trackRef.current;
-    if (!track) return;
-    const onScroll = () => {
-      if (scrollRaf.current !== null) return;
-      scrollRaf.current = requestAnimationFrame(() => {
-        scrollRaf.current = null;
-        const center = track.scrollLeft + track.clientWidth / 2;
-        let best = 0;
-        let bestDist = Infinity;
-        Array.from(track.children).forEach((el, i) => {
-          const c = el as HTMLElement;
-          const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - center);
-          if (d < bestDist) {
-            bestDist = d;
-            best = i;
-          }
-        });
-        setActive(best);
-      });
-    };
-    track.addEventListener("scroll", onScroll, { passive: true });
-    return () => {
-      track.removeEventListener("scroll", onScroll);
-      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
-    };
-  }, []);
-
-  const goTo = useCallback(
-    (i: number) => {
-      const reduce = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      centerCard(i, !reduce);
-    },
-    [centerCard],
-  );
-
-  return (
-    <>
-      <div
-        ref={trackRef}
-        aria-roledescription="carousel"
-        aria-label="Subscription plans"
-        className="flex snap-x snap-mandatory items-stretch gap-4 overflow-x-auto overscroll-x-contain px-[calc((100vw-min(78vw,340px))/2)] pb-8 pt-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-      >
-        {slides.map((s, i) => (
-          <div key={s.key} className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
-            {/* Transform on an INNER wrapper so scroll-snap geometry never shifts
-                mid-animation; scale is motion-safe only — reduced-motion users get
-                the dim (a state, not motion) with no animation. */}
-            <div
-              className={`h-full rounded-2xl motion-safe:transition-[transform,opacity,box-shadow] motion-safe:duration-300 motion-safe:ease-out ${
-                i === active ? "opacity-100 shadow-[0_30px_60px_-30px_rgba(15,23,42,0.35)]" : "opacity-60 motion-safe:scale-[0.95]"
-              }`}
-            >
-              {s.node}
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Slide indicator — scroll-driven dots, 44px touch targets. */}
-      <div className="flex items-center justify-center" role="tablist" aria-label="Go to plan">
-        {slides.map((s, i) => (
-          <button key={s.key} type="button" role="tab" aria-selected={i === active} aria-label={`Go to ${s.label}`} onClick={() => goTo(i)} className="grid h-11 w-11 place-items-center">
-            <span
-              className="block rounded-full motion-safe:transition-all motion-safe:duration-300"
-              style={i === active ? { height: 8, width: 24, backgroundColor: "var(--brand)" } : { height: 8, width: 8, backgroundColor: "var(--border)" }}
-            />
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
-
 // ── The page ────────────────────────────────────────────────────────────────────
 export default function Billing() {
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
@@ -727,15 +627,6 @@ export default function Billing() {
     );
   };
 
-  // Mobile deck order — All-Access in the middle, featured (site Pricing pattern).
-  const mobileOrder: (Product | "bundle")[] = [...liveList.slice(0, 2), "bundle", ...liveList.slice(2), ...soonList];
-  const featuredIndex = mobileOrder.indexOf("bundle");
-  const slides = mobileOrder.map((entry) =>
-    entry === "bundle"
-      ? { key: "all_access", label: ALL_ACCESS.name, node: <AllAccessCard {...aaProps} /> }
-      : { key: entry.sku, label: entry.name, node: productCard(entry, true) },
-  );
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
@@ -784,14 +675,14 @@ export default function Billing() {
         </div>
       ) : (
         <>
-          {/* ── Mobile / tablet (<lg): swipeable snap deck, All-Access centered &
-              featured. Full-bleed on purpose (negative margins escape the page
-              padding); the track is the one intentional horizontal scroller. */}
-          <div className="lg:hidden -mx-4 sm:-mx-6">
-            <p className="mb-2 text-center text-sm" style={{ color: "var(--text-muted)" }}>
-              Swipe to compare — <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>All-Access</span> unlocks every channel
+          {/* ── Mobile / tablet (<lg): simple vertical stack — All-Access first
+              (featured), then live products, then coming-soon. Normal scroll. */}
+          <div className="lg:hidden space-y-4">
+            <p className="text-center text-sm" style={{ color: "var(--text-muted)" }}>
+              <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>All-Access</span> unlocks every channel
             </p>
-            <MobileDeck slides={slides} featuredIndex={featuredIndex} />
+            <AllAccessCard {...aaProps} />
+            {[...liveList, ...soonList].map((p) => productCard(p, true))}
           </div>
 
           {/* ── Desktop (lg+): All-Access banner + card grid (site Pricing layout). */}
