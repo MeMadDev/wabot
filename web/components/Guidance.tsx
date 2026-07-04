@@ -1,15 +1,35 @@
-// Reusable help panels used in the bot editor and setup wizard.
+"use client";
 
+// Reusable help panels used in the bot editor and setup wizard.
+import { useState } from "react";
+
+// InfoDot: hover shows the native title tooltip (desktop, unchanged); tap/click or
+// keyboard focus toggles a small popover so the help is reachable on touch devices.
 export function InfoDot({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <span
-      title={text}
-      aria-label={text}
-      tabIndex={0}
-      className="ml-1 inline-grid h-4 w-4 cursor-help place-items-center rounded-full align-middle text-[10px] font-bold"
-      style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
-    >
-      ?
+    <span className="relative ml-1 inline-block align-middle">
+      <button
+        type="button"
+        title={text}
+        aria-label={text}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        onBlur={() => setOpen(false)}
+        className="inline-grid h-4 w-4 cursor-help place-items-center rounded-full text-[10px] font-bold"
+        style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+      >
+        ?
+      </button>
+      {open && (
+        <span
+          role="tooltip"
+          className="absolute left-1/2 top-full z-50 mt-1.5 block w-56 -translate-x-1/2 rounded-lg px-3 py-2 text-left text-xs font-normal normal-case tracking-normal shadow-lg"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}
+        >
+          {text}
+        </span>
+      )}
     </span>
   );
 }

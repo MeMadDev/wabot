@@ -265,14 +265,14 @@ export default function Products() {
               <div className="mt-2 flex gap-3 text-xs">
                 <button
                   onClick={() => openEdit(p)}
-                  className="font-medium transition-colors hover:underline"
+                  className="inline-flex min-h-11 items-center px-2 -mx-2 font-medium transition-colors hover:underline sm:min-h-0 sm:px-0 sm:mx-0"
                   style={{ color: "var(--brand)" }}
                 >
                   Edit
                 </button>
                 <button
                   onClick={() => remove(p.id)}
-                  className="font-medium transition-colors hover:underline text-red-400"
+                  className="inline-flex min-h-11 items-center px-2 -mx-2 font-medium transition-colors hover:underline text-red-400 sm:min-h-0 sm:px-0 sm:mx-0"
                 >
                   Delete
                 </button>
@@ -315,7 +315,7 @@ export default function Products() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Price / sale price (e.g. ₹799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Original price / MRP (optional)" value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
               <div>
@@ -326,9 +326,9 @@ export default function Products() {
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Stock</label>
                 <input className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Blank = don't track" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
               </div>
-              <input className={`${inputCls} col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
               <textarea
-                className={`${inputCls} col-span-2`}
+                className={`${inputCls} sm:col-span-2`}
                 style={inputStyle}
                 rows={2}
                 placeholder="Short description (AI uses this to recommend the best-fit item)"
@@ -336,7 +336,7 @@ export default function Products() {
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
               />
               <textarea
-                className={`${inputCls} col-span-2`}
+                className={`${inputCls} sm:col-span-2`}
                 style={inputStyle}
                 rows={3}
                 placeholder="Product details (shown on the product page — what's included, sizes, materials, how the service works…)"
@@ -376,7 +376,7 @@ export default function Products() {
                     <button
                       type="button"
                       onClick={() => setEditing({ ...editing, images: (editing.images ?? []).filter((_, idx) => idx !== i) })}
-                      className="shrink-0 text-sm text-red-400"
+                      className="grid h-11 w-11 -mx-2 shrink-0 place-items-center text-sm text-red-400 sm:h-auto sm:w-auto sm:mx-0"
                     >
                       ✕
                     </button>
@@ -467,7 +467,7 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Categories</h2>
-        <button onClick={onClose} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+        <button onClick={onClose} className="grid h-11 w-11 -m-2.5 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
         Optional. Group your products (e.g. Men&apos;s / Women&apos;s, Books / Pens). The order here is the order shown on your website. If you only sell one kind of thing, just skip this — no categories are shown.
@@ -484,9 +484,9 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
         <div className="space-y-2">
           {list.map((c, i) => (
             <div key={c.id} className="flex items-center gap-2 rounded-xl p-2" style={{ border: "1px solid var(--border)" }}>
-              <div className="flex flex-col">
-                <button onClick={() => move(i, -1)} disabled={i === 0 || busy} className="text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move up">▲</button>
-                <button onClick={() => move(i, 1)} disabled={i === list.length - 1 || busy} className="text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move down">▼</button>
+              <div className="flex flex-col shrink-0">
+                <button onClick={() => move(i, -1)} disabled={i === 0 || busy} className="grid h-9 w-9 place-items-center text-xs leading-none disabled:opacity-30 sm:h-auto sm:w-auto" style={{ color: "var(--text-muted)" }} aria-label="Move up">▲</button>
+                <button onClick={() => move(i, 1)} disabled={i === list.length - 1 || busy} className="grid h-9 w-9 place-items-center text-xs leading-none disabled:opacity-30 sm:h-auto sm:w-auto" style={{ color: "var(--text-muted)" }} aria-label="Move down">▼</button>
               </div>
               <input
                 className={`${inputCls} flex-1`}
@@ -494,7 +494,7 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
                 defaultValue={c.name}
                 onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) rename(c.id, v); }}
               />
-              <button onClick={() => del(c.id, c.name)} disabled={busy} className="shrink-0 text-sm text-red-400" aria-label="Delete">✕</button>
+              <button onClick={() => del(c.id, c.name)} disabled={busy} className="grid h-9 w-9 shrink-0 place-items-center text-sm text-red-400 sm:h-auto sm:w-auto" aria-label="Delete">✕</button>
             </div>
           ))}
         </div>

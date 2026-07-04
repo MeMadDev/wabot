@@ -64,7 +64,7 @@ export default function ReviewsFeedback() {
                   </div>
                   <button
                     onClick={() => markHandled(r.id, !r.handled)}
-                    className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-medium"
+                    className="shrink-0 min-h-11 sm:min-h-0 rounded-lg px-3 py-1.5 text-xs font-medium"
                     style={r.handled
                       ? { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
                       : { backgroundColor: "var(--brand)", color: "#fff" }}
@@ -90,7 +90,7 @@ export default function ReviewsFeedback() {
                     <p className="mt-2 text-sm whitespace-pre-wrap" style={{ color: "var(--text-primary)" }}>{r.review_text}</p>
                     <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{fmtDate(r.created_at)}</p>
                   </div>
-                  <label className="flex shrink-0 items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                  <label className="flex min-h-11 sm:min-h-0 shrink-0 items-center gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
                     <input type="checkbox" checked={r.approved} onChange={(e) => approve(r.id, e.target.checked)} />
                     Show on site
                   </label>
@@ -106,7 +106,7 @@ export default function ReviewsFeedback() {
 
 function TabBtn({ active, onClick, label }: { active: boolean; onClick: () => void; label: string }) {
   return (
-    <button onClick={onClick} className="flex-1 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+    <button onClick={onClick} className="flex-1 min-h-11 sm:min-h-0 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
       style={active ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-secondary)" }}>{label}</button>
   );
 }

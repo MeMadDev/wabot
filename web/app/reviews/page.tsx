@@ -59,7 +59,7 @@ export default function ReviewsOverview() {
         <div className="flex flex-wrap items-center gap-3 rounded-2xl px-4 py-3" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}>
           <span className="text-lg">⭐</span>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>Your review page isn&apos;t live yet.</p>
-          <Link href="/reviews/settings" className="ml-auto rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Connect Google →</Link>
+          <Link href="/reviews/settings" className="ml-auto inline-flex min-h-11 items-center sm:min-h-0 rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Connect Google →</Link>
         </div>
       )}
 

@@ -207,7 +207,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
               <div className="space-y-2">
                 <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Fill the variables</p>
                 {bindings.map((b, i) => (
-                  <div key={i} className="flex items-center gap-2">
+                  <div key={i} className="flex flex-wrap items-center gap-2">
                     <span className="font-mono text-xs shrink-0 w-9" style={{ color: "var(--text-muted)" }}>{`{{${i + 1}}}`}</span>
                     <select value={b.kind} onChange={(e) => setBinding(i, { kind: e.target.value as VariableKind, value: "" })} style={{ ...inputStyle, width: 150 }}>
                       {KIND_LABELS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
@@ -229,7 +229,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
           </>
         )}
       </div>
-      <div className="flex justify-end gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
+      <div className="flex flex-wrap justify-end gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
         <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
         <button onClick={() => create(false)} disabled={busy || !templateId} className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Save draft</button>
         <button onClick={() => create(true)} disabled={busy || !templateId || !audienceCount} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Sending…" : "Send now"}</button>

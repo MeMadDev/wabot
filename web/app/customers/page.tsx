@@ -73,7 +73,7 @@ export default function Customers() {
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search name or phone…"
-          className="w-full sm:w-64 rounded-xl px-3 py-2 text-sm focus:outline-none"
+          className="w-full sm:w-64 h-11 sm:h-9 rounded-xl px-3 text-sm focus:outline-none"
           style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
         />
       </div>

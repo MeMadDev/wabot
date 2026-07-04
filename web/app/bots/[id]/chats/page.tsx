@@ -87,11 +87,19 @@ export default function Conversations() {
     return s;
   };
 
+  // Desktop (lg+) shows list + thread side by side, so auto-opening the first
+  // conversation is helpful there. On mobile the list is hidden once a chat is
+  // active, so auto-selecting would land owners inside a thread instead of on
+  // their inbox — never auto-select below lg. Window-guarded for SSR safety;
+  // re-checked on every load so refreshes never re-select on mobile either.
+  const isDesktop = () =>
+    typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
+
   const loadConvos = () =>
     api.listConversations(id)
       .then((c) => {
         setConvos(c);
-        setActive((cur) => cur ?? (c.length ? c[0].wa_id : null));
+        setActive((cur) => cur ?? (c.length > 0 && isDesktop() ? c[0].wa_id : null));
       })
       .catch((e) => setError(e.message));
 
@@ -196,7 +204,7 @@ export default function Conversations() {
           {/* Contacts list — full width on mobile; hidden once a chat is open */}
           <div
             className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
-            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70vh" }}
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70dvh" }}
           >
             {/* Search + refresh + filters */}
             <div className="space-y-2 p-2" style={{ borderBottom: "1px solid var(--border-soft)" }}>
@@ -223,7 +231,7 @@ export default function Conversations() {
                   disabled={refreshing}
                   title="Refresh conversations"
                   aria-label="Refresh conversations"
-                  className="shrink-0 grid place-items-center rounded-xl px-2.5 transition-all hover:opacity-90 disabled:opacity-60"
+                  className="shrink-0 grid min-h-11 min-w-11 place-items-center rounded-xl px-2.5 transition-all hover:opacity-90 disabled:opacity-60 sm:min-h-0 sm:min-w-0"
                   style={{ backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
                 >
                   <svg
@@ -250,7 +258,7 @@ export default function Conversations() {
                       key={key}
                       type="button"
                       onClick={() => setSource(key)}
-                      className="flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all duration-150"
+                      className="min-h-11 flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all duration-150 sm:min-h-0"
                       style={on
                         ? { backgroundColor: "var(--brand)", color: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.15)" }
                         : { backgroundColor: "transparent", color: "var(--text-muted)" }}
@@ -265,7 +273,7 @@ export default function Conversations() {
               <button
                 type="button"
                 onClick={() => setNeedsOnly((v) => !v)}
-                className="flex w-full items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all duration-150"
+                className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all duration-150 sm:min-h-0"
                 style={needsOnly
                   ? { backgroundColor: "rgba(245,158,11,0.15)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.4)" }
                   : { backgroundColor: "transparent", color: "var(--text-muted)", border: "1px solid var(--border)" }}
@@ -340,7 +348,7 @@ export default function Conversations() {
           {/* Thread — WhatsApp dark chat style (matching the site phone mockup) */}
           <div
             className={`${active ? "flex" : "hidden lg:flex"} flex-col rounded-2xl overflow-hidden`}
-            style={{ height: "70vh", border: "1px solid var(--border)" }}
+            style={{ height: "70dvh", border: "1px solid var(--border)" }}
           >
             {/* Mobile thread header — back to the contacts list */}
             {active && (
@@ -350,7 +358,7 @@ export default function Conversations() {
               >
                 <button
                   onClick={() => setActive(null)}
-                  className="grid h-8 w-8 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
+                  className="grid h-11 w-11 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
                   aria-label="Back to chats"
                 >
                   <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -407,7 +415,7 @@ export default function Conversations() {
                     <button
                       type="button"
                       onClick={() => setPicker((p) => (p === "replies" ? null : "replies"))}
-                      className="rounded-lg px-3 py-1 text-xs font-medium transition-all"
+                      className="min-h-11 rounded-lg px-3 py-1 text-xs font-medium transition-all sm:min-h-0"
                       style={{
                         backgroundColor: picker === "replies" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
                         color: picker === "replies" ? "var(--brand)" : "#94a3b8",
@@ -421,7 +429,7 @@ export default function Conversations() {
                     <button
                       type="button"
                       onClick={() => setPicker((p) => (p === "products" ? null : "products"))}
-                      className="rounded-lg px-3 py-1 text-xs font-medium transition-all"
+                      className="min-h-11 rounded-lg px-3 py-1 text-xs font-medium transition-all sm:min-h-0"
                       style={{
                         backgroundColor: picker === "products" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
                         color: picker === "products" ? "var(--brand)" : "#94a3b8",
@@ -501,7 +509,7 @@ export default function Conversations() {
               <button
                 onClick={sendReply}
                 disabled={sending || !reply.trim()}
-                className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
+                className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40 sm:min-h-0"
                 style={{ backgroundColor: "var(--brand)" }}
               >
                 {sending ? "Sending…" : "Send"}

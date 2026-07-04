@@ -247,7 +247,8 @@ function TypeFields({
         </div>
         <div className="space-y-2">
           {buttons.map((b, bi) => (
-            <div key={bi} className="flex gap-2">
+            // Mobile: wrap so each w-full input gets its own line; desktop (sm+) single row as before.
+            <div key={bi} className="flex flex-wrap gap-2 sm:flex-nowrap">
               <input
                 className={inputCls}
                 style={inputStyle}
@@ -272,7 +273,7 @@ function TypeFields({
               />
               <button
                 type="button"
-                className="px-2 text-sm transition-colors"
+                className="px-2 py-2 text-sm transition-colors sm:py-0"
                 style={{ color: "#f87171" }}
                 onClick={() => setButtons(buttons.filter((_, j) => j !== bi))}
               >
@@ -302,7 +303,7 @@ function TypeFields({
     onPatch({ sections: [{ title: section.title, rows: r }] });
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label className={labelCls2} style={labelStyle}>Body text</label>
           <input
@@ -326,7 +327,8 @@ function TypeFields({
       </div>
       <div className="space-y-2">
         {rows.map((r, ri) => (
-          <div key={ri} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2">
+          // Mobile: stack the three text inputs (side-by-side they'd be ~100px each at 375px).
+          <div key={ri} className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
             <input
               className={inputCls}
               style={inputStyle}
@@ -362,7 +364,7 @@ function TypeFields({
             />
             <button
               type="button"
-              className="px-2 text-sm"
+              className="justify-self-end px-2 py-2 text-sm sm:justify-self-auto sm:py-0"
               style={{ color: "#f87171" }}
               onClick={() => setRows(rows.filter((_, j) => j !== ri))}
             >

@@ -124,7 +124,7 @@ export default function CustomerProfilePage() {
         <>
           {/* Header / identity */}
           <div className="rounded-2xl p-5 sm:p-6" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-            <div className="flex items-start gap-4">
+            <div className="flex flex-wrap items-start gap-4 sm:flex-nowrap">
               <div className="grid h-14 w-14 shrink-0 place-items-center rounded-full text-lg font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>
                 {(p.name || p.phone).charAt(p.name ? 0 : 2).toUpperCase()}
               </div>
@@ -147,12 +147,12 @@ export default function CustomerProfilePage() {
                   ))}
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <button onClick={openEditor} className="rounded-xl px-3 py-2 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+              <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+                <button onClick={openEditor} className="flex-1 rounded-xl px-3 py-3 text-center text-xs font-semibold sm:flex-none sm:py-2" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
                   Edit
                 </button>
                 {waNum && (
-                  <a href={`https://wa.me/${waNum}`} target="_blank" className="rounded-xl px-3 py-2 text-xs font-semibold text-white" style={{ backgroundColor: "#25D366" }}>
+                  <a href={`https://wa.me/${waNum}`} target="_blank" className="flex-1 rounded-xl px-3 py-3 text-center text-xs font-semibold text-white sm:flex-none sm:py-2" style={{ backgroundColor: "#25D366" }}>
                     Message →
                   </a>
                 )}
@@ -196,16 +196,16 @@ export default function CustomerProfilePage() {
 
             {/* Quick stats */}
             <div className="mt-5 grid grid-cols-3 gap-3">
-              <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
-                <p className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{rupees(p.total_spent)}</p>
+              <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{rupees(p.total_spent)}</p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Total spent</p>
               </div>
-              <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
-                <p className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{p.orders.length}</p>
+              <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{p.orders.length}</p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Orders</p>
               </div>
-              <div className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
-                <p className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{p.messages.length}</p>
+              <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{p.messages.length}</p>
                 <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Messages</p>
               </div>
             </div>

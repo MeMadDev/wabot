@@ -54,10 +54,14 @@ function FilterDropdown<T extends string>({
   onChange: (v: T) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // Anchor the menu to whichever edge keeps it fully on-screen (matters at 375px).
+  const [alignRight, setAlignRight] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const isActive = value !== "all";
   useEffect(() => {
     if (!open) return;
+    const r = ref.current?.getBoundingClientRect();
+    setAlignRight(!!r && r.left + 200 > window.innerWidth && r.right - 200 > 0);
     const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -67,7 +71,7 @@ function FilterDropdown<T extends string>({
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
           backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
           border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
@@ -81,7 +85,7 @@ function FilterDropdown<T extends string>({
         </svg>
       </button>
       {open && (
-        <div className="absolute left-0 top-full mt-2 z-50 min-w-[170px] rounded-xl overflow-hidden py-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+        <div className={`absolute top-full mt-2 z-50 min-w-[170px] max-w-[calc(100vw-2rem)] rounded-xl overflow-hidden py-1 ${alignRight ? "right-0" : "left-0"}`} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
           {options.map((o) => (
             <button key={o.value} onClick={() => { onChange(o.value); setOpen(false); }} className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left" style={{ backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent", color: value === o.value ? "var(--brand)" : "var(--text-secondary)" }}>
               <span className="font-medium">{o.label}</span>
@@ -99,10 +103,14 @@ function FilterDropdown<T extends string>({
 // Date filter with preset list + a custom from/to range.
 function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: ActiveDate) => void }) {
   const [open, setOpen] = useState(false);
+  // Right-anchored by default; flip to left when that would push the menu off-screen (375px).
+  const [alignLeft, setAlignLeft] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const isActive = value.preset !== "all";
   useEffect(() => {
     if (!open) return;
+    const r = ref.current?.getBoundingClientRect();
+    setAlignLeft(!!r && r.right - 264 < 8 && r.left + 264 < window.innerWidth);
     const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
     document.addEventListener("mousedown", handler);
     return () => document.removeEventListener("mousedown", handler);
@@ -112,7 +120,7 @@ function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: Ac
     <div ref={ref} className="relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{ backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)", border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
       >
         <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Date</span>
@@ -122,7 +130,7 @@ function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: Ac
         </svg>
       </button>
       {open && (
-        <div className="absolute right-0 top-full mt-2 z-50 w-64 rounded-xl overflow-hidden" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
+        <div className={`absolute top-full mt-2 z-50 w-64 max-w-[calc(100vw-2rem)] rounded-xl overflow-hidden ${alignLeft ? "left-0" : "right-0"}`} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}>
           <div className="py-1">
             {DATE_PRESETS.map((p) => (
               <button
@@ -277,7 +285,7 @@ export default function Orders() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search name, phone, item, order #…"
-              className="h-9 w-full rounded-xl pl-9 pr-3 text-sm outline-none"
+              className="h-11 sm:h-9 w-full rounded-xl pl-9 pr-3 text-sm outline-none"
               style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
             />
           </div>
@@ -334,8 +342,8 @@ export default function Orders() {
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
           >
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{o.customer_name || "Customer"}</span>
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
+                <span className="max-w-full truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{o.customer_name || "Customer"}</span>
                 <Tag>{o.kind === "booking" ? "Booking" : "Order"}</Tag>
                 <Tag>{o.source}</Tag>
               </div>
@@ -378,7 +386,7 @@ export default function Orders() {
                 </div>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{formatDate(selected.created_at)}</p>
               </div>
-              <button onClick={() => setSelected(null)} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+              <button onClick={() => setSelected(null)} className="grid h-11 w-11 -m-2.5 shrink-0 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
             </div>
 
             <div className="flex-1 space-y-5 overflow-y-auto p-6">
@@ -484,15 +492,15 @@ function Stepper({ order, updating, onSet }: { order: Order; updating: boolean; 
               {/* connector from the previous circle's centre to this one */}
               {i > 0 && (
                 <span
-                  className="absolute h-0.5"
-                  style={{ top: 15, left: "-50%", right: "50%", backgroundColor: i <= current ? statusColor[s] : "var(--border)" }}
+                  className="absolute h-0.5 top-[19px] sm:top-[15px]"
+                  style={{ left: "-50%", right: "50%", backgroundColor: i <= current ? statusColor[s] : "var(--border)" }}
                 />
               )}
               <button
                 onClick={() => !updating && i !== current && onSet(s)}
                 disabled={updating || isCurrent}
                 title={isCurrent ? "Current status" : `Mark as ${statusLabel[s]}`}
-                className="relative z-10 grid h-8 w-8 place-items-center rounded-full text-xs font-bold transition-all"
+                className="relative z-10 grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full text-xs font-bold transition-all"
                 style={{
                   backgroundColor: done ? statusColor[s] : "var(--bg-card)",
                   color: done ? "#fff" : "var(--text-muted)",

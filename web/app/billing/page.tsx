@@ -179,7 +179,7 @@ export default function Billing() {
         </div>
         <div className="inline-flex rounded-xl p-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           {(["monthly", "yearly"] as Period[]).map((p) => (
-            <button key={p} onClick={() => setPeriod(p)} className="rounded-lg px-4 py-1.5 text-sm font-semibold transition-all"
+            <button key={p} onClick={() => setPeriod(p)} className="inline-flex min-h-11 items-center justify-center sm:min-h-0 rounded-lg px-4 py-1.5 text-sm font-semibold transition-all"
               style={period === p ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-muted)" }}>
               {p === "monthly" ? "Monthly" : "Yearly"}
             </button>

@@ -275,7 +275,7 @@ export default function SetupWizard() {
         <button
           onClick={() => setStep((s) => Math.max(0, s - 1))}
           disabled={step === 0}
-          className="rounded-xl px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-40"
+          className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-medium transition-all disabled:opacity-40 sm:min-h-0"
           style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
         >
           Back
@@ -285,7 +285,7 @@ export default function SetupWizard() {
           <button
             onClick={() => setStep((s) => s + 1)}
             disabled={!canNext()}
-            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            className="min-h-11 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
             Next →
@@ -294,7 +294,7 @@ export default function SetupWizard() {
           <button
             onClick={create}
             disabled={creating}
-            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            className="min-h-11 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
             {creating ? "Creating…" : "Create bot →"}

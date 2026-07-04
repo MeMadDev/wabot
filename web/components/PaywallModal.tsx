@@ -33,7 +33,7 @@ export default function PaywallModal() {
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <button aria-label="Close" onClick={close} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div
-        className="relative w-full max-w-md rounded-2xl p-6 animate-fade-up"
+        className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl p-6 animate-fade-up"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
         <div

@@ -165,7 +165,7 @@ export default function Overview() {
 
       {/* Status bar */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           {planBadge && (
             <span className="rounded-full px-2.5 py-1 text-xs font-semibold inline-flex items-center gap-1.5" style={{ backgroundColor: planBadge.bg, color: planBadge.text }}>
               {planBadge.label}
@@ -192,24 +192,24 @@ export default function Overview() {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 text-sm">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
           <button
             onClick={onToggle}
-            className="rounded-xl px-3 py-2 font-medium transition-all hover:opacity-80"
+            className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all hover:opacity-80 sm:min-h-0"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
             {bot.disabled ? "Enable" : "Disable"}
           </button>
           <Link
             href={`/bots/${id}/settings`}
-            className="rounded-xl px-3 py-2 font-medium text-white transition-all hover:opacity-90"
+            className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 font-medium text-white transition-all hover:opacity-90 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
             Edit settings
           </Link>
           <button
             onClick={onDelete}
-            className="rounded-xl px-3 py-2 font-medium transition-all"
+            className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all sm:min-h-0"
             style={{ color: "#f87171", border: "1px solid rgba(248,113,113,0.2)" }}
           >
             Delete

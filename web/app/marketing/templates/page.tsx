@@ -271,7 +271,7 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
     <Modal onClose={onClose} className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
       <div className="flex items-center justify-between border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
         <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>{template ? "Edit template" : "Create template"}</h2>
-        <button onClick={onClose} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+        <button onClick={onClose} className="-m-2 p-2 text-lg leading-none" style={{ color: "var(--text-muted)" }} aria-label="Close">✕</button>
       </div>
 
       <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_360px]">
@@ -279,7 +279,7 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
         <div className="space-y-5 overflow-y-auto p-6">
           {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Name" hint="lowercase, _ only">
               <input value={name} onChange={(e) => setName(e.target.value)} placeholder="diwali_offer" style={inputStyle} />
             </Field>
@@ -297,11 +297,11 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
 
           {/* Header */}
           <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Header · optional</span>
-              <div className="flex gap-1">
+              <div className="flex flex-wrap gap-1">
                 {HEADER_TYPES.map((h) => (
-                  <button key={h.value} onClick={() => setHeaderFormat(h.value)} className="rounded-lg px-2 py-1 text-xs font-medium" style={{ backgroundColor: headerFormat === h.value ? "var(--brand-soft)" : "var(--bg-hover)", color: headerFormat === h.value ? "var(--brand)" : "var(--text-muted)" }}>{h.label}</button>
+                  <button key={h.value} onClick={() => setHeaderFormat(h.value)} className="min-h-11 rounded-lg px-2 py-1 text-xs font-medium sm:min-h-0" style={{ backgroundColor: headerFormat === h.value ? "var(--brand-soft)" : "var(--bg-hover)", color: headerFormat === h.value ? "var(--brand)" : "var(--text-muted)" }}>{h.label}</button>
                 ))}
               </div>
             </div>
@@ -378,7 +378,7 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
             ))}
             <div className="flex flex-wrap gap-1.5">
               {BUTTON_TYPES.map((bt) => (
-                <button key={bt.value} disabled={!canAdd(bt.value)} onClick={() => addButton(bt.value)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>+ {bt.icon} {bt.label}</button>
+                <button key={bt.value} disabled={!canAdd(bt.value)} onClick={() => addButton(bt.value)} className="min-h-11 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 sm:min-h-0" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>+ {bt.icon} {bt.label}</button>
               ))}
             </div>
           </div>
@@ -391,7 +391,7 @@ function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemp
         </div>
       </div>
 
-      <div className="flex items-center justify-end gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
+      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
         <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
         <button onClick={() => save(false)} disabled={busy || !canSave} className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Save draft</button>
         <button onClick={() => save(true)} disabled={busy || !canSave} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Submitting…" : "Save & submit"}</button>

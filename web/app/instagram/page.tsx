@@ -381,8 +381,8 @@ function FunnelsTab({ connected, configured }: { connected: boolean; configured:
               </div>
               <div className="flex items-center gap-1 shrink-0">
                 <Toggle on={f.enabled} onClick={() => toggle(f)} />
-                <button onClick={() => setEditing(f)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all hover:bg-white/5" style={{ color: "var(--text-secondary)" }}>Edit</button>
-                <button onClick={() => remove(f.id)} className="rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all hover:bg-red-400/10" style={{ color: "#f87171" }}>Delete</button>
+                <button onClick={() => setEditing(f)} className="min-h-11 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all hover:bg-white/5 sm:min-h-0" style={{ color: "var(--text-secondary)" }}>Edit</button>
+                <button onClick={() => remove(f.id)} className="min-h-11 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-all hover:bg-red-400/10 sm:min-h-0" style={{ color: "#f87171" }}>Delete</button>
               </div>
             </div>
           ))}
@@ -414,7 +414,7 @@ function FunnelEditor({ initial, onCancel, onSave }: { initial: InstagramFunnel;
 
   return (
     <div className="fixed inset-0 z-[60] flex items-center justify-center p-4" style={{ backgroundColor: "rgba(8,14,28,0.72)", backdropFilter: "blur(3px)" }}>
-      <div className="w-full max-w-md rounded-2xl p-6" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      <div className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl p-6" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
         <p className="text-base font-bold text-white mb-4">{initial.id ? "Edit funnel" : "New comment funnel"}</p>
 
         <label className="block text-xs font-semibold mb-1.5" style={{ color: "var(--text-secondary)" }}>Comment keyword</label>
@@ -445,11 +445,11 @@ function FunnelEditor({ initial, onCancel, onSave }: { initial: InstagramFunnel;
         {err && <p className="mt-3 text-xs font-medium" style={{ color: "#f87171" }}>{err}</p>}
 
         <div className="mt-6 flex justify-end gap-2">
-          <button onClick={onCancel} className="rounded-xl px-4 py-2 text-sm font-semibold transition-all hover:bg-white/5" style={{ color: "var(--text-secondary)" }}>Cancel</button>
+          <button onClick={onCancel} className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold transition-all hover:bg-white/5 sm:min-h-0" style={{ color: "var(--text-secondary)" }}>Cancel</button>
           <button
             onClick={submit}
             disabled={!valid || busy}
-            className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50"
+            className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
             {busy ? "Saving…" : "Save funnel"}

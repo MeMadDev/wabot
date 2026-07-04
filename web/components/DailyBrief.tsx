@@ -94,7 +94,7 @@ export default function DailyBrief() {
           <span className="grid h-6 w-6 place-items-center rounded-lg text-xs" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>✨</span>
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>SmartSeller recommends</h2>
         </div>
-        <button onClick={refresh} disabled={refreshing} className="text-xs font-semibold disabled:opacity-50" style={{ color: "var(--text-muted)" }}>
+        <button onClick={refresh} disabled={refreshing} className="min-h-[44px] px-2 text-xs font-semibold disabled:opacity-50 sm:min-h-0 sm:px-0" style={{ color: "var(--text-muted)" }}>
           {refreshing ? "Analysing…" : "↻ Refresh"}
         </button>
       </div>
@@ -124,8 +124,9 @@ export default function DailyBrief() {
                   </div>
                   {!d && (
                     <div className="flex shrink-0 flex-col gap-1.5">
-                      <button onClick={() => prepare(r)} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Prepare</button>
-                      <button onClick={() => act(r, "dismissed")} className="rounded-lg px-3 py-1.5 text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Dismiss</button>
+                      {/* min-h-[44px] at base = comfortable thumb target; sm:min-h-0 keeps desktop compact */}
+                      <button onClick={() => prepare(r)} className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white sm:min-h-0" style={{ backgroundColor: "var(--brand)" }}>Prepare</button>
+                      <button onClick={() => act(r, "dismissed")} className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold sm:min-h-0" style={{ color: "var(--text-muted)" }}>Dismiss</button>
                     </div>
                   )}
                 </div>
@@ -143,10 +144,10 @@ export default function DailyBrief() {
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <button onClick={() => setSent((s) => ({ ...s, [r.id]: true }))} disabled={d.count === 0}
-                          className="rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#25D366" }}>
+                          className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 sm:min-h-0" style={{ backgroundColor: "#25D366" }}>
                           Send to {d.count} {d.count === 1 ? "customer" : "customers"} →
                         </button>
-                        <button onClick={() => act(r, "dismissed")} className="text-[11px] font-semibold" style={{ color: "var(--text-muted)" }}>Dismiss</button>
+                        <button onClick={() => act(r, "dismissed")} className="min-h-[44px] px-2 text-[11px] font-semibold sm:min-h-0 sm:px-0" style={{ color: "var(--text-muted)" }}>Dismiss</button>
                       </div>
                     )}
                   </div>

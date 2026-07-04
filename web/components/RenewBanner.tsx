@@ -24,23 +24,25 @@ export default function RenewBanner() {
 
   return (
     <div
-      className="flex items-center gap-3 px-4 py-2.5 text-sm"
+      className="flex flex-wrap items-center gap-3 px-4 py-2.5 text-sm"
       style={{ backgroundColor: "rgba(234,179,8,0.12)", borderBottom: "1px solid rgba(234,179,8,0.25)" }}
     >
-      <span style={{ color: "#eab308" }}>⚠️</span>
-      <span className="flex-1" style={{ color: "var(--text-secondary)" }}>
+      <span className="shrink-0" style={{ color: "#eab308" }}>⚠️</span>
+      {/* grow + basis-48: fills the row on desktop exactly like flex-1 did, but on a
+          narrow phone the buttons wrap to the next line instead of colliding. */}
+      <span className="min-w-0 grow basis-48" style={{ color: "var(--text-secondary)" }}>
         Renewal due for <strong style={{ color: "var(--text-primary)" }}>{names}</strong> — renew to keep it live.
       </span>
       <button
         onClick={() => router.push("/billing")}
-        className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all hover:opacity-90"
+        className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white transition-all hover:opacity-90"
         style={{ backgroundColor: "var(--brand)" }}
       >
         Renew
       </button>
       <button
         onClick={() => setDismissed(true)}
-        className="text-xs px-2 py-1 rounded-lg transition-colors hover:bg-white/5"
+        className="shrink-0 text-xs px-2 py-1 rounded-lg transition-colors hover:bg-white/5"
         style={{ color: "var(--text-muted)" }}
       >
         Dismiss

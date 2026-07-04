@@ -129,3 +129,19 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 [data-theme="light"] main {
   background-color: var(--bg-app);
 }
+
+/* ── Mobile: prevent iOS Safari auto-zoom on input focus ──
+   iOS Safari zooms the page when a focused control's font-size is < 16px. Nearly
+   every CRM input is text-sm (14px) or has an inline fontSize of 13/14, so at the
+   phone breakpoint we force text-like controls to 16px. The !important is
+   deliberate: it must beat both Tailwind utility classes AND plain inline
+   style={{ fontSize }} values. Non-text controls (checkbox/radio/range/file/
+   color/buttons) are excluded so they aren't distorted. Desktop (≥640px) is
+   completely untouched. */
+@media (max-width: 639px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="image"]),
+  textarea,
+  select {
+    font-size: 16px !important;
+  }
+}

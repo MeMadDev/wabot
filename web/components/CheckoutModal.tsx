@@ -29,7 +29,9 @@ export default function CheckoutModal({
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
       <button aria-label="Close" onClick={onClose} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
-      <div className="relative w-full max-w-md rounded-2xl overflow-hidden animate-fade-up" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      {/* max-h + overflow-y-auto: scrolls instead of clipping on short phones; overflow-auto
+          still clips children to the rounded corners, so the design is unchanged when it fits. */}
+      <div className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl animate-fade-up" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
         {/* Header */}
         <div className="px-6 pt-6 pb-5" style={{ background: "linear-gradient(135deg, rgba(84, 72, 217,0.12), transparent)" }}>
           <div className="flex items-center gap-3">

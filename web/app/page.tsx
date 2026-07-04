@@ -153,7 +153,7 @@ function LinkRow({
           </div>
           <button
             onClick={onCopy}
-            className="shrink-0 rounded-xl px-3 text-xs font-medium transition-all hover:opacity-90"
+            className="shrink-0 min-h-11 sm:min-h-0 rounded-xl px-3 text-xs font-medium transition-all hover:opacity-90"
             style={{ backgroundColor: copiedLabel ? "#10b981" : "var(--bg-hover)", color: copiedLabel ? "#fff" : "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
             {copiedLabel ? "Copied" : "Copy"}
@@ -161,7 +161,7 @@ function LinkRow({
           <Link
             href={url}
             target="_blank"
-            className="shrink-0 rounded-xl px-3 grid place-items-center transition-all hover:opacity-90"
+            className="shrink-0 min-h-11 sm:min-h-0 rounded-xl px-3 grid place-items-center transition-all hover:opacity-90"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
             title="Open"
           >
@@ -359,9 +359,9 @@ export default function Dashboard() {
                 { l: "Customers", v: String(customers.length), s: "all time" },
                 { l: "Needs reply", v: String(needsReply), s: needsReply ? "waiting" : "all clear" },
               ].map((x) => (
-                <div key={x.l} className="rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <div key={x.l} className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
                   <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>{x.l}</p>
-                  <p className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{x.v}</p>
+                  <p className="truncate text-lg font-bold tabular-nums" style={{ color: "var(--text-primary)" }}>{x.v}</p>
                   <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>{x.s}</p>
                 </div>
               ))}
@@ -392,7 +392,7 @@ export default function Dashboard() {
                       <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{t.text}</p>
                       <Link
                         href={t.href}
-                        className="shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all hover:opacity-90"
+                        className="inline-flex min-h-11 items-center sm:min-h-0 shrink-0 text-xs font-semibold px-3 py-1.5 rounded-lg transition-all hover:opacity-90"
                         style={setup
                           ? { backgroundColor: "var(--bg-app)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
                           : { backgroundColor: "var(--brand)", color: "#fff" }}

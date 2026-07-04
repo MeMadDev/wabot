@@ -147,7 +147,7 @@ export default function Payments() {
           </label>
         </div>
         {acc?.connected && (
-          <button onClick={disconnect} disabled={busy} className="text-xs font-medium text-red-400">Disconnect Razorpay</button>
+          <button onClick={disconnect} disabled={busy} className="inline-flex min-h-11 items-center sm:min-h-0 text-xs font-medium text-red-400">Disconnect Razorpay</button>
         )}
       </div>
     </div>

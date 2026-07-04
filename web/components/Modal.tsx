@@ -33,13 +33,30 @@ export default function Modal({
   }, [onClose]);
 
   if (!mounted) return null;
+
+  // Safety net: a modal must never clip off-screen on a short phone. Apply a
+  // default max-height + internal scroll ONLY when the caller doesn't manage it
+  // themselves (several pass their own max-h-[88vh]/overflow-* classes or a
+  // style.maxHeight — adding ours on top would double-scroll or fight theirs).
+  const base = className ?? "";
+  const callerHandlesHeight =
+    /(?:^|\s)max-h-/.test(base) || style?.maxHeight != null || style?.height != null;
+  const callerHandlesOverflow = /(?:^|\s)overflow(?:-[xy])?-/.test(base);
+  const panelClass = [
+    base,
+    callerHandlesHeight ? "" : "max-h-[90dvh]",
+    callerHandlesOverflow ? "" : "overflow-y-auto",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return createPortal(
     <div
       className="fixed inset-0 z-[100] flex items-center justify-center p-4"
       style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
       onClick={onClose}
     >
-      <div className={className} style={style} onClick={(e) => e.stopPropagation()}>
+      <div className={panelClass} style={style} onClick={(e) => e.stopPropagation()}>
         {children}
       </div>
     </div>,

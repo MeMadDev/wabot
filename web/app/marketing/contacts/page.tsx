@@ -136,7 +136,7 @@ export default function MarketingContacts() {
                 </div>
                 <StatusBadge s={c.opt_in_status} />
                 <div className="relative">
-                  <button onClick={() => setMenuFor(menuFor === c.id ? null : c.id)} className="grid h-8 w-8 place-items-center rounded-lg transition-all" style={{ color: "var(--text-muted)" }} aria-label="Actions">⋯</button>
+                  <button onClick={() => setMenuFor(menuFor === c.id ? null : c.id)} className="grid h-11 w-11 place-items-center rounded-lg transition-all sm:h-8 sm:w-8" style={{ color: "var(--text-muted)" }} aria-label="Actions">⋯</button>
                   {menuFor === c.id && (
                     <RowMenu onClose={() => setMenuFor(null)}>
                       {c.opt_in_status !== "opted_in" && <MenuItem onClick={() => setStatus(c, "opted_in")}>Mark opted in</MenuItem>}

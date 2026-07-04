@@ -99,19 +99,19 @@ export default function DiscountsPage() {
                         )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <label className="flex flex-col text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <label className="flex min-w-0 flex-1 flex-col text-[10px] font-semibold uppercase tracking-wider sm:flex-none" style={{ color: "var(--text-muted)" }}>
                         Sale price
-                        <input className={`${inputCls} mt-1 w-28`} style={inputStyle} placeholder="₹799" value={p.price ?? ""} onChange={(e) => update(p.id, { price: e.target.value })} />
+                        <input className={`${inputCls} mt-1 w-full sm:w-28`} style={inputStyle} placeholder="₹799" value={p.price ?? ""} onChange={(e) => update(p.id, { price: e.target.value })} />
                       </label>
-                      <label className="flex flex-col text-[10px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                      <label className="flex min-w-0 flex-1 flex-col text-[10px] font-semibold uppercase tracking-wider sm:flex-none" style={{ color: "var(--text-muted)" }}>
                         MRP
-                        <input className={`${inputCls} mt-1 w-28`} style={inputStyle} placeholder="₹999" value={p.mrp ?? ""} onChange={(e) => update(p.id, { mrp: e.target.value })} />
+                        <input className={`${inputCls} mt-1 w-full sm:w-28`} style={inputStyle} placeholder="₹999" value={p.mrp ?? ""} onChange={(e) => update(p.id, { mrp: e.target.value })} />
                       </label>
                       <button
                         onClick={() => save(p)}
                         disabled={dirtySaving}
-                        className="mt-4 shrink-0 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
+                        className="min-h-11 w-full shrink-0 rounded-lg px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40 sm:mt-4 sm:min-h-0 sm:w-auto"
                         style={{ backgroundColor: "var(--brand)" }}
                       >
                         {dirtySaving ? "Saving…" : "Save"}

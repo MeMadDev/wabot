@@ -100,10 +100,13 @@ function FilterDropdown<T extends string>({
   const selected = options.find((o) => o.value === value);
 
   return (
-    <div ref={ref} className="relative">
+    // Static at base so the menu anchors to the (relative) filter bar and spans
+    // its full width — it can never clip off-screen at 375px. sm+ anchors to the
+    // button as before.
+    <div ref={ref} className="sm:relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
           backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
           border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
@@ -128,7 +131,7 @@ function FilterDropdown<T extends string>({
 
       {open && (
         <div
-          className="absolute left-0 top-full mt-2 z-50 min-w-[160px] rounded-xl overflow-hidden py-1"
+          className="absolute left-0 right-0 sm:right-auto top-full mt-2 z-50 min-w-[160px] rounded-xl overflow-hidden py-1"
           style={{
             backgroundColor: "var(--bg-card)",
             border: "1px solid var(--border)",
@@ -208,10 +211,12 @@ function DateDropdown({
   };
 
   return (
-    <div ref={ref} className="relative">
+    // Same base-static / sm-relative pattern as FilterDropdown: the w-64 menu
+    // clipped off the right edge at 375px when anchored to the button.
+    <div ref={ref} className="sm:relative">
       <button
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-2 h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
+        className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
           backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
           border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
@@ -236,7 +241,7 @@ function DateDropdown({
 
       {open && (
         <div
-          className="absolute left-0 top-full mt-2 z-50 w-64 rounded-xl overflow-hidden"
+          className="absolute left-0 right-0 sm:right-auto top-full mt-2 z-50 sm:w-64 rounded-xl overflow-hidden"
           style={{
             backgroundColor: "var(--bg-card)",
             border: "1px solid var(--border)",
@@ -384,7 +389,7 @@ export default function Orders() {
 
       {/* ── filter bar ─────────────────────────────────────────────── */}
       <div
-        className="rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
+        className="relative rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
         <FilterDropdown<StatusFilter>
@@ -422,7 +427,7 @@ export default function Orders() {
         {hasFilter && (
           <button
             onClick={clearAll}
-            className="text-xs font-medium transition-colors hover:opacity-70"
+            className="min-h-11 text-xs font-medium transition-colors hover:opacity-70 sm:min-h-0"
             style={{ color: "var(--text-muted)" }}
           >
             Clear all

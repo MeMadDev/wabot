@@ -129,7 +129,7 @@ export default function TestChat() {
           <button
             onClick={() => send()}
             disabled={sending || !input.trim()}
-            className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
+            className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
             {sending ? "…" : "Send"}

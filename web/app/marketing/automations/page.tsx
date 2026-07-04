@@ -141,7 +141,7 @@ function AutomationCard({ meta, automation, templates, onSaved }: {
             <div className="space-y-2">
               <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Fill the variables from the order</p>
               {bindings.map((b, i) => (
-                <div key={i} className="flex items-center gap-2">
+                <div key={i} className="flex flex-wrap items-center gap-2">
                   <span className="font-mono text-xs shrink-0 w-9" style={{ color: "var(--text-muted)" }}>{`{{${i + 1}}}`}</span>
                   <select value={b.kind} onChange={(e) => setBinding(i, { kind: e.target.value as VariableKind, value: "" })} style={{ ...inputStyle, width: 160 }}>
                     {KINDS.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}

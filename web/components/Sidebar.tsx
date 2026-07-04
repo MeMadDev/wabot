@@ -184,7 +184,7 @@ function NavItem({
     <Link
       href={locked ? lockedHref ?? "#" : href}
       title={label}
-      className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group ${
+      className={`flex items-center gap-3 px-3 py-3 lg:py-2.5 rounded-xl text-sm font-medium transition-all duration-150 group ${
         collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
       } ${
         active
@@ -237,7 +237,7 @@ function SubNavItem({
     <Link
       href={locked ? "#" : href}
       onClick={locked ? (e) => e.preventDefault() : undefined}
-      className={`flex items-center gap-2.5 pl-10 pr-3 py-2 rounded-lg text-sm transition-all duration-150 ${
+      className={`flex items-center gap-2.5 pl-10 pr-3 py-3 lg:py-2 rounded-lg text-sm transition-all duration-150 ${
         active
           ? "text-orange-400 font-medium"
           : locked
@@ -302,7 +302,7 @@ function NavSection({
       <button
         onClick={onClick}
         title={label}
-        className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
+        className={`w-full flex items-center gap-3 px-3 py-3 lg:py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
           collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
         } ${
           isActivePath
@@ -534,7 +534,7 @@ export default function Sidebar() {
             target="_blank"
             rel="noopener noreferrer"
             title="Admin Panel"
-            className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-slate-400 hover:text-white hover:bg-white/5 ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""}`}
+            className={`group flex items-center gap-3 px-3 py-3 lg:py-2.5 rounded-xl text-sm font-medium transition-all duration-150 text-slate-400 hover:text-white hover:bg-white/5 ${collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""}`}
           >
             <span className="text-slate-500 group-hover:text-slate-300"><IconAdmin /></span>
             <span className={`flex-1 ${collapsed ? "lg:hidden" : ""}`}>Admin Panel</span>
