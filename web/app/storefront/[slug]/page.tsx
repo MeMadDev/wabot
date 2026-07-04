@@ -144,7 +144,7 @@ export default async function Storefront({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd(site, slug)) }}
       />
-      <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} ratings={site.ratings} categoryOrder={site.categories} testimonials={site.testimonials} />
+      <StorefrontApp slug={site.slug} config={site.config} products={site.products || []} ratings={site.ratings} categoryOrder={site.categories} testimonials={site.testimonials} reviewsSummary={site.reviewsSummary} razorpaySecure={site.razorpaySecure} />
     </>
   );
 }

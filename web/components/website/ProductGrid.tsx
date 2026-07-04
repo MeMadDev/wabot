@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { type Product, type ProductRating } from "@/lib/api";
+import { type Product, type ProductRating, type WebsiteScheme } from "@/lib/api";
 import { type TemplateStyle } from "@/components/website/templateStyles";
+import { colorFns, type DesignSystem } from "@/components/website/scheme";
 import ProductCard from "@/components/website/ProductCard";
 
 // ProductGrid renders the storefront's products with the store-builder essentials:
@@ -47,6 +48,8 @@ export default function ProductGrid({
   onProductClick,
   ratings,
   categoryOrder,
+  sc = null,
+  ds,
 }: {
   products: Product[];
   style: TemplateStyle;
@@ -55,7 +58,13 @@ export default function ProductGrid({
   onProductClick?: (p: Product) => void;
   ratings?: Record<string, ProductRating>;
   categoryOrder?: string[]; // owner's preferred category order (from the categories table)
+  sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
+  ds?: DesignSystem; // shape/width tokens; undefined = template defaults
 }) {
+  // C.x(lit) → scheme var when `sc` is set, else the exact legacy literal. maxW
+  // overrides the content band only when the content-width token is set.
+  const C = colorFns(sc, primary, primary);
+  const maxW = ds?.maxW ? { maxWidth: ds.maxW } : undefined;
   const [visible, setVisible] = useState(PAGE);
   const [query, setQuery] = useState("");
   const [cat, setCat] = useState(""); // "" = all categories
@@ -116,12 +125,12 @@ export default function ProductGrid({
 
   const grid = `grid gap-5 ${gridCols(style.cols)}`;
   const card = (p: Product) => (
-    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} />
+    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} />
   );
 
   // ── Browse toolbar (search · category pills · sort) ──────────────────────────
   const toolbar = showTools && (
-    <div className="mx-auto mt-8 max-w-6xl">
+    <div className="mx-auto mt-8 max-w-6xl" style={maxW}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="relative w-full sm:max-w-xs">
           <svg className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2" fill="none" stroke="#9ca3af" strokeWidth="2" viewBox="0 0 24 24" aria-hidden="true">
@@ -134,17 +143,17 @@ export default function ProductGrid({
             placeholder="Search products…"
             aria-label="Search products"
             className="w-full rounded-full border bg-white py-2 pl-9 pr-3 text-sm outline-none transition-colors focus:border-current"
-            style={{ borderColor: "#e5e7eb", color: "#111827" }}
+            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827") }}
           />
         </div>
-        <div className="flex items-center gap-2 text-sm" style={{ color: "#6b7280" }}>
+        <div className="flex items-center gap-2 text-sm" style={{ color: C.text("#6b7280") }}>
           <label htmlFor="pg-sort" className="shrink-0">Sort</label>
           <select
             id="pg-sort"
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
             className="rounded-full border bg-white px-3 py-2 text-sm outline-none"
-            style={{ borderColor: "#e5e7eb", color: "#111827" }}
+            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827") }}
           >
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
@@ -163,8 +172,8 @@ export default function ProductGrid({
                 className="rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors"
                 style={
                   on
-                    ? { backgroundColor: primary, borderColor: primary, color: "#fff" }
-                    : { backgroundColor: "#fff", borderColor: "#e5e7eb", color: "#374151" }
+                    ? { backgroundColor: C.btn(primary), borderColor: C.btn(primary), color: C.on("#fff") }
+                    : { backgroundColor: C.bg("#fff"), borderColor: C.border("#e5e7eb"), color: C.text("#374151") }
                 }
               >
                 {c === "" ? "All" : c}
@@ -182,7 +191,7 @@ export default function ProductGrid({
     return (
       <div>
         {toolbar}
-        <div className="mx-auto mt-8 max-w-6xl">
+        <div className="mx-auto mt-8 max-w-6xl" style={maxW}>
           {shown.length === 0 ? (
             <p className="py-10 text-center text-sm" style={{ color: "#9ca3af" }}>No products match your search.</p>
           ) : (
@@ -193,7 +202,7 @@ export default function ProductGrid({
               <button
                 onClick={() => setVisible((v) => v + PAGE)}
                 className="rounded-full border px-6 py-2.5 text-sm font-semibold transition-colors hover:bg-black/[0.03]"
-                style={{ borderColor: primary, color: primary }}
+                style={{ borderColor: C.btn(primary), color: C.btn(primary) }}
               >
                 Load more ({filtered.length - visible} more)
               </button>
@@ -216,10 +225,10 @@ export default function ProductGrid({
     return (
       <div>
         {toolbar}
-        <div className="mx-auto mt-10 max-w-6xl space-y-12">
+        <div className="mx-auto mt-10 max-w-6xl space-y-12" style={maxW}>
           {order.map((c) => (
             <div key={c || "more"}>
-              <h3 className="mb-4 text-lg font-bold" style={{ color: "#111827" }}>{c || "More"}</h3>
+              <h3 className="mb-4 text-lg font-bold" style={{ color: C.heading("#111827") }}>{c || "More"}</h3>
               <div className={grid}>{byCat.get(c)!.map(card)}</div>
             </div>
           ))}
@@ -232,7 +241,7 @@ export default function ProductGrid({
   return (
     <div>
       {toolbar}
-      <div className="mx-auto mt-10 max-w-6xl">
+      <div className="mx-auto mt-10 max-w-6xl" style={maxW}>
         <div className={grid}>{shown.map(card)}</div>
         {visible < products.length && (
           <div className="mt-8 text-center">

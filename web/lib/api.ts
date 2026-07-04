@@ -354,11 +354,42 @@ export interface BotEvent {
 
 // ── Website builder (Phase G1) ────────────────────────────────────────────────
 
+// WebsiteScheme is one global colour scheme — the 7 roles the renderer maps to CSS
+// vars (WEBSITE_V4 S3). Mirrors internal/website Scheme (Go is the authority).
+export interface WebsiteScheme {
+  id: string; // "scheme-N"; Schemes[0] is always "scheme-1" (Default)
+  label: string;
+  background: string;
+  heading: string;
+  text: string;
+  button: string;
+  on_button: string;
+  accent: string;
+  border: string;
+}
 export interface WebsiteTheme {
+  // Legacy anchors (v1) — retained; render a legacy site with today's neutrals.
   preset?: string;
   primary?: string;
   accent?: string;
   font?: string;
+  // ── design system v2 (all optional; absent/zero = derive / feature-off) ──
+  look?: string; // applied curated-look id (informational)
+  schemes?: WebsiteScheme[]; // 1-6 global schemes; synthesized on read so the panel has one
+  heading_font?: string; // curated family; "" = derive from font
+  body_font?: string; // "" = derive from font
+  heading_scale?: number; // % 90-140; 0 = 100
+  body_scale?: number; // % 90-125; 0 = 100 (renderer floors effective body ≥16px mobile)
+  section_spacing?: number; // px 32-96; 0 = 64
+  content_width?: number; // px 1040-1440; 0 = 1152
+  corner_radius?: number | null; // px 0-32; 0 is valid (sharp); null/undefined = derive
+  border_width?: number | null; // px 0-2; null/undefined = 1
+  shadow?: string; // none | soft | medium; "" = soft
+  // ── floating WhatsApp button (S4 §5b; all default off = freeze-safe) ──
+  whatsapp_float?: boolean; // master on/off; renders once, storefront-wide
+  whatsapp_float_text?: string; // prefilled chat message
+  whatsapp_float_label?: string; // optional hover pill label (≤30)
+  whatsapp_float_color?: string; // whatsapp | button ("" = WhatsApp brand green)
 }
 export interface WebsiteBusiness {
   name: string;
@@ -370,12 +401,30 @@ export interface WebsiteBusiness {
   address?: string;
   hours?: string;
 }
+// Legacy 7 section types (flat fields). S4 adds richer, data-only types keyed by a
+// plain string (price-list, google-reviews, hours-location, trust-strip,
+// whatsapp-banner, booking-cta, offer-festival) stored in settings/blocks.
 export type WebsiteSectionType =
-  | "hero" | "services" | "gallery" | "about" | "testimonials" | "contact" | "cta";
+  | "hero" | "services" | "gallery" | "about" | "testimonials" | "contact" | "cta"
+  | (string & {});
 export interface WebsiteSectionItem {
   title?: string;
   body?: string;
   author?: string;
+}
+// WebsiteImageValue is the stored shape of a KindImage setting: a hosted URL plus an
+// optional focal point in [0,1] (mirrors internal/website ImageValue). A bare URL
+// string is the legacy/simple form; renderers accept both (resolveImageValue).
+export interface WebsiteImageValue {
+  url: string;
+  focal_x?: number;
+  focal_y?: number;
+}
+// WebsiteBlock is one repeating row inside an S4 new-type section (a price row, an
+// hours line, a badge, a booking service, an offer card). Mirrors the Go Block.
+export interface WebsiteBlock {
+  type: string;
+  settings?: Record<string, unknown>;
 }
 export interface WebsiteSection {
   type: WebsiteSectionType;
@@ -386,7 +435,16 @@ export interface WebsiteSection {
   image?: string; // optional uploaded image (hero background / about photo)
   product_ids?: number[];
   items?: WebsiteSectionItem[];
+  // color_scheme references a Theme.schemes[].id; "" = the legacy literal colour path
+  // (today's exact render). Unknown ids are cleared by the backend on validate.
+  color_scheme?: string;
   visible?: boolean;
+  // S4 section library: new-type sections carry their copy in `settings` (a map keyed
+  // by the registry setting id) and their repeating rows in `blocks`. Legacy sections
+  // leave both absent → byte-identical stored bytes + render. The hero's S4 extras
+  // (layout/overlay/content_align + focal image) also ride in `settings`.
+  settings?: Record<string, unknown>;
+  blocks?: WebsiteBlock[];
 }
 export interface Coupon {
   code: string;
@@ -449,6 +507,103 @@ export interface ThemePreset {
   accent: string;
   font: string;
 }
+
+// ── Website v4: draft/publish + design-system registry ────────────────────────
+// EditableSite is what the authed editor reads (GET /api/website): the WORKING
+// config (the draft if one is open, else the published config), plus the
+// draft/publish status the top bar badges. Extends Site (the public shape).
+export interface EditableSite extends Site {
+  has_draft: boolean; // unpublished edits exist (draft_config not null)
+  config_version: number; // schema version of the returned config (always current)
+  published_at?: string;
+}
+// WebsiteVersion is one stored config snapshot (a publish or an autosave) backing
+// the version history + restore-to-draft. `config` is present only on GetVersion.
+export interface WebsiteVersion {
+  id: string;
+  kind: "publish" | "autosave";
+  config_version: number;
+  config?: WebsiteConfig;
+  created_at: string;
+}
+
+// The section registry (GET /api/website/registry) — the single source of truth the
+// editor builds its settings panels + theme panel from. Mirrors internal/website
+// (registry.go + looks.go); Go is the authority, this is the hand-written TS twin.
+export type WebsiteSettingKind =
+  | "text" | "textarea" | "richtext" | "image" | "color_scheme"
+  | "range" | "select" | "checkbox" | "product_list" | "url"
+  | "date" | "embed_url";
+export interface WebsiteSettingOption { value: string; label: string }
+export interface WebsiteSetting {
+  id: string;
+  label: string;
+  kind: WebsiteSettingKind;
+  help?: string;
+  default?: unknown;
+  max_len?: number; // text/textarea/richtext/url/color_scheme rune cap
+  max_items?: number; // product_list id cap
+  min?: number; // range
+  max?: number;
+  step?: number;
+  unit?: string;
+  options?: WebsiteSettingOption[]; // select
+  allow_hosts?: string[]; // embed_url: the iframe-src host allow-list (S4: Google Maps only)
+}
+export interface WebsiteBlockDef { type: string; label: string; max: number; settings: WebsiteSetting[] }
+export interface WebsitePreset {
+  id: string;
+  name: string;
+  settings?: Record<string, unknown>;
+  blocks?: { type: string; settings?: Record<string, unknown> }[];
+}
+export interface WebsiteSectionDef {
+  type: string;
+  label: string;
+  legacy: boolean;
+  settings: WebsiteSetting[];
+  blocks?: WebsiteBlockDef[];
+  presets: WebsitePreset[];
+}
+export interface WebsiteSchemeRole { id: string; label: string; contrast?: string }
+export interface WebsiteNumberControl {
+  id: string;
+  label: string;
+  min: number;
+  max: number;
+  step: number;
+  default: number;
+  unit?: string;
+}
+export interface WebsiteLook {
+  id: string;
+  name: string;
+  schemes: WebsiteScheme[];
+  heading_font: string;
+  body_font: string;
+  heading_scale: number;
+  body_scale: number;
+  section_spacing: number;
+  content_width: number;
+  corner_radius: number;
+  border_width: number;
+  shadow: string;
+}
+export interface WebsiteThemeControls {
+  scheme_roles: WebsiteSchemeRole[];
+  min_schemes: number;
+  max_schemes: number;
+  contrast_min: number;
+  fonts: string[];
+  shadows: string[];
+  tokens: WebsiteNumberControl[];
+  looks: WebsiteLook[];
+}
+export interface WebsiteRegistry {
+  sections: WebsiteSectionDef[];
+  setting_kinds: WebsiteSettingKind[];
+  theme: WebsiteThemeControls;
+}
 // Reviews & ratings (Tier 2).
 export interface Review {
   id: string;
@@ -471,6 +626,13 @@ export interface PublicSite {
   ratings?: Record<string, ProductRating>; // product_id (string key) → aggregate
   categories?: string[]; // ordered category names (owner's display order)
   testimonials?: ReputationResponse[]; // approved Google reviews (when "show on website" is on)
+  // S4 renderer flags (additive). reviewsSummary = the HONEST avg★ + count over the
+  // approved reviews actually shown (null when none) — the google-reviews summary
+  // never claims a Google total the visitor can't see. razorpaySecure = whether the
+  // store is Razorpay-connected, so the trust-strip "razorpay_secure" badge renders
+  // only when the claim is true.
+  reviewsSummary?: { avg: number; count: number } | null;
+  razorpaySecure?: boolean;
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
@@ -1038,16 +1200,26 @@ export const api = {
   adminLogsAsk: (question: string, history: { question: string; sql: string; answer: string }[] = []) =>
     req<LogAskResult>("/api/admin/logs/ask", { method: "POST", body: JSON.stringify({ question, history }) }),
 
-  // ── Website builder (Phase G1) ──────────────────────────────────────────────
-  getWebsite: () => req<Site>("/api/website"),
+  // ── Website builder (Phase G1 + v4 draft/publish) ───────────────────────────
+  // The editor's working site (draft ?? published) + draft/publish status.
+  getWebsite: () => req<EditableSite>("/api/website"),
+  // The section + theme registry — the editor builds its panels from this (0 tokens).
+  getWebsiteRegistry: () => req<WebsiteRegistry>("/api/website/registry"),
   websiteTemplates: () =>
     req<{ templates: WebsiteTemplate[]; themes: ThemePreset[] }>("/api/website/templates"),
   // ONE content-only AI generation → a draft config (not saved). Long timeout.
   generateWebsite: (body: { business_name: string; template: string; theme: WebsiteTheme; description: string; url?: string }) =>
     req<WebsiteConfig>("/api/website/generate", { method: "POST", body: JSON.stringify(body) }),
-  // Save the (edited) config — a 0-token write.
+  // Save the working config into the DRAFT (v4 S2) — a 0-token write; NOT live until publish.
   saveWebsite: (template: string, config: WebsiteConfig) =>
-    req<Site>("/api/website", { method: "PUT", body: JSON.stringify({ template, config }) }),
+    req<EditableSite>("/api/website", { method: "PUT", body: JSON.stringify({ template, config }) }),
+  // Autosave the draft AND append a rolling autosave snapshot to version history.
+  autosaveWebsite: (template: string, config: WebsiteConfig) =>
+    req<EditableSite>("/api/website/autosave", { method: "POST", body: JSON.stringify({ template, config }) }),
+  // Version history (newest first, metadata only) + restore-to-DRAFT (never live).
+  listWebsiteVersions: () => req<{ versions: WebsiteVersion[] }>("/api/website/versions"),
+  restoreWebsiteVersion: (versionId: string) =>
+    req<EditableSite>("/api/website/restore", { method: "POST", body: JSON.stringify({ version_id: versionId }) }),
   // Upload an image (product photo / section image) to Supabase Storage → returns
   // a public URL. Multipart, so it can't go through req() (which forces JSON).
   uploadImage: async (file: File): Promise<string> => {
@@ -1131,8 +1303,9 @@ export const api = {
     return (await res.json()) as ContactImportResult;
   },
 
+  // Atomically promote the draft to live (+ a publish snapshot) behind the go-live gate.
   publishWebsite: (slug?: string) =>
-    req<Site>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
+    req<EditableSite>("/api/website/publish", { method: "POST", body: JSON.stringify({ slug: slug ?? "" }) }),
   unpublishWebsite: () => req<void>("/api/website/unpublish", { method: "POST" }),
   // Delete the whole website so the owner can start over with another template.
   deleteWebsite: () => req<void>("/api/website", { method: "DELETE" }),

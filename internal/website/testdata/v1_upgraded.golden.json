@@ -1,0 +1,118 @@
+{
+  "template": "classic-store",
+  "theme": {
+    "preset": "warm-rose",
+    "primary": "#b45309",
+    "accent": "#f59e0b",
+    "font": "Poppins",
+    "schemes": [
+      {
+        "id": "scheme-1",
+        "label": "Default",
+        "background": "#ffffff",
+        "heading": "#111827",
+        "text": "#4b5563",
+        "button": "#b45309",
+        "on_button": "#ffffff",
+        "accent": "#f59e0b",
+        "border": "#ececec"
+      }
+    ]
+  },
+  "business": {
+    "name": "Glow Salon",
+    "tagline": "Look good, feel great",
+    "about": "A family-run salon since 2015.",
+    "phone": "+91 98765 43210",
+    "whatsapp": "+91 98765 43210",
+    "email": "hello@glow.test",
+    "address": "12 MG Road, Jaipur",
+    "hours": "Mon-Sat 10am-8pm"
+  },
+  "sections": [
+    {
+      "type": "hero",
+      "heading": "Welcome to Glow",
+      "subheading": "Premium care for you",
+      "cta": "Book on WhatsApp",
+      "image": "https://cdn.test/hero.jpg",
+      "visible": true
+    },
+    {
+      "type": "services",
+      "heading": "Our Services",
+      "product_ids": [
+        1,
+        2,
+        3
+      ],
+      "visible": true
+    },
+    {
+      "type": "gallery",
+      "heading": "Our Work",
+      "product_ids": [
+        2,
+        3
+      ],
+      "visible": true
+    },
+    {
+      "type": "about",
+      "heading": "About Us",
+      "body": "We have served Jaipur for years with warmth.",
+      "visible": true
+    },
+    {
+      "type": "testimonials",
+      "heading": "Happy Clients",
+      "items": [
+        {
+          "body": "Best salon in town!",
+          "author": "Priya"
+        },
+        {
+          "body": "So professional and warm.",
+          "author": "Aarav"
+        }
+      ],
+      "visible": true
+    },
+    {
+      "type": "contact",
+      "heading": "Visit Us",
+      "subheading": "We'd love to see you",
+      "visible": true
+    },
+    {
+      "type": "cta",
+      "heading": "Ready to glow?",
+      "cta": "Chat now",
+      "visible": true
+    }
+  ],
+  "seo": {
+    "title": "Glow Salon — Jaipur",
+    "description": "Premium salon services in Jaipur.",
+    "keywords": [
+      "salon",
+      "jaipur",
+      "beauty"
+    ]
+  },
+  "announcement": "Festive sale — 20% off this week!",
+  "commerce": {
+    "delivery_fee": 4000,
+    "free_delivery_over": 50000,
+    "min_order": 10000,
+    "tax_percent": 5,
+    "tax_label": "GST",
+    "coupons": [
+      {
+        "code": "DIWALI10",
+        "percent": 10,
+        "active": true
+      }
+    ]
+  }
+}

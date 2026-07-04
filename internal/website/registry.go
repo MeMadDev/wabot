@@ -28,14 +28,18 @@ const (
 	KindSelect      SettingKind = "select"       // one of Options
 	KindCheckbox    SettingKind = "checkbox"     // bool toggle
 	KindProductList SettingKind = "product_list" // ids from the shared catalogue
-	KindURL         SettingKind = "url"          // http(s) link
+	KindURL         SettingKind = "url"          // http(s) outbound link (<a href>)
+	KindDate        SettingKind = "date"         // ISO yyyy-mm-dd (offer end dates); "" or a parseable date
+	KindEmbedURL    SettingKind = "embed_url"    // https <iframe src>, host-allow-listed (S4: Google Maps only)
 )
 
 // settingKinds is the ordered vocabulary served to the editor + used to validate
-// registry definitions. Order is stable (the TS enum mirrors it).
+// registry definitions. Order is stable (the TS enum mirrors it) — new kinds are
+// APPENDED, never inserted, so an existing frontend index never shifts.
 var settingKinds = []SettingKind{
 	KindText, KindTextarea, KindRichText, KindImage, KindColorScheme,
 	KindRange, KindSelect, KindCheckbox, KindProductList, KindURL,
+	KindDate, KindEmbedURL,
 }
 
 // SettingKinds returns a copy of the full setting-kind vocabulary (the TS enum).
@@ -74,6 +78,11 @@ type Setting struct {
 	Step     float64  `json:"step,omitempty"`      // range step
 	Unit     string   `json:"unit,omitempty"`      // range display unit (px, %, …)
 	Options  []Option `json:"options,omitempty"`   // select allowed values
+	// AllowHosts is the KindEmbedURL host allow-list: the ONLY hostnames an
+	// <iframe src> value may resolve to (https-only). Empty ⇒ every embed URL is
+	// dropped to "". S4's sole embed is the Google-Maps iframe; security-auditor
+	// owns the final cage (see safeEmbedURL / googleMapsEmbedHosts).
+	AllowHosts []string `json:"allow_hosts,omitempty"`
 }
 
 // BlockDef declares a repeatable typed sub-element of a section (Shopify's
@@ -164,6 +173,15 @@ var sectionRegistry = []SectionDef{
 			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
 			{ID: "cta", Label: "Button text", Kind: KindText, MaxLen: maxCTA},
 			{ID: "image", Label: "Background image", Kind: KindImage},
+			// S4 §8 hero extras — additive; every empty/"auto" value inherits today's
+			// render, so an existing hero (nil Settings) stays byte-identical. Stored in
+			// Section.Settings; the focal point rides the existing "image" KindImage value.
+			{ID: "layout", Label: "Layout", Kind: KindSelect, Default: "auto",
+				Options: opts("auto", "centered", "split", "banner", "editorial", "compact")},
+			{ID: "overlay", Label: "Image overlay", Kind: KindRange, Min: 0, Max: 70, Step: 10, Unit: "%", Default: 45,
+				Help: "Darkens a background image so overlaid text stays readable."},
+			{ID: "content_align", Label: "Text alignment", Kind: KindSelect, Default: "auto",
+				Options: opts("auto", "left", "center")},
 		},
 		Presets: []Preset{{
 			ID: "hero-default", Name: "Hero banner",
@@ -253,13 +271,35 @@ var sectionRegistry = []SectionDef{
 	},
 }
 
-var sectionByType = func() map[string]SectionDef {
-	m := make(map[string]SectionDef, len(sectionRegistry))
-	for _, d := range sectionRegistry {
-		m[d.Type] = d
+// schemeColorSetting is the per-section colour-scheme picker (Shopify's model: every
+// section exposes a color_scheme dropdown). It references a Theme.Scheme id and maps to
+// the flat Section.ColorScheme JSON key. Descriptive for the legacy types (they validate
+// via flat Section fields + Config.Validate's scheme-ref check); S4's richer types will
+// validate it through ValidateValue.
+var schemeColorSetting = Setting{
+	ID: "color_scheme", Label: "Color scheme", Kind: KindColorScheme,
+	Help: "Which global colour scheme this section uses. Default = the site's first scheme.",
+}
+
+var sectionByType map[string]SectionDef
+
+func init() {
+	// Fold in the S4 section library (registry_sections.go) after the legacy 7, so the
+	// ordered registry is legacy-then-S4 and both flow through the same enrichment below.
+	sectionRegistry = append(sectionRegistry, s4SectionDefs...)
+	// Every section supports the global colour-scheme picker. Append it once here (DRY)
+	// so every section type inherits it automatically, then build the type index from
+	// the enriched defs. This is descriptive only — legacy sections validate via their
+	// flat Section.ColorScheme field and Config.Validate's scheme-ref check — so it can't
+	// change a live render.
+	for i := range sectionRegistry {
+		sectionRegistry[i].Settings = append(sectionRegistry[i].Settings, schemeColorSetting)
 	}
-	return m
-}()
+	sectionByType = make(map[string]SectionDef, len(sectionRegistry))
+	for _, d := range sectionRegistry {
+		sectionByType[d.Type] = d
+	}
+}
 
 // RegistryDefs returns the ordered section definitions (read-only — callers must
 // not mutate the shared slice).
@@ -277,10 +317,18 @@ func HasSectionType(t string) bool { _, ok := sectionByType[t]; return ok }
 type RegistryView struct {
 	Sections     []SectionDef  `json:"sections"`
 	SettingKinds []SettingKind `json:"setting_kinds"`
+	// Theme is the design-system descriptor (scheme roles, token ranges, curated looks)
+	// for the global "Theme settings" panel — Shopify's settings_schema.json vs section
+	// {% schema %} split. See looks.go / ThemeControlsView.
+	Theme ThemeControls `json:"theme"`
 }
 
 // Registry returns the full registry view for the editor (authority for its
-// settings panels + the add-section drawer). Pure, 0 tokens.
+// settings panels, the add-section drawer, and the theme panel). Pure, 0 tokens.
 func Registry() RegistryView {
-	return RegistryView{Sections: sectionRegistry, SettingKinds: SettingKinds()}
+	return RegistryView{
+		Sections:     sectionRegistry,
+		SettingKinds: SettingKinds(),
+		Theme:        ThemeControlsView(),
+	}
 }

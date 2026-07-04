@@ -1,11 +1,19 @@
-import { type Product, type ProductRating } from "@/lib/api";
+import { type Product, type ProductRating, type WebsiteScheme } from "@/lib/api";
 import { type TemplateStyle } from "@/components/website/templateStyles";
 import { stockInfo, type StockInfo } from "@/components/website/stock";
+import { colorFns, type DesignSystem } from "@/components/website/scheme";
 import Stars from "@/components/website/Stars";
 
 // ProductCard renders one of the template card variants. `interactive` makes the
 // whole card clickable (storefront); the editor preview leaves it inert. Shared by
 // SiteRenderer (server/editor) and ProductGrid (client load-more).
+//
+// COLOUR: when the parent section has a colour scheme (`sc`), each themeable element
+// maps to its scheme role (name→heading, price→button, card→background/border, Buy→
+// hint→accent); when `sc` is null the ORIGINAL literal is emitted (byte-identical
+// legacy path). SHAPE tokens (`ds`: radius/border/shadow) override the template
+// defaults only when set. Semantic status colours (sold-out grey, discount emerald,
+// low-stock amber, stars) stay literal on BOTH paths.
 
 function num(s?: string): number {
   const m = (s || "").replace(/,/g, "").match(/[\d.]+/);
@@ -60,13 +68,14 @@ function LowStockNote({ st, className }: { st: StockInfo; className?: string }) 
   return <span className={`text-[11px] font-bold text-amber-600 ${className ?? ""}`}>Only {st.count} left</span>;
 }
 
-// PriceText — sale price with the MRP struck through when discounted.
-function PriceText({ p, primary, className }: { p: Product; primary: string; className?: string }) {
+// PriceText — sale price with the MRP struck through when discounted. `color` is the
+// resolved price colour (button role under a scheme, primary on the legacy path).
+function PriceText({ p, color, className }: { p: Product; color: string; className?: string }) {
   if (!p.price) return null;
   const discounted = offPct(p) > 0;
   return (
     <span className={className}>
-      <span className="font-bold" style={{ color: primary }}>{p.price}</span>
+      <span className="font-bold" style={{ color }}>{p.price}</span>
       {discounted && <span className="ml-1.5 text-xs font-normal text-gray-400 line-through">{p.mrp}</span>}
     </span>
   );
@@ -90,6 +99,8 @@ export default function ProductCard({
   onClick,
   interactive,
   rating,
+  sc = null,
+  ds,
 }: {
   p: Product;
   primary: string;
@@ -97,17 +108,27 @@ export default function ProductCard({
   onClick: () => void;
   interactive: boolean;
   rating?: ProductRating;
+  sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
+  ds?: DesignSystem; // shape tokens (radius/border/shadow); undefined = template defaults
 }) {
   const isService = p.kind === "service";
   const clickable = interactive ? "cursor-pointer" : "";
   const pct = offPct(p);
   const st = stockInfo(p);
 
+  // Colour + shape resolvers. C.x(lit) → the scheme var when `sc` is set, else `lit`
+  // (the exact legacy literal). ds tokens override template shape only when present.
+  const C = colorFns(sc, primary, primary);
+  const mediaRadius = ds?.radius ? { borderRadius: ds.radius } : undefined;
+  const cardBorder = (lit: string) => `${ds?.border ?? "1px"} solid ${C.border(lit)}`;
+  const priceColor = C.btn(primary);
+  const buyHint = C.accent(primary); // "Buy →" / "Book →" hint → accent under a scheme
+
   // Overlay: image-led tile with a floating price badge, name beneath (retail look).
   if (style.card === "overlay") {
     return (
       <div onClick={() => interactive && onClick()} className={`group ${clickable}`}>
-        <div className={`relative overflow-hidden ${style.radius}`} style={{ border: "1px solid #eee" }}>
+        <div className={`relative overflow-hidden ${style.radius}`} style={{ border: cardBorder("#eee"), ...mediaRadius }}>
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.image_url} alt={p.name} className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
@@ -118,13 +139,13 @@ export default function ProductCard({
           <SoldOutOverlay st={st} />
           {p.price && (
             <span className="absolute right-2 top-2 rounded-md bg-white/95 px-2 py-1 text-xs shadow-sm">
-              <PriceText p={p} primary={primary} />
+              <PriceText p={p} color={priceColor} />
             </span>
           )}
         </div>
         <div className="mt-2 flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          <span className="shrink-0 text-xs font-semibold opacity-70 transition-opacity group-hover:opacity-100" style={{ color: st.soldOut ? "#9ca3af" : primary }}>
+          <h3 className="truncate text-sm font-semibold" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          <span className="shrink-0 text-xs font-semibold opacity-70 transition-opacity group-hover:opacity-100" style={{ color: st.soldOut ? "#9ca3af" : buyHint }}>
             {st.soldOut ? "Sold out" : isService ? "Book →" : "Buy →"}
           </span>
         </div>
@@ -142,7 +163,7 @@ export default function ProductCard({
       <div
         onClick={() => interactive && onClick()}
         className={`group relative overflow-hidden bg-white ${style.radius} ${clickable} ${interactive ? "transition-colors" : ""}`}
-        style={{ border: "1px solid #ececec" }}
+        style={{ backgroundColor: C.bg(), border: cardBorder("#ececec"), ...mediaRadius }}
       >
         {p.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
@@ -152,12 +173,12 @@ export default function ProductCard({
         )}
         {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
         <div className="p-5 text-center">
-          <h3 className="text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          {p.price && <div className="mt-1 text-sm"><PriceText p={p} primary={primary} /></div>}
+          <h3 className="text-sm font-semibold" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          {p.price && <div className="mt-1 text-sm"><PriceText p={p} color={priceColor} /></div>}
           <LowStockNote st={st} className="mt-1 block" />
           <div className="mt-1.5 flex justify-center"><RatingRow rating={rating} /></div>
-          {p.description && <p className="mt-2 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
-          <div className="mt-4 inline-block text-xs font-semibold uppercase tracking-wider" style={{ color: st.soldOut ? "#9ca3af" : primary }}>
+          {p.description && <p className="mt-2 line-clamp-2 text-xs" style={{ color: C.text("#6b7280") }}>{p.description}</p>}
+          <div className="mt-4 inline-block text-xs font-semibold uppercase tracking-wider" style={{ color: st.soldOut ? "#9ca3af" : priceColor }}>
             {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
           </div>
         </div>
@@ -170,7 +191,7 @@ export default function ProductCard({
     <div
       onClick={() => interactive && onClick()}
       className={`group relative overflow-hidden bg-white shadow-sm transition-all ${style.radius} ${interactive ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-md" : ""}`}
-      style={{ border: "1px solid #eee" }}
+      style={{ backgroundColor: C.bg(), border: cardBorder("#eee"), boxShadow: ds?.shadow, ...mediaRadius }}
     >
       {p.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
@@ -181,13 +202,13 @@ export default function ProductCard({
       {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
       <div className="p-4">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-sm font-semibold" style={{ color: "#111827" }}>{p.name}</h3>
-          <PriceText p={p} primary={primary} className="shrink-0 text-sm" />
+          <h3 className="text-sm font-semibold" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          <PriceText p={p} color={priceColor} className="shrink-0 text-sm" />
         </div>
         {st.low && <LowStockNote st={st} className="mt-1 block" />}
         <RatingRow rating={rating} className="mt-1" />
-        {p.description && <p className="mt-1 line-clamp-2 text-xs" style={{ color: "#6b7280" }}>{p.description}</p>}
-        <div className="mt-3 rounded-lg py-2 text-center text-xs font-semibold" style={st.soldOut ? { backgroundColor: "#e5e7eb", color: "#6b7280" } : { backgroundColor: primary, color: "#fff" }}>
+        {p.description && <p className="mt-1 line-clamp-2 text-xs" style={{ color: C.text("#6b7280") }}>{p.description}</p>}
+        <div className="mt-3 rounded-lg py-2 text-center text-xs font-semibold" style={st.soldOut ? { backgroundColor: "#e5e7eb", color: "#6b7280" } : { backgroundColor: priceColor, color: C.on("#fff") }}>
           {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
         </div>
       </div>

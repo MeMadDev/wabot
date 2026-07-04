@@ -79,6 +79,8 @@ export default function StorefrontApp({
   ratings,
   categoryOrder,
   testimonials,
+  reviewsSummary,
+  razorpaySecure,
   preview = false,
 }: {
   slug: string;
@@ -87,6 +89,8 @@ export default function StorefrontApp({
   ratings?: Record<string, ProductRating>;
   categoryOrder?: string[];
   testimonials?: ReputationResponse[];
+  reviewsSummary?: { avg: number; count: number } | null; // honest google-reviews summary
+  razorpaySecure?: boolean; // trust-strip razorpay_secure badge gate
   // preview = true on the in-app Preview tab: the full shopping experience works
   // (modal, cart, checkout, pay) but is SIMULATED — no real order is placed (the
   // site may be an unpublished draft with no slug). The published store uses the
@@ -347,6 +351,8 @@ export default function StorefrontApp({
         ratings={ratings}
         categoryOrder={categoryOrder}
         googleReviews={testimonials}
+        reviewsSummary={reviewsSummary}
+        razorpaySecure={razorpaySecure}
       />
 
       {/* Product detail page */}

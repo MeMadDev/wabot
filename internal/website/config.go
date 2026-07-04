@@ -200,14 +200,6 @@ func (cm *Commerce) normalise() {
 	cm.Coupons = kept
 }
 
-// Theme is a hand-designed colour/font preset (0 tokens — picked from swatches).
-type Theme struct {
-	Preset  string `json:"preset"`
-	Primary string `json:"primary"`
-	Accent  string `json:"accent"`
-	Font    string `json:"font"`
-}
-
 // Business is the contact/identity block shown across the site.
 type Business struct {
 	Name     string `json:"name"`
@@ -232,7 +224,19 @@ type Section struct {
 	Image      string        `json:"image,omitempty"`       // optional uploaded image (hero background / about photo)
 	ProductIDs []int64       `json:"product_ids,omitempty"` // refs the shared catalogue
 	Items      []SectionItem `json:"items,omitempty"`       // testimonials / features
-	Visible    bool          `json:"visible"`
+	// ColorScheme names the Theme.Schemes entry (by id) this section renders with;
+	// "" = the legacy literal colour path (today's exact render). Unknown ids are
+	// cleared on validation, so a live section can never reference a deleted scheme.
+	ColorScheme string `json:"color_scheme,omitempty"`
+	Visible     bool   `json:"visible"`
+	// Settings/Blocks carry the S4 section-library data (the new-type sections in
+	// blocks.go/registry_sections.go + the additive hero extras). Legacy sections
+	// leave BOTH nil → omitted → byte-identical stored bytes. New-type sections
+	// validate their Settings via the registry (Setting.ValidateValue) and their
+	// Blocks against the section's typed, max-counted block defs — see
+	// normalizeSettingsMap / normalizeBlocks (blocks.go).
+	Settings map[string]any `json:"settings,omitempty"`
+	Blocks   []Block        `json:"blocks,omitempty"`
 }
 
 // SectionItem is a repeated element inside a section (a testimonial, a feature).
@@ -272,9 +276,12 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		return fmt.Errorf("business name is required")
 	}
 
-	// Trim identity/SEO copy + normalise commerce settings.
+	// Trim identity/SEO copy + normalise commerce + the design-system theme. Theme
+	// normalise is a NO-OP when the v2 fields are absent (legacy configs), so a v1 site
+	// stays byte-identical; when present it validates schemes/tokens + clamps contrast.
 	c.Announcement = trim(c.Announcement, maxSubheading)
 	c.Commerce.normalise()
+	c.Theme.normalize()
 	c.Business.Tagline = trim(c.Business.Tagline, maxTagline)
 	c.Business.About = trim(c.Business.About, maxAbout)
 	c.SEO.Title = trim(c.SEO.Title, maxSEOTitle)
@@ -301,6 +308,16 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		return fmt.Errorf("no renderable sections")
 	}
 
+	// Clear section colour-scheme refs that don't name a real scheme (fall back to the
+	// default). NO-OP for legacy configs (no schemes ⇒ every color_scheme stays ""), so
+	// no live section ever points at a deleted scheme.
+	validSchemes := c.Theme.schemeIDSet()
+	for i := range c.Sections {
+		if c.Sections[i].ColorScheme != "" && !validSchemes[c.Sections[i].ColorScheme] {
+			c.Sections[i].ColorScheme = ""
+		}
+	}
+
 	// Size cap (§7.6): bound the stored JSON so a pathological draft can't bloat the
 	// row or the render payload. Runs last, after normalisation.
 	if raw, err := json.Marshal(c); err == nil && len(raw) > maxConfigBytes {
@@ -317,8 +334,9 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 // registry supplies ONLY the closed known-type set. validProductIDs=nil skips the
 // catalogue-existence filter (editing without the catalogue handy).
 func normalizeSection(s *Section, validProductIDs map[int64]bool) bool {
-	if !HasSectionType(s.Type) {
-		return false
+	def, ok := SectionDefByType(s.Type)
+	if !ok {
+		return false // unknown section type → drop
 	}
 	s.Heading = trim(s.Heading, maxHeading)
 	s.Subheading = trim(s.Subheading, maxSubheading)
@@ -345,6 +363,11 @@ func normalizeSection(s *Section, validProductIDs map[int64]bool) bool {
 		s.Items[i].Body = trim(s.Items[i].Body, maxItemBody)
 		s.Items[i].Author = trim(s.Items[i].Author, maxHeading)
 	}
+	// v2 settings-map + typed blocks (S4 section library + hero extras). Both are
+	// NO-OPs when absent — a legacy section has nil Settings/Blocks — so legacy
+	// normalisation stays byte-identical (proven by the golden test).
+	normalizeSettingsMap(s, def)
+	normalizeBlocks(s, def)
 	return true
 }
 

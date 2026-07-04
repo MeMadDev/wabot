@@ -20,20 +20,25 @@ const (
 // UpgradeConfig upgrades an already-unmarshaled Config from its stored schema
 // version (the config_version column; 0 or 1 = legacy) to ConfigVersion. It is
 // PURE — no I/O, no LLM, no mutation of shared state — and idempotent: upgrading
-// an already-current config is a no-op. New v2 fields land with their zero value
-// (feature-off), so a v1 site renders byte-identical.
+// an already-current config is a no-op.
 func UpgradeConfig(c Config, fromVersion int) Config {
 	if fromVersion < ConfigV2 {
 		c = upgradeV1toV2(c)
 	}
+	// Design-system completeness runs on EVERY read (version-independent + idempotent):
+	// a legacy v1 config OR a v2 draft written before the design system shipped both get
+	// a synthesized Default colour scheme, so the theme panel always has one to show. It
+	// adds NOTHING when schemes already exist and never touches the type/shape tokens
+	// (they stay feature-off), so a published legacy site renders byte-identical — its
+	// sections keep color_scheme=="" and go through today's literal path (proven by the
+	// golden tests: v1_legacy = stored form unchanged, v1_upgraded = synthesized form).
+	c.Theme = synthesizeTheme(c.Theme)
 	return c
 }
 
-// upgradeV1toV2 is intentionally near-identity today: v2 adds the section registry
-// and later (S3) global color schemes, but introduces NO change to any v1 field
-// and removes nothing, so a v1 config upgrades to a byte-identical render. When S3
-// adds color-scheme synthesis from the legacy primary/accent theme (§8.4) it goes
-// HERE — and the golden tests force byte-identical rendering to be re-proven then.
+// upgradeV1toV2 changes/removes NO v1 field (the section registry it introduced is a
+// validator concern, not a stored-shape change). The design-system synthesis is applied
+// uniformly in UpgradeConfig above so pre-design-system v2 drafts also gain a scheme.
 func upgradeV1toV2(c Config) Config {
 	return c
 }

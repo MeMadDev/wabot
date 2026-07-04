@@ -3,7 +3,10 @@ package website
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
+	"time"
 )
 
 // Registry validation: the v2 settings-map validator (ValidateValue over every
@@ -50,6 +53,18 @@ func (st Setting) ValidateValue(v any) (any, error) {
 			return nil, fmt.Errorf("%s: expected url", st.ID)
 		}
 		return safeImageURL(s), nil // http(s)-only; blocks javascript:/data: (shared with image)
+	case KindEmbedURL:
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s: expected url", st.ID)
+		}
+		return safeEmbedURL(s, st.AllowHosts), nil // https + host∈AllowHosts, else "" (iframe cage)
+	case KindDate:
+		s, ok := v.(string)
+		if !ok {
+			return nil, fmt.Errorf("%s: expected date", st.ID)
+		}
+		return normalizeDate(s), nil // "" or a parseable yyyy-mm-dd, else "" (countdown integrity)
 	case KindImage:
 		return normalizeImageValue(v), nil
 	case KindRange:
@@ -160,6 +175,90 @@ func ValidateRegistry() error {
 		}
 	}
 	return nil
+}
+
+// safeEmbedURL is the <iframe src> cage for KindEmbedURL: it keeps a value ONLY when
+// it is an https URL whose host is in the allow-list, else returns "" (no iframe
+// renders). S4's sole embed is the Google-Maps iframe, so for a Google host it also
+// requires a canonical Maps path — a non-maps Google URL (or an open redirect on a
+// trusted host) can't ride into the sink. This is the backend backstop; the
+// security-auditor owns the final cage. A future embed (S6) passes its own hosts.
+func safeEmbedURL(raw string, allowHosts []string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(allowHosts) == 0 {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return ""
+	}
+	host := strings.ToLower(u.Hostname())
+	allowed := false
+	for _, h := range allowHosts {
+		if host == strings.ToLower(strings.TrimSpace(h)) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
+		return ""
+	}
+	if isGoogleHost(host) && !isGoogleMapsPath(u) {
+		return "" // a trusted Google host must be serving a canonical Maps path to embed
+	}
+	return raw
+}
+
+// isGoogleHost reports whether a host belongs to Google (exact match or a *.google.com
+// subdomain) — the hook the Maps embed uses to also require a Maps path.
+func isGoogleHost(host string) bool {
+	return host == "google.com" || strings.HasSuffix(host, ".google.com")
+}
+
+// isGoogleMapsPath reports whether an already-Google-host URL targets the Maps subtree
+// in a way the browser CANNOT renormalize elsewhere. The confirmed bypasses were
+// `/maps/../url` and `/maps/..\url` — a valid "/maps" prefix that the browser folds to
+// Google's `/url` open redirect INSIDE the map iframe. Rather than blacklist each
+// dangerous character (dot-segments, %2e/%2f/%5c, backslash, tab/newline — every one a
+// place Go's RFC-3986 parse and the browser's WHATWG parse can disagree and rebuild a
+// traversal), require a strict character ALLOWLIST: legit Maps embed paths ("/maps",
+// "/maps/embed…") contain only [A-Za-z0-9/_-], so anything with a `.`, `%`, `\`,
+// whitespace, or control char is dropped — no character that can be re-folded survives.
+func isGoogleMapsPath(u *url.URL) bool {
+	p := u.Path
+	if p == "" {
+		return false
+	}
+	// EscapedPath (path only, never the query) must be strictly [A-Za-z0-9/_-].
+	for _, r := range u.EscapedPath() {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+		case r == '/' || r == '-' || r == '_':
+		default:
+			return false // '.', '%', '\\', space, control, anything else → renormalizable → drop
+		}
+	}
+	// Belt-and-suspenders on "//" runs (path.Clean collapses them; the char filter already
+	// bars the ".."/"." that would change a segment), then a BOUNDARY match so "/mapsevil"
+	// can't ride the bare "/maps" prefix.
+	cleaned := path.Clean(p)
+	if cleaned != p && cleaned+"/" != p {
+		return false
+	}
+	return cleaned == "/maps" || strings.HasPrefix(cleaned, "/maps/")
+}
+
+// normalizeDate keeps "" or a parseable ISO yyyy-mm-dd date, else "" — a bad date can't
+// drive a live countdown, so it degrades to "no end date" rather than erroring.
+func normalizeDate(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if _, err := time.Parse("2006-01-02", s); err != nil {
+		return ""
+	}
+	return s
 }
 
 // --- value coercion helpers (JSON decodes numbers as float64) ---

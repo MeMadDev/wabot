@@ -12,6 +12,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/products"
+	"github.com/memaddev/wabot/internal/reputation"
 	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/website"
 )
@@ -500,16 +501,52 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	// Reviews pillar (opt-in): approved high-star Google-review texts shown as
 	// storefront testimonials when the owner enabled "show on website".
 	testimonials := s.publishedTestimonials(site.WorkspaceID)
+	// S4 renderer flags (additive; existing storefront ignores unknown fields):
+	//   reviewsSummary — the honest avg★ + count for the google-reviews section,
+	//     computed from the approved reviews actually shown (never a Google total the
+	//     visitor can't see).
+	//   razorpaySecure — whether the store is Razorpay-connected, so the trust-strip
+	//     "razorpay_secure" badge renders only when the claim is true.
+	reviewsSummary := reviewsSummaryOf(testimonials)
+	razorpaySecure := s.razorpayConnected(site.WorkspaceID)
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"slug":         site.Slug,
-		"template":     site.Template,
-		"config":       site.Config.PublicView(), // strips private coupon codes
-		"products":     products,
-		"ratings":      ratings,
-		"categories":   categories,
-		"testimonials": testimonials,
+		"slug":           site.Slug,
+		"template":       site.Template,
+		"config":         site.Config.PublicView(), // strips private coupon codes
+		"products":       products,
+		"ratings":        ratings,
+		"categories":     categories,
+		"testimonials":   testimonials,
+		"reviewsSummary": reviewsSummary,
+		"razorpaySecure": razorpaySecure,
 	})
+}
+
+// reviewsSummaryOf returns the honest {avg, count} over the approved reviews actually
+// shown (S4 google-reviews §2), or nil when there are none — so the summary can never
+// claim more than the visitor can see.
+func reviewsSummaryOf(reviews []reputation.Response) map[string]any {
+	if len(reviews) == 0 {
+		return nil
+	}
+	sum := 0
+	for _, r := range reviews {
+		sum += r.Rating
+	}
+	return map[string]any{"avg": float64(sum) / float64(len(reviews)), "count": len(reviews)}
+}
+
+// razorpayConnected reports whether a workspace has its own Razorpay account connected
+// + enabled (the truth behind the trust-strip "razorpay_secure" badge). Best-effort:
+// any store gap → false (never claim a security we can't prove).
+func (s *Server) razorpayConnected(wsID string) bool {
+	ps, ok := s.paymentAccountStore()
+	if !ok || wsID == "" {
+		return false
+	}
+	c, ok := ps.GetPaymentCredentials(wsID)
+	return ok && c.Enabled && c.Provider == "razorpay"
 }
 
 var publicSiteRL = newRateLimiter(120, time.Minute)
