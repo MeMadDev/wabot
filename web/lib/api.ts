@@ -526,10 +526,16 @@ export interface PayIntent {
   params?: Record<string, unknown>;
 }
 
-// formatINR renders paise as ₹ with Indian digit grouping.
+// formatINR renders paise as ₹ with Indian digit grouping. Paise are shown only
+// when non-zero (₹249, ₹249.50) — matching the backend's FormatINR so a preview
+// never disagrees with the stored value.
 export function formatINR(paise: number): string {
-  const rupees = Math.round(paise / 100);
-  return "₹" + rupees.toLocaleString("en-IN");
+  const neg = paise < 0;
+  const abs = Math.abs(Math.trunc(paise));
+  const rupees = Math.trunc(abs / 100).toLocaleString("en-IN");
+  const sub = abs % 100;
+  const body = sub ? `${rupees}.${String(sub).padStart(2, "0")}` : rupees;
+  return (neg ? "-₹" : "₹") + body;
 }
 
 // storeUrl returns a published storefront's public URL: the real subdomain
