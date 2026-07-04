@@ -56,6 +56,7 @@ function ChannelCard({
   statusColor,
   href,
   locked,
+  lockedLabel = "Coming soon",
 }: {
   icon: React.ReactNode;
   label: string;
@@ -63,6 +64,7 @@ function ChannelCard({
   statusColor: string;
   href: string;
   locked?: boolean;
+  lockedLabel?: string;
 }) {
   return (
     <div
@@ -91,7 +93,7 @@ function ChannelCard({
         className="text-xs font-medium transition-colors"
         style={{ color: locked ? "var(--text-muted)" : "var(--brand)" }}
       >
-        {locked ? "Coming soon" : "Open →"}
+        {locked ? lockedLabel : "Open →"}
       </Link>
     </div>
   );
@@ -622,10 +624,11 @@ export default function Dashboard() {
           />
           <ChannelCard
             label="Instagram"
-            status="Locked"
+            status="Available"
             statusColor="#ec4899"
             href="/instagram"
             locked
+            lockedLabel="Unlock →"
             icon={
               <div className="w-10 h-10 rounded-xl flex items-center justify-center" style={{ background: "linear-gradient(135deg,rgba(139,92,246,0.2),rgba(236,72,153,0.2))" }}>
                 <svg className="w-5 h-5 text-pink-400" fill="currentColor" viewBox="0 0 24 24">

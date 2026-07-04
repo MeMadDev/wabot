@@ -326,8 +326,8 @@ export default function AdminUserDetail() {
             <ChannelCard
               icon={<InstaIcon />}
               label="Instagram"
-              status="coming_soon"
-              statusLabel="Coming soon"
+              status="not_connected"
+              statusLabel="Available"
             />
             <ChannelCard
               icon={<MktIcon />}

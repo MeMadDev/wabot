@@ -84,7 +84,7 @@ export const ARTICLES: HelpArticle[] = [
         <UL>
           <li><strong>Website</strong> (live) — an AI-built storefront with cart, checkout, sandbox payments and orders, on your own web address.</li>
           <li><strong>WhatsApp AI</strong> (live) — a 24/7 assistant that answers questions, shares your catalogue, takes orders and books appointments.</li>
-          <li><strong>Instagram</strong> (coming soon) — comment-to-DM funnels and auto-replies that flow into WhatsApp.</li>
+          <li><strong>Instagram</strong> (available) — comment-to-DM funnels and auto-replies that flow into WhatsApp.</li>
           <li><strong>Marketing</strong> (premium add-on) — Google Ads, Meta Ads and WhatsApp broadcasts.</li>
         </UL>
         <P>Your website and WhatsApp bot share <strong>one product catalogue</strong>, so you set up your products once and both channels stay in sync.</P>
@@ -127,7 +127,8 @@ export const ARTICLES: HelpArticle[] = [
           <li><strong>Orders</strong> — website orders and bookings with a status stepper.</li>
           <li><strong>Website</strong> — Overview, Design / Editor, and Discounts.</li>
           <li><strong>WhatsApp</strong> — Overview, Conversations, Orders &amp; Enquiries, AI Prompt &amp; Templates, and Test Chat.</li>
-          <li><strong>Instagram</strong> / <strong>Marketing</strong> — locked previews of what&apos;s coming.</li>
+          <li><strong>Instagram</strong> — comment-to-DM funnels and auto-replies that flow into WhatsApp (unlock it to go live).</li>
+          <li><strong>Marketing</strong> — a locked preview of what&apos;s coming (Google Ads, Meta Ads and broadcasts).</li>
           <li><strong>Settings</strong> and <strong>Help</strong> — account, plan, and this help center.</li>
         </UL>
         <P>Your email and a sign-out button sit at the very bottom of the sidebar, along with a light/dark theme toggle.</P>

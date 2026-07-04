@@ -188,7 +188,7 @@ function ConnectTab({ status, onChanged }: { status: Status | null; onChanged: (
   if (!status.enabled) {
     return (
       <div className="max-w-2xl">
-        <Callout title="Instagram connect is coming soon" tone="warn">
+        <Callout title="Instagram connect — setup pending" tone="warn">
           One-click Instagram connect isn&apos;t available on your account just yet. We&apos;re rolling it out —
           you&apos;ll be able to link your Instagram Business account here as soon as it&apos;s live. Nothing for
           you to do right now.
