@@ -256,6 +256,18 @@ func (t *Theme) normalize() {
 		t.Accent = safeColor(t.Accent, defaultAccent)
 	}
 	t.Look = trim(t.Look, 40)
+	// Allow-list the legacy Font + Preset too (defense-in-depth): the same guard as
+	// HeadingFont/BodyFont. Font is concatenated into a legacy site's CSS font-family, and
+	// Preset drives colour lookup — a raw PUT (or the AI assistant) could set either. Empty =
+	// derive (unchanged); a valid font / known preset id is kept; anything else drops to the
+	// safe default. Every shipped theme uses an allow-listed font + a real preset id, so this
+	// is byte-identical for live sites (parity: it runs on human saves and the assist path).
+	t.Font = allowedFontOrEmpty(t.Font)
+	if t.Preset != "" {
+		if _, ok := ThemeByPreset(t.Preset); !ok {
+			t.Preset = ""
+		}
+	}
 	t.HeadingFont = allowedFontOrEmpty(t.HeadingFont)
 	t.BodyFont = allowedFontOrEmpty(t.BodyFont)
 	t.HeadingScale = clampOptStep(t.HeadingScale, headingScaleMin, headingScaleMax, headingScaleStep)

@@ -28,6 +28,10 @@ var websiteGenRL = newRateLimiter(10, time.Minute)
 // write + a version insert + a prune). 120/min ≈ 2 writes/sec/workspace.
 var websiteWriteRL = newRateLimiter(120, time.Minute)
 
+// websiteAssistRL bounds the AI chat-to-edit assistant (S8) PER WORKSPACE. Each call is a
+// bot-gen-sized LLM call, so it is capped tight (10/min/workspace) to bound cost/abuse.
+var websiteAssistRL = newRateLimiter(10, time.Minute)
+
 const (
 	maxWebsiteDescription = 4000
 	// maxDraftBodyBytes caps save/autosave request bodies so an oversized body
@@ -45,7 +49,8 @@ func (s *Server) websiteRoutes(r chi.Router) {
 	r.Get("/website/registry", s.getWebsiteRegistry)
 	r.Get("/website/templates", s.websiteTemplates)
 	r.Post("/website/generate", s.generateWebsite)
-	r.Put("/website", s.saveWebsite) // writes DRAFT (v4 S2) — no longer straight to live
+	r.Post("/website/assist", s.assistWebsite) // AI chat-to-edit (S8): typed ops → Validate
+	r.Put("/website", s.saveWebsite)           // writes DRAFT (v4 S2) — no longer straight to live
 	r.Post("/website/autosave", s.autosaveWebsite)
 	r.Post("/website/publish", s.publishWebsite) // atomic promote draft→live + snapshot
 	r.Post("/website/unpublish", s.unpublishWebsite)
@@ -217,6 +222,75 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	// import-first and scratch — the wizard runs this before dropping into the editor.
 	s.activation.Emit(wsID, activation.DraftGenerated)
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// assistWebsiteReq is the AI chat-to-edit request (S8). The CURRENT draft config travels in
+// the body (state lives in the config, not a chat log); scope is an optional focus hint;
+// prev_question carries a prior clarify so a follow-up answer has context.
+type assistWebsiteReq struct {
+	Instruction  string               `json:"instruction"`
+	Scope        *website.AssistScope `json:"scope"`
+	Template     string               `json:"template"`
+	Config       website.Config       `json:"config"`
+	PrevQuestion string               `json:"prev_question"`
+}
+
+// assistEnvelope flattens the discriminated AssistResult and adds the tokens used.
+type assistEnvelope struct {
+	website.AssistResult
+	Tokens int `json:"tokens"`
+}
+
+// assistWebsite runs ONE AI chat-to-edit turn: the model emits typed ops, the server applies
+// them and runs the same Validate a human edit runs, and returns a 4-status result (applied /
+// clarify / suggest / refused). It does NOT save or publish — the frontend feeds an applied
+// config into its undo stack and persists via the existing draft/autosave path.
+func (s *Server) assistWebsite(w http.ResponseWriter, r *http.Request) {
+	if s.provider == nil {
+		writeErr(w, http.StatusNotImplemented, errors.New("assistant unavailable"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	if !websiteAssistRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please wait a moment"))
+		return
+	}
+	var body assistWebsiteReq
+	if !decodeWebsiteBody(w, r, maxDraftBodyBytes, &body) {
+		return
+	}
+	if body.Template != "" {
+		body.Config.Template = body.Template
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	res, tokens, err := website.Assist(ctx, s.provider, website.AssistInput{
+		Instruction:  body.Instruction,
+		Scope:        body.Scope,
+		Current:      body.Config,
+		Products:     s.workspaceProductRefs(wsID), // for set_products context + the catalogue cage
+		PrevQuestion: body.PrevQuestion,
+	})
+	if err != nil {
+		writeErr(w, assistErrStatus(err), err)
+		return
+	}
+	s.log.Info("website assist", "workspace", wsID, "status", res.Status, "tokens", tokens)
+	writeJSON(w, http.StatusOK, assistEnvelope{AssistResult: res, Tokens: tokens})
+}
+
+// assistErrStatus maps an assist error to HTTP status: a caller/input error is 400; anything
+// else (a provider/LLM failure) is a 502. An unusable model output is NOT an error here — it
+// comes back as a StatusRefused result (HTTP 200), so the UI always gets a clean status.
+func assistErrStatus(err error) int {
+	if errors.Is(err, website.ErrAssistInput) {
+		return http.StatusBadRequest
+	}
+	return http.StatusBadGateway
 }
 
 // emitDraftOrEdit records the activation milestone for a draft write: the FIRST

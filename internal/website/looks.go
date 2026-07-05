@@ -131,6 +131,17 @@ var curatedLooks = []Look{
 	},
 }
 
+// LookByID returns the curated look with this id (used by the AI assistant's
+// apply_look op — the model only names a look; the trusted palette comes from here).
+func LookByID(id string) (Look, bool) {
+	for _, l := range curatedLooks {
+		if l.ID == id {
+			return l, true
+		}
+	}
+	return Look{}, false
+}
+
 // --- registry descriptor (the editor's "Theme settings" panel) ---
 
 // SchemeRole names one editable colour role in a scheme. Contrast names the role this

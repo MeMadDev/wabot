@@ -21,17 +21,31 @@ import AddSectionDrawer from "@/components/website/editor/AddSectionDrawer";
 import ThemePanel from "@/components/website/editor/ThemePanel";
 import HistoryDrawer from "@/components/website/editor/HistoryDrawer";
 import PublishModal from "@/components/website/editor/PublishModal";
+import AssistantPanel from "@/components/website/editor/AssistantPanel";
 import { BusinessEditor, SeoEditor, CheckoutEditor } from "@/components/website/editor/panels";
 import { assertRegistryContract, type ControlCtx } from "@/components/website/editor/controls";
 import { buildSectionFromPreset } from "@/components/website/editor/sectionMeta";
 import { useEditorHistory } from "@/components/website/editor/useEditorHistory";
+import { useAssistant } from "@/components/website/editor/useAssistant";
+import { BRAND } from "@/lib/config";
 import { useImportJob } from "@/components/import/useImportJob";
 import { ImportReveal, GoLiveCard } from "@/components/website/editor/OnboardingReveal";
 import Celebrate from "@/components/Celebrate";
 
-type Tab = "section" | "business" | "theme" | "seo" | "checkout";
-type MobileView = "edit" | "preview" | "theme";
+type Tab = "section" | "business" | "theme" | "seo" | "checkout" | "assist";
+type MobileView = "edit" | "preview" | "theme" | "ask";
 const AUTOSAVE_MS = 30_000;
+
+// The one-shot scroll+pulse the assistant plays on the section it just changed. Injected
+// once (the editor never touches globals.css); tokens are the CRM vars. The animated ring
+// uses `outline` (with a negative offset it paints OVER the section) so a full-width
+// section highlights cleanly; the class is removed after it plays (no persistent ring).
+// Reduced motion falls back to a static ring (.ss-assist-flash), honoured by the page's
+// highlight effect. data-ss-edit-idx exists ONLY in the editor preview (SiteRenderer).
+const ASSIST_PULSE_CSS =
+  "@keyframes ssAssistPulse{0%{outline-color:var(--brand)}100%{outline-color:transparent}}" +
+  ".ss-assist-pulse{outline:3px solid var(--brand);outline-offset:-3px;animation:ssAssistPulse 1.25s ease-out}" +
+  ".ss-assist-flash{outline:3px solid var(--brand);outline-offset:-3px}";
 
 export default function WebsiteEditor() {
   const router = useRouter();
@@ -215,19 +229,36 @@ export default function WebsiteEditor() {
     }
   }, [config, selected, selectedBlock]);
 
+  // ── "Ask SmartSeller" assist (S8): a launchable mode of the right settings panel + a
+  // mobile "Ask" tab. openAssist opens it (left-rail pill / Cmd-J / mobile tab) and
+  // focuses the composer; composerFocusedRef lets the global ⌘Z fall through to native
+  // text-undo while the composer is focused (editor-internal UI — NOT the frozen nav). ──
+  const composerFocusedRef = useRef(false);
+  const setComposerFocused = useCallback((v: boolean) => { composerFocusedRef.current = v; }, []);
+  const [assistFocusNonce, setAssistFocusNonce] = useState(0);
+  const openAssist = useCallback(() => {
+    setTab("assist");
+    setMobileView("ask");
+    setAssistFocusNonce((n) => n + 1);
+  }, []);
+
   // Undo/redo keyboard shortcuts (SUPPRESSED while a drawer/modal is open, so their own
   // Esc/typing isn't hijacked).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (showPublish || showHistory || showAdd) return;
-      if (!(e.metaKey || e.ctrlKey)) return;
       const k = e.key.toLowerCase();
+      // Cmd/Ctrl+J opens (or re-focuses) the assistant — works everywhere.
+      if ((e.metaKey || e.ctrlKey) && k === "j") { e.preventDefault(); openAssist(); return; }
+      // While typing in the assistant composer, let ⌘Z be the browser's native text-undo.
+      if (composerFocusedRef.current) return;
+      if (!(e.metaKey || e.ctrlKey)) return;
       if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
       else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redo(); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showPublish, showHistory, showAdd, undo, redo]);
+  }, [showPublish, showHistory, showAdd, undo, redo, openAssist]);
 
   // ── draft / publish / autosave ──────────────────────────────────────────────
   const saveDraft = useCallback(async (): Promise<EditableSite | null> => {
@@ -347,6 +378,49 @@ export default function WebsiteEditor() {
     [products, config?.theme.schemes],
   );
 
+  // ── assist apply + highlight (S8 §0/§4) ──
+  // An AI edit is JUST history.update(): applyAssist commits ONE undo step (no coalesce),
+  // selects the changed section (so the scope + a later "Fine-tune" follow it), then
+  // requests the preview scroll+pulse. clarify/refuse/error never reach here (the hook
+  // calls onApply only on a validated `applied`). requestHighlight targets the section's
+  // data-ss-edit-idx in WHICHEVER preview is on screen (desktop centre pane always;
+  // mobile only after "See it →").
+  const highlightNonceRef = useRef(0);
+  const [highlightReq, setHighlightReq] = useState<{ idx: number; n: number } | null>(null);
+  const requestHighlight = useCallback((idx?: number) => {
+    if (idx == null || idx < 0) return;
+    setHighlightReq({ idx, n: ++highlightNonceRef.current });
+  }, []);
+  const applyAssist = useCallback((next: WebsiteConfig, changedIdx?: number) => {
+    update(next); // ONE discrete undo step — NO coalesce key
+    if (changedIdx != null && changedIdx >= 0) { setSelected(changedIdx); setSelectedBlock(null); }
+    requestHighlight(changedIdx);
+  }, [update, requestHighlight]);
+  const seeItInPreview = useCallback((idx: number) => { setMobileView("preview"); requestHighlight(idx); }, [requestHighlight]);
+  const fineTune = useCallback((idx: number) => {
+    setSelected(idx); setSelectedBlock(null); setTab("section"); setMobileFocus(true); setMobileView("edit");
+  }, []);
+  const clearScope = useCallback(() => { setSelected(null); setSelectedBlock(null); }, []);
+
+  const assistant = useAssistant({ config, scope: selected, onApply: applyAssist, onAdd: addSection, onUndo: undo });
+
+  // Scroll+pulse the changed section in the visible preview. Runs AFTER the new config
+  // commits (the section + its data-ss-edit-idx exist by then). Honours reduced motion
+  // (static ring, no animation). No-ops when no preview is on screen (mobile "Ask" tab) —
+  // "See it →" re-fires it once the preview is shown.
+  useEffect(() => {
+    if (!highlightReq) return;
+    const els = Array.from(document.querySelectorAll<HTMLElement>(`[data-ss-edit-idx="${highlightReq.idx}"]`));
+    const el = els.find((e) => e.getClientRects().length > 0);
+    if (!el) return;
+    const reduce = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    try { el.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" }); } catch { el.scrollIntoView(); }
+    const cls = reduce ? "ss-assist-flash" : "ss-assist-pulse";
+    el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+    const t = setTimeout(() => el.classList.remove(cls), 1300);
+    return () => clearTimeout(t);
+  }, [highlightReq]);
+
   if (error && !config) return <div className="p-8 text-sm text-red-400">{error}</div>;
   if (!config || !site) return <div className="p-8 text-sm" style={{ color: "var(--text-muted)" }}>Loading your site…</div>;
 
@@ -367,6 +441,18 @@ export default function WebsiteEditor() {
 
   const leftNav = (
     <>
+      <button
+        onClick={openAssist}
+        className="mb-3 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold transition-opacity hover:opacity-90"
+        style={{
+          background: tab === "assist" ? "var(--brand-gradient)" : "var(--brand-soft)",
+          color: tab === "assist" ? "#fff" : "var(--brand)",
+        }}
+      >
+        <span aria-hidden>✨</span>
+        <span>Ask {BRAND}</span>
+        <span className="ml-auto text-[10px] font-medium opacity-70">⌘J</span>
+      </button>
       <SectionTree
         sections={config.sections}
         registry={registry}
@@ -438,6 +524,26 @@ export default function WebsiteEditor() {
     </main>
   );
 
+  // One AssistantPanel element reused by the desktop right-panel and the mobile "Ask"
+  // tab. React mounts an instance per position, but the session state lives in the single
+  // useAssistant() above, so the transcript is shared and survives tab switches. aria-live
+  // is a SINGLE region in the root (below) — never duplicated per instance.
+  const assistPanelEl = (
+    <AssistantPanel
+      assistant={assistant}
+      config={config}
+      selected={selected}
+      registry={registry}
+      products={products}
+      onClearScope={clearScope}
+      onUndo={undo}
+      onFineTune={fineTune}
+      onSeeIt={seeItInPreview}
+      focusNonce={assistFocusNonce}
+      onComposerFocusChange={setComposerFocused}
+    />
+  );
+
   const undoRedo = (
     <div className="flex items-center gap-0.5">
       <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl/⌘Z)" aria-label="Undo" className="rounded-lg px-2.5 py-2 text-base leading-none disabled:opacity-30" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)", minHeight: 40 }}>↶</button>
@@ -447,6 +553,9 @@ export default function WebsiteEditor() {
 
   return (
     <div className="flex h-screen flex-col" style={{ backgroundColor: "var(--bg-app)" }}>
+      <style>{ASSIST_PULSE_CSS}</style>
+      {/* Single assistant announcer (never duplicated across panel instances). */}
+      <div aria-live="polite" className="sr-only">{assistant.liveMessage}</div>
       {/* Top bar */}
       <div className="flex items-center justify-between gap-3 px-4 py-2.5 sm:px-5" style={{ backgroundColor: "var(--bg-sidebar)", borderBottom: "1px solid var(--border)" }}>
         <div className="flex min-w-0 items-center gap-2 sm:gap-3">
@@ -496,12 +605,15 @@ export default function WebsiteEditor() {
       <div className="hidden min-h-0 flex-1 lg:flex">
         <aside className="w-56 shrink-0 overflow-y-auto p-3" style={{ borderRight: "1px solid var(--border)" }}>{leftNav}</aside>
         <div className="min-w-0 flex-1">{preview}</div>
-        <aside className="w-80 shrink-0 overflow-y-auto p-4" style={{ borderLeft: "1px solid var(--border)" }}>{panel}</aside>
+        <aside className="w-80 shrink-0" style={{ borderLeft: "1px solid var(--border)" }}>
+          {tab === "assist" ? assistPanelEl : <div className="h-full overflow-y-auto p-4">{panel}</div>}
+        </aside>
       </div>
 
       {/* Mobile single-pane (<lg) + bottom tab bar */}
       <div className="min-h-0 flex-1 overflow-hidden lg:hidden">
         {mobileView === "preview" && preview}
+        {mobileView === "ask" && <div className="h-full">{assistPanelEl}</div>}
         {mobileView === "theme" && (
           <div className="h-full overflow-y-auto p-4">{registry && <ThemePanel config={config} theme={registry.theme} templates={templates} onChange={update} />}</div>
         )}
@@ -517,10 +629,10 @@ export default function WebsiteEditor() {
         )}
       </div>
       <nav className="flex shrink-0 items-stretch lg:hidden" style={{ backgroundColor: "var(--bg-sidebar)", borderTop: "1px solid var(--border)" }}>
-        {([["edit", "Edit"], ["preview", "Preview"], ["theme", "Theme"]] as [MobileView, string][]).map(([v, label]) => (
+        {([["edit", "Edit"], ["preview", "Preview"], ["theme", "Theme"], ["ask", "✨ Ask"]] as [MobileView, string][]).map(([v, label]) => (
           <button
             key={v}
-            onClick={() => { setMobileView(v); if (v === "theme") setTab("theme"); if (v === "edit") setMobileFocus(false); }}
+            onClick={() => { setMobileView(v); if (v === "theme") setTab("theme"); if (v === "ask") setTab("assist"); if (v === "edit") setMobileFocus(false); }}
             className="flex-1 py-3 text-xs font-semibold"
             style={{ color: mobileView === v ? "var(--brand)" : "var(--text-muted)" }}
           >

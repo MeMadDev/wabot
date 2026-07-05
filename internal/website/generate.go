@@ -25,7 +25,7 @@ type ProductRef struct {
 // passed to (or emitted by) the LLM — products carry their own images, looked up
 // by id at render time.
 type GenerateInput struct {
-	BusinessName string         // the authoritative business name (from the owner)
+	BusinessName string // the authoritative business name (from the owner)
 	Template     string
 	Theme        Theme
 	Description  string         // the owner's description (typed or spoken)
@@ -243,18 +243,8 @@ type generated struct {
 }
 
 func parseGenerated(raw string) (Config, error) {
-	s := strings.TrimSpace(raw)
-	if strings.HasPrefix(s, "```") {
-		s = strings.TrimPrefix(s, "```")
-		s = strings.TrimPrefix(s, "json")
-		s = strings.TrimPrefix(s, "JSON")
-		if i := strings.LastIndex(s, "```"); i >= 0 {
-			s = s[:i]
-		}
-		s = strings.TrimSpace(s)
-	}
 	var g generated
-	if err := json.Unmarshal([]byte(s), &g); err != nil {
+	if err := json.Unmarshal([]byte(stripJSONFence(raw)), &g); err != nil {
 		return Config{}, err
 	}
 	return Config{Business: g.Business, Sections: g.Sections, SEO: g.SEO}, nil

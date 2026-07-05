@@ -142,7 +142,15 @@ export default function SiteRenderer({
   const style = templateStyle(config.template);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
-  const visible = (config.sections || []).filter((s) => s.visible !== false);
+  // Pair each rendered section with its index in the FULL config.sections array, so the
+  // editor preview can tag it with data-ss-edit-idx — the "Ask SmartSeller" scroll+pulse
+  // target (S8). editIdx is emitted ONLY in the editor preview; the published storefront
+  // (editorPreview=false) renders each section bare → its DOM stays byte-identical.
+  // `visible` keeps its EXACT prior value (same object refs, same order) for the callers
+  // below, so nothing else changes.
+  const visibleWithIdx: { s: WebsiteSection; idx: number }[] = [];
+  (config.sections || []).forEach((s, idx) => { if (s.visible !== false) visibleWithIdx.push({ s, idx }); });
+  const visible = visibleWithIdx.map((v) => v.s);
   const hasGoogleReviewsSection = visible.some((s) => s.type === "google-reviews");
 
   // Which nav links to show (only for sections that exist).
@@ -225,28 +233,40 @@ export default function SiteRenderer({
       </header>
 
       <div id="top" />
-      {visible.map((s, i) => (
-        <SectionView
-          key={i}
-          section={s}
-          sc={resolveSectionScheme(config, s)}
-          ds={ds}
-          products={productsFor(s, products)}
-          biz={biz}
-          primary={primary}
-          accent={accent}
-          wa={wa}
-          style={style}
-          onProductClick={onProductClick}
-          interactive={interactive}
-          ratings={ratings}
-          categoryOrder={categoryOrder}
-          editorPreview={editorPreview}
-          googleReviews={googleReviews}
-          reviewsSummary={reviewsSummary}
-          razorpaySecure={razorpaySecure}
-        />
-      ))}
+      {visibleWithIdx.map(({ s, idx }, i) => {
+        const view = (
+          <SectionView
+            key={i}
+            section={s}
+            sc={resolveSectionScheme(config, s)}
+            ds={ds}
+            products={productsFor(s, products)}
+            biz={biz}
+            primary={primary}
+            accent={accent}
+            wa={wa}
+            style={style}
+            onProductClick={onProductClick}
+            interactive={interactive}
+            ratings={ratings}
+            categoryOrder={categoryOrder}
+            editorPreview={editorPreview}
+            googleReviews={googleReviews}
+            reviewsSummary={reviewsSummary}
+            razorpaySecure={razorpaySecure}
+          />
+        );
+        // Editor preview ONLY: wrap so the assistant can locate + pulse the section it
+        // changed. The published storefront (editorPreview=false) returns the section
+        // BARE — same element, props and key as before → DOM byte-identical. (Verified:
+        // only the editor's inline preview passes editorPreview; StorefrontApp and
+        // /website/preview do not.)
+        return editorPreview ? (
+          <div key={i} data-ss-edit-idx={idx}>{view}</div>
+        ) : (
+          view
+        );
+      })}
 
       {/* Google reviews (Reviews pillar — approved customer reviews). DEDUP: when a
           google-reviews SECTION is present the owner controls this content there, so

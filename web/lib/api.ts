@@ -621,6 +621,36 @@ export interface WebsiteRegistry {
   setting_kinds: WebsiteSettingKind[];
   theme: WebsiteThemeControls;
 }
+
+// ── "Ask SmartSeller" assist (WEBSITE_V4 S8) — chat-to-edit ───────────────────
+// The assistant is a BOUNDED editor: the owner types an instruction, the server turns
+// it into TYPED ops, applies each to the config, then re-runs the SAME Config.Validate
+// the manual editor passes — so it can only produce what the editor can (no raw HTML/
+// URLs/colours/prices; product ids filtered to the real catalogue; ≤12 sections; …).
+// State travels IN the config (not a chat log) → bounded tokens + coherent multi-turn.
+// 0-token render is preserved (typed ops only). See WEBSITE_V4_S8_ASSISTANT_SPEC.md §8.
+export interface AssistScope { section_index: number }
+export interface AssistRequest {
+  instruction: string; // ≤500 runes (server also caps)
+  scope?: AssistScope; // present when a section is selected (scoped rewrite/regenerate)
+  config: WebsiteConfig; // the current DRAFT — the durable state carrier
+  prev_question?: string; // the last clarify question, for a coherent multi-turn answer
+}
+export type AssistStatus = "applied" | "clarify" | "refused" | "suggest";
+export interface AssistSuggestion { type: string; reason: string }
+export interface AssistChanged { section_indexes?: number[]; theme?: boolean }
+// One response envelope; the populated fields depend on `status`. ONLY `applied` carries
+// a config to apply — clarify/refused/suggest never mutate the draft.
+export interface AssistResponse {
+  status: AssistStatus;
+  config?: WebsiteConfig; // applied: the server-validated next config
+  summary?: string[]; // applied: plain-language bullets of what changed
+  changed?: AssistChanged; // applied: which section indexes / theme changed (pulse target)
+  question?: string; // clarify: a real question (beats hallucinating an answer)
+  options?: string[]; // clarify: tappable option chips
+  message?: string; // refused: the honest boundary
+  suggestions?: AssistSuggestion[]; // suggest: proposed add-sections (owner taps Add)
+}
 // Reviews & ratings (Tier 2).
 export interface Review {
   id: string;
@@ -1243,6 +1273,13 @@ export const api = {
   listWebsiteVersions: () => req<{ versions: WebsiteVersion[] }>("/api/website/versions"),
   restoreWebsiteVersion: (versionId: string) =>
     req<EditableSite>("/api/website/restore", { method: "POST", body: JSON.stringify({ version_id: versionId }) }),
+  // ── "Ask SmartSeller" (WEBSITE_V4 S8) — one synchronous chat-to-edit turn ────
+  // The instruction is INPUT only; the response is typed ops already applied + re-
+  // validated server-side. applied → apply the returned config as ONE undo step;
+  // clarify/refused/suggest → NO mutation. `signal` lets the panel Cancel an in-flight
+  // turn (AbortController). A network/HTTP error throws → the panel shows Retry.
+  assistWebsite: (body: AssistRequest, signal?: AbortSignal) =>
+    req<AssistResponse>("/api/website/assist", { method: "POST", body: JSON.stringify(body), signal }),
   // Upload an image (product photo / section image) to Supabase Storage → returns
   // a public URL. Multipart, so it can't go through req() (which forces JSON).
   uploadImage: async (file: File): Promise<string> => {
