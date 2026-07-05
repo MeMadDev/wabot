@@ -482,9 +482,50 @@ function BadgeIcon({ kind, size = 20 }: { kind: string; size?: number }) {
       return (<svg {...p}><path d="M4 8h11a5 5 0 0 1 0 10H7" /><path d="M7 5 4 8l3 3" /></svg>);
     case "free_delivery":
       return (<svg {...p}><path d="M3 7h11v8H3z" /><path d="M14 10h4l3 3v2h-7z" /><circle cx="7" cy="17.5" r="1.6" /><circle cx="17.5" cy="17.5" r="1.6" /></svg>);
+    // ── S6 multicolumn icon set (same inline-SVG contract; currentColor stroke) ──
+    case "none":
+      return null;
+    case "star":
+      return (<svg {...p}><path d="M12 3.5l2.6 5.3 5.9.85-4.25 4.15 1 5.85L12 16.9l-5.25 2.75 1-5.85L3.5 9.65l5.9-.85L12 3.5z" /></svg>);
+    case "truck":
+      return (<svg {...p}><path d="M3 7h11v8H3z" /><path d="M14 10h3.5l2.5 3v2H14z" /><circle cx="7" cy="17.5" r="1.6" /><circle cx="17.5" cy="17.5" r="1.6" /></svg>);
+    case "shield":
+      return (<svg {...p}><path d="M12 3l7 3v5c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6l7-3z" /></svg>);
+    case "heart":
+      return (<svg {...p}><path d="M12 20.5C6.5 16.5 4 13 4 9.8 4 7.4 5.9 5.5 8.3 5.5c1.5 0 2.9.8 3.7 2 .8-1.2 2.2-2 3.7-2 2.4 0 4.3 1.9 4.3 4.3 0 3.2-2.5 6.7-8 10.7z" /></svg>);
+    case "leaf":
+      return (<svg {...p}><path d="M4.5 19.5C3.5 12 8 5.5 19.5 5.5c.5 10.5-6 15.5-15 14z" /><path d="M8.5 15.5c2.5-3.5 5.5-5.5 9-6.5" /></svg>);
+    case "clock":
+      return (<svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5v5l3.2 2" /></svg>);
+    case "sparkle":
+      return (<svg {...p}><path d="M12 3.5l1.9 5.6 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9L12 3.5z" /></svg>);
+    case "gift":
+      return (<svg {...p}><rect x="4" y="9.5" width="16" height="10.5" rx="1.2" /><path d="M4 13.5h16M12 9.5V20" /><path d="M12 9.5C10 9.5 8 8.7 8 6.9 8 5.6 9.2 5 12 9.5c2.8-4.5 4-3.9 4-2.6 0 1.8-2 2.6-4 2.6z" /></svg>);
+    case "check":
+      return (<svg {...p}><circle cx="12" cy="12" r="8.5" /><path d="m8.4 12.2 2.4 2.4 4.8-5.2" /></svg>);
+    case "phone":
+      return (<svg {...p}><path d="M6.6 10.9a12 12 0 0 0 5.5 5.5l1.9-1.9c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.5.6.6 0 1 .5 1 1V19c0 .6-.4 1-1 1A16 16 0 0 1 4 5c0-.6.5-1 1-1h2.8c.6 0 1 .5 1 1 0 1.2.2 2.4.6 3.5.1.4 0 .8-.3 1z" /></svg>);
+    case "pin":
+      return (<svg {...p}><path d="M12 21s7-5.6 7-11a7 7 0 0 0-14 0c0 5.4 7 11 7 11z" /><circle cx="12" cy="10" r="2.5" /></svg>);
     default:
       return (<svg {...p}><path d="M12 3l7 3v5c0 4.4-3 7.8-7 9-4-1.2-7-4.6-7-9V6l7-3z" /><path d="m9 12 2 2 4-4" /></svg>);
   }
+}
+
+// ratioPad maps a 4-3|1-1|16-9|3-4 ratio enum to a CSS paddingTop (height/width %) so
+// a media box is aspect-locked with zero CLS. Falls back to `dflt` for unknown values.
+const RATIO_PAD: Record<string, string> = { "4-3": "75%", "1-1": "100%", "16-9": "56.25%", "3-4": "133.333%" };
+function ratioPad(v: unknown, dflt = "75%"): string {
+  return RATIO_PAD[typeof v === "string" ? v : ""] ?? dflt;
+}
+
+// safeHttpUrl accepts only an https:// absolute URL (defense-in-depth: the backend
+// already drops non-https schemes on KindURL), else "". Keeps a data:/javascript:
+// button_link from ever reaching an <a href>.
+function safeHttpUrl(v: string): string {
+  const s = v.trim();
+  if (!s) return "";
+  try { return new URL(s).protocol === "https:" ? s : ""; } catch { return ""; }
 }
 
 const BADGE_LABEL: Record<string, string> = {
@@ -813,11 +854,477 @@ export function FloatingWhatsApp({ theme, biz }: { theme?: WebsiteTheme; biz: We
   );
 }
 
-// renderS4Section dispatches a new-type section to its renderer, or null for a type
-// this module doesn't own (SiteRenderer handles the legacy 7). Keeps SiteRenderer's
-// switch lean and the S4 mapping in one place.
-export function renderS4Section(type: string, props: SectionRenderProps): ReactNode {
+// ═══════════════════════════════════════════════════════════════════════════════
+// Shared leaf icons for the S6 media sections (currentColor, no external fetch)
+// ═══════════════════════════════════════════════════════════════════════════════
+function ChevronsIcon({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M9 7l-4 5 4 5" /><path d="M15 7l4 5-4 5" />
+    </svg>
+  );
+}
+function PlayIcon({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style={{ marginLeft: 3 }}>
+      <path d="M8 5v14l11-7z" />
+    </svg>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 8 · before-after — paired-image reveal (native input[type=range] → clip-path) (§1)
+// ═══════════════════════════════════════════════════════════════════════════════
+type Focal = { url: string; pos?: string };
+
+// LabeledPane is one aspect-locked, focal-cropped image with a forced-light corner
+// pill on a 45% scrim (the single-image + mobile-stack before/after states).
+function LabeledPane({ img, label, side, pad, radius, border }: { img: Focal; label?: string; side: "left" | "right"; pad: string; radius?: CSSProperties; border: string }) {
+  return (
+    <figure className="relative overflow-hidden" style={{ ...radius, border: `1px solid ${border}` }}>
+      <div className="relative w-full" style={{ paddingTop: pad }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={img.url} alt={label || ""} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={img.pos ? { objectPosition: img.pos } : undefined} />
+        {label && <span className={`absolute bottom-2 ${side === "left" ? "left-2" : "right-2"} rounded-full px-2.5 py-1 text-[11px] font-semibold`} style={{ backgroundColor: "rgba(0,0,0,0.45)", color: "#ffffff" }}>{label}</span>}
+      </div>
+    </figure>
+  );
+}
+
+// BeforeAfterCompare is the interactive slider: the range value drives --reveal, which
+// clips the top (before) layer left-to-right over the base (after) layer. The range is
+// a transparent full-cover overlay (it captures the drag); the 44px handle is visual.
+// SSR renders at --reveal:start% → static side-by-side with no JS (the range is inert),
+// hydration matches (state also starts at `start`), and there's never an auto-sweep.
+function BeforeAfterCompare({ before, after, beforeLabel, afterLabel, pad, start, heading, C, primary, radius, className }: {
+  before: Focal; after: Focal; beforeLabel?: string; afterLabel?: string; pad: string; start: number; heading: string; C: ColorFns; primary: string; radius?: CSSProperties; className?: string;
+}) {
+  const [reveal, setReveal] = useState(start);
+  return (
+    <div className={`relative overflow-hidden ${className ?? ""}`} style={{ ...radius, border: `1px solid ${C.border("#e5e7eb")}`, ["--reveal" as string]: `${reveal}%` } as CSSProperties}>
+      <div className="relative w-full" style={{ paddingTop: pad }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={after.url} alt={afterLabel || "After"} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={after.pos ? { objectPosition: after.pos } : undefined} />
+        {afterLabel && <span className="absolute bottom-2 right-2 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: "rgba(0,0,0,0.45)", color: "#ffffff" }}>{afterLabel}</span>}
+        <div className="absolute inset-0" style={{ clipPath: "inset(0 calc(100% - var(--reveal)) 0 0)" }}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={before.url} alt={beforeLabel || "Before"} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={before.pos ? { objectPosition: before.pos } : undefined} />
+          {beforeLabel && <span className="absolute bottom-2 left-2 rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: "rgba(0,0,0,0.45)", color: "#ffffff" }}>{beforeLabel}</span>}
+        </div>
+        {/* The transparent range input (top, z-10) captures the drag and precedes the
+            visual handle so `peer-focus-visible` can ring the handle for keyboard users. */}
+        <input
+          type="range" min={0} max={100} step={1} value={reveal}
+          onChange={(e) => setReveal(Number(e.target.value))}
+          aria-label={heading ? `${heading}: reveal before vs after` : "Reveal before vs after"}
+          aria-valuetext={`${Math.round(reveal)}% before`}
+          className="peer absolute inset-0 z-10 h-full w-full cursor-ew-resize opacity-0"
+        />
+        <div className="pointer-events-none absolute inset-y-0" style={{ left: "var(--reveal)", transform: "translateX(-50%)" }}>
+          <div className="absolute inset-y-0 left-1/2 w-0.5 -translate-x-1/2" style={{ backgroundColor: C.btn(primary) }} />
+          <div className="absolute left-1/2 top-1/2 grid h-11 w-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full shadow-md ring-white peer-focus-visible:ring-2 peer-focus-visible:ring-offset-2" style={{ backgroundColor: C.btn(primary), color: C.on("#ffffff") }}>
+            <ChevronsIcon />
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function BeforeAfterSection({ section, sc, ds, primary, accent, style, editorPreview }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const subheading = str(set.subheading).trim();
+  const before = resolveImageValue(set.before_image);
+  const after = resolveImageValue(set.after_image);
+  const beforeLabel = str(set.before_label, "Before").trim();
+  const afterLabel = str(set.after_label, "After").trim();
+  const pad = ratioPad(set.ratio, "75%");
+  const start = Math.min(100, Math.max(0, numOr(set.start, 50)));
+  const stack = str(set.mobile_layout, "slider") === "stack";
+  const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
+  const count = (before.url ? 1 : 0) + (after.url ? 1 : 0);
+
+  // Zero images: editor placeholder / live hidden.
+  if (count === 0) {
+    if (!editorPreview) return null;
+    return (
+      <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+        <SectionTitle heading={heading || "See the transformation"} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+        <div className="mx-auto mt-8 max-w-md rounded-2xl p-8 text-center" style={{ border: `1px dashed ${C.border("#d1d5db")}` }}>
+          <p className="text-sm" style={{ color: C.text("#6b7280") }}>Add a <strong>before</strong> and an <strong>after</strong> photo to show the comparison slider.</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+      <div className="mx-auto mt-8 max-w-3xl">
+        {count === 1 ? (
+          // One image → show it alone (no slider to drag against nothing).
+          <LabeledPane img={before.url ? before : after} label={before.url ? beforeLabel : afterLabel} side="left" pad={pad} radius={radius} border={C.border("#e5e7eb")} />
+        ) : (
+          <>
+            {stack && (
+              <div className="grid gap-3 sm:hidden">
+                <LabeledPane img={before} label={beforeLabel} side="left" pad={pad} radius={radius} border={C.border("#e5e7eb")} />
+                <LabeledPane img={after} label={afterLabel} side="left" pad={pad} radius={radius} border={C.border("#e5e7eb")} />
+              </div>
+            )}
+            <BeforeAfterCompare
+              before={before} after={after} beforeLabel={beforeLabel} afterLabel={afterLabel}
+              pad={pad} start={start} heading={heading} C={C} primary={primary} radius={radius}
+              className={stack ? "hidden sm:block" : ""}
+            />
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 9 · video — YouTube facade (poster → click → sandboxed nocookie iframe) (§3)
+// ═══════════════════════════════════════════════════════════════════════════════
+// youTubeId pulls the 11-char id from the backend-sanitised nocookie embed src (or a
+// bare id), else "" (→ hidden/placeholder). The bytes are already charset-constrained.
+function youTubeId(raw: string): string {
+  const m = raw.match(/\/embed\/([A-Za-z0-9_-]{11})/);
+  if (m) return m[1];
+  return /^[A-Za-z0-9_-]{11}$/.test(raw) ? raw : "";
+}
+// youTubePlaySrc reuses the sanitised nocookie src (preserving a digits-only ?start=)
+// and only appends autoplay/rel on the click-injected iframe (click = the gesture).
+function youTubePlaySrc(raw: string, id: string): string {
+  const base = /^https:\/\/www\.youtube-nocookie\.com\/embed\//.test(raw) ? raw : `https://www.youtube-nocookie.com/embed/${id}`;
+  const [path, query = ""] = base.split("?");
+  const params = new URLSearchParams(query);
+  params.set("autoplay", "1");
+  params.set("rel", "0");
+  return `${path}?${params.toString()}`;
+}
+
+function VideoFacade({ id, src, title, C, primary, accent, sc, radius }: { id: string; src: string; title: string; C: ColorFns; primary: string; accent: string; sc: WebsiteScheme | null; radius?: CSSProperties }) {
+  const [playing, setPlaying] = useState(false);
+  const [posterOk, setPosterOk] = useState(true);
+  // Poster fallback = the scheme's btn→accent gradient (behind the poster img); if the
+  // ytimg poster 404s, onError drops the img and the gradient shows through.
+  const gradient = sc ? "linear-gradient(135deg, var(--btn), var(--accent))" : `linear-gradient(135deg, ${primary}, ${accent})`;
+  return (
+    <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: "56.25%", border: `1px solid ${C.border("#e5e7eb")}`, background: gradient, ...radius }}>
+      {playing ? (
+        <iframe
+          src={youTubePlaySrc(src, id)}
+          title={title}
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+          sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-presentation"
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          className="absolute inset-0 h-full w-full"
+          style={{ border: 0 }}
+        />
+      ) : (
+        <button type="button" onClick={() => setPlaying(true)} aria-label={title ? `Play video: ${title}` : "Play video"} className="group absolute inset-0 h-full w-full cursor-pointer">
+          {posterOk && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`} alt="" loading="lazy" onError={() => setPosterOk(false)} className="absolute inset-0 h-full w-full object-cover" />
+          )}
+          <span className="absolute inset-0" style={{ backgroundColor: "rgba(0,0,0,0.18)" }} />
+          <span className="absolute left-1/2 top-1/2 grid h-16 w-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full shadow-lg transition-transform group-hover:scale-105" style={{ backgroundColor: C.btn(primary), color: C.on("#ffffff") }}>
+            <PlayIcon />
+          </span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function VideoSection({ section, sc, ds, primary, accent, style, biz, editorPreview }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const caption = str(set.caption).trim();
+  const raw = str(set.url).trim();
+  const id = youTubeId(raw);
+  const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
+
+  if (!id) {
+    if (!editorPreview) return null;
+    return (
+      <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+        <SectionTitle heading={heading || "Watch how it works"} C={C} ds={ds} accent={accent} style={style} />
+        <div className="mx-auto mt-8 max-w-md rounded-2xl p-8 text-center" style={{ border: `1px dashed ${C.border("#d1d5db")}` }}>
+          <p className="text-sm" style={{ color: C.text("#6b7280") }}>Paste a YouTube link to embed a video here.</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
+      <div className="mx-auto mt-8 max-w-3xl">
+        <VideoFacade id={id} src={raw} title={heading || `Video — ${biz.name}`} C={C} primary={primary} accent={accent} sc={sc} radius={radius} />
+        {caption && <p className="mt-3 text-center text-sm" style={{ color: C.text("#6b7280") }}>{caption}</p>}
+      </div>
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 10 · instagram-embed — one post/reel; caption + link OUTSIDE the sandboxed frame (§2)
+// ═══════════════════════════════════════════════════════════════════════════════
+export function InstagramEmbedSection({ section, sc, ds, primary, accent, style, biz, editorPreview }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const url = str(set.url).trim(); // backend-sanitised https://www.instagram.com/{p|reel|tv}/{code}/embed
+  const caption = str(set.caption).trim();
+  const reel = str(set.media_type, "post") === "reel";
+  const handle = str(set.handle).trim();
+
+  if (!url) {
+    if (!editorPreview) return null;
+    return (
+      <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+        <SectionTitle heading={heading || "From our Instagram"} C={C} ds={ds} accent={accent} style={style} />
+        <div className="mx-auto mt-8 max-w-md rounded-2xl p-8 text-center" style={{ border: `1px dashed ${C.border("#d1d5db")}` }}>
+          <p className="text-sm" style={{ color: C.text("#6b7280") }}>Paste an Instagram post or reel link to feature it here.</p>
+        </div>
+      </section>
+    );
+  }
+
+  // The "View on Instagram" href is derived from the already-validated embed URL by
+  // dropping the trailing /embed — no raw input is concatenated into an href.
+  const postLink = url.replace(/embed\/?$/, "");
+  const pad = reel ? "177.78%" : "125%"; // reel 9:16 / post 4:5
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
+      <div className="mx-auto mt-8 w-full max-w-[400px]">
+        <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: pad, border: `1px solid ${C.border("#e5e7eb")}` }}>
+          <iframe
+            src={url}
+            title={heading || `Instagram — ${biz.name}`}
+            loading="lazy"
+            referrerPolicy="strict-origin-when-cross-origin"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            className="absolute inset-0 h-full w-full"
+            style={{ border: 0 }}
+          />
+        </div>
+        {caption && <p className="mt-3 text-sm leading-relaxed" style={{ color: C.text("#6b7280"), display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{caption}</p>}
+        <div className="mt-3 flex items-center justify-between gap-3">
+          {handle ? <span className="text-sm font-medium" style={{ color: C.text("#374151") }}>{handle.startsWith("@") ? handle : `@${handle}`}</span> : <span aria-hidden />}
+          <a href={postLink} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1 text-sm font-semibold" style={{ color: C.accent(accent), minHeight: 44 }}>
+            View on Instagram <span aria-hidden>↗</span>
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 11 · faq — native <details> accordion; zero-JS +/− via group-open [open] CSS (§4)
+// ═══════════════════════════════════════════════════════════════════════════════
+export function FaqSection({ section, sc, ds, primary, accent, style }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const subheading = str(set.subheading).trim();
+  const firstOpen = bool(set.first_open, true);
+  const twoCol = str(set.layout, "list") === "two-col";
+  const items = blocksOf(section, "item")
+    .map((b) => ({ q: str(b.question).trim(), a: str(b.answer).trim() }))
+    .filter((it) => it.q);
+  if (items.length === 0) return null;
+
+  const ink = C.heading("#111827");
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+      <div className={`mx-auto mt-8 max-w-3xl ${twoCol ? "sm:columns-2 sm:gap-8" : ""}`}>
+        {items.map((it, i) => (
+          <details key={i} open={firstOpen && i === 0} className="group break-inside-avoid" style={{ borderBottom: `1px solid ${C.border("#e5e7eb")}` }}>
+            <summary
+              className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-4 py-3.5 text-[15px] font-semibold outline-none focus-visible:[outline:2px_solid] focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden"
+              style={{ color: ink, outlineColor: C.accent(accent) }}
+            >
+              <span>{it.q}</span>
+              {/* +/− toggle: the horizontal bar stays, the vertical bar hides when open. */}
+              <span className="relative block h-4 w-4 shrink-0" aria-hidden>
+                <span className="absolute left-0 top-1/2 h-0.5 w-full -translate-y-1/2 rounded-full" style={{ backgroundColor: ink }} />
+                <span className="absolute left-1/2 top-0 h-full w-0.5 -translate-x-1/2 rounded-full transition-opacity duration-200 group-open:opacity-0" style={{ backgroundColor: ink }} />
+              </span>
+            </summary>
+            {it.a && <p className="whitespace-pre-line pb-4 text-sm leading-relaxed" style={{ color: C.text("#4b5563") }}>{it.a}</p>}
+          </details>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 12 · image-with-text — focal image + copy + optional (safe-url) button (§5)
+// ═══════════════════════════════════════════════════════════════════════════════
+export function ImageWithTextSection({ section, sc, ds, primary, accent, style }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const img = resolveImageValue(set.image);
+  const imageRight = str(set.image_side, "left") === "right";
+  const heading = str(set.heading, "");
+  const body = str(set.body).trim();
+  const btnLabel = str(set.button_label).trim();
+  const btnLink = safeHttpUrl(str(set.button_link));
+  const pad = ratioPad(set.ratio, "75%");
+  const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
+  const hasImg = !!img.url;
+
+  const text = (
+    <div className={hasImg ? "" : "mx-auto max-w-2xl text-center"}>
+      {heading && <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>}
+      {style.rule && <div className={`mt-3 h-1 w-16 rounded-full ${hasImg ? "" : "mx-auto"}`} style={{ backgroundColor: C.accent(accent) }} />}
+      {body && <p className="mt-4 whitespace-pre-line text-base leading-relaxed" style={{ color: C.text("#4b5563") }}>{body}</p>}
+      {btnLabel && btnLink && (
+        <a href={btnLink} target="_blank" rel="noreferrer noopener" className="mt-6 inline-flex items-center justify-center rounded-xl px-6 text-sm font-semibold" style={{ minHeight: 48, backgroundColor: C.btn(primary), color: C.on("#ffffff") }}>{btnLabel}</a>
+      )}
+    </div>
+  );
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      {hasImg ? (
+        // 360 stacks (image first in DOM = image on top); 768 2-col with order from side.
+        <div className="mx-auto grid max-w-6xl items-center gap-8 md:grid-cols-2">
+          <div className={imageRight ? "md:order-2" : "md:order-1"}>
+            <div className="relative w-full overflow-hidden" style={{ paddingTop: pad, ...radius, border: `1px solid ${C.border("#e5e7eb")}` }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={img.url} alt={heading} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={img.pos ? { objectPosition: img.pos } : undefined} />
+            </div>
+          </div>
+          <div className={imageRight ? "md:order-1" : "md:order-2"}>{text}</div>
+        </div>
+      ) : (
+        <div className="mx-auto max-w-6xl">{text}</div>
+      )}
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 13 · multicolumn — 2-4 icon value-prop columns (§6)
+// ═══════════════════════════════════════════════════════════════════════════════
+const MULTICOL_LG: Record<number, string> = { 2: "lg:grid-cols-2", 3: "lg:grid-cols-3", 4: "lg:grid-cols-4" };
+
+export function MulticolumnSection({ section, sc, ds, primary, accent, style }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const subheading = str(set.subheading).trim();
+  const cols = blocksOf(section, "column")
+    .map((b) => ({ icon: str(b.icon, "star"), title: str(b.title).trim(), text: str(b.text).trim() }))
+    .filter((c) => c.title || c.text);
+  if (cols.length === 0) return null;
+  const colStr = typeof set.columns === "number" ? String(set.columns) : str(set.columns, "3");
+  const want = Math.min(4, Math.max(2, parseInt(colStr, 10) || 3));
+  const eff = Math.min(want, Math.max(2, cols.length)); // clamp to block count, min 2
+  const lg = MULTICOL_LG[eff] ?? "lg:grid-cols-3";
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+      <div className={`mx-auto mt-10 grid max-w-5xl gap-8 sm:grid-cols-2 ${lg}`}>
+        {cols.map((c, i) => (
+          <div key={i} className="text-center">
+            {c.icon !== "none" && (
+              <span className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center" style={{ color: C.accent(accent) }}>
+                <BadgeIcon kind={c.icon} size={30} />
+              </span>
+            )}
+            {c.title && <h3 className="text-lg font-bold" style={{ color: C.heading("#111827") }}>{c.title}</h3>}
+            {c.text && <p className="mt-2 text-sm leading-relaxed" style={{ color: C.text("#4b5563") }}>{c.text}</p>}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+// 14 · team — members grid/row; initials-monogram fallback for a photo-less member (§7)
+// ═══════════════════════════════════════════════════════════════════════════════
+function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+}
+
+type Member = { photo: Focal; name: string; role: string; bio: string };
+
+export function TeamSection({ section, sc, ds, primary, accent, style }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "");
+  const subheading = str(set.subheading).trim();
+  const row = str(set.layout, "grid") === "row";
+  const rounded = str(set.shape, "circle") === "rounded";
+  const members: Member[] = blocksOf(section, "member")
+    .map((b) => ({ photo: resolveImageValue(b.photo), name: str(b.name).trim(), role: str(b.role).trim(), bio: str(b.bio).trim() }))
+    .filter((m) => m.name);
+  if (members.length === 0) return null;
+
+  const shape = rounded ? "rounded-2xl" : "rounded-full";
+  const Card = ({ m }: { m: Member }) => (
+    <div className="text-center">
+      {m.photo.url ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={m.photo.url} alt={m.name} loading="lazy" className={`mx-auto aspect-square w-28 object-cover ${shape}`} style={{ border: `1px solid ${C.border("#e5e7eb")}`, ...(m.photo.pos ? { objectPosition: m.photo.pos } : {}) }} />
+      ) : (
+        // Personalised fallback: an initials monogram (never a grey box). --mono routes
+        // the btn colour through a CSS var so the color-mix() carries only safe bytes.
+        <div className={`mx-auto grid aspect-square w-28 place-items-center ${shape}`} style={{ ["--mono" as string]: sc ? "var(--btn)" : primary, backgroundColor: "color-mix(in srgb, var(--mono) 12%, transparent)", color: C.heading("#111827") } as CSSProperties} aria-hidden>
+          <span className="text-2xl font-bold tracking-wide">{initials(m.name)}</span>
+        </div>
+      )}
+      <h3 className="mt-3 text-base font-bold" style={{ color: C.heading("#111827") }}>{m.name}</h3>
+      {m.role && <p className="text-sm font-medium" style={{ color: C.accent(accent) }}>{m.role}</p>}
+      {m.bio && <p className="mx-auto mt-2 max-w-xs text-sm leading-relaxed" style={{ color: C.text("#6b7280") }}>{m.bio}</p>}
+    </div>
+  );
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+      {row ? (
+        <div className="mx-auto mt-10 flex max-w-5xl snap-x snap-mandatory gap-6 overflow-x-auto pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {members.map((m, i) => (
+            <div key={i} className="w-40 shrink-0 snap-center"><Card m={m} /></div>
+          ))}
+        </div>
+      ) : (
+        <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-8 sm:grid-cols-3 lg:grid-cols-4">
+          {members.map((m, i) => <Card key={i} m={m} />)}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// renderNewSection dispatches a new-type section (S4 + S6) to its renderer, or null for
+// a type this module doesn't own (SiteRenderer handles the legacy 7). Keeps
+// SiteRenderer's switch lean and the new-type mapping in one place.
+export function renderNewSection(type: string, props: SectionRenderProps): ReactNode {
   switch (type) {
+    // S4 (India-P0)
     case "price-list": return <PriceListSection {...props} />;
     case "google-reviews": return <GoogleReviewsSection {...props} />;
     case "hours-location": return <HoursLocationSection {...props} />;
@@ -825,10 +1332,22 @@ export function renderS4Section(type: string, props: SectionRenderProps): ReactN
     case "whatsapp-banner": return <WhatsAppBannerSection {...props} />;
     case "booking-cta": return <BookingCTASection {...props} />;
     case "offer-festival": return <OfferFestivalSection {...props} />;
+    // S6 (personality + proof)
+    case "before-after": return <BeforeAfterSection {...props} />;
+    case "video": return <VideoSection {...props} />;
+    case "instagram-embed": return <InstagramEmbedSection {...props} />;
+    case "faq": return <FaqSection {...props} />;
+    case "image-with-text": return <ImageWithTextSection {...props} />;
+    case "multicolumn": return <MulticolumnSection {...props} />;
+    case "team": return <TeamSection {...props} />;
     default: return null;
   }
 }
 
-// S4_SECTION_TYPES is the set this module renders — SiteRenderer uses it to decide
-// whether a section is an S4 type (and, for google-reviews, to dedup the legacy band).
-export const S4_SECTION_TYPES = new Set(["price-list", "google-reviews", "hours-location", "trust-strip", "whatsapp-banner", "booking-cta", "offer-festival"]);
+// NEW_SECTION_TYPES is the set this module renders (S4 + S6) — SiteRenderer uses it to
+// decide whether a section is a new type (and, for google-reviews, to dedup the legacy
+// band). A legacy config never carries any of these, so the branch never fires for one.
+export const NEW_SECTION_TYPES = new Set([
+  "price-list", "google-reviews", "hours-location", "trust-strip", "whatsapp-banner", "booking-cta", "offer-festival",
+  "before-after", "video", "instagram-embed", "faq", "image-with-text", "multicolumn", "team",
+]);

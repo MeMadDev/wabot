@@ -83,6 +83,12 @@ type Setting struct {
 	// dropped to "". S4's sole embed is the Google-Maps iframe; security-auditor
 	// owns the final cage (see safeEmbedURL / googleMapsEmbedHosts).
 	AllowHosts []string `json:"allow_hosts,omitempty"`
+	// Embed sub-types a KindEmbedURL setting so ValidateValue routes it to the right
+	// cage (S6 §0.1): "" ⇒ safeEmbedURL — the Maps host-allow-list path, UNCHANGED;
+	// "youtube" ⇒ safeYouTubeEmbed; "instagram" ⇒ safeInstagramEmbed. The YT/IG cages
+	// EXTRACT a charset-constrained id and REBUILD a fixed-template src, so on those
+	// settings AllowHosts is only defense-in-depth on the input host (embed.go).
+	Embed string `json:"embed,omitempty"`
 }
 
 // BlockDef declares a repeatable typed sub-element of a section (Shopify's
@@ -210,6 +216,22 @@ var sectionRegistry = []SectionDef{
 			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
 			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
 			{ID: "product_ids", Label: "Products to feature", Kind: KindProductList, MaxItems: maxProductIDs},
+			// S6 §8 additive upgrade — focal + aspect lock + own-image blocks. Every
+			// default is TODAY's exact output ("square" grid, "auto" 2/sm:3/lg:4), so a
+			// gallery that sets none of these renders byte-identical: normalizeSettingsMap
+			// / normalizeBlocks stay no-ops on the legacy section's nil Settings/Blocks
+			// (proven by the golden test + TestValidate_GalleryUpgrade_ByteIdentityWhenEmpty).
+			{ID: "aspect", Label: "Image shape", Kind: KindSelect, Default: "square",
+				Options: opts("square", "portrait", "landscape", "wide")},
+			{ID: "columns", Label: "Columns", Kind: KindSelect, Default: "auto",
+				Options: opts("auto", "2", "3", "4")},
+		},
+		Blocks: []BlockDef{
+			// Optional own images (render before product images at 0 tokens); focal per image.
+			{Type: "image", Label: "Image", Max: maxGalleryImages, Settings: []Setting{
+				{ID: "image", Label: "Image", Kind: KindImage},
+				{ID: "caption", Label: "Caption", Kind: KindText, MaxLen: maxCaption},
+			}},
 		},
 		Presets: []Preset{{
 			ID: "gallery-default", Name: "Gallery",
@@ -284,9 +306,11 @@ var schemeColorSetting = Setting{
 var sectionByType map[string]SectionDef
 
 func init() {
-	// Fold in the S4 section library (registry_sections.go) after the legacy 7, so the
-	// ordered registry is legacy-then-S4 and both flow through the same enrichment below.
+	// Fold in the S4 section library (registry_sections.go) after the legacy 7, then the
+	// S6 wave (registry_sections_s6.go), so the ordered registry is legacy-then-S4-then-S6
+	// and all flow through the same enrichment below.
 	sectionRegistry = append(sectionRegistry, s4SectionDefs...)
+	sectionRegistry = append(sectionRegistry, s6SectionDefs...)
 	// Every section supports the global colour-scheme picker. Append it once here (DRY)
 	// so every section type inherits it automatically, then build the type index from
 	// the enriched defs. This is descriptive only — legacy sections validate via their

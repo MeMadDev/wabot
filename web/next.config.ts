@@ -37,7 +37,7 @@ const API_ORIGINS = Array.from(
 //   script-src  — Razorpay Checkout.js (+ 'unsafe-inline' for Next/JSON-LD; eval dev-only)
 //   style-src   — inline styles (scheme CSS vars) + the Google Fonts stylesheet
 //   font-src    — Google Fonts files
-//   frame-src   — the Google-Maps embed (allow-listed) + Razorpay Checkout iframe
+//   frame-src   — Google-Maps + YouTube (nocookie) + Instagram embeds (allow-listed) + Razorpay Checkout iframe
 //   img-src     — product photos from any https host + data: URIs
 //   frame-ancestors 'self' — anti-clickjacking
 const isDev = process.env.NODE_ENV !== "production";
@@ -50,7 +50,7 @@ const storefrontCSP = [
   "font-src 'self' https://fonts.gstatic.com data:",
   `script-src 'self' 'unsafe-inline' https://*.razorpay.com${isDev ? " 'unsafe-eval'" : ""}`,
   `connect-src 'self' ${API_ORIGINS} https://*.razorpay.com https://api.postalpincode.in`,
-  "frame-src https://www.google.com https://maps.google.com https://google.com https://*.razorpay.com",
+  "frame-src https://www.google.com https://maps.google.com https://google.com https://www.youtube-nocookie.com https://www.instagram.com https://*.razorpay.com",
   "frame-ancestors 'self'",
 ]
   .join("; ")

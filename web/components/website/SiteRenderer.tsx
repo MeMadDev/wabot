@@ -4,7 +4,7 @@ import { templateStyle, type TemplateStyle } from "@/components/website/template
 import { colorFns, designSystem, resolveImageValue, resolveSectionScheme, scaleBody, scaleHeading, schemeVars, type ColorFns, type DesignSystem } from "@/components/website/scheme";
 import ProductGrid from "@/components/website/ProductGrid";
 import Stars from "@/components/website/Stars";
-import { FloatingWhatsApp, renderS4Section, S4_SECTION_TYPES, type SectionRenderProps } from "@/components/website/sections";
+import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, type SectionRenderProps } from "@/components/website/sections";
 
 // SiteRenderer renders a WebsiteConfig into a themed e-commerce storefront. It is
 // PURELY presentational — the SAME code renders the editor's live preview AND the
@@ -77,6 +77,12 @@ function bandBg(style: TemplateStyle): string {
 function hexA(color: string, alpha: string): string {
   return /^#[0-9a-fA-F]{6}$/.test(color) ? `${color}${alpha}` : color;
 }
+
+// Gallery upgrade (S6 §8) maps — used ONLY when the owner sets aspect/columns/image
+// blocks. When all are unset the legacy grid renders (see the gallery case), so these
+// never touch a legacy render.
+const GALLERY_ASPECT: Record<string, string> = { square: "aspect-square", portrait: "aspect-[3/4]", landscape: "aspect-[4/3]", wide: "aspect-[16/9]" };
+const GALLERY_COLS: Record<string, string> = { "2": "grid-cols-2", "3": "grid-cols-2 sm:grid-cols-3", "4": "grid-cols-2 sm:grid-cols-4" };
 
 // wrapStyle builds a section wrapper's inline style: the scheme CSS vars + bg/text
 // when a scheme is active (§B2), the legacy band background otherwise, plus the
@@ -376,12 +382,12 @@ function SectionView({
   const mediaRadius = ds.radius ? { borderRadius: ds.radius } : undefined;
   const bodyStyle = scaleBody("text-base", ds.bodyScale);
 
-  // S4 section library (price-list, google-reviews, hours-location, trust-strip,
-  // whatsapp-banner, booking-cta, offer-festival): dispatched to their own renderers.
-  // A legacy config never carries these types, so this branch never fires for one.
-  if (S4_SECTION_TYPES.has(section.type)) {
-    const s4: SectionRenderProps = { section, sc, ds, primary, accent, style, biz, editorPreview, googleReviews, reviewsSummary, razorpaySecure };
-    return <>{renderS4Section(section.type, s4)}</>;
+  // New-type section library (S4 India-P0 + S6 personality/proof): dispatched to their
+  // own renderers in sections.tsx. A legacy config never carries these types, so this
+  // branch never fires for one (byte-identity preserved for the legacy 7).
+  if (NEW_SECTION_TYPES.has(section.type)) {
+    const np: SectionRenderProps = { section, sc, ds, primary, accent, style, biz, editorPreview, googleReviews, reviewsSummary, razorpaySecure };
+    return <>{renderNewSection(section.type, np)}</>;
   }
 
   switch (section.type) {
@@ -396,25 +402,78 @@ function SectionView({
         </section>
       );
 
-    case "gallery":
+    case "gallery": {
+      // S6 §8 upgrade (ADDITIVE): aspect/columns overrides + optional own-image blocks.
+      // FREEZE-SAFE — when none of these are set the legacy grid below renders (the
+      // upgraded path is not entered), so a gallery with no new settings is byte-identical.
+      const gset = (section.settings ?? {}) as Record<string, unknown>;
+      const aspectSet = typeof gset.aspect === "string" ? gset.aspect : "";
+      const columnsSet = typeof gset.columns === "string" ? gset.columns : "";
+      const imageBlocks = (section.blocks ?? []).filter((b) => b.type === "image");
+      const upgraded = (aspectSet !== "" && aspectSet !== "square") || (columnsSet !== "" && columnsSet !== "auto") || imageBlocks.length > 0;
+
+      if (!upgraded) {
+        return (
+          <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds, bandBg(style))}>
+            <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
+            <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" style={maxW}>
+              {products.filter((p) => p.image_url).map((p) => (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  key={p.id}
+                  src={p.image_url}
+                  alt={p.name}
+                  onClick={() => interactive && onProductClick?.(p)}
+                  className={`aspect-square w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`}
+                  style={mediaRadius}
+                />
+              ))}
+            </div>
+          </section>
+        );
+      }
+
+      // Upgraded: own-image blocks first (focal), then product images, one grid, lazy.
+      const aspectClass = GALLERY_ASPECT[aspectSet] ?? "aspect-square";
+      const colsClass = GALLERY_COLS[columnsSet] ?? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4";
+      const ownImages = imageBlocks
+        .map((b) => {
+          const bs = (b.settings ?? {}) as Record<string, unknown>;
+          const im = resolveImageValue(bs.image);
+          return { url: im.url, pos: im.pos, caption: typeof bs.caption === "string" ? bs.caption : "" };
+        })
+        .filter((im) => im.url);
       return (
         <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds, bandBg(style))}>
           <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
-          <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" style={maxW}>
+          <div className={`mx-auto mt-10 grid max-w-5xl gap-3 ${colsClass}`} style={maxW}>
+            {ownImages.map((im, i) => (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={`b${i}`}
+                src={im.url}
+                alt={im.caption}
+                loading="lazy"
+                className={`${aspectClass} w-full object-cover ${style.radius}`}
+                style={{ ...mediaRadius, ...(im.pos ? { objectPosition: im.pos } : {}) }}
+              />
+            ))}
             {products.filter((p) => p.image_url).map((p) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 key={p.id}
                 src={p.image_url}
                 alt={p.name}
+                loading="lazy"
                 onClick={() => interactive && onProductClick?.(p)}
-                className={`aspect-square w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`}
+                className={`${aspectClass} w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`}
                 style={mediaRadius}
               />
             ))}
           </div>
         </section>
       );
+    }
 
     case "about":
       if (section.image) {

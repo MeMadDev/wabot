@@ -58,7 +58,16 @@ func (st Setting) ValidateValue(v any) (any, error) {
 		if !ok {
 			return nil, fmt.Errorf("%s: expected url", st.ID)
 		}
-		return safeEmbedURL(s, st.AllowHosts), nil // https + host∈AllowHosts, else "" (iframe cage)
+		// Route by embed sub-type (S6 §0.1). The default "" path is the S4 Maps cage —
+		// UNCHANGED. The YT/IG cages reconstruct a fixed-template src (embed.go).
+		switch st.Embed {
+		case embedYouTube:
+			return safeYouTubeEmbed(s), nil
+		case embedInstagram:
+			return safeInstagramEmbed(s), nil
+		default:
+			return safeEmbedURL(s, st.AllowHosts), nil // https + host∈AllowHosts, else "" (Maps iframe cage)
+		}
 	case KindDate:
 		s, ok := v.(string)
 		if !ok {

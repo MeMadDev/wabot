@@ -549,6 +549,10 @@ export interface WebsiteSetting {
   unit?: string;
   options?: WebsiteSettingOption[]; // select
   allow_hosts?: string[]; // embed_url: the iframe-src host allow-list (S4: Google Maps only)
+  // embed selects the embed_url normalizer/cage (S6 §0.1): "" = the Maps host-allow-list
+  // path (untouched); "youtube"/"instagram" = reconstruct-not-allow-list to a fixed
+  // nocookie / /embed src. Defense-in-depth is still on allow_hosts.
+  embed?: string; // "" | "youtube" | "instagram"
 }
 export interface WebsiteBlockDef { type: string; label: string; max: number; settings: WebsiteSetting[] }
 export interface WebsitePreset {

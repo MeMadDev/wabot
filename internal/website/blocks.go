@@ -48,6 +48,31 @@ const (
 	maxReviewCount     = 12
 )
 
+// S6 section-library length caps (WEBSITE_V4_S6_SECTIONS_SPEC §0.2). Distinct names per
+// field even where a value coincides with an existing cap — the semantics differ.
+const (
+	maxFAQQuestion  = 160 // faq item question
+	maxFAQAnswer    = 600 // faq item answer
+	maxColTitle     = 60  // multicolumn column title
+	maxColText      = 200 // multicolumn column text
+	maxTeamName     = 60  // team member name
+	maxTeamRole     = 60  // team member role
+	maxTeamBio      = 200 // team member bio
+	maxCaption      = 200 // instagram / video / gallery-image caption
+	maxCompareLabel = 24  // before-after before/after label pill
+	maxIWTBody      = 600 // image-with-text body
+)
+
+// S6 block max-counts (WEBSITE_V4_S6_SECTIONS_SPEC §0.3). Over-count blocks are truncated,
+// never rejected. maxColumns is the multicolumn cap; its min-2 floor is enforced by the
+// `columns` select enum (offers 2|3|4) + the render-time clamp-to-block-count.
+const (
+	maxFAQItems      = 12
+	maxColumns       = 4
+	maxTeamMembers   = 12
+	maxGalleryImages = 24
+)
+
 // normalizeSettingsMap validates each entry of a section's Settings map against the
 // registry def, dropping unknown keys and coercing/clamping values (never rejecting
 // the whole config — mirrors Commerce.normalise). Empty/nil is a no-op and the map
@@ -128,6 +153,10 @@ func keepBlock(sectionType, blockType string, set map[string]any, seenDay map[st
 			return false // a hours row needs a valid day, and one row per day
 		}
 		seenDay[day] = true
+	case sectionType == typeFAQ && blockType == "item":
+		return !emptyStr(set["question"]) // a FAQ item must ask something (S6 §9)
+	case sectionType == typeTeam && blockType == "member":
+		return !emptyStr(set["name"]) // a team member must be named (S6 §9)
 	}
 	return true
 }
