@@ -12,7 +12,7 @@ done / what's next" so a new session needs no re-explanation.
 
 ## 📍 Session status — 2026-07-05 (read this to resume)
 
-**⭐ Website Builder v4 — the builder that wins switchers — S1–S4 BUILT, REVIEWED, COMMITTED (local, NOT pushed).**
+**⭐ Website Builder v4 — the builder that wins switchers — S1–S5 COMPLETE, REVIEWED, COMMITTED (local, NOT pushed). Builder is functionally DONE.**
 Full plan [docs/plans/WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md); specs
 [WEBSITE_V4_EDITOR_SPEC.md](docs/plans/WEBSITE_V4_EDITOR_SPEC.md) + [WEBSITE_V4_S4_SECTIONS_SPEC.md](docs/plans/WEBSITE_V4_S4_SECTIONS_SPEC.md).
 Board: dev-flow `website-v4`. Local commits (push HELD pending founder — deploy runs migrations 0016/0017):
@@ -30,12 +30,23 @@ Board: dev-flow `website-v4`. Local commits (push HELD pending founder — deplo
 - `a0a77b9` **Documentation Center** — 37 articles under /help (killed stale Razorpay/billing claims).
 - `edf978c` product-designer agent on the dev-flow roster (7 agents now).
 
-**⏳ REMAINING:** (1) **S5 full editor UX** (section-tree drag-reorder, Add-section drawer w/ preset
-previews, undo/redo — the editor WORKS today; S5 is Shopify-familiar polish; tickets not yet cut).
-(2) **Deploy-gate:** confirm the storefront CSP header lands on a real `*.smartseller.in` subdomain
-(Next `headers()` scoping vs the middleware rewrite — flagged in `web/next.config.ts`). (3) **Deploy
-decision (founder):** push → Render deploy + live migrations. Rec: push once S5 lands. (4) **Non-blocking:**
-S4 body copy ignores `body_scale`; google-reviews summary can exceed shown cards; DC-S5 docs wave 2 (gated).
+- `c3577e4` **S5 editor UX** — section-tree drag-reorder + eye-hide + delete + reorderable block children;
+  Add-section drawer w/ LIVE merchant-themed preset mini-renders (via an additive output-neutral
+  `SectionPreview` export — storefront byte-identical) + search + add-block chooser; undo/redo (depth 50,
+  coalesced, survives Save/Publish/autosave — beats Shopify). Zero new deps. QA: compat HELD; one MAJOR
+  fixed (services/gallery drawer previews). Now fully Shopify-familiar.
+
+**⏳ REMAINING (all non-code / deploy-time):**
+1. **Deploy decision (founder):** `git push origin main` → Render auto-deploys + runs migrations 0016/0017
+   live (additive, verified; 0 published storefronts today so blast radius is empty). The whole S1–S5
+   builder ships together. **Push is HELD pending founder go-ahead.**
+2. **Deploy-gate:** confirm the storefront CSP header lands on a real `*.smartseller.in` subdomain (Next
+   `headers()` source scoping vs the middleware rewrite — flagged in `web/next.config.ts`). HIGH-1 is fixed
+   at source so the CSP is defense-in-depth, not the sole control.
+3. **Non-blocking follow-ups:** S5 D2 (undo coalescing for non-section text — `theme:{field}` key; undo
+   works, just per-keystroke granularity); S4 body copy ignores `body_scale`; google-reviews summary can
+   exceed shown cards; DC-S5 docs wave 2 (marketing/payments/IG, gated). Stray `/ticket` build artifact
+   is now gitignored.
 
 **⚠️ Coordination:** a second cloud agent works `site/` + CRM (`bots/` prompts, **light-theme-default +
 dashboard redesign** = CRM_IA items it shipped — the Meta-review freeze posture may have shifted; confirm
