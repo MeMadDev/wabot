@@ -8,6 +8,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 )
 
@@ -167,6 +168,10 @@ func (s *Server) requireWorkspace(next http.Handler) http.Handler {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
+		// Activation funnel (S7): "signup" fires at workspace creation. The Emitter
+		// dedupes in-process + the unique index makes it once-only, so emitting on
+		// every resolve is a no-op after the first — server-side, never client-trusted.
+		s.activation.Emit(workspace.ID, activation.Signup)
 		r = r.WithContext(context.WithValue(r.Context(), ctxKeyWorkspace, workspace.ID))
 		next.ServeHTTP(w, r)
 	})

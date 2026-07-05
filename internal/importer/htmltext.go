@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -86,6 +87,27 @@ func sanitizeText(s string, capRunes int) string {
 		s = strings.TrimSpace(string(r[:capRunes]))
 	}
 	return s
+}
+
+// sanitizeURL cleans an untrusted source URL (a product permalink or image src)
+// before it is STORED (products.source_url) or handed to the re-host fetcher. It
+// keeps only well-formed absolute http/https URLs — javascript:, data:, mailto:,
+// scheme-relative and garbage all collapse to "". This is defense-in-depth: the
+// re-host path already runs image URLs through the SafeClient (scheme + SSRF
+// checks), and source_url is provenance we never auto-navigate; but a stored URL
+// can surface in the admin UI, so it must never carry an executable scheme. The
+// SafeClient remains the load-bearing SSRF control — this only rejects obviously
+// unusable/hostile values early. maxURLLen bounds a pathological source string.
+func sanitizeURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > maxURLLen {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil {
+		return ""
+	}
+	return u.String()
 }
 
 // dropUnsafeRunes removes markup-critical and control characters: angle brackets

@@ -19,27 +19,37 @@ import (
 // the HTTP handler's MaxBytesReader.
 const MaxCSVBytes = 5 << 20 // 5 MB
 
-// csvColumns maps our logical fields to header synonyms (lowercased, trimmed).
-// First synonym match wins. New-generation Shopify headers first, legacy second.
+// csvColumns maps our logical fields to header synonyms (lowercased, spaces
+// collapsed). First synonym match wins, so more-specific/newer headers lead. ONE
+// map covers Shopify (old+new), Wix and Dukaan exports (research §4.2/§4.4/§4.5);
+// Google Merchant feeds have their own semantics (currency-in-price, sale_price,
+// item_group_id) and are parsed by gmc.go, not here.
 var csvColumns = map[string][]string{
-	"handle":      {"url handle", "handle"},
-	"title":       {"title"},
+	"handle":      {"url handle", "handle", "handleid"},       // Wix: handleId groups a product's rows
+	"title":       {"title", "name", "product name"},          // Wix/Dukaan: name
+	"id":          {"id", "product id", "sku", "variant sku"}, // stable id fallback when there's no handle (Dukaan)
 	"description": {"description", "body (html)"},
-	"category":    {"product category"},
+	"category":    {"product category", "collection", "category", "categories"}, // Wix: collection; Dukaan: category
 	"type":        {"type", "custom product type"},
 	"tags":        {"tags"},
-	"status":      {"status"},
-	"opt1name":    {"option1 name"},
-	"opt1value":   {"option1 value"},
-	"opt2name":    {"option2 name"},
-	"opt2value":   {"option2 value"},
-	"opt3name":    {"option3 name"},
-	"opt3value":   {"option3 value"},
-	"price":       {"price", "variant price"},
-	"mrp":         {"compare-at price", "variant compare at price"},
-	"qty":         {"inventory quantity", "variant inventory qty"},
-	"image":       {"product image url", "image src"},
-	"imagepos":    {"image position"},
+	"status":      {"status", "visible", "published"}, // Wix: visible (true/false)
+	"opt1name":    {"option1 name", "productoptionname1"},
+	"opt1value":   {"option1 value", "productoptiondescription1"},
+	"opt2name":    {"option2 name", "productoptionname2"},
+	"opt2value":   {"option2 value", "productoptiondescription2"},
+	"opt3name":    {"option3 name", "productoptionname3"},
+	"opt3value":   {"option3 value", "productoptiondescription3"},
+	// price = the BARE/ambiguous price column (Shopify: selling; Dukaan: the MRP,
+	// when a discount column is also present). saleprice = the EXPLICIT selling
+	// price. The selling price is resolved per row (csvRowMoney) so a Dukaan row
+	// with Price=299 + Discounted Price=249 sells at ₹249 and shows ₹299 struck out
+	// — the bare Price is NOT mistaken for the selling price (would OVERCHARGE).
+	"price":     {"price", "variant price"},
+	"saleprice": {"discounted price", "sale price", "selling price"},
+	"mrp":       {"compare-at price", "variant compare at price", "mrp", "market price"},
+	"qty":       {"inventory quantity", "variant inventory qty", "inventory", "quantity", "stock"},
+	"image":     {"product image url", "image src", "productimageurl", "image url", "images"}, // Wix: productImageUrl (";"-joined)
+	"imagepos":  {"image position"},
 }
 
 // ParseShopifyCSV parses an export (either header generation) into normalized
@@ -57,20 +67,25 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 		return nil, nil, fmt.Errorf("%w: could not read the header: %v", ErrInvalidCSV, err)
 	}
 	col := mapHeader(header)
-	if col["handle"] < 0 || col["title"] < 0 || col["price"] < 0 {
-		return nil, nil, fmt.Errorf("%w: this doesn't look like a Shopify product export (need Handle/Title/Price columns) — export from Shopify Admin → Products → Export", ErrInvalidCSV)
+	if col["title"] < 0 || (col["price"] < 0 && col["saleprice"] < 0) {
+		return nil, nil, fmt.Errorf("%w: this doesn't look like a product export (need at least a product name and a price column) — export from your platform's product list", ErrInvalidCSV)
 	}
+	// Handle-grouped formats (Shopify/Wix) merge same-handle rows into one product;
+	// handle-less formats (Dukaan) treat each row as its own product.
+	hasHandle := col["handle"] >= 0
 
 	type group struct {
-		first   []string
-		axes    [3]string
-		vars    []rawVariant
-		images  map[int]string // position → url (position 0 = unspecified, appended in order)
-		imgSeq  []string       // unspecified-position images, in file order
-		statusW bool
+		first     []string
+		axes      [3]string
+		vars      []rawVariant
+		images    map[int]string // position → url (position 0 = unspecified, appended in order)
+		imgSeq    []string       // unspecified-position images, in file order
+		statusW   bool
+		synthetic bool // no source handle — SourceID falls back to an id column or ""
 	}
 	groups := map[string]*group{}
 	var order []string
+	rowNum := 0
 
 	cell := func(rec []string, name string) string {
 		i := col[name]
@@ -88,13 +103,25 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%w: could not parse row: %v", ErrInvalidCSV, err)
 		}
-		handle := cell(rec, "handle")
+		rowNum++
+		handle := ""
+		if hasHandle {
+			handle = cell(rec, "handle")
+		}
+		synthetic := false
 		if handle == "" {
-			continue
+			// A handle-less format (Dukaan), or a stray empty-handle row. Only a
+			// row that carries a title can anchor a NEW product; a truly empty row
+			// is skipped. Each such product is its own group (no variant merging).
+			if cell(rec, "title") == "" {
+				continue
+			}
+			handle = fmt.Sprintf("__row%d", rowNum)
+			synthetic = true
 		}
 		g := groups[handle]
 		if g == nil {
-			g = &group{images: map[int]string{}}
+			g = &group{images: map[int]string{}, synthetic: synthetic}
 			groups[handle] = g
 			order = append(order, handle)
 		}
@@ -110,16 +137,18 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 				g.axes[i] = sanitizeText(cell(rec, name), maxLabelRunes)
 			}
 		}
-		// A row is a variant when it has any option value or a price.
+		// A row is a variant when it has any option value or a price. sellingRaw is
+		// the SELLING price (discount column wins over the bare Price); mrpRaw is the
+		// strike-through — see csvRowMoney (the Dukaan overcharge fix).
 		o1, o2, o3 := cell(rec, "opt1value"), cell(rec, "opt2value"), cell(rec, "opt3value")
-		priceRaw := cell(rec, "price")
-		if o1 != "" || o2 != "" || o3 != "" || priceRaw != "" {
+		sellingRaw, mrpRaw := csvRowMoney(rec, cell)
+		if o1 != "" || o2 != "" || o3 != "" || sellingRaw != "" {
 			rv := rawVariant{Available: true}
 			rv.Opts[0], rv.Opts[1], rv.Opts[2] = o1, o2, o3
-			if paise, err := ParseMoney(priceRaw); err == nil {
+			if paise, err := ParseMoney(sellingRaw); err == nil {
 				rv.PricePaise = paise
 			}
-			if mrp, err := ParseMoney(cell(rec, "mrp")); err == nil {
+			if mrp, err := ParseMoney(mrpRaw); err == nil {
 				rv.MRPPaise = mrp
 			}
 			if q := cell(rec, "qty"); q != "" {
@@ -130,18 +159,28 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 			}
 			g.vars = append(g.vars, rv)
 		}
-		// A row can also (or only) carry an image.
+		// A row can also (or only) carry an image. Wix packs several image URLs
+		// into one cell separated by ";" — split those into the sequence.
 		if img := cell(rec, "image"); img != "" {
-			if pos, err := strconv.Atoi(cell(rec, "imagepos")); err == nil && pos > 0 {
-				if _, taken := g.images[pos]; !taken {
-					g.images[pos] = img
+			switch {
+			case strings.Contains(img, ";"):
+				for _, u := range strings.Split(img, ";") {
+					if u = strings.TrimSpace(u); u != "" {
+						g.imgSeq = append(g.imgSeq, u)
+					}
 				}
-			} else {
-				g.imgSeq = append(g.imgSeq, img)
+			default:
+				if pos, err := strconv.Atoi(cell(rec, "imagepos")); err == nil && pos > 0 {
+					if _, taken := g.images[pos]; !taken {
+						g.images[pos] = img
+					}
+				} else {
+					g.imgSeq = append(g.imgSeq, img)
+				}
 			}
 		}
-		if st := strings.ToLower(cell(rec, "status")); st != "" && st != "active" {
-			g.statusW = true
+		if isInactiveStatus(cell(rec, "status")) {
+			g.statusW = true // draft/archived (Shopify) or not-visible (Wix/Dukaan)
 		}
 	}
 
@@ -154,10 +193,16 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 		}
 		// name/category sanitized (markup/control chars stripped, capped) — they
 		// render into the storefront JSON-LD (stored-XSS defense at ingest).
+		// SourceID is the stable re-import key: the real handle (Shopify/Wix) or,
+		// for handle-less rows (Dukaan), an id/sku column — else "" (unkeyed, warned).
+		sourceID := handle
+		if g.synthetic {
+			sourceID = sanitizeText(cell(g.first, "id"), maxCategoryRunes)
+		}
 		p := ImportedProduct{
 			Name:     sanitizeText(cell(g.first, "title"), maxNameRunes),
 			Kind:     "product",
-			SourceID: handle,
+			SourceID: sourceID,
 		}
 		// HTMLToText already strips tags + residual angle brackets from the body.
 		desc, truncated := HTMLToText(cell(g.first, "description"), descriptionCapRunes)
@@ -180,23 +225,35 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 			p.Warnings = append(p.Warnings, Warning{Code: WarnPrice, Message: "no readable price — imports as price-on-request"})
 		}
 
-		// Positioned images first (sorted), then unpositioned in file order.
+		// Positioned images first (sorted), then unpositioned in file order. Every
+		// URL goes through sanitizeURL at ingest — matching woocommerce/generic/gmc —
+		// so no javascript:/data:/markup-bearing image src reaches the DB (a bad
+		// value collapses to "" and is skipped).
 		for pos := 1; pos <= len(g.images)+len(g.imgSeq) && len(p.ImageURLs) < maxImagesPerProduct; pos++ {
 			if url, ok := g.images[pos]; ok {
-				p.ImageURLs = append(p.ImageURLs, url)
+				if u := sanitizeURL(url); u != "" {
+					p.ImageURLs = append(p.ImageURLs, u)
+				}
 			}
 		}
 		for _, url := range g.imgSeq {
 			if len(p.ImageURLs) >= maxImagesPerProduct {
 				break
 			}
-			p.ImageURLs = append(p.ImageURLs, url)
+			if u := sanitizeURL(url); u != "" {
+				p.ImageURLs = append(p.ImageURLs, u)
+			}
 		}
-		// Fallback name = the handle, but a handle is untrusted source text too
-		// (a hostile CSV can put markup in the Handle column) — it MUST go through
-		// sanitizeText, or a markup-only title lets raw <> reach Name (audit).
+		// Fallback name = the handle (or id column for handle-less rows), but both
+		// are untrusted source text (a hostile CSV can put markup in the Handle/id
+		// column) — they MUST go through sanitizeText, or a markup-only title lets
+		// raw <> reach Name (audit). Never fall back to the synthetic "__rowN" key.
 		if p.Name == "" {
-			p.Name = sanitizeText(handle, maxNameRunes)
+			if g.synthetic {
+				p.Name = sanitizeText(cell(g.first, "id"), maxNameRunes)
+			} else {
+				p.Name = sanitizeText(handle, maxNameRunes)
+			}
 		}
 		out = append(out, p)
 	}
@@ -209,6 +266,42 @@ func ParseShopifyCSV(data []byte) ([]ImportedProduct, []Warning, error) {
 		return nil, nil, fmt.Errorf("%w: no products found", ErrInvalidCSV)
 	}
 	return out, warnings, nil
+}
+
+// csvRowMoney resolves a row's SELLING price and strike-through MRP from the
+// overlapping money columns, so a discount column is never mistaken for the MRP
+// (and vice versa). The critical case (Dukaan): a row with Price=299 (the MRP)
+// AND Discounted Price=249 (what the customer pays) MUST sell at ₹249 — reading
+// the bare Price as the selling price OVERCHARGES, and onboarding auto-confirms
+// without a per-row preview, so it would ship unreviewed. Rules:
+//
+//	selling = the discount/sale column when it has a value, else the bare Price.
+//	mrp     = an explicit compare-at/market/MRP column, else — when a discount
+//	          column supplied the selling price — the bare Price becomes the MRP.
+func csvRowMoney(rec []string, cell func([]string, string) string) (selling, mrp string) {
+	price := cell(rec, "price")
+	sale := cell(rec, "saleprice")
+	selling = sale
+	if selling == "" {
+		selling = price // no discount on this row → the bare Price is the selling price
+	}
+	mrp = cell(rec, "mrp")
+	if mrp == "" && sale != "" {
+		mrp = price // a discount applied → the bare Price is the strike-through MRP
+	}
+	return selling, mrp
+}
+
+// isInactiveStatus reports whether a status/visibility cell marks a product as
+// NOT live — Shopify (draft/archived), Wix/Dukaan (false/no/hidden). Truthy or
+// empty values (active/true/visible/published/"") are treated as live, so a
+// visibility flag isn't mistaken for a draft warning across platforms.
+func isInactiveStatus(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "draft", "archived", "inactive", "unpublished", "hidden", "false", "no", "0":
+		return true
+	}
+	return false
 }
 
 // mapHeader resolves each logical field to its column index (-1 = absent).

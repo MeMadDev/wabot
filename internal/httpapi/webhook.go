@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
 	"github.com/memaddev/wabot/internal/devflow"
@@ -35,24 +36,25 @@ type Server struct {
 	processor            *bot.Processor
 	store                bot.Store
 	registry             *bot.Registry
-	provider             llm.Provider       // for one-shot generations (website builder); nil-safe handlers guard
-	payments             payment.Provider   // storefront payments (dummy now, Razorpay later)
-	billing              payment.Provider   // platform Razorpay for subscription go-live (nil => disabled)
-	billingWebhookSecret string             // verifies the platform billing webhook signature ("" => disabled)
-	uploads              storage.Uploader   // owner image uploads (Supabase Storage); Disabled when unconfigured
-	places               *reputation.Places // Reviews pillar: Google Places enrichment (no-op without a key)
-	customerSessions     *customer.Sessions // signs storefront customer bearer tokens (W-E)
-	allowOrigin          string             // CORS origin for the management UI ("" => "*")
-	keyFunc              jwt.Keyfunc        // verifies Supabase JWTs; nil => API unauthenticated (dev)
-	obslog               *obs.Writer        // async inbound/outbound/AI logger (nil => logging disabled)
-	captureBodies        bool               // store inbound request + response bodies (redacted, capped)
-	metaAppID            string             // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
-	metaConfigID         string             // FB-Login config_id for Embedded Signup ("" => disabled)
-	ig                   InstagramConfig    // Instagram pillar config (DEV-002); zero value => disabled
-	igClient             *instagram.Client  // IG messaging transport (nil => disabled)
-	intel                *intel.Engine      // the Brain (Growth Intelligence Engine); nil => Brain disabled
-	devflow              devflow.Store      // dev-flow / agent-ticketing read API (admin-only); nil => disabled
-	importsvc            *importer.Service  // product import (website-v4 S1); nil => file mode, endpoints 503
+	provider             llm.Provider        // for one-shot generations (website builder); nil-safe handlers guard
+	payments             payment.Provider    // storefront payments (dummy now, Razorpay later)
+	billing              payment.Provider    // platform Razorpay for subscription go-live (nil => disabled)
+	billingWebhookSecret string              // verifies the platform billing webhook signature ("" => disabled)
+	uploads              storage.Uploader    // owner image uploads (Supabase Storage); Disabled when unconfigured
+	places               *reputation.Places  // Reviews pillar: Google Places enrichment (no-op without a key)
+	customerSessions     *customer.Sessions  // signs storefront customer bearer tokens (W-E)
+	allowOrigin          string              // CORS origin for the management UI ("" => "*")
+	keyFunc              jwt.Keyfunc         // verifies Supabase JWTs; nil => API unauthenticated (dev)
+	obslog               *obs.Writer         // async inbound/outbound/AI logger (nil => logging disabled)
+	captureBodies        bool                // store inbound request + response bodies (redacted, capped)
+	metaAppID            string              // Meta App ID for WhatsApp Embedded Signup ("" => disabled)
+	metaConfigID         string              // FB-Login config_id for Embedded Signup ("" => disabled)
+	ig                   InstagramConfig     // Instagram pillar config (DEV-002); zero value => disabled
+	igClient             *instagram.Client   // IG messaging transport (nil => disabled)
+	intel                *intel.Engine       // the Brain (Growth Intelligence Engine); nil => Brain disabled
+	devflow              devflow.Store       // dev-flow / agent-ticketing read API (admin-only); nil => disabled
+	importsvc            *importer.Service   // product import (website-v4 S1); nil => file mode, endpoints 503
+	activation           *activation.Emitter // onboarding activation funnel (website-v4 S7); nil => file mode, no-op
 	log                  *slog.Logger
 }
 
@@ -128,6 +130,11 @@ func NewServer(
 	// (Postgres). provider powers the optional category/kind enhancement only.
 	if ist, ok := store.(importer.Store); ok {
 		s.importsvc = importer.New(ist, uploads, provider, log)
+	}
+	// Onboarding activation funnel (website-v4 S7): available on Postgres; a nil
+	// Emitter (file/dev mode) makes every Emit a safe no-op.
+	if ast, ok := store.(activation.Store); ok {
+		s.activation = activation.NewEmitter(ast, log)
 	}
 	return s
 }

@@ -53,11 +53,16 @@ export default function PublishModal({
           <input
             value={slug}
             onChange={(e) => setSlug(e.target.value.toLowerCase())}
-            className="flex-1 bg-transparent text-sm focus:outline-none"
+            className="flex-1 bg-transparent text-base focus:outline-none"
             style={{ color: "var(--text-primary)" }}
           />
-          <span className="text-sm" style={{ color: "var(--text-muted)" }}>.{ROOT_DOMAIN}</span>
+          <span className="text-base" style={{ color: "var(--text-muted)" }}>.{ROOT_DOMAIN}</span>
         </div>
+        {!site.published && (
+          <p className="rounded-xl px-3 py-2.5 text-xs leading-relaxed" style={{ backgroundColor: "var(--brand-soft)", color: "var(--text-secondary)" }}>
+            Go live today — take Cash-on-Delivery orders right away. You can add online payments whenever you&apos;re ready.
+          </p>
+        )}
         {err && <p className="text-sm text-red-400">{err}</p>}
         {site.published && site.slug && (
           <a href={storeUrl(site.slug)} target="_blank" rel="noreferrer" className="block text-sm" style={{ color: "var(--brand)" }}>

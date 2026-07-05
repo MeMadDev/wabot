@@ -25,6 +25,9 @@ import { BusinessEditor, SeoEditor, CheckoutEditor } from "@/components/website/
 import { assertRegistryContract, type ControlCtx } from "@/components/website/editor/controls";
 import { buildSectionFromPreset } from "@/components/website/editor/sectionMeta";
 import { useEditorHistory } from "@/components/website/editor/useEditorHistory";
+import { useImportJob } from "@/components/import/useImportJob";
+import { ImportReveal, GoLiveCard } from "@/components/website/editor/OnboardingReveal";
+import Celebrate from "@/components/Celebrate";
 
 type Tab = "section" | "business" | "theme" | "seo" | "checkout";
 type MobileView = "edit" | "preview" | "theme";
@@ -53,6 +56,25 @@ export default function WebsiteEditor() {
   // tree, and tapping a section pushes its settings full-width (mobileFocus).
   const [mobileView, setMobileView] = useState<MobileView>("edit");
   const [mobileFocus, setMobileFocus] = useState(false);
+
+  // ── Onboarding reveal (WEBSITE_V4 S7): ?import=<jobId> keeps the import running
+  // in the editor (non-blocking pill); ?welcome=1 or ?import both show the one-time
+  // "your store is ready" strip. Read from location once (freeze-safe, no Suspense).
+  const [importJobId, setImportJobId] = useState<string | null>(null);
+  const [showReady, setShowReady] = useState(false);
+  const [celebrateGoLive, setCelebrateGoLive] = useState(false);
+  const [goLive, setGoLive] = useState<{ business: string; slug: string } | null>(null);
+  const importLane = useImportJob(importJobId);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    const jid = q.get("import");
+    if (jid) setImportJobId(jid);
+    if (jid || q.get("welcome")) setShowReady(true);
+    if (jid || q.has("welcome")) {
+      // Clean the query so a refresh/back doesn't re-trigger the reveal.
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
 
   // The working config lives in the undo/redo history: every edit routes through
   // history.update(); undo/redo/reset flow back out as `config`. Marking dirty on each
@@ -250,12 +272,22 @@ export default function WebsiteEditor() {
   };
 
   const doPublish = async (slug: string) => {
+    const firstGoLive = !!site && !site.published; // was offline before this publish
     if (dirty) { const s = await saveDraft(); if (!s) throw new Error("Could not save your changes"); }
     const s = await api.publishWebsite(slug);
     setSite(s);
     setDirty(false);
     setShowPublish(false);
+    setShowReady(false);
     setSaveHint("Published ✓");
+    // Moment A (§2.3): celebrate the FIRST go-live at the moment (the backend emits the
+    // `published` milestone in publishWebsite); ack it so the server signal won't replay
+    // it on the dashboard/next visit. Once-only is server-authoritative — no localStorage.
+    if (firstGoLive) {
+      setCelebrateGoLive(true);
+      setGoLive({ business: s.config.business.name || "Your store", slug: s.slug });
+      api.ackActivation("published").catch(() => {});
+    }
   };
   const doUnpublish = async () => {
     await api.unpublishWebsite();
@@ -437,6 +469,16 @@ export default function WebsiteEditor() {
         </div>
       </div>
 
+      {/* Onboarding reveal: import pill + one-time "your store is ready" strip */}
+      <ImportReveal
+        jobId={importJobId}
+        lane={importLane}
+        showReady={showReady}
+        onDismissReady={() => setShowReady(false)}
+        onPublish={() => setShowPublish(true)}
+        onPreview={openPreview}
+      />
+
       {/* Unpublished-changes strip (the safety net) */}
       {hasUnpublished && (
         <div className="flex items-center justify-between gap-2 px-4 py-2 sm:px-5" style={{ backgroundColor: "var(--bg-card-alt)", borderBottom: "1px solid var(--border)" }}>
@@ -486,6 +528,10 @@ export default function WebsiteEditor() {
           </button>
         ))}
       </nav>
+
+      {/* Go-live celebration (§2.3 Moment A): confetti + share card, once per store. */}
+      <Celebrate fire={celebrateGoLive} onDone={() => setCelebrateGoLive(false)} />
+      {goLive && <GoLiveCard business={goLive.business} slug={goLive.slug} onClose={() => setGoLive(null)} />}
 
       {showPublish && <PublishModal site={site} onClose={() => setShowPublish(false)} onPublish={doPublish} onUnpublish={doUnpublish} />}
       {showHistory && <HistoryDrawer versions={versions} loading={versionsLoading} onClose={() => setShowHistory(false)} onRestore={restoreVersion} />}

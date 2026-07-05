@@ -18,10 +18,26 @@ import "errors"
 type Platform string
 
 const (
-	PlatformShopify Platform = "shopify"
-	PlatformCSV     Platform = "csv"
-	PlatformUnknown Platform = ""
+	PlatformShopify     Platform = "shopify"
+	PlatformWooCommerce Platform = "woocommerce"
+	PlatformWix         Platform = "wix"     // no product API — fetched via the generic cascade
+	PlatformDukaan      Platform = "dukaan"  // no product API — fetched via the generic cascade
+	PlatformGeneric     Platform = "generic" // any site: JSON-LD → OG → Gemini cascade
+	PlatformCSV         Platform = "csv"
+	PlatformUnknown     Platform = ""
 )
+
+// genericCascade reports whether a detected platform is fetched by the generic
+// crawler (sitemap/link crawl → JSON-LD → OG → Gemini). Wix and Dukaan have no
+// public product API, so they ride the same path; only the source label differs
+// (kept for provenance / re-import keying).
+func genericCascade(p Platform) bool {
+	switch p {
+	case PlatformWix, PlatformDukaan, PlatformGeneric:
+		return true
+	}
+	return false
+}
 
 // Job statuses — a CLOSED state machine mirrored by the import_jobs CHECK
 // constraint (migration 0016). Do not add values without a migration.
@@ -46,6 +62,9 @@ const (
 	WarnRowStatus   = "row_status"   // CSV row not "active" on the source platform
 	WarnUnkeyedRow  = "unkeyed_row"  // row lacks a stable source id — re-import may duplicate it
 	WarnImageBudget = "image_budget" // job image/byte budget exhausted — remaining images skipped
+	WarnExtraction  = "extraction"   // a generic page yielded no product (no JSON-LD/OG/AI result) — skipped
+	WarnPartial     = "partial"      // fetch stopped early (page budget/timeout) — imported what was reached
+	WarnAIExtracted = "ai_extracted" // a page's fields came from AI extraction (no structured data) — verify
 )
 
 // CurrencyKeep is the explicit user decision to import non-INR numerals as-is

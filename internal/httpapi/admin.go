@@ -87,6 +87,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/import/{id}", s.getImport)
 		r.Post("/import/{id}/confirm", s.confirmImport)
 
+		// Onboarding activation funnel (website-v4 S7): the milestone checklist +
+		// one-time celebration ack. Emit points are server-side in the auth /
+		// website / orders handlers; these two are read/ack only. Handlers in
+		// activation.go.
+		r.Get("/activation", s.getActivation)
+		r.Post("/activation/ack", s.ackActivation)
+
 		// Reviews pillar — Google reputation collection via QR (workspace-scoped).
 		// Path is /reputation (NOT /reviews) to disambiguate from storefront product
 		// star-ratings (/public/site/{slug}/reviews). The CRM sidebar label stays

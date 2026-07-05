@@ -28,6 +28,11 @@ import (
 // through the SSRF-contained SafeClient (internal/importer/safeclient.go).
 var importCreateRL = newRateLimiter(6, 10*time.Minute) // job creations per workspace
 
+// maxConfirmBody caps the confirm request body. selected_ids can hold up to the
+// per-job product cap (~2000 ids) plus category overrides, so 256KB is generous;
+// it stops an unbounded body from exhausting memory before JSON decode.
+const maxConfirmBody = 256 << 10
+
 // createImport starts an import job from a store URL (JSON body) or an uploaded
 // export CSV (multipart). Returns 202 with the job for polling.
 func (s *Server) createImport(w http.ResponseWriter, r *http.Request) {
@@ -118,6 +123,7 @@ func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxConfirmBody)
 	var req importer.ConfirmRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, err)

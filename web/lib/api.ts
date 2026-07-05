@@ -517,6 +517,19 @@ export interface EditableSite extends Site {
   config_version: number; // schema version of the returned config (always current)
   published_at?: string;
 }
+
+// ── Activation ladder (WEBSITE_V4 S7 §2.3) ────────────────────────────────────
+// The onboarding funnel is SERVER-AUTHORITATIVE: milestones fire server-side at the
+// real state transitions (signup / draft generated / published / first edit / first
+// order) — never from a client flag. The frontend reads them for the checklist and
+// fires each one-time celebration from `celebrate` (the fired-but-unacked set =
+// published + first_order), then POSTs /api/activation/ack to clear it so it never
+// replays. See api.getActivation/ackActivation + components/Celebrate.tsx.
+export type ActivationEvent = "signup" | "draft_generated" | "published" | "first_edit" | "first_order";
+export interface ActivationLadder {
+  milestones: Record<ActivationEvent, string | null>; // RFC3339 timestamp, or null if not reached
+  celebrate: ActivationEvent[]; // fired-but-unacked celebrations → fire confetti, then ack each
+}
 // WebsiteVersion is one stored config snapshot (a publish or an autosave) backing
 // the version history + restore-to-draft. `config` is present only on GetVersion.
 export interface WebsiteVersion {
@@ -1207,6 +1220,12 @@ export const api = {
   // ── Website builder (Phase G1 + v4 draft/publish) ───────────────────────────
   // The editor's working site (draft ?? published) + draft/publish status.
   getWebsite: () => req<EditableSite>("/api/website"),
+  // ── Activation ladder (onboarding funnel + one-time celebrations, S7 §2.3) ──
+  // Read the milestone ladder + the fired-but-unacked celebration list; ack a
+  // celebration after firing its confetti so it never replays.
+  getActivation: () => req<ActivationLadder>("/api/activation"),
+  ackActivation: (event: ActivationEvent) =>
+    req<void>("/api/activation/ack", { method: "POST", body: JSON.stringify({ event }) }),
   // The section + theme registry — the editor builds its panels from this (0 tokens).
   getWebsiteRegistry: () => req<WebsiteRegistry>("/api/website/registry"),
   websiteTemplates: () =>

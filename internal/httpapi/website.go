@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/reputation"
@@ -212,7 +213,23 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("website generated", "workspace", wsID, "template", body.Template, "tokens", tokens,
 		"sections", len(cfg.Sections))
+	// Activation funnel (S7): a draft was generated (the AI path). Fires for both
+	// import-first and scratch — the wizard runs this before dropping into the editor.
+	s.activation.Emit(wsID, activation.DraftGenerated)
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// emitDraftOrEdit records the activation milestone for a draft write: the FIRST
+// draft-creating write is draft_generated (the scratch path; an AI generate fires
+// it directly), any subsequent write is first_edit. "A draft already existed" is
+// the process-local Has(draft_generated) signal — best-effort by design (it
+// self-heals one save after a restart), so no extra DB read on the hot autosave path.
+func (s *Server) emitDraftOrEdit(wsID string) {
+	if s.activation.Has(wsID, activation.DraftGenerated) {
+		s.activation.Emit(wsID, activation.FirstEdit)
+	} else {
+		s.activation.Emit(wsID, activation.DraftGenerated)
+	}
 }
 
 type saveWebsiteReq struct {
@@ -266,6 +283,7 @@ func (s *Server) saveWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.emitDraftOrEdit(wsID)
 	writeJSON(w, http.StatusOK, site)
 }
 
@@ -295,6 +313,7 @@ func (s *Server) autosaveWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	s.emitDraftOrEdit(wsID)
 	writeJSON(w, http.StatusOK, site)
 }
 
@@ -350,6 +369,8 @@ func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, websiteErrStatus(err), err)
 		return
 	}
+	// Activation funnel (S7): the storefront is live — a celebrated milestone.
+	s.activation.Emit(wsID, activation.Published)
 	writeJSON(w, http.StatusOK, updated)
 }
 

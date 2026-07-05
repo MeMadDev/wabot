@@ -94,14 +94,24 @@ func TestImportedTextHasNoMarkup_Shopify(t *testing.T) {
 }
 
 func TestImportedTextHasNoMarkup_CSV(t *testing.T) {
-	csv := `Handle,Title,Body (HTML),Type,Option1 Name,Option1 Value,Variant Price,Image Src
-x,"</script><script>alert(1)</script>Saree","a</script b",<i>Ethnic</i>,Colour</script>,Red<svg>,199.00,https://cdn/x.jpg
+	// Image Src carries markup on the product row and a javascript: scheme on a
+	// second image row — both must be neutralized at ingest (LOW-1). CSV cells with
+	// angle brackets are unquoted-safe (only comma/quote/newline are CSV-special).
+	csv := `Handle,Title,Body (HTML),Type,Option1 Name,Option1 Value,Variant Price,Image Src,Image Position
+x,"</script><script>alert(1)</script>Saree","a</script b",<i>Ethnic</i>,Colour</script>,Red<svg>,199.00,https://cdn/x.jpg<script>,1
+x,,,,,,,javascript:alert(1),2
 `
 	prods, _, err := ParseShopifyCSV([]byte(csv))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
 	assertNoAngleBrackets(t, "csv", prods[0])
+	// The javascript: image is dropped entirely (bad scheme → sanitizeURL "").
+	for _, u := range prods[0].ImageURLs {
+		if strings.HasPrefix(strings.ToLower(u), "javascript:") {
+			t.Errorf("javascript: image src reached the catalogue: %q", u)
+		}
+	}
 }
 
 // The handle-fallback bypass: when the Title is MARKUP-ONLY it sanitizes to
@@ -145,6 +155,9 @@ func assertNoAngleBrackets(t *testing.T, path string, p ImportedProduct) {
 	}
 	for _, o := range p.Variants.Options {
 		fields["variant label "+o.Label] = o.Label
+	}
+	for _, u := range p.ImageURLs { // image src reaches the storefront/admin too
+		fields["image "+u] = u
 	}
 	for name, val := range fields {
 		if strings.ContainsAny(val, "<>") {

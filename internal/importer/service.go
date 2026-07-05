@@ -143,7 +143,7 @@ func (s *Service) StartURL(ctx context.Context, workspaceID, rawURL string) (Job
 // StartCSV parses an uploaded export synchronously (bounded at 5MB — fast) and
 // lands the job directly in preview_ready. The async phase is the import itself.
 func (s *Service) StartCSV(workspaceID string, data []byte) (Job, error) {
-	products, warnings, err := ParseShopifyCSV(data)
+	products, currency, warnings, err := ParseCatalogueUpload(data)
 	if err != nil {
 		return Job{}, err
 	}
@@ -158,6 +158,14 @@ func (s *Service) StartCSV(workspaceID string, data []byte) (Job, error) {
 		return Job{}, err
 	}
 	s.setBudget(workspaceID) // fresh shared budget for this job's import (image re-host)
+	// Currency gate — Shopify/Wix/Dukaan exports carry no currency (assume INR);
+	// GMC feeds DO (g:price "499.00 INR"), so a non-INR feed blocks at confirm too.
+	for i := range products {
+		products[i].Currency = currency
+	}
+	if w, ok := currencyWarning(currency); ok {
+		warnings = append(warnings, w)
+	}
 	s.enhance(products)
 	job.Status = StatusPreviewReady
 	job.Total = len(products)
@@ -269,44 +277,27 @@ func (s *Service) runFetch(job Job) {
 	}
 
 	client := s.newClient(s.budgetFor(job.WorkspaceID)) // shared budget: fetch draws from the job's ONE cap
-	fetcher := &shopifyFetcher{
-		client:   client,
-		origin:   job.SourceURL,
-		interval: s.politeness,
-		onPage: func(page int) {
-			job.Checkpoint = page
-			_ = s.store.UpdateImportJob(job) // checkpoint is best-effort diagnostics
-		},
+	onPage := func(page int) {
+		job.Checkpoint = page
+		_ = s.store.UpdateImportJob(job) // checkpoint is best-effort diagnostics
 	}
-	raw, warnings, err := fetcher.fetchAll(ctx)
+	products, currency, warnings, err := s.fetchCatalogue(ctx, job, client, onPage)
 	if err != nil {
 		s.fail(job, err)
 		return
 	}
-	if len(raw) == 0 {
+	if len(products) == 0 {
 		s.fail(job, fmt.Errorf("the store has no public products to import"))
 		return
 	}
 
-	products := make([]ImportedProduct, 0, len(raw))
-	for _, sp := range raw {
-		products = append(products, normalizeShopify(job.SourceURL, sp))
-	}
-
-	// Currency gate (research §7 risk 2): read ONE product page; non-INR or
-	// undetected requires an explicit user decision at confirm time.
-	currency := detectCurrency(ctx, client, products[0].SourceURL)
+	// Currency gate (research §7 risk 2), applied uniformly across every source:
+	// non-INR or undetected requires an explicit user decision at confirm time.
 	for i := range products {
 		products[i].Currency = currency
 	}
-	if currency != "INR" {
-		val := currency
-		msg := fmt.Sprintf("prices at the source look like %s, not ₹ — confirm how to import them", currency)
-		if currency == "" {
-			val = "unknown"
-			msg = "could not confirm the store's currency — confirm before importing prices"
-		}
-		warnings = append(warnings, Warning{Code: WarnCurrency, Message: msg, Value: val})
+	if w, ok := currencyWarning(currency); ok {
+		warnings = append(warnings, w)
 	}
 
 	s.enhance(products)

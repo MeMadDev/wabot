@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { api, storeUrl, type BotConfig, type DashboardStats, type Site, type Order, type CustomerSummary } from "@/lib/api";
+import { QRCodeCanvas } from "qrcode.react";
+import { api, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
+import PublishModal from "@/components/website/editor/PublishModal";
+import Celebrate, { shouldCelebrate, markCelebrated } from "@/components/Celebrate";
 
 /* ── Today's Pulse tile ─────────────────────────────────────────────────── */
 function PulseTile({
@@ -36,41 +39,144 @@ function PulseTile({
   return href ? <Link href={href} className="block">{inner}</Link> : inner;
 }
 
-/* ── Get set up checklist ───────────────────────────────────────────────── */
-type SetupStep = { key: string; done: boolean; text: string; href: string };
+/* ── Activation checklist (WEBSITE_V4 S7 §2) ─────────────────────────────── */
+// Aimed at the FIRST ORDER, not "complete setup": a progress ring + 3 steps, with a
+// collapsed "after your first order" group for later polish.
+type ActStep = {
+  key: string;
+  title: string;
+  done: boolean;
+  cta?: { label: string; href?: string; onClick?: () => void };
+  node?: React.ReactNode; // sub-row: the two-dot progress, a COD helper, or the share kit
+};
 
-function SetupChecklist({ steps, done, className = "" }: { steps: SetupStep[]; done: number; className?: string }) {
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  const pct = total ? done / total : 0;
+  const complete = total > 0 && done >= total;
   return (
-    <div
-      className={`rounded-2xl p-4 sm:p-5 space-y-3 ${className}`}
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+    <svg width="64" height="64" viewBox="0 0 64 64" className="shrink-0" aria-hidden>
+      <circle cx="32" cy="32" r={r} fill="none" stroke="var(--bg-hover)" strokeWidth="6" />
+      <circle
+        cx="32" cy="32" r={r} fill="none"
+        stroke={complete ? "var(--emerald)" : "var(--brand)"} strokeWidth="6" strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - pct)}
+        transform="rotate(-90 32 32)" style={{ transition: "stroke-dashoffset .5s ease" }}
+      />
+      <text x="32" y="33" textAnchor="middle" dominantBaseline="middle" style={{ fontSize: complete ? 20 : 15, fontWeight: 700, fill: complete ? "var(--emerald)" : "var(--text-primary)" }}>
+        {complete ? "✓" : `${done}/${total}`}
+      </text>
+    </svg>
+  );
+}
+
+function Check({ done }: { done: boolean }) {
+  return (
+    <span
+      className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold"
+      style={done ? { backgroundColor: "var(--emerald)", color: "#fff" } : { border: "1.5px solid var(--border)", color: "var(--text-muted)" }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Get set up</h2>
-        <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
-          {done} of {steps.length}
-        </span>
+      {done ? "✓" : ""}
+    </span>
+  );
+}
+
+function Dot({ on, label }: { on: boolean; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: on ? "var(--emerald)" : "var(--text-muted)", opacity: on ? 1 : 0.5 }} />
+      <span style={{ color: on ? "var(--emerald)" : "var(--text-muted)" }}>{label}{on ? " ✓" : ""}</span>
+    </span>
+  );
+}
+
+function StepRow({ step }: { step: ActStep }) {
+  const inner = (
+    <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 transition-all hover:opacity-95" style={{ backgroundColor: "var(--bg-hover)" }}>
+      <Check done={step.done} />
+      <div className="min-w-0 flex-1">
+        <span className="block text-sm" style={{ color: step.done ? "var(--text-muted)" : "var(--text-secondary)" }}>{step.title}</span>
+        {step.node}
       </div>
-      <div className="space-y-2">
-        {steps.map((s) => (
-          <Link
-            key={s.key}
-            href={s.href}
-            className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 transition-all hover:opacity-90 sm:min-h-0"
-            style={{ backgroundColor: "var(--bg-hover)" }}
-          >
-            <span
-              className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] font-bold"
-              style={s.done
-                ? { backgroundColor: "#10b981", color: "#fff" }
-                : { border: "1.5px solid var(--border)", color: "var(--text-muted)" }}
-            >
-              {s.done ? "✓" : ""}
-            </span>
-            <span className="text-sm" style={{ color: s.done ? "var(--text-muted)" : "var(--text-secondary)" }}>{s.text}</span>
-          </Link>
-        ))}
+      {step.cta && <span className="shrink-0 text-xs font-semibold" style={{ color: "var(--brand)" }}>{step.cta.label} →</span>}
+    </div>
+  );
+  if (step.cta?.href) return <Link href={step.cta.href} className="block">{inner}</Link>;
+  if (step.cta?.onClick) return <button onClick={step.cta.onClick} className="block w-full text-left">{inner}</button>;
+  return inner;
+}
+
+function ActivationChecklist({
+  steps,
+  deferred,
+  className = "",
+}: {
+  steps: ActStep[];
+  deferred: { label: string; href: string }[];
+  className?: string;
+}) {
+  const done = steps.filter((s) => s.done).length;
+  const complete = done >= steps.length;
+  const [openDeferred, setOpenDeferred] = useState(false);
+  return (
+    <div className={`rounded-2xl p-4 sm:p-5 ${className}`} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      <div className="flex flex-col items-center gap-3 text-center sm:flex-row sm:gap-4 sm:text-left">
+        <ProgressRing done={done} total={steps.length} />
+        <div className="min-w-0">
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+            {complete ? "You're all set" : "Get your first order"}
+          </h2>
+          <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
+            {complete ? "Nicely done — SmartSeller is running your store." : "A few quick steps to your first sale."}
+          </p>
+        </div>
       </div>
+
+      <div className="mt-4 space-y-2">
+        {steps.map((s) => <StepRow key={s.key} step={s} />)}
+      </div>
+
+      {deferred.length > 0 && (
+        <div className="mt-3 border-t pt-3" style={{ borderColor: "var(--border)" }}>
+          <button onClick={() => setOpenDeferred((v) => !v)} className="flex w-full items-center justify-between text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+            <span>After your first order</span>
+            <span>{openDeferred ? "▲" : "▼"}</span>
+          </button>
+          {openDeferred && (
+            <div className="mt-2 space-y-2">
+              {deferred.map((d) => (
+                <Link key={d.label} href={d.href} className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 transition-all hover:opacity-90 sm:min-h-0" style={{ backgroundColor: "var(--bg-hover)" }}>
+                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ border: "1.5px solid var(--border)" }} />
+                  <span className="flex-1 text-sm" style={{ color: "var(--text-secondary)" }}>{d.label}</span>
+                  <span className="shrink-0 text-xs font-semibold" style={{ color: "var(--brand)" }}>→</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ── Share kit for the "go live" step once the store is published ─────────── */
+function ShareRow({ websiteLink }: { websiteLink: string }) {
+  const [copied, setCopied] = useState(false);
+  const [showQr, setShowQr] = useState(false);
+  const copy = () => { navigator.clipboard?.writeText(websiteLink); setCopied(true); setTimeout(() => setCopied(false), 2000); };
+  const waShare = websiteLink ? `https://wa.me/?text=${encodeURIComponent(`Shop with us: ${websiteLink}`)}` : "";
+  const btn = "rounded-lg px-3 py-1.5 text-xs font-semibold";
+  return (
+    <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
+      <div className="flex flex-wrap items-center gap-2">
+        <button onClick={copy} className={btn} style={{ backgroundColor: copied ? "var(--emerald)" : "var(--bg-card)", color: copied ? "#fff" : "var(--text-secondary)", border: "1px solid var(--border)" }}>{copied ? "Copied ✓" : "Copy link"}</button>
+        {waShare && <a href={waShare} target="_blank" rel="noreferrer" className={btn} style={{ backgroundColor: "#25D366", color: "#fff" }}>WhatsApp</a>}
+        <button onClick={() => setShowQr((v) => !v)} className={btn} style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{showQr ? "Hide QR" : "QR"}</button>
+      </div>
+      {showQr && websiteLink && (
+        <div className="rounded-xl bg-white p-2.5 w-fit"><QRCodeCanvas value={websiteLink} size={132} marginSize={2} level="M" /></div>
+      )}
     </div>
   );
 }
@@ -122,14 +228,28 @@ function timeAgo(ms: number): string {
 export default function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [site, setSite] = useState<Site | null>(null);
+  const [site, setSite] = useState<EditableSite | null>(null);
   const [ordersData, setOrders] = useState<Order[] | null>(null);
   const [customers, setCustomers] = useState<CustomerSummary[]>([]);
   const [userName, setUserName] = useState<string>("there");
   const [businessName, setBusinessName] = useState<string>("");
+  const [wsId, setWsId] = useState<string>("");
   const [isAdmin, setIsAdmin] = useState(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showAllTodos, setShowAllTodos] = useState(false);
+
+  // Celebrations (§2.3). Once-only is SERVER-authoritative: the activation ladder's
+  // `celebrate[]` drives the confetti, we ack each so it never replays. localStorage is
+  // only the fallback when GET /api/activation errors.
+  const [confetti, setConfetti] = useState(false);
+  const [firstOrder, setFirstOrder] = useState<{ amount: number; name: string } | null>(null);
+  const [goLiveBanner, setGoLiveBanner] = useState<{ business: string; slug: string } | null>(null);
+  const [showPublish, setShowPublish] = useState(false);
+  const [celebrate, setCelebrate] = useState<ActivationEvent[]>([]);
+  const [activationLoaded, setActivationLoaded] = useState(false);
+  const [activationErr, setActivationErr] = useState(false);
+  const firedRef = useRef<Set<string>>(new Set()); // guards each celebration to once per mount
+
   const copyLink = (key: string, text: string) => {
     navigator.clipboard?.writeText(text);
     setCopiedKey(key);
@@ -146,10 +266,9 @@ export default function Dashboard() {
     supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
       if (user?.email) setUserName(user.email.split("@")[0]);
-      // Seed the workspace business name from signup metadata on first sign-in,
-      // then show it. The workspace value is the source of truth thereafter.
       const metaName = (user?.user_metadata?.business_name as string | undefined)?.trim();
       api.getWorkspace().then((ws) => {
+        setWsId(ws.id);
         if (ws.name) {
           setBusinessName(ws.name);
         } else if (metaName) {
@@ -158,30 +277,28 @@ export default function Dashboard() {
         }
       }).catch(() => {});
     });
+    // Server activation ladder → the once-only celebration list (published + first_order).
+    // On error, fall back to the localStorage guard (below) so a blip doesn't swallow it.
+    api.getActivation()
+      .then((l) => { setCelebrate(l.celebrate); setActivationLoaded(true); })
+      .catch(() => { setActivationErr(true); setActivationLoaded(true); });
   }, []);
 
-  // prefer the first active (non-disabled) bot so the dashboard always matches
-  // what the sidebar shows
   const bot = bots
     ? (bots.find((b) => !b.disabled) ?? bots[0] ?? null)
     : null;
   const botId = bot?.id;
   const notConnected = !bot?.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");
 
-  // Shareable links
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const chatLink = botId ? `${origin}/chat/${botId}` : "";
   const websiteLink = site?.published && site.slug ? storeUrl(site.slug) : "";
   const waNumber = (bot?.whatsapp_number ?? "").replace(/\D/g, "");
   const waLink = waNumber ? `https://wa.me/${waNumber}` : "";
 
-  // Don't gate the page on listOrders — tiles show "—" until it resolves.
   const ordersLoading = ordersData === null;
   const orders = ordersData ?? [];
 
-  // ── "What needs you today" — the next best actions, from data we already have.
-  // Manifesto UX law: every screen answers "what should I do next?". (Honest seed of
-  // the Daily Business Brief — Step 5 turns this into the full morning brief.)
   const loaded = bots !== null && stats !== null;
   const needsReply = stats?.needs_reply ?? 0;
   type Todo = { key: string; text: string; href: string; cta: string; tone: "urgent" | "golive" | "setup" };
@@ -200,7 +317,7 @@ export default function Dashboard() {
     if (site && !site.published)
       todos.push({ key: "site", text: site.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website", cta: site.exists ? "Publish" : "Build", tone: "golive" });
   }
-  // ── Today's Pulse — today vs yesterday, computed from real orders.
+
   const startToday = new Date();
   startToday.setHours(0, 0, 0, 0);
   const startTodayMs = startToday.getTime();
@@ -212,7 +329,6 @@ export default function Dashboard() {
   const todayOrders = orders.filter((o) => orderMs(o) >= startTodayMs);
   const rupees = (paise: number) => `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 
-  // Win-back: customers with at least one order but no activity in 30 days.
   const staleMs = Date.now() - 30 * 86400000;
   const winBack = customers.filter((c) => c.orders > 0 && c.last_activity && new Date(c.last_activity).getTime() < staleMs).length;
   if (loaded && winBack > 0)
@@ -221,11 +337,42 @@ export default function Dashboard() {
   const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
   todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
 
-  // Setup-tone rows live in the "Get set up" checklist — Needs You Now is action-only.
   const actionTodos = todos.filter((t) => t.tone !== "setup");
   const visibleTodos = showAllTodos ? actionTodos : actionTodos.slice(0, 5);
 
   const pendingOrders = orders.filter((o) => o.status === "pending").length;
+
+  // Process the once-only celebrations. PRIMARY = the server `celebrate[]` (fires only
+  // for milestones the backend actually recorded, so a PRE-EXISTING order never triggers
+  // a false "first order", and ack() stops per-browser re-fires). FALLBACK (only when the
+  // activation endpoint errored) = the localStorage guard for first_order.
+  const fireFirstOrder = () => {
+    const first = [...orders].sort((a, b) => orderMs(a) - orderMs(b))[0];
+    setFirstOrder({ amount: first.amount, name: first.customer_name || "a customer" });
+    setConfetti(true);
+  };
+  useEffect(() => {
+    if (!activationLoaded) return;
+    // Moment A follow-up — the store went live (published elsewhere / not yet acked here).
+    if (!firedRef.current.has("published") && celebrate.includes("published") && site) {
+      firedRef.current.add("published");
+      setGoLiveBanner({ business: site.config.business.name || businessName || "Your store", slug: site.slug });
+      setConfetti(true);
+      api.ackActivation("published").catch(() => {});
+    }
+    // Moment B — the workspace's first-ever order (needs the order list for the amount).
+    if (!firedRef.current.has("first_order") && !ordersLoading && orders.length > 0) {
+      if (celebrate.includes("first_order")) {
+        firedRef.current.add("first_order");
+        fireFirstOrder();
+        api.ackActivation("first_order").catch(() => {});
+      } else if (activationErr && wsId && shouldCelebrate("first_order", wsId)) {
+        firedRef.current.add("first_order");
+        markCelebrated("first_order", wsId);
+        fireFirstOrder();
+      }
+    }
+  }, [activationLoaded, activationErr, celebrate, ordersLoading, orders.length, site, wsId, businessName]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Recent activity — interleave orders + conversations, newest first, max 6.
   type Activity = { key: string; kind: "order" | "chat"; title: string; sub?: string; at: number; href: string; alert?: boolean };
@@ -255,18 +402,86 @@ export default function Dashboard() {
   const feed = activities.slice(0, 6);
   const feedLoading = ordersLoading && stats === null;
 
-  // ── Get set up — the four launch steps; the checklist IS the new-user dashboard.
-  const setupSteps: SetupStep[] = [
-    { key: "products", done: (stats?.products ?? 0) > 0, text: "Add your products so SmartSeller can sell them for you.", href: "/products" },
-    { key: "site", done: !!site?.published, text: site?.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website" },
-    { key: "bot", done: !!bot, text: "Set up your AI assistant — it'll start answering customers for you.", href: "/setup" },
-    { key: "wa", done: !!bot && !notConnected, text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: botId ? `/bots/${botId}/settings` : "/setup" },
+  // ── Activation checklist steps (aimed at the first order). ──────────────────
+  const productsDone = (stats?.products ?? 0) > 0;
+  const waDone = !!bot && !notConnected;
+  const hasOrders = orders.length > 0;
+  const siteExists = !!site?.exists;
+  const sitePublished = !!site?.published;
+
+  const liveStep: ActStep = hasOrders
+    ? { key: "live", title: "You got your first order 🎉", done: true, cta: { label: "View orders", href: "/orders" } }
+    : sitePublished
+      ? { key: "live", title: "Share your store & get your first order", done: false, node: <ShareRow websiteLink={websiteLink} /> }
+      : siteExists
+        ? {
+            key: "live",
+            title: "Go live & get your first order",
+            done: false,
+            cta: { label: "Go live", onClick: () => setShowPublish(true) },
+            node: <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>No payment setup needed to launch — start with Cash-on-Delivery.</p>,
+          }
+        : { key: "live", title: "Go live & get your first order", done: false, cta: { label: "Build your store", href: "/website/new" } };
+
+  const actSteps: ActStep[] = [
+    {
+      key: "store",
+      title: siteExists ? "Your store is ready" : "Create your online store",
+      done: siteExists,
+      cta: siteExists ? { label: "Preview & edit", href: "/website" } : { label: "Build it", href: "/website/new" },
+    },
+    {
+      key: "mine",
+      title: "Make it yours — add products & connect WhatsApp",
+      done: productsDone, // products drive the tick; WhatsApp is the encouraged sub-nudge (never blocks)
+      cta: !productsDone
+        ? { label: "Add products", href: "/products" }
+        : !waDone
+          ? { label: "Connect WhatsApp", href: botId ? `/bots/${botId}/settings` : "/setup" }
+          : undefined,
+      node: (
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
+          <Dot on={productsDone} label="Products" />
+          <Dot on={waDone} label="WhatsApp" />
+        </div>
+      ),
+    },
+    liveStep,
   ];
-  const setupDone = setupSteps.filter((s) => s.done).length;
-  const showChecklist = loaded && setupDone < setupSteps.length;
+  const actDone = actSteps.filter((s) => s.done).length;
+  const showChecklist = loaded && actDone < actSteps.length;
+  const deferred = [
+    { label: "Add a custom domain", href: "/website" },
+    { label: "Improve your Google SEO", href: "/website/editor" },
+    { label: "Set up delivery & shipping", href: "/website/editor" },
+  ];
 
   // Brand-new workspace (no bot, no products, no site): the checklist IS the dashboard.
   const isNewWorkspace = loaded && !bot && (stats?.products ?? 0) === 0 && !site?.exists;
+
+  // ── Dashboard-side publish (checklist "Go live") — reuses PublishModal. ──
+  // The backend emits `published` in publishWebsite; we celebrate optimistically at the
+  // moment and ack it so the server signal (and any other tab) won't replay it.
+  const doDashPublish = async (slug: string) => {
+    const firstGoLive = !!site && !site.published;
+    await api.publishWebsite(slug);
+    const s = await api.getWebsite();
+    setSite(s);
+    setShowPublish(false);
+    if (firstGoLive && !firedRef.current.has("published")) {
+      firedRef.current.add("published");
+      setGoLiveBanner({ business: s.config.business.name || "Your store", slug: s.slug });
+      setConfetti(true);
+      api.ackActivation("published").catch(() => {});
+    }
+  };
+  const doDashUnpublish = async () => {
+    await api.unpublishWebsite();
+    const s = await api.getWebsite().catch(() => site);
+    setSite(s);
+    setShowPublish(false);
+  };
+  const dismissGoLive = () => setGoLiveBanner(null);
 
   const hasShare = !!(websiteLink || waLink || chatLink);
   const shareButtons = hasShare && (
@@ -314,6 +529,37 @@ export default function Dashboard() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-5 sm:space-y-6 animate-fade-up">
 
+      {/* Celebration confetti (dep-free, reduced-motion-aware). */}
+      <Celebrate fire={confetti} onDone={() => setConfetti(false)} />
+
+      {/* Moment B — first-order banner (the retention milestone). */}
+      {firstOrder && (
+        <div className="flex flex-col gap-3 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between animate-fade-up" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--brand)" }}>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>🎉 Your first order! {rupees(firstOrder.amount)} from {firstOrder.name}</h2>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>This is the big one. Reply fast to lock the sale — SmartSeller has the details ready.</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link href="/orders" className="rounded-lg px-3.5 py-2 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Reply on WhatsApp</Link>
+            <button onClick={() => setFirstOrder(null)} aria-label="Dismiss" className="grid h-11 w-11 place-items-center rounded-lg text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+          </div>
+        </div>
+      )}
+
+      {/* Moment A follow-up — one-time "you're live" banner. */}
+      {goLiveBanner && (
+        <div className="flex flex-col gap-2 rounded-2xl p-4 sm:flex-row sm:items-center sm:justify-between animate-fade-up" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--emerald)" }}>
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>🎉 {goLiveBanner.business} is live!</h2>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>Share your store link everywhere — every visit is a chance at a sale. Taking Cash-on-Delivery orders now.</p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {goLiveBanner.slug && <a href={storeUrl(goLiveBanner.slug)} target="_blank" rel="noreferrer" className="rounded-lg px-3.5 py-2 text-sm font-semibold text-white" style={{ backgroundColor: "var(--emerald)" }}>View site ↗</a>}
+            <button onClick={dismissGoLive} aria-label="Dismiss" className="grid h-11 w-11 place-items-center rounded-lg text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+          </div>
+        </div>
+      )}
+
       {/* Header — business name + date; Share row joins it on desktop */}
       <div className="flex items-start justify-between gap-4">
         <div>
@@ -348,7 +594,7 @@ export default function Dashboard() {
       {isNewWorkspace ? (
         /* Brand-new workspace: the checklist IS the dashboard */
         <>
-          <SetupChecklist steps={setupSteps} done={setupDone} />
+          <ActivationChecklist steps={actSteps} deferred={deferred} />
           <DailyBrief />
         </>
       ) : (
@@ -480,7 +726,7 @@ export default function Dashboard() {
                 detects that via :has() and expands to the full width (no dead gutter). */}
             <div className="contents lg:block lg:col-span-5 lg:space-y-6 lg:empty:hidden [&>*]:order-2">
               <DailyBrief />
-              {showChecklist && <SetupChecklist steps={setupSteps} done={setupDone} className="order-4!" />}
+              {showChecklist && <ActivationChecklist steps={actSteps} deferred={deferred} className="order-4!" />}
             </div>
           </div>
 
@@ -488,6 +734,8 @@ export default function Dashboard() {
           {hasShare && <div className="flex items-center gap-2 lg:hidden">{shareButtons}</div>}
         </>
       )}
+
+      {showPublish && site && <PublishModal site={site} onClose={() => setShowPublish(false)} onPublish={doDashPublish} onUnpublish={doDashUnpublish} />}
 
     </div>
   );

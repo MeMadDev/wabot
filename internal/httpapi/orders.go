@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/website"
@@ -201,6 +202,9 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	// Activation funnel (S7): a REAL customer order landed (COD or online) — the
+	// ladder's goal. Fires once per workspace; preview/test orders don't reach here.
+	s.activation.Emit(site.WorkspaceID, activation.FirstOrder)
 	writeJSON(w, http.StatusOK, map[string]any{"ref": saved.ID, "amount": saved.Amount, "currency": saved.Currency})
 }
 

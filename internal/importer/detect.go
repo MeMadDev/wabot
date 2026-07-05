@@ -18,18 +18,26 @@ type probe struct {
 	check    func(ctx context.Context, c *SafeClient, origin string) bool
 }
 
+// detectCascade holds the cheap, API-backed probes (each does its own fetch).
+// The generic classifier (Wix/Dukaan/generic — a single homepage fetch) runs
+// AFTER these in Detect, so a random non-store URL still fails fast.
 var detectCascade = []probe{
 	{PlatformShopify, probeShopify},
-	// S7: {PlatformWooCommerce, probeWoo}, {PlatformWix, ...}, {PlatformDukaan, ...}
+	{PlatformWooCommerce, probeWoo},
 }
 
-// Detect identifies the platform behind origin (scheme://host). Returns
-// ErrUnsupportedPlatform when nothing in the cascade matches.
+// Detect identifies the platform behind origin (scheme://host). It runs the
+// API probes first (Shopify, WooCommerce), then one homepage classification
+// (Wix / Dukaan / generic). Returns ErrUnsupportedPlatform when nothing matches
+// — the API layer surfaces the "upload your CSV instead" message.
 func Detect(ctx context.Context, c *SafeClient, origin string) (Platform, error) {
 	for _, p := range detectCascade {
 		if p.check(ctx, c, origin) {
 			return p.platform, nil
 		}
+	}
+	if plat := classifyGeneric(ctx, c, origin); plat != PlatformUnknown {
+		return plat, nil
 	}
 	return PlatformUnknown, ErrUnsupportedPlatform
 }

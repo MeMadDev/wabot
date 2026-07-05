@@ -236,51 +236,60 @@ func isAllZero(b []byte) bool {
 // The returned body is fully read and capped at the client's default cap; the
 // final (post-redirect) URL is returned for provenance.
 func (c *SafeClient) Get(ctx context.Context, rawURL, userAgent string) (status int, body []byte, finalURL string, err error) {
-	return c.get(ctx, rawURL, userAgent, c.maxBody)
+	status, body, _, finalURL, err = c.get(ctx, rawURL, userAgent, c.maxBody)
+	return status, body, finalURL, err
 }
 
 // GetCapped is Get with a per-call body cap (image fetches use a tighter cap
 // than page fetches while sharing the client, transport, and job budget).
 func (c *SafeClient) GetCapped(ctx context.Context, rawURL, userAgent string, capBytes int64) (status int, body []byte, finalURL string, err error) {
-	return c.get(ctx, rawURL, userAgent, capBytes)
+	status, body, _, finalURL, err = c.get(ctx, rawURL, userAgent, capBytes)
+	return status, body, finalURL, err
 }
 
-func (c *SafeClient) get(ctx context.Context, rawURL, userAgent string, capBytes int64) (status int, body []byte, finalURL string, err error) {
+// GetWithHeader is Get that also surfaces the response headers — WooCommerce
+// pagination reads x-wp-totalpages. Same containment as Get (the header map is
+// read-only metadata; no header is ever forwarded across hops).
+func (c *SafeClient) GetWithHeader(ctx context.Context, rawURL, userAgent string) (status int, body []byte, header http.Header, finalURL string, err error) {
+	return c.get(ctx, rawURL, userAgent, c.maxBody)
+}
+
+func (c *SafeClient) get(ctx context.Context, rawURL, userAgent string, capBytes int64) (status int, body []byte, header http.Header, finalURL string, err error) {
 	u, err := url.Parse(rawURL)
 	if err != nil {
-		return 0, nil, "", fmt.Errorf("%w: %v", ErrInvalidURL, err)
+		return 0, nil, nil, "", fmt.Errorf("%w: %v", ErrInvalidURL, err)
 	}
 	if err := c.validateRequestURL(u); err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, "", err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, "", err
 	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Accept", "*/*")
 
 	resp, err := c.hc.Do(req)
 	if err != nil {
-		return 0, nil, "", err
+		return 0, nil, nil, "", err
 	}
 	defer resp.Body.Close()
 
 	data, err := io.ReadAll(io.LimitReader(resp.Body, capBytes+1))
 	if err != nil {
-		return resp.StatusCode, nil, "", err
+		return resp.StatusCode, nil, resp.Header, "", err
 	}
 	if int64(len(data)) > capBytes {
-		return resp.StatusCode, nil, "", fmt.Errorf("response exceeds the %d byte limit", capBytes)
+		return resp.StatusCode, nil, resp.Header, "", fmt.Errorf("response exceeds the %d byte limit", capBytes)
 	}
 	if c.budget != nil && !c.budget.take(int64(len(data))) {
-		return resp.StatusCode, nil, "", errBudgetExhausted
+		return resp.StatusCode, nil, resp.Header, "", errBudgetExhausted
 	}
 	final := ""
 	if resp.Request != nil && resp.Request.URL != nil {
 		final = resp.Request.URL.String()
 	}
-	return resp.StatusCode, data, final, nil
+	return resp.StatusCode, data, resp.Header, final, nil
 }
 
 var errBudgetExhausted = fmt.Errorf("import job download budget exhausted")
