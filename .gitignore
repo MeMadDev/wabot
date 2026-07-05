@@ -10,3 +10,4 @@
 
 # Stray QA build artifact (~15MB Mach-O binary) — must never be committed
 /scenariotest
+/ticket

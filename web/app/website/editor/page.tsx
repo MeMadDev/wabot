@@ -10,16 +10,21 @@ import {
   type WebsiteConfig,
   type WebsiteRegistry,
   type WebsiteSection,
+  type WebsiteSectionItem,
   type WebsiteTemplate,
   type WebsiteVersion,
 } from "@/lib/api";
 import SiteRenderer from "@/components/website/SiteRenderer";
 import SectionPanel from "@/components/website/editor/SectionPanel";
+import SectionTree from "@/components/website/editor/SectionTree";
+import AddSectionDrawer from "@/components/website/editor/AddSectionDrawer";
 import ThemePanel from "@/components/website/editor/ThemePanel";
 import HistoryDrawer from "@/components/website/editor/HistoryDrawer";
 import PublishModal from "@/components/website/editor/PublishModal";
 import { BusinessEditor, SeoEditor, CheckoutEditor } from "@/components/website/editor/panels";
-import { assertRegistryContract, seedSectionSettings, type ControlCtx } from "@/components/website/editor/controls";
+import { assertRegistryContract, type ControlCtx } from "@/components/website/editor/controls";
+import { buildSectionFromPreset } from "@/components/website/editor/sectionMeta";
+import { useEditorHistory } from "@/components/website/editor/useEditorHistory";
 
 type Tab = "section" | "business" | "theme" | "seo" | "checkout";
 type MobileView = "edit" | "preview" | "theme";
@@ -28,11 +33,12 @@ const AUTOSAVE_MS = 30_000;
 export default function WebsiteEditor() {
   const router = useRouter();
   const [site, setSite] = useState<EditableSite | null>(null);
-  const [config, setConfig] = useState<WebsiteConfig | null>(null);
   const [registry, setRegistry] = useState<WebsiteRegistry | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [templates, setTemplates] = useState<WebsiteTemplate[]>([]);
   const [selected, setSelected] = useState<number | null>(0);
+  const [selectedBlock, setSelectedBlock] = useState<number | null>(null);
+  const [blockNonce, setBlockNonce] = useState(0);
   const [tab, setTab] = useState<Tab>("theme");
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -40,75 +46,166 @@ export default function WebsiteEditor() {
   const [error, setError] = useState<string | null>(null);
   const [showPublish, setShowPublish] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
+  const [showAdd, setShowAdd] = useState(false);
   const [versions, setVersions] = useState<WebsiteVersion[]>([]);
   const [versionsLoading, setVersionsLoading] = useState(false);
   // Mobile (<lg): a bottom tab bar (Edit / Preview / Theme); "edit" shows the section
-  // list, and tapping a section pushes its settings full-width (mobileFocus).
+  // tree, and tapping a section pushes its settings full-width (mobileFocus).
   const [mobileView, setMobileView] = useState<MobileView>("edit");
   const [mobileFocus, setMobileFocus] = useState(false);
 
+  // The working config lives in the undo/redo history: every edit routes through
+  // history.update(); undo/redo/reset flow back out as `config`. Marking dirty on each
+  // change re-arms autosave (so an undone state persists) — the stack is in-memory only
+  // and is never cleared by save/publish/autosave.
+  const markDirty = useCallback(() => { setDirty(true); setSaveHint(""); }, []);
+  const { config, update, reset: resetConfig, undo, redo, canUndo, canRedo } = useEditorHistory(null, markDirty);
+
   const configRef = useRef<WebsiteConfig | null>(null);
   configRef.current = config;
+
+  const bumpBlockFocus = () => setBlockNonce((n) => n + 1);
 
   useEffect(() => {
     api.getWebsite().then((s) => {
       if (!s.exists) { router.replace("/website/new"); return; }
       setSite(s);
-      setConfig(s.config);
+      resetConfig(s.config);
     }).catch((e) => setError(e.message));
     api.getWebsiteRegistry().then((r) => { setRegistry(r); assertRegistryContract(r); }).catch(() => {});
     api.listCatalogue().then(setProducts).catch(() => {});
     api.websiteTemplates().then((d) => setTemplates(d.templates)).catch(() => {});
-  }, [router]);
+  }, [router, resetConfig]);
 
-  const update = useCallback((next: WebsiteConfig) => {
-    setConfig(next);
-    setDirty(true);
-    setSaveHint("");
-  }, []);
-  const updateSection = (i: number, patch: Partial<WebsiteSection>) => {
+  // ── section / block editing (all routed through history.update) ──────────────
+  const updateSection = (i: number, patch: Partial<WebsiteSection>, coalesceField?: string) => {
     if (!config) return;
-    update({ ...config, sections: config.sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) });
+    update(
+      { ...config, sections: config.sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) },
+      coalesceField ? `sec:${i}:${coalesceField}` : undefined,
+    );
   };
-  const moveSection = (i: number, dir: -1 | 1) => {
+  const toggleVisible = (i: number) => {
     if (!config) return;
-    const j = i + dir;
-    if (j < 0 || j >= config.sections.length) return;
-    const sections = [...config.sections];
-    [sections[i], sections[j]] = [sections[j], sections[i]];
-    update({ ...config, sections });
-    setSelected(j);
+    const visible = config.sections[i]?.visible !== false;
+    update({ ...config, sections: config.sections.map((s, idx) => (idx === i ? { ...s, visible: !visible } : s)) });
   };
   const removeSection = (i: number) => {
     if (!config) return;
     update({ ...config, sections: config.sections.filter((_, idx) => idx !== i) });
     setSelected(null);
+    setSelectedBlock(null);
     setMobileFocus(false);
   };
-  // Add a section seeded from its registry preset (never an empty grey box). The seed
-  // uses the section's STORAGE SHAPE (settingBinding): a legacy section gets flat core
-  // fields + Section.items rows; a new-type (S4) section gets Section.settings + typed
-  // Section.blocks — exactly what the storefront renderer reads (so it's never empty).
+  const reorderSection = (from: number, to: number) => {
+    if (!config || from === to) return;
+    const n = config.sections.length;
+    if (from < 0 || to < 0 || from >= n || to >= n) return;
+    const sections = [...config.sections];
+    const [moved] = sections.splice(from, 1);
+    sections.splice(to, 0, moved);
+    update({ ...config, sections });
+    setSelected(to);
+    setSelectedBlock(null);
+  };
+  const reorderBlock = (si: number, from: number, to: number) => {
+    if (!config || from === to) return;
+    const sec = config.sections[si];
+    if (!sec) return;
+    const legacy = registry?.sections.find((d) => d.type === sec.type)?.legacy;
+    let nextSec: WebsiteSection;
+    if (legacy) {
+      const arr = [...(sec.items ?? [])];
+      if (from < 0 || to < 0 || from >= arr.length || to >= arr.length) return;
+      const [m] = arr.splice(from, 1);
+      arr.splice(to, 0, m);
+      nextSec = { ...sec, items: arr };
+    } else {
+      const arr = [...(sec.blocks ?? [])];
+      if (from < 0 || to < 0 || from >= arr.length || to >= arr.length) return;
+      const [m] = arr.splice(from, 1);
+      arr.splice(to, 0, m);
+      nextSec = { ...sec, blocks: arr };
+    }
+    update({ ...config, sections: config.sections.map((s, idx) => (idx === si ? nextSec : s)) });
+    setSelected(si);
+    setSelectedBlock(to);
+    bumpBlockFocus();
+  };
+  // addBlock — the shared handler (parallels SectionPanel's inline add): seed a block's
+  // registry defaults, respect its max, select + pulse-jump to the new card.
+  const addBlock = (si: number, blockType: string) => {
+    if (!config) return;
+    const sec = config.sections[si];
+    if (!sec) return;
+    const def = registry?.sections.find((d) => d.type === sec.type);
+    const bd = def?.blocks?.find((b) => b.type === blockType);
+    if (!def || !bd) return;
+    const seed: Record<string, unknown> = {};
+    for (const s of bd.settings) if (s.default !== undefined) seed[s.id] = s.default;
+    let nextSec: WebsiteSection;
+    let newIndex: number;
+    if (def.legacy) {
+      const items = sec.items ?? [];
+      if (bd.max > 0 && items.length >= bd.max) return;
+      newIndex = items.length;
+      nextSec = { ...sec, items: [...items, seed as unknown as WebsiteSectionItem] };
+    } else {
+      const blocks = sec.blocks ?? [];
+      if (bd.max > 0 && blocks.filter((b) => b.type === blockType).length >= bd.max) return;
+      newIndex = blocks.length;
+      nextSec = { ...sec, blocks: [...blocks, { type: blockType, settings: seed }] };
+    }
+    update({ ...config, sections: config.sections.map((s, idx) => (idx === si ? nextSec : s)) });
+    setSelected(si);
+    setTab("section");
+    setMobileFocus(true);
+    setSelectedBlock(newIndex);
+    bumpBlockFocus();
+  };
+  // addSection seeds a full section from its registry preset (never an empty grey box) —
+  // shared with the add-drawer's preview via buildSectionFromPreset.
   const addSection = (type: string) => {
     if (!config) return;
     const def = registry?.sections.find((d) => d.type === type);
-    const preset = def?.presets?.[0];
-    const s: WebsiteSection = { type, visible: true };
-    if (def) {
-      const { flat, settings, colorScheme } = seedSectionSettings(def, preset?.settings ?? {});
-      Object.assign(s, flat);
-      if (colorScheme) s.color_scheme = colorScheme;
-      if (Object.keys(settings).length) s.settings = settings;
-      if (preset?.blocks?.length) {
-        if (def.legacy) s.items = preset.blocks.map((b) => ({ ...(b.settings ?? {}) }));
-        else s.blocks = preset.blocks.map((b) => ({ type: b.type, settings: { ...(b.settings ?? {}) } }));
-      }
-    }
-    update({ ...config, sections: [...config.sections, s] });
+    if (!def) return;
+    update({ ...config, sections: [...config.sections, buildSectionFromPreset(def)] });
     setSelected(config.sections.length);
+    setSelectedBlock(null);
     setTab("section");
     setMobileFocus(true);
   };
+
+  // After undo/redo (or a delete/reorder) clamp the selection into range so it never
+  // points at a removed section/block.
+  useEffect(() => {
+    if (!config) return;
+    const n = config.sections.length;
+    if (selected != null && selected >= n) {
+      setSelected(n > 0 ? n - 1 : null);
+      setSelectedBlock(null);
+      return;
+    }
+    if (selected != null && selectedBlock != null) {
+      const sec = config.sections[selected];
+      const count = sec ? (sec.blocks?.length ?? sec.items?.length ?? 0) : 0;
+      if (selectedBlock >= count) setSelectedBlock(null);
+    }
+  }, [config, selected, selectedBlock]);
+
+  // Undo/redo keyboard shortcuts (SUPPRESSED while a drawer/modal is open, so their own
+  // Esc/typing isn't hijacked).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (showPublish || showHistory || showAdd) return;
+      if (!(e.metaKey || e.ctrlKey)) return;
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) { e.preventDefault(); undo(); }
+      else if ((k === "z" && e.shiftKey) || k === "y") { e.preventDefault(); redo(); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showPublish, showHistory, showAdd, undo, redo]);
 
   // ── draft / publish / autosave ──────────────────────────────────────────────
   const saveDraft = useCallback(async (): Promise<EditableSite | null> => {
@@ -130,7 +227,8 @@ export default function WebsiteEditor() {
     }
   }, []);
 
-  // Autosave ~30s after the last edit (draft only — never publishes).
+  // Autosave ~30s after the last edit (draft only — never publishes). It touches only
+  // setSite/setDirty, NEVER the config/history, so undo survives an autosave.
   useEffect(() => {
     if (!dirty || saving) return;
     const id = setTimeout(async () => {
@@ -181,7 +279,7 @@ export default function WebsiteEditor() {
         es = await api.getWebsite();
       }
       setSite(es);
-      setConfig(es.config);
+      resetConfig(es.config);
       setDirty(false);
       setSaveHint("");
     } catch (e) {
@@ -206,7 +304,7 @@ export default function WebsiteEditor() {
   const restoreVersion = async (id: string) => {
     const es = await api.restoreWebsiteVersion(id);
     setSite(es);
-    setConfig(es.config);
+    resetConfig(es.config);
     setDirty(false);
     setShowHistory(false);
     setSaveHint("Restored to a draft — review, then Publish");
@@ -227,7 +325,7 @@ export default function WebsiteEditor() {
   // ── shared renderers ────────────────────────────────────────────────────────
   const navBtn = (id: Tab, label: string) => (
     <button
-      onClick={() => { setTab(id); setSelected(null); setMobileFocus(true); }}
+      onClick={() => { setTab(id); setSelected(null); setSelectedBlock(null); setMobileFocus(true); }}
       className="w-full rounded-lg px-2.5 py-2 text-left text-sm"
       style={{ backgroundColor: tab === id ? "var(--brand-soft)" : "transparent", color: "var(--text-secondary)" }}
     >
@@ -237,38 +335,20 @@ export default function WebsiteEditor() {
 
   const leftNav = (
     <>
-      <p className="px-1 pb-2 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Sections</p>
-      <div className="space-y-1">
-        {config.sections.map((s, i) => {
-          const label = registry?.sections.find((d) => d.type === s.type)?.label ?? s.type;
-          return (
-            <div
-              key={i}
-              onClick={() => { setSelected(i); setTab("section"); setMobileFocus(true); }}
-              className="group flex items-center gap-2 rounded-lg px-2.5 py-2 text-sm transition-all cursor-pointer"
-              style={{
-                backgroundColor: selected === i && tab === "section" ? "var(--brand-soft)" : "transparent",
-                color: s.visible === false ? "var(--text-muted)" : "var(--text-secondary)",
-              }}
-            >
-              <span className="flex-1 truncate">{label}{s.visible === false && " · hidden"}</span>
-              <button onClick={(e) => { e.stopPropagation(); moveSection(i, -1); }} className="opacity-0 group-hover:opacity-100" title="Move up" style={{ color: "var(--text-muted)" }}>↑</button>
-              <button onClick={(e) => { e.stopPropagation(); moveSection(i, 1); }} className="opacity-0 group-hover:opacity-100" title="Move down" style={{ color: "var(--text-muted)" }}>↓</button>
-            </div>
-          );
-        })}
-      </div>
-
-      <div className="mt-3">
-        <p className="px-1 pb-1.5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Add section</p>
-        <div className="flex flex-wrap gap-1.5">
-          {(registry?.sections ?? []).map((d) => (
-            <button key={d.type} onClick={() => addSection(d.type)} className="rounded-md px-2 py-1 text-xs transition-all" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
-              + {d.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <SectionTree
+        sections={config.sections}
+        registry={registry}
+        selected={tab === "section" ? selected : null}
+        selectedBlock={selectedBlock}
+        onSelectSection={(i) => { setSelected(i); setSelectedBlock(null); setTab("section"); setMobileFocus(true); }}
+        onSelectBlock={(si, bi) => { setSelected(si); setSelectedBlock(bi); setTab("section"); setMobileFocus(true); bumpBlockFocus(); }}
+        onToggleVisible={toggleVisible}
+        onDeleteSection={removeSection}
+        onReorderSection={reorderSection}
+        onReorderBlock={reorderBlock}
+        onAddBlock={addBlock}
+        onAddSection={() => setShowAdd(true)}
+      />
 
       <div className="mt-4 space-y-1 border-t pt-3" style={{ borderColor: "var(--border)" }}>
         {navBtn("theme", "⚙ Theme (colours, fonts, style)")}
@@ -294,7 +374,17 @@ export default function WebsiteEditor() {
   const panel = (() => {
     if (tab === "section") {
       if (selected != null && config.sections[selected] && def) {
-        return <SectionPanel def={def} section={config.sections[selected]} ctx={ctx} onChange={(p) => updateSection(selected, p)} onDelete={() => removeSection(selected)} />;
+        return (
+          <SectionPanel
+            def={def}
+            section={config.sections[selected]}
+            ctx={ctx}
+            onChange={(p, key) => updateSection(selected, p, key)}
+            onDelete={() => removeSection(selected)}
+            focusBlock={selectedBlock ?? undefined}
+            focusNonce={blockNonce}
+          />
+        );
       }
       return <p className="text-sm" style={{ color: "var(--text-muted)" }}>Select a section to edit it.</p>;
     }
@@ -316,6 +406,13 @@ export default function WebsiteEditor() {
     </main>
   );
 
+  const undoRedo = (
+    <div className="flex items-center gap-0.5">
+      <button onClick={undo} disabled={!canUndo} title="Undo (Ctrl/⌘Z)" aria-label="Undo" className="rounded-lg px-2.5 py-2 text-base leading-none disabled:opacity-30" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)", minHeight: 40 }}>↶</button>
+      <button onClick={redo} disabled={!canRedo} title="Redo (Ctrl/⌘⇧Z)" aria-label="Redo" className="rounded-lg px-2.5 py-2 text-base leading-none disabled:opacity-30" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)", minHeight: 40 }}>↷</button>
+    </div>
+  );
+
   return (
     <div className="flex h-screen flex-col" style={{ backgroundColor: "var(--bg-app)" }}>
       {/* Top bar */}
@@ -329,6 +426,7 @@ export default function WebsiteEditor() {
           {saveHint && <span className="hidden text-xs md:inline" style={{ color: "var(--text-muted)" }}>{saveHint}</span>}
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {undoRedo}
           <button onClick={openPreview} className="hidden rounded-lg px-3 py-2 text-sm font-medium sm:block" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Preview ↗</button>
           {site.published && site.slug && (
             <a href={storeUrl(site.slug)} target="_blank" rel="noreferrer" className="hidden rounded-lg px-3 py-2 text-sm font-medium lg:block" style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>View live ↗</a>
@@ -391,6 +489,15 @@ export default function WebsiteEditor() {
 
       {showPublish && <PublishModal site={site} onClose={() => setShowPublish(false)} onPublish={doPublish} onUnpublish={doUnpublish} />}
       {showHistory && <HistoryDrawer versions={versions} loading={versionsLoading} onClose={() => setShowHistory(false)} onRestore={restoreVersion} />}
+      {showAdd && registry && (
+        <AddSectionDrawer
+          registry={registry}
+          config={config}
+          products={products}
+          onAdd={(type) => { addSection(type); setShowAdd(false); }}
+          onClose={() => setShowAdd(false)}
+        />
+      )}
     </div>
   );
 }

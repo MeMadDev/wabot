@@ -278,6 +278,56 @@ export default function SiteRenderer({
   );
 }
 
+// SectionPreview renders exactly ONE section through the SAME SectionView the storefront
+// uses — the add-section drawer's live, themed, 0-token mini-render (data→DOM, no LLM).
+// It recomputes ds/style/scheme/primary/accent/wa PRECISELY as SiteRenderer's map() call
+// site above, but emits NO header/footer/FontLoader/announcement and suppresses the
+// section anchor id (so N inert preview cards never collide ids). PURELY ADDITIVE: it
+// only adds this export + one optional, default-false `anchorless` prop on SectionView,
+// so every published storefront render stays byte-identical.
+export function SectionPreview({
+  config,
+  section,
+  products,
+}: {
+  config: WebsiteConfig;
+  section: WebsiteSection;
+  products: Product[];
+}) {
+  const primary = config.theme?.primary || "#b45309";
+  const accent = config.theme?.accent || "#7b42e5";
+  const ds = designSystem(config.theme);
+  const style = templateStyle(config.template);
+  const biz = config.business;
+  const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
+  // Preview-only product resolution: services/gallery presets carry no product_ids, so
+  // productsFor() would return [] and the drawer card would render empty. In the preview
+  // ONLY, fall back to the products the drawer passes (the real catalogue or SAMPLE_PRODUCTS)
+  // so these commerce cards show a real grid. The live storefront still shows nothing for a
+  // section with no product_ids (productsFor unchanged) — this branch never runs there.
+  const picked = productsFor(section, products);
+  const previewProducts =
+    picked.length === 0 && (section.type === "services" || section.type === "gallery")
+      ? products.slice(0, 6)
+      : picked;
+  return (
+    <SectionView
+      section={section}
+      sc={resolveSectionScheme(config, section)}
+      ds={ds}
+      products={previewProducts}
+      biz={biz}
+      primary={primary}
+      accent={accent}
+      wa={wa}
+      style={style}
+      interactive={false}
+      editorPreview
+      anchorless
+    />
+  );
+}
+
 function SectionView({
   section,
   sc,
@@ -296,6 +346,7 @@ function SectionView({
   googleReviews,
   reviewsSummary,
   razorpaySecure,
+  anchorless,
 }: {
   section: WebsiteSection;
   sc: WebsiteScheme | null;
@@ -314,8 +365,12 @@ function SectionView({
   googleReviews?: ReputationResponse[];
   reviewsSummary?: { avg: number; count: number } | null;
   razorpaySecure?: boolean;
+  // anchorless is set ONLY by the add-drawer preview (SectionPreview): it suppresses the
+  // nav-anchor id so N inert preview cards never collide ids with each other or the live
+  // preview. Absent/false everywhere else ⇒ today's exact render (byte-identical).
+  anchorless?: boolean;
 }) {
-  const anchor = sectionAnchor(section.type);
+  const anchor = anchorless ? undefined : sectionAnchor(section.type);
   const C = colorFns(sc, primary, accent);
   const maxW = ds.maxW ? { maxWidth: ds.maxW } : undefined;
   const mediaRadius = ds.radius ? { borderRadius: ds.radius } : undefined;

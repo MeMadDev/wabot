@@ -1,7 +1,19 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { type WebsiteBlock, type WebsiteBlockDef, type WebsiteSection, type WebsiteSectionDef, type WebsiteSectionItem } from "@/lib/api";
 import { SettingControl, Switch, FieldShell, readSectionSetting, writeSectionSetting, type ControlCtx } from "@/components/website/editor/controls";
+
+// Text-like setting kinds coalesce into ONE undo step per typing burst (WEBSITE_V4_S5
+// Part 3): a change to one of these emits update() with a `sec:{i}:{settingId}` key.
+const TEXT_LIKE = new Set(["text", "textarea", "richtext"]);
+
+// The one-shot "jump-to" pulse for a block card focused from the section tree. Scoped
+// component-injected CSS (the editor never touches globals.css); --brand/--brand-glow
+// are the CRM tokens.
+const PULSE_CSS =
+  "@keyframes ssPulseRing{0%{box-shadow:0 0 0 2px var(--brand),0 0 0 6px var(--brand-glow)}100%{box-shadow:0 0 0 2px transparent,0 0 0 6px transparent}}" +
+  ".ss-pulse-ring{animation:ssPulseRing 900ms ease-out;border-radius:8px}";
 
 // SectionPanel renders ONE section's editor entirely FROM the registry definition
 // (WEBSITE_V4 §A1): the panel header (registry Label + Visible toggle), a control per
@@ -19,15 +31,36 @@ export default function SectionPanel({
   ctx,
   onChange,
   onDelete,
+  focusBlock,
+  focusNonce,
 }: {
   def: WebsiteSectionDef;
   section: WebsiteSection;
   ctx: ControlCtx;
-  onChange: (patch: Partial<WebsiteSection>) => void;
+  onChange: (patch: Partial<WebsiteSection>, coalesceKey?: string) => void;
   onDelete: () => void;
+  focusBlock?: number; // block index to scroll to + pulse (a tree block-row click)
+  focusNonce?: number; // bump to re-trigger the pulse even when focusBlock is unchanged
 }) {
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // Jump-to a block card: scroll it into view + play a one-shot pulse ring. The reflow
+  // read restarts the animation so repeated clicks on the same block re-pulse.
+  useEffect(() => {
+    if (focusBlock == null) return;
+    const el = panelRef.current?.querySelector<HTMLElement>(`[data-block-index="${focusBlock}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    el.classList.remove("ss-pulse-ring");
+    void el.offsetWidth;
+    el.classList.add("ss-pulse-ring");
+    const t = setTimeout(() => el.classList.remove("ss-pulse-ring"), 950);
+    return () => clearTimeout(t);
+  }, [focusBlock, focusNonce]);
+
   return (
-    <div className="space-y-4">
+    <div ref={panelRef} className="space-y-4">
+      <style>{PULSE_CSS}</style>
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{def.label}</h3>
         <label className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
@@ -41,7 +74,7 @@ export default function SectionPanel({
           key={st.id}
           setting={st}
           value={readSectionSetting(section, def, st.id)}
-          onChange={(v) => onChange(writeSectionSetting(section, def, st.id, v))}
+          onChange={(v) => onChange(writeSectionSetting(section, def, st.id, v), TEXT_LIKE.has(st.kind) ? st.id : undefined)}
           ctx={ctx}
         />
       ))}
@@ -107,7 +140,7 @@ function ItemBlockList({
       {items.map((it, i) => {
         const values = it as unknown as Record<string, unknown>;
         return (
-          <div key={i} className="space-y-3 rounded-lg p-3" style={{ border: "1px solid var(--border)" }}>
+          <div key={i} data-block-index={i} className="space-y-3 rounded-lg p-3" style={{ border: "1px solid var(--border)" }}>
             <BlockHead label={`${block.label} ${i + 1}`} i={i} n={items.length} onMove={move} onRemove={() => remove(i)} />
             {block.settings.map((st) => (
               <SettingControl key={st.id} setting={st} value={values[st.id]} onChange={(v) => setItem(i, { [st.id]: v } as Partial<WebsiteSectionItem>)} ctx={ctx} />
@@ -170,7 +203,7 @@ function CanonicalBlockList({
         if (!bd) return null; // unknown block type (backend would drop it) — hide
         const preview = blockPreview(bd, values);
         return (
-          <div key={i} className="space-y-3 rounded-lg p-3" style={{ border: "1px solid var(--border)" }}>
+          <div key={i} data-block-index={i} className="space-y-3 rounded-lg p-3" style={{ border: "1px solid var(--border)" }}>
             <BlockHead label={preview ? `${bd.label} · ${preview}` : bd.label} i={i} n={blocks.length} onMove={move} onRemove={() => remove(i)} />
             {bd.settings.map((st) => (
               <SettingControl key={st.id} setting={st} value={values[st.id]} onChange={(v) => setBlock(i, st.id, v)} ctx={ctx} />
