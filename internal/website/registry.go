@@ -307,10 +307,12 @@ var sectionByType map[string]SectionDef
 
 func init() {
 	// Fold in the S4 section library (registry_sections.go) after the legacy 7, then the
-	// S6 wave (registry_sections_s6.go), so the ordered registry is legacy-then-S4-then-S6
-	// and all flow through the same enrichment below.
+	// S6 wave (registry_sections_s6.go), then the S9 wave (rich-text), so the ordered
+	// registry is legacy-then-S4-then-S6-then-S9 and all flow through the same enrichment
+	// below.
 	sectionRegistry = append(sectionRegistry, s4SectionDefs...)
 	sectionRegistry = append(sectionRegistry, s6SectionDefs...)
+	sectionRegistry = append(sectionRegistry, s9SectionDefs...)
 	// Every section supports the global colour-scheme picker. Append it once here (DRY)
 	// so every section type inherits it automatically, then build the type index from
 	// the enriched defs. This is descriptive only — legacy sections validate via their
@@ -337,6 +339,14 @@ func SectionDefByType(t string) (SectionDef, bool) { d, ok := sectionByType[t]; 
 // hardcoded knownSectionTypes map).
 func HasSectionType(t string) bool { _, ok := sectionByType[t]; return ok }
 
+// ProductTemplateControls describes the product-page template panel for the editor
+// (S9): the built-in defaults shown when a site has no custom template, plus the CLOSED
+// trust-badge vocabulary the toggle set renders from — one source, no Go↔TS drift.
+type ProductTemplateControls struct {
+	Defaults    ProductTemplate `json:"defaults"`
+	TrustBadges []string        `json:"trust_badges"`
+}
+
 // RegistryView is the JSON payload GET /api/website/registry returns.
 type RegistryView struct {
 	Sections     []SectionDef  `json:"sections"`
@@ -345,6 +355,11 @@ type RegistryView struct {
 	// for the global "Theme settings" panel — Shopify's settings_schema.json vs section
 	// {% schema %} split. See looks.go / ThemeControlsView.
 	Theme ThemeControls `json:"theme"`
+	// S9 multi-page: the "Add page" starter presets (About/Contact/policies) and the
+	// product-page template panel descriptor. Additive — an editor that ignores them
+	// behaves exactly as before.
+	PagePresets     []PagePreset            `json:"page_presets"`
+	ProductTemplate ProductTemplateControls `json:"product_template"`
 }
 
 // Registry returns the full registry view for the editor (authority for its
@@ -354,5 +369,10 @@ func Registry() RegistryView {
 		Sections:     sectionRegistry,
 		SettingKinds: SettingKinds(),
 		Theme:        ThemeControlsView(),
+		PagePresets:  PagePresets(),
+		ProductTemplate: ProductTemplateControls{
+			Defaults:    DefaultProductTemplate(),
+			TrustBadges: ProductTrustBadgeIDs(),
+		},
 	}
 }

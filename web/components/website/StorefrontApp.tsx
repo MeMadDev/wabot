@@ -1,13 +1,24 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { api, formatINR, type Breakdown, type Order, type PayIntent, type Product, type ProductRating, type ReputationResponse, type StoreAddress, type StoreCustomer, type WebsiteConfig } from "@/lib/api";
-import SiteRenderer from "@/components/website/SiteRenderer";
+import { useRouter } from "next/navigation";
+import { api, formatINR, type Breakdown, type Order, type PayIntent, type Product, type ProductRating, type PublicProductPage, type ReputationResponse, type StoreAddress, type StoreCustomer, type WebsiteConfig, type WebsitePage, type WebsiteProductTemplate } from "@/lib/api";
+import SiteRenderer, { StorePageContent, renderPageSections, buildSharedSectionProps } from "@/components/website/SiteRenderer";
 import ProductDetail from "@/components/website/ProductDetail";
+import ProductPage from "@/components/website/ProductPage";
 import QtyStepper from "@/components/website/QtyStepper";
 import CustomerAccount from "@/components/website/CustomerAccount";
 import { stockInfo } from "@/components/website/stock";
 import { effectivePrice, effectiveProduct } from "@/components/website/variants";
+
+// StoreRoute selects which page StorefrontApp renders. All routes share ONE client
+// instance so cart/checkout/account state + overlays persist (cart also survives a real
+// navigation via per-slug localStorage). "home" = today's storefront; "product" + "page"
+// are the S9 SSR routes, seeded with server-fetched data (0 client refetch).
+export type StoreRoute =
+  | { kind: "home" }
+  | { kind: "product"; handle: string; data: PublicProductPage }
+  | { kind: "page"; handle: string; page: WebsitePage };
 
 // StorefrontApp wraps the presentational SiteRenderer with the live commerce
 // flow: product modal → cart → checkout → sandbox payment → confirmation. Cart
@@ -82,6 +93,9 @@ export default function StorefrontApp({
   reviewsSummary,
   razorpaySecure,
   preview = false,
+  route = { kind: "home" },
+  basePath = "",
+  productTemplate,
 }: {
   slug: string;
   config: WebsiteConfig;
@@ -96,7 +110,14 @@ export default function StorefrontApp({
   // site may be an unpublished draft with no slug). The published store uses the
   // real APIs (preview = false).
   preview?: boolean;
+  // S9 multi-page: which page to render (default home = today), the store base path
+  // ("" on the subdomain / "/storefront/<slug>" in dev — for product/page links), and the
+  // resolved product-page template (for /p/<handle> + its appended sections).
+  route?: StoreRoute;
+  basePath?: string;
+  productTemplate?: WebsiteProductTemplate;
 }) {
+  const router = useRouter();
   const primary = config.theme?.primary || "#b45309";
   // Local product copy so inline edits (preview/owner) reflect immediately.
   const [prods, setProds] = useState<Product[]>(products);
@@ -339,24 +360,89 @@ export default function StorefrontApp({
           👁 Preview — the full shopping flow works here, but orders are simulated. Publish to take real orders.
         </div>
       )}
-      <SiteRenderer
-        config={config}
-        products={prods}
-        interactive
-        cartCount={cartCount}
-        onCartClick={() => setCartOpen(true)}
-        onProductClick={(p) => setModal(p)}
-        onAccountClick={preview ? undefined : () => setAccountOpen(true)}
-        accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
-        ratings={ratings}
-        categoryOrder={categoryOrder}
-        googleReviews={testimonials}
-        reviewsSummary={reviewsSummary}
-        razorpaySecure={razorpaySecure}
-      />
+      {(() => {
+        // Live store → product cards + gallery navigate to the real /p/<handle> PAGE
+        // (crawlable <Link> + router push). Preview → cards open the quick-view MODAL (the
+        // product routes aren't served under /website/preview).
+        const productHref = (p: Product) => (p.handle ? `${basePath}/p/${p.handle}` : undefined);
+        const goToProduct = (p: Product) => { const h = productHref(p); if (h) router.push(h); };
+        const chrome = {
+          interactive: true,
+          cartCount,
+          onCartClick: () => setCartOpen(true),
+          onAccountClick: preview ? undefined : () => setAccountOpen(true),
+          accountName: customer?.name?.split(" ")[0] || (customer ? "Account" : ""),
+        };
+        // Shared SectionView props for the product-template appends + extra pages (drawn
+        // through the SAME renderer as Home). Cards → Links on the live store.
+        const shared = buildSharedSectionProps(config, prods, {
+          interactive: true,
+          onProductClick: preview ? (p: Product) => setModal(p) : goToProduct,
+          productHref: preview ? undefined : productHref,
+          ratings, categoryOrder,
+          googleReviews: testimonials, reviewsSummary, razorpaySecure,
+          basePath,
+        });
 
-      {/* Product detail page */}
-      {modal && (
+        if (route.kind === "product") {
+          const d = route.data;
+          const tmpl = productTemplate ?? {};
+          const appended = tmpl.sections && tmpl.sections.length ? renderPageSections(tmpl.sections, shared) : null;
+          return (
+            <StorePageContent config={config} basePath={basePath} {...chrome}>
+              <ProductPage
+                product={d.product}
+                related={d.related}
+                rating={d.rating}
+                reviews={d.reviews}
+                primary={primary}
+                slug={slug}
+                basePath={basePath}
+                productHref={(p) => productHref(p) ?? `${basePath}/p/${p.handle ?? ""}`}
+                waNumber={config.business.whatsapp || config.business.phone}
+                businessName={config.business.name}
+                template={tmpl}
+                appendedSections={appended}
+                canReview={!preview}
+                onAdd={(qty, variant) => { addToCart(d.product, qty, variant); setCartOpen(true); }}
+                onBuyNow={(qty, variant) => { addToCart(d.product, qty, variant); setView("checkout"); }}
+              />
+            </StorePageContent>
+          );
+        }
+        if (route.kind === "page") {
+          return (
+            <StorePageContent config={config} basePath={basePath} {...chrome}>
+              {renderPageSections(route.page.sections ?? [], shared)}
+            </StorePageContent>
+          );
+        }
+        // Home (default = today's storefront, byte-identical when no pages).
+        return (
+          <SiteRenderer
+            config={config}
+            products={prods}
+            interactive
+            onHome
+            basePath={basePath}
+            cartCount={cartCount}
+            onCartClick={() => setCartOpen(true)}
+            onProductClick={preview ? (p) => setModal(p) : goToProduct}
+            productHref={preview ? undefined : productHref}
+            onAccountClick={preview ? undefined : () => setAccountOpen(true)}
+            accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
+            ratings={ratings}
+            categoryOrder={categoryOrder}
+            googleReviews={testimonials}
+            reviewsSummary={reviewsSummary}
+            razorpaySecure={razorpaySecure}
+          />
+        );
+      })()}
+
+      {/* Editor / in-app-preview quick-view MODAL — ONLY in preview (the live store opens
+          the product PAGE via a real <Link>). Kept byte-identical for the editor preview. */}
+      {preview && modal && (
         <ProductDetail
           product={modal}
           primary={primary}
@@ -658,7 +744,8 @@ function AddressFields({ value, onChange }: { value: Addr; onChange: (a: Addr) =
 
 function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={onClose}>
+    // z-50: above the product page's sticky buy bar + the floating WhatsApp FAB (both z-30).
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/50" onClick={onClose}>
       <div className="h-full w-full max-w-sm overflow-y-auto bg-white p-5" onClick={(e) => e.stopPropagation()}>
         <div className="mb-4 flex items-center justify-between">
           <h2 className="text-base font-bold text-gray-900">{title}</h2>
@@ -672,7 +759,8 @@ function Drawer({ title, onClose, children }: { title: string; onClose: () => vo
 
 function Overlay({ onClose, children }: { onClose?: () => void; children: React.ReactNode }) {
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
+    // z-50: above the product page's sticky buy bar + the floating WhatsApp FAB (both z-30).
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4" onClick={onClose}>
       <div className="w-full max-w-md rounded-2xl bg-white p-6" onClick={(e) => e.stopPropagation()}>{children}</div>
     </div>
   );

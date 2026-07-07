@@ -1,8 +1,21 @@
+import type { CSSProperties, ReactNode } from "react";
+import Link from "next/link";
 import { type Product, type ProductRating, type WebsiteScheme } from "@/lib/api";
 import { type TemplateStyle } from "@/components/website/templateStyles";
 import { stockInfo, type StockInfo } from "@/components/website/stock";
 import { colorFns, type DesignSystem } from "@/components/website/scheme";
 import Stars from "@/components/website/Stars";
+
+// CardRoot is the card's outer element: a real <Link href> on the LIVE store (crawlable,
+// middle-clickable → the product PAGE) or the today's clickable <div> in the editor/preview
+// (modal quick-view). Both take the SAME className + style, so the card is pixel-identical —
+// a Link just renders an <a> where a <div> was.
+function CardRoot({ href, onClick, interactive, className, style, children }: { href?: string; onClick: () => void; interactive: boolean; className: string; style?: CSSProperties; children: ReactNode }) {
+  // Link → an <a> (inline by default) so add `block` to match the <div>'s box; the <div>
+  // path keeps the EXACT legacy className (byte-identical editor/preview render).
+  if (href) return <Link href={href} className={`${className} block`} style={style}>{children}</Link>;
+  return <div onClick={() => interactive && onClick()} className={className} style={style}>{children}</div>;
+}
 
 // ProductCard renders one of the template card variants. `interactive` makes the
 // whole card clickable (storefront); the editor preview leaves it inert. Shared by
@@ -97,6 +110,7 @@ export default function ProductCard({
   primary,
   style,
   onClick,
+  href,
   interactive,
   rating,
   sc = null,
@@ -106,6 +120,7 @@ export default function ProductCard({
   primary: string;
   style: TemplateStyle;
   onClick: () => void;
+  href?: string; // live store: /p/<handle> → the card becomes a real <Link> (else the modal onClick)
   interactive: boolean;
   rating?: ProductRating;
   sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
@@ -127,7 +142,7 @@ export default function ProductCard({
   // Overlay: image-led tile with a floating price badge, name beneath (retail look).
   if (style.card === "overlay") {
     return (
-      <div onClick={() => interactive && onClick()} className={`group ${clickable}`}>
+      <CardRoot href={href} onClick={onClick} interactive={interactive} className={`group ${clickable}`}>
         <div className={`relative overflow-hidden ${style.radius}`} style={{ border: cardBorder("#eee"), ...mediaRadius }}>
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
@@ -153,15 +168,17 @@ export default function ProductCard({
           <LowStockNote st={st} />
           <RatingRow rating={rating} />
         </div>
-      </div>
+      </CardRoot>
     );
   }
 
   // Flat: borderless / fine-border, no shadow (editorial + minimal looks).
   if (style.card === "flat") {
     return (
-      <div
-        onClick={() => interactive && onClick()}
+      <CardRoot
+        href={href}
+        onClick={onClick}
+        interactive={interactive}
         className={`group relative overflow-hidden bg-white ${style.radius} ${clickable} ${interactive ? "transition-colors" : ""}`}
         style={{ backgroundColor: C.bg(), border: cardBorder("#ececec"), ...mediaRadius }}
       >
@@ -182,14 +199,16 @@ export default function ProductCard({
             {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
           </div>
         </div>
-      </div>
+      </CardRoot>
     );
   }
 
   // Elevated: white card with shadow + CTA bar (classic default).
   return (
-    <div
-      onClick={() => interactive && onClick()}
+    <CardRoot
+      href={href}
+      onClick={onClick}
+      interactive={interactive}
       className={`group relative overflow-hidden bg-white shadow-sm transition-all ${style.radius} ${interactive ? "cursor-pointer hover:-translate-y-0.5 hover:shadow-md" : ""}`}
       style={{ backgroundColor: C.bg(), border: cardBorder("#eee"), boxShadow: ds?.shadow, ...mediaRadius }}
     >
@@ -212,6 +231,6 @@ export default function ProductCard({
           {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
         </div>
       </div>
-    </div>
+    </CardRoot>
   );
 }

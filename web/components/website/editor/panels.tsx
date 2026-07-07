@@ -35,22 +35,30 @@ export function BusinessEditor({ config, onChange }: { config: WebsiteConfig; on
   );
 }
 
-export function SeoEditor({ config, slug, onChange }: { config: WebsiteConfig; slug?: string; onChange: (c: WebsiteConfig) => void }) {
-  const seo = config.seo || {};
-  const setSeo = (patch: Partial<typeof seo>) => onChange({ ...config, seo: { ...seo, ...patch } });
-  const liveUrl = slug ? storefrontHost(slug) : `yourshop.${ROOT_DOMAIN}`;
-  const title = seo.title || config.business.name;
+// SeoEditor edits store-level SEO by default, or a single S9 page's SEO when `page` is
+// passed (page-aware, WEBSITE_V4 S9 §5) — same UI, scoped writes + honest placeholders.
+export function SeoEditor({ config, slug, onChange, page }: {
+  config: WebsiteConfig;
+  slug?: string;
+  onChange: (c: WebsiteConfig) => void;
+  page?: { title: string; path: string; seo: NonNullable<WebsiteConfig["pages"]>[number]["seo"]; onChange: (seo: NonNullable<WebsiteConfig["pages"]>[number]["seo"]) => void };
+}) {
+  const seo = (page ? page.seo : config.seo) || {};
+  const setSeo = (patch: Partial<typeof seo>) => (page ? page.onChange({ ...seo, ...patch }) : onChange({ ...config, seo: { ...seo, ...patch } }));
+  const host = slug ? storefrontHost(slug) : `yourshop.${ROOT_DOMAIN}`;
+  const liveUrl = page ? `${host}${page.path}` : host;
+  const title = seo.title || (page ? page.title : config.business.name);
   const desc = seo.description || config.business.tagline || config.business.about?.slice(0, 150) || "";
 
   return (
     <div className="space-y-4">
-      <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>SEO — get found on Google</h3>
+      <h3 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{page ? `SEO — ${page.title}` : "SEO — get found on Google"}</h3>
       <p className="text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        This controls how your store appears in Google search. A clear title + description helps customers find you.
+        {page ? "How this page appears in Google search." : "This controls how your store appears in Google search. A clear title + description helps customers find you."}
       </p>
 
       <Labeled label="Page title">
-        <input className={field} style={fieldStyle} maxLength={60} placeholder={config.business.name} value={seo.title ?? ""} onChange={(e) => setSeo({ title: e.target.value })} />
+        <input className={field} style={fieldStyle} maxLength={60} placeholder={page ? page.title : config.business.name} value={seo.title ?? ""} onChange={(e) => setSeo({ title: e.target.value })} />
         <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>{(seo.title ?? "").length}/60 — include your business + what you sell (e.g. “Glow Salon — Bridal Makeup in Jaipur”).</p>
       </Labeled>
 

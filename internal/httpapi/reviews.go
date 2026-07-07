@@ -116,14 +116,21 @@ func (s *Server) publicListReviews(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	var sum int
+	w.Header().Set("Cache-Control", "public, max-age=30")
+	writeJSON(w, http.StatusOK, map[string]any{"reviews": reviews, "rating": aggregateRating(reviews)})
+}
+
+// aggregateRating computes the avg + count over a product's reviews (empty ⇒ zero
+// aggregate). Shared by the reviews list endpoint and the product-page endpoint.
+func aggregateRating(reviews []bot.Review) bot.ProductRating {
+	r := bot.ProductRating{Count: len(reviews)}
+	if len(reviews) == 0 {
+		return r
+	}
+	sum := 0
 	for _, rv := range reviews {
 		sum += rv.Rating
 	}
-	rating := bot.ProductRating{Count: len(reviews)}
-	if len(reviews) > 0 {
-		rating.Avg = float64(sum) / float64(len(reviews))
-	}
-	w.Header().Set("Cache-Control", "public, max-age=30")
-	writeJSON(w, http.StatusOK, map[string]any{"reviews": reviews, "rating": rating})
+	r.Avg = float64(sum) / float64(len(reviews))
+	return r
 }

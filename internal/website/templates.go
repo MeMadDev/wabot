@@ -2,6 +2,7 @@ package website
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -200,4 +201,60 @@ func Slugify(name string) string {
 // no clashing with app subdomains).
 func ValidSlug(s string) bool {
 	return slugValidRe.MatchString(s) && !reservedSlug[s]
+}
+
+// --- page handles (S9) ---
+
+// pageSlugValidRe validates a STOREFRONT PAGE handle (a path segment under a store,
+// e.g. /about, /policies/refund-policy) — a DIFFERENT namespace from ValidSlug's
+// subdomain labels. Per WEBSITE_V4_S9 §6 (`^[a-z0-9-]{1,40}$`), but tightened to reject
+// leading/trailing/all-hyphen forms so a derived or supplied handle can never become a
+// broken URL. 1–40 chars; short handles (e.g. "us") are allowed (unlike the 3-char
+// subdomain floor).
+var pageSlugValidRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,38}[a-z0-9])?$`)
+
+// reservedPageSlug blocks page handles that would collide with the storefront's own
+// routes (WEBSITE_V4_S9 §6). Policy pages live UNDER /policies/, so "policies" itself is
+// reserved; individual policy handles (refund-policy, …) are fine. "_next"/"" can't match
+// the regex but are listed for documentation + defence in depth.
+var reservedPageSlug = map[string]bool{
+	"p": true, "cart": true, "account": true, "checkout": true,
+	"storefront": true, "api": true, "_next": true, "policies": true, "": true,
+}
+
+// ValidPageSlug reports whether a page handle is well-formed and not a reserved
+// storefront route.
+func ValidPageSlug(s string) bool {
+	return pageSlugValidRe.MatchString(s) && !reservedPageSlug[s]
+}
+
+// --- product handles (S9) ---
+
+// ProductHandle is the storefront product-page path segment: slugify(name) + "-" + id.
+// The trailing id makes it unique AND rename-safe — ParseProductHandle keys off the id
+// and ignores the slug prefix, so renaming a product never 404s an indexed URL (the old
+// link resolves; the server 301s to the new canonical handle). A name that slugifies to
+// nothing yields the bare id.
+func ProductHandle(name string, id int64) string {
+	base := Slugify(name)
+	if base == "" {
+		return strconv.FormatInt(id, 10)
+	}
+	return base + "-" + strconv.FormatInt(id, 10)
+}
+
+// ParseProductHandle extracts the product id from a handle by splitting on the LAST '-'
+// (the slug prefix is ignored — rename-safe). ok=false when there is no positive integer
+// id suffix, so a malformed handle fails closed (→ 404 at the caller).
+func ParseProductHandle(handle string) (int64, bool) {
+	handle = strings.TrimSpace(handle)
+	idStr := handle
+	if i := strings.LastIndex(handle, "-"); i >= 0 {
+		idStr = handle[i+1:]
+	}
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil || id <= 0 {
+		return 0, false
+	}
+	return id, true
 }

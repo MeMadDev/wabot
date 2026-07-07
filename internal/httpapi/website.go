@@ -575,9 +575,13 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Resolve referenced product ids → full product cards (exact prices/images
-	// from the shared catalogue; the LLM never touched these).
-	products := s.publishedProducts(site)
+	// Load the workspace catalogue ONCE, then derive: the product cards the sections
+	// reference (Home + every S9 page + the product-template appends) — each carrying
+	// its derived /product/<handle> handle — and every ACTIVE product's handle (for
+	// product-page links + the sitemap). One read feeds both.
+	catalogue := s.workspaceCatalogue(site.WorkspaceID)
+	products := withHandles(referencedProducts(site.Config, catalogue))
+	productHandles := activeHandles(catalogue)
 	// Per-product rating aggregates (avg + count) so cards can show stars without
 	// a round-trip per product. Best-effort — never blocks the page.
 	var ratings map[int64]bot.ProductRating
@@ -606,15 +610,22 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	razorpaySecure := s.razorpayConnected(site.WorkspaceID)
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"slug":           site.Slug,
-		"template":       site.Template,
-		"config":         site.Config.PublicView(), // strips private coupon codes
-		"products":       products,
-		"ratings":        ratings,
-		"categories":     categories,
-		"testimonials":   testimonials,
-		"reviewsSummary": reviewsSummary,
-		"razorpaySecure": razorpaySecure,
+		"slug":     site.Slug,
+		"template": site.Template,
+		"config":   site.Config.PublicView(), // strips private coupon codes; carries S9 pages
+		"products": products,
+		// productHandles: every ACTIVE product's /product/<handle> handle, so the SSR
+		// sitemap can enumerate product pages (config.pages carries the page handles).
+		"productHandles": productHandles,
+		// productTemplate: the RESOLVED product-page template (defaults applied when the
+		// owner set none) — the frontend renders /product/<handle> from this, not the raw
+		// config.product_template (which may be null).
+		"productTemplate": site.Config.ResolvedProductTemplate(),
+		"ratings":         ratings,
+		"categories":      categories,
+		"testimonials":    testimonials,
+		"reviewsSummary":  reviewsSummary,
+		"razorpaySecure":  razorpaySecure,
 	})
 }
 
@@ -646,33 +657,187 @@ func (s *Server) razorpayConnected(wsID string) bool {
 
 var publicSiteRL = newRateLimiter(120, time.Minute)
 
-// publishedProducts loads the workspace catalogue for a published site and
-// returns only the products its sections reference (deduped, order preserved).
-func (s *Server) publishedProducts(site website.Site) []bot.Product {
+// storefrontProduct is a catalogue product plus its derived product-page handle
+// (Slugify(name)+"-"+id). Embedding bot.Product means the JSON is a strict SUPERSET of
+// the product shape (all fields promoted) + "handle", so the existing storefront reads
+// it unchanged and gains a link target for /product/<handle>.
+type storefrontProduct struct {
+	bot.Product
+	Handle string `json:"handle"`
+}
+
+// workspaceCatalogue loads a workspace's FULL product catalogue (all products), or nil
+// when the store can't serve products / on error. One read; callers derive what they need.
+func (s *Server) workspaceCatalogue(wsID string) []bot.Product {
 	ps, ok := s.store.(bot.ProductStore)
 	if !ok {
-		return []bot.Product{}
+		return nil
 	}
-	all, err := ps.ListProductsByWorkspace(site.WorkspaceID)
+	all, err := ps.ListProductsByWorkspace(wsID)
 	if err != nil {
-		return []bot.Product{}
+		return nil
 	}
+	return all
+}
+
+// referencedProducts returns the ACTIVE products a config's sections reference — across
+// Home AND every S9 page AND the product-template appends — deduped, order preserved
+// (Home first). This is what the storefront renders inline; a product not referenced by
+// any section is still reachable at its own /product/<handle>. For a legacy single-page
+// config this is byte-identical to the old Home-only resolution.
+func referencedProducts(cfg website.Config, all []bot.Product) []bot.Product {
 	byID := make(map[int64]bot.Product, len(all))
 	for _, p := range all {
 		byID[p.ID] = p
 	}
 	seen := map[int64]bool{}
 	out := []bot.Product{}
-	for _, sec := range site.Config.Sections {
-		for _, id := range sec.ProductIDs {
-			if seen[id] {
-				continue
-			}
-			if p, ok := byID[id]; ok && p.Active {
-				out = append(out, p)
-				seen[id] = true
+	collect := func(sections []website.Section) {
+		for _, sec := range sections {
+			for _, id := range sec.ProductIDs {
+				if seen[id] {
+					continue
+				}
+				if p, ok := byID[id]; ok && p.Active {
+					out = append(out, p)
+					seen[id] = true
+				}
 			}
 		}
+	}
+	collect(cfg.Sections)
+	for _, pg := range cfg.Pages {
+		collect(pg.Sections)
+	}
+	if cfg.ProductTemplate != nil {
+		collect(cfg.ProductTemplate.Sections)
+	}
+	return out
+}
+
+// withHandles wraps products with their derived product-page handle.
+func withHandles(ps []bot.Product) []storefrontProduct {
+	out := make([]storefrontProduct, 0, len(ps))
+	for _, p := range ps {
+		out = append(out, storefrontProduct{Product: p, Handle: website.ProductHandle(p.Name, p.ID)})
+	}
+	return out
+}
+
+// activeHandles returns every ACTIVE product's /product/<handle> handle (for the SSR
+// sitemap + product links). Always non-nil so the JSON is [] not null.
+func activeHandles(all []bot.Product) []string {
+	out := []string{}
+	for _, p := range all {
+		if p.Active {
+			out = append(out, website.ProductHandle(p.Name, p.ID))
+		}
+	}
+	return out
+}
+
+// publicProductPage serves ONE product's detail for the SSR product page
+// (GET /public/site/{slug}/product/{handle}). Read-only, rate-limited, 0 LLM. The
+// handle's TRAILING id resolves the product (rename-safe — the slug prefix is ignored);
+// an inactive/missing product is 404 (the SSR renders noindex). The response carries the
+// canonical handle so the SSR can 301 to /product/<canonicalHandle> when the slug prefix
+// drifted after a rename. Price/availability come from the LIVE catalogue at request time
+// (never the config), so a product page is never stale.
+func (s *Server) publicProductPage(w http.ResponseWriter, r *http.Request) {
+	ws, ok := s.websiteStore()
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	slug := strings.ToLower(chi.URLParam(r, "slug"))
+	if !website.ValidSlug(slug) {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	if !publicSiteRL.allow(slug) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests"))
+		return
+	}
+	site, err := ws.GetPublishedBySlug(slug)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !site.Exists {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	id, ok := website.ParseProductHandle(chi.URLParam(r, "handle"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	catalogue := s.workspaceCatalogue(site.WorkspaceID)
+	var product bot.Product
+	found := false
+	for _, p := range catalogue {
+		if p.ID == id {
+			product, found = p, true
+			break
+		}
+	}
+	if !found || !product.Active {
+		writeErr(w, http.StatusNotFound, errors.New("not found")) // inactive/missing → 404 (noindex)
+		return
+	}
+	// Reviews + aggregate rating (best-effort — never blocks the page). The aggregate is
+	// computed from the FULL set (accurate count/avg), then the returned list is capped so a
+	// product with thousands of reviews can't bloat the public payload.
+	var reviews []bot.Review
+	if rs, ok := s.reviewStore(); ok {
+		reviews, _ = rs.ListReviews(site.WorkspaceID, id)
+	}
+	if reviews == nil {
+		reviews = []bot.Review{}
+	}
+	rating := aggregateRating(reviews)
+	if len(reviews) > maxProductReviews {
+		reviews = reviews[:maxProductReviews]
+	}
+	canonical := website.ProductHandle(product.Name, product.ID)
+	w.Header().Set("Cache-Control", "public, max-age=60")
+	writeJSON(w, http.StatusOK, map[string]any{
+		"slug":    site.Slug,
+		"product": storefrontProduct{Product: product, Handle: canonical},
+		// canonicalHandle lets the SSR 301 to /product/<canonicalHandle> when the request
+		// handle's slug prefix no longer matches the product's current name.
+		"canonicalHandle": canonical,
+		"related":         withHandles(relatedProducts(catalogue, product, maxRelatedProducts)),
+		"rating":          rating,
+		"reviews":         reviews,
+	})
+}
+
+// maxRelatedProducts caps the "you may also like" row on a product page (S9 §1).
+const maxRelatedProducts = 8
+
+// maxProductReviews caps how many individual reviews the public product endpoint returns
+// (the aggregate rating is still computed from the full set) — bounds the payload size.
+const maxProductReviews = 100
+
+// relatedProducts picks up to max products for p: same-category first, then any others to
+// fill; active only, never p itself. Deterministic (catalogue order within each group).
+func relatedProducts(all []bot.Product, p bot.Product, max int) []bot.Product {
+	cat := strings.TrimSpace(p.Category)
+	var same, rest []bot.Product
+	for _, x := range all {
+		if x.ID == p.ID || !x.Active {
+			continue
+		}
+		if cat != "" && strings.EqualFold(strings.TrimSpace(x.Category), cat) {
+			same = append(same, x)
+		} else {
+			rest = append(rest, x)
+		}
+	}
+	out := append(same, rest...)
+	if len(out) > max {
+		out = out[:max]
 	}
 	return out
 }

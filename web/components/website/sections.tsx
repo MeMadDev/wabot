@@ -830,14 +830,17 @@ export function FloatingWhatsApp({ theme, biz }: { theme?: WebsiteTheme; biz: We
   const label = (theme.whatsapp_float_label || "").trim();
 
   return (
-    // z-30: above page content + a sticky buy bar, but below the cart/product modal (z-40).
+    // z-30: above page content, but below the cart/product overlays (z-50). The product
+    // page's sticky bottom buy bar (also z-30, full-width) sets --ss-bottombar-h to its
+    // height, so the FAB LIFTS above it here; on every other page the var is unset (0) →
+    // the FAB sits at its normal offset (byte-identical position).
     <a
       href={href}
       target="_blank"
       rel="noreferrer"
       aria-label={label || "Chat with us on WhatsApp"}
       className="group fixed z-30 flex items-center rounded-full text-white shadow-lg transition-transform hover:scale-105"
-      style={{ right: 16, bottom: "max(16px, env(safe-area-inset-bottom))", minHeight: 56, minWidth: 56, backgroundColor: bg, paddingLeft: 0, paddingRight: 0 }}
+      style={{ right: 16, bottom: "calc(max(16px, env(safe-area-inset-bottom)) + var(--ss-bottombar-h, 0px))", minHeight: 56, minWidth: 56, backgroundColor: bg, paddingLeft: 0, paddingRight: 0 }}
     >
       <span className="relative grid h-14 w-14 place-items-center">
         {/* motion-safe pulse ring, scoped to the 56px circle (auto-disabled under
@@ -1319,8 +1322,37 @@ export function TeamSection({ section, sc, ds, primary, accent, style }: Section
   );
 }
 
-// renderNewSection dispatches a new-type section (S4 + S6) to its renderer, or null for
-// a type this module doesn't own (SiteRenderer handles the legacy 7). Keeps
+// ═══════════════════════════════════════════════════════════════════════════════
+// 15 · rich-text — long-form prose for policy / About pages (S9 §0.1)
+// ═══════════════════════════════════════════════════════════════════════════════
+// The ONLY long-form block. Body is FLAT TEXT rendered whitespace-pre-line (no HTML
+// sink) — a policy paste can never inject markup. narrow ⇒ max-w-3xl (~68ch reading
+// measure), wide ⇒ max-w-5xl; align left|center. Data-only, 0-token; a legacy config
+// never carries this type, so nothing here changes a legacy render.
+export function RichTextSection({ section, sc, ds, primary, accent, style }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading, "").trim();
+  const body = str(set.body, "").trim();
+  const wide = str(set.width, "narrow") === "wide";
+  const center = str(set.align, "left") === "center";
+  if (!heading && !body) return null;
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <div className={`mx-auto ${wide ? "max-w-5xl" : "max-w-3xl"} ${center ? "text-center" : "text-left"}`}>
+        {heading && (
+          <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>
+        )}
+        {body && (
+          <p className={`whitespace-pre-line text-base leading-relaxed ${heading ? "mt-5" : ""}`} style={{ color: C.text("#374151") }}>{body}</p>
+        )}
+      </div>
+    </section>
+  );
+}
+
+// renderNewSection dispatches a new-type section (S4 + S6 + S9) to its renderer, or null
+// for a type this module doesn't own (SiteRenderer handles the legacy 7). Keeps
 // SiteRenderer's switch lean and the new-type mapping in one place.
 export function renderNewSection(type: string, props: SectionRenderProps): ReactNode {
   switch (type) {
@@ -1340,6 +1372,8 @@ export function renderNewSection(type: string, props: SectionRenderProps): React
     case "image-with-text": return <ImageWithTextSection {...props} />;
     case "multicolumn": return <MulticolumnSection {...props} />;
     case "team": return <TeamSection {...props} />;
+    // S9 (multi-page)
+    case "rich-text": return <RichTextSection {...props} />;
     default: return null;
   }
 }
@@ -1350,4 +1384,5 @@ export function renderNewSection(type: string, props: SectionRenderProps): React
 export const NEW_SECTION_TYPES = new Set([
   "price-list", "google-reviews", "hours-location", "trust-strip", "whatsapp-banner", "booking-cta", "offer-festival",
   "before-after", "video", "instagram-embed", "faq", "image-with-text", "multicolumn", "team",
+  "rich-text",
 ]);

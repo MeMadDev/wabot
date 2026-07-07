@@ -11,12 +11,14 @@ import { storefrontSlug } from "@/lib/host";
 
 export function middleware(req: NextRequest) {
   const slug = storefrontSlug(req.headers.get("host") ?? "");
-  if (slug && !req.nextUrl.pathname.startsWith("/storefront/")) {
-    // Map the store's pages to its storefront route. Requests already under
-    // /storefront/* (e.g. the generated opengraph-image asset) pass through so
-    // they resolve directly.
+  const path = req.nextUrl.pathname;
+  if (slug && !path.startsWith("/storefront/")) {
+    // Path-PRESERVING rewrite (S9 multi-page): `/`→home, `/p/<handle>`, `/about`,
+    // `/contact`, `/policies/<handle>` all carry through to /storefront/<slug>/… so
+    // each maps to its own SSR route (crawlable HTML + share cards). Requests already
+    // under /storefront/* (e.g. the generated opengraph-image asset) pass through.
     const url = req.nextUrl.clone();
-    url.pathname = `/storefront/${slug}`;
+    url.pathname = `/storefront/${slug}${path === "/" ? "" : path}`;
     return NextResponse.rewrite(url);
   }
   return NextResponse.next();

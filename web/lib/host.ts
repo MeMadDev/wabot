@@ -12,6 +12,10 @@ export function storefrontSlug(host: string): string | null {
   if (!h.endsWith("." + ROOT_DOMAIN)) return null;
   const sub = h.slice(0, h.length - (ROOT_DOMAIN.length + 1));
   if (!sub || sub.includes(".") || RESERVED.has(sub)) return null;
+  // Strict DNS-label shape (defense-in-depth now that middleware preserves the request
+  // path): reject anything a real slug can't contain — '/', '_', whitespace — so a
+  // malformed Host header can never yield a slug like "evil/x".
+  if (!/^[a-z0-9-]+$/.test(sub)) return null;
   return sub;
 }
 

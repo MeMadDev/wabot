@@ -1,9 +1,11 @@
-import type { CSSProperties } from "react";
-import { type Product, type ProductRating, type ReputationResponse, type WebsiteConfig, type WebsiteScheme, type WebsiteSection, type WebsiteTheme } from "@/lib/api";
+import type { CSSProperties, ReactNode } from "react";
+import Link from "next/link";
+import { type Product, type ProductRating, type ReputationResponse, type WebsiteConfig, type WebsitePage, type WebsiteScheme, type WebsiteSection, type WebsiteTheme } from "@/lib/api";
 import { templateStyle, type TemplateStyle } from "@/components/website/templateStyles";
 import { colorFns, designSystem, resolveImageValue, resolveSectionScheme, scaleBody, scaleHeading, schemeVars, type ColorFns, type DesignSystem } from "@/components/website/scheme";
 import ProductGrid from "@/components/website/ProductGrid";
 import Stars from "@/components/website/Stars";
+import StoreMobileNav from "@/components/website/StoreMobileNav";
 import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, type SectionRenderProps } from "@/components/website/sections";
 
 // SiteRenderer renders a WebsiteConfig into a themed e-commerce storefront. It is
@@ -23,11 +25,21 @@ import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, type SectionRend
 
 export interface StoreHandlers {
   onProductClick?: (p: Product) => void;
+  // productHref: LIVE store only — a product's /p/<handle> path. When set, product cards
+  // and gallery images become real <Link>s (crawlable, middle-clickable) INSTEAD of the
+  // modal; absent = the editor/preview modal path (byte-identical to today).
+  productHref?: (p: Product) => string | undefined;
   onCartClick?: () => void;
   cartCount?: number;
   interactive?: boolean; // true on the live storefront; false in the editor preview
   onAccountClick?: () => void; // storefront only (not the editor preview) — opens the account panel
   accountName?: string; // first name when logged in, else empty (shows "Log in")
+  // onHome (default true): false on product/extra pages → the logo links home, section
+  // anchors become absolute, page links show. basePath = "" on the store subdomain,
+  // "/storefront/<slug>" in path-based dev. With no pages + onHome the header/footer are
+  // byte-identical to the legacy render.
+  onHome?: boolean;
+  basePath?: string;
   ratings?: Record<string, ProductRating>; // product_id → aggregate (stars on cards)
   categoryOrder?: string[]; // owner's preferred category display order
   googleReviews?: ReputationResponse[]; // approved Google reviews → testimonials band (Reviews pillar)
@@ -119,10 +131,281 @@ function FontLoader({ theme }: { theme?: WebsiteTheme }) {
   );
 }
 
+// pageUrl → the storefront path for a standalone page. Policy pages live under
+// /policies/<handle> (Shopify convention); other pages at /<handle>. basePath is "" on
+// the store subdomain, "/storefront/<slug>" in path-based dev.
+function pageUrl(p: WebsitePage, basePath = ""): string {
+  return `${basePath}${p.kind === "policy" ? `/policies/${p.handle}` : `/${p.handle}`}`;
+}
+
+// buildNavLinks computes the header/mobile nav: home section anchors (absolute off-home)
+// + in-header page links (a page WINS over a same-named home section for About/Contact).
+// With NO pages + onHome this is byte-identical to the legacy nav
+// (#shop/#gallery/#about/#contact, same order).
+function buildNavLinks(config: WebsiteConfig, onHome: boolean, basePath = ""): { label: string; href: string }[] {
+  const visible = (config.sections || []).filter((s) => s.visible !== false);
+  const pages = config.pages || [];
+  const headerHandles = new Set(pages.filter((p) => p.nav?.in_header).map((p) => p.handle));
+  const anchorPrefix = onHome ? "" : `${basePath}/`;
+  const links: { label: string; href: string }[] = [];
+  const anchor = (present: boolean, id: string, label: string) => {
+    if (present && !headerHandles.has(id)) links.push({ label, href: `${anchorPrefix}#${id}` });
+  };
+  anchor(visible.some((s) => s.type === "services"), "shop", "Shop");
+  anchor(visible.some((s) => s.type === "gallery"), "gallery", "Gallery");
+  anchor(visible.some((s) => s.type === "about"), "about", "About");
+  anchor(visible.some((s) => s.type === "contact"), "contact", "Contact");
+  const pageLinks = pages
+    .filter((p) => p.nav?.in_header)
+    .sort((a, b) => (a.nav?.order ?? 0) - (b.nav?.order ?? 0))
+    .map((p) => ({ label: p.title || p.handle, href: pageUrl(p, basePath) }));
+  return [...links, ...pageLinks];
+}
+
+// StoreHeader — the shared, sticky store chrome header. EXTRACTED verbatim from the
+// legacy SiteRenderer render: with onHome + no pages its DOM is byte-identical (logo →
+// #top, the same nav anchors, no hamburger). Off-home the logo links home; a mobile
+// hamburger appears ONLY when the site has standalone pages (legacy mobile untouched).
+function StoreHeader({
+  biz, primary, style, ds, wa, navLinks, onHome, basePath = "", interactive, onCartClick, cartCount = 0, onAccountClick, accountName, hasPages,
+}: {
+  biz: WebsiteConfig["business"]; primary: string; style: TemplateStyle; ds: DesignSystem; wa: string | null;
+  navLinks: { label: string; href: string }[]; onHome: boolean; basePath?: string; interactive?: boolean;
+  onCartClick?: () => void; cartCount?: number; onAccountClick?: () => void; accountName?: string; hasPages: boolean;
+}) {
+  const navClass = style.uppercaseNav ? "text-xs font-semibold uppercase tracking-wider" : "text-sm font-medium";
+  const homeHref = onHome ? "#top" : basePath || "/";
+  // The EXACT legacy wordmark class string (byte-identical on a no-pages site).
+  const logoCls = `text-lg font-extrabold tracking-tight ${style.uppercaseNav ? "uppercase tracking-[0.15em]" : ""}`;
+  return (
+    <header
+      className="sticky top-0 z-20 flex items-center justify-between gap-4 px-5 py-3.5 backdrop-blur"
+      style={{ backgroundColor: "rgba(255,255,255,0.9)", borderBottom: "1px solid #eee" }}
+    >
+      <a
+        href={homeHref}
+        // A legacy site (no pages) keeps the EXACT class string → byte-identical. When the
+        // site has pages the mobile header also carries a hamburger, so the wordmark gets
+        // min-w-0 truncate (appended) to shrink instead of forcing an h-scroll at 320px.
+        className={hasPages ? `${logoCls} min-w-0 truncate` : logoCls}
+        style={{ color: primary, fontFamily: ds.headingFont }}
+      >
+        {biz.name}
+      </a>
+      <nav className={`hidden items-center gap-6 sm:flex ${navClass}`} style={{ color: "#374151" }}>
+        {navLinks.map((l) => (
+          <a key={l.href} href={l.href} className="transition-opacity hover:opacity-60">{l.label}</a>
+        ))}
+      </nav>
+      <div className="flex items-center gap-2">
+        {wa && (
+          <a href={wa} target="_blank" rel="noreferrer" className="hidden rounded-full px-3.5 py-2 text-sm font-semibold sm:inline-block" style={{ color: primary, border: `1px solid ${primary}` }}>
+            WhatsApp
+          </a>
+        )}
+        {onAccountClick && (
+          <button
+            onClick={onAccountClick}
+            className="rounded-full px-3.5 py-2 text-sm font-semibold"
+            style={{ color: primary, border: `1px solid ${primary}` }}
+          >
+            {accountName ? `👤 ${accountName}` : "Log in"}
+          </button>
+        )}
+        {interactive && (
+          <button
+            onClick={onCartClick}
+            className="relative flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold text-white"
+            style={{ backgroundColor: primary }}
+          >
+            🛒 Cart
+            {cartCount > 0 && (
+              <span className="ml-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-xs font-bold" style={{ color: primary }}>
+                {cartCount}
+              </span>
+            )}
+          </button>
+        )}
+        {/* Mobile nav sheet — ONLY when the site has standalone pages, so a legacy site's
+            mobile header stays byte-identical (the "no mobile nav" gap is a separate follow-up). */}
+        {hasPages && <StoreMobileNav links={navLinks} primary={primary} storeName={biz.name} />}
+      </div>
+    </header>
+  );
+}
+
+// footerLink — one footer column link (Next <Link> so in-store nav is instant).
+function FooterLink({ href, children }: { href: string; children: ReactNode }) {
+  return <Link href={href} className="block py-1 transition-opacity hover:opacity-100" style={{ opacity: 0.8 }}>{children}</Link>;
+}
+
+// StoreFooter — the shared footer. With NO pages it is byte-identical to the legacy
+// centred footer (name/address/phone + "Powered by SmartSeller", the operator-identity
+// line). When the site has standalone pages it expands to Shopify-style columns (Shop /
+// Pages / Policies / Contact) and keeps the "Powered by SmartSeller" line.
+function StoreFooter({ config, biz, basePath = "", onHome }: { config: WebsiteConfig; biz: WebsiteConfig["business"]; basePath?: string; onHome: boolean }) {
+  const pages = config.pages || [];
+  if (pages.length === 0) {
+    // Legacy footer — preserved EXACTLY (byte-identical when pages==0).
+    return (
+      <footer className="px-5 py-10 text-center text-sm" style={{ backgroundColor: "#0b1020", color: "#94a3b8" }}>
+        <div className="font-semibold text-white">{biz.name}</div>
+        {biz.address && <div className="mt-1">{biz.address}</div>}
+        {biz.phone && <div className="mt-1">{biz.phone}</div>}
+        <div className="mt-4 text-xs opacity-70">Powered by SmartSeller</div>
+      </footer>
+    );
+  }
+  const anchorPrefix = onHome ? "" : `${basePath}/`;
+  const contentPages = pages.filter((p) => p.kind !== "policy");
+  const policyPages = pages.filter((p) => p.kind === "policy");
+  const hasServices = (config.sections || []).some((s) => s.visible !== false && s.type === "services");
+  const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}!`);
+  const Col = ({ title, children }: { title: string; children: ReactNode }) => (
+    <div>
+      <div className="text-xs font-bold uppercase tracking-wider text-white/90">{title}</div>
+      <div className="mt-3 space-y-0.5 text-sm">{children}</div>
+    </div>
+  );
+  return (
+    <footer className="px-6 py-12 text-sm" style={{ backgroundColor: "#0b1020", color: "#94a3b8" }}>
+      <div className="mx-auto max-w-5xl">
+        <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
+          <Col title="Shop">
+            <FooterLink href={basePath || "/"}>Home</FooterLink>
+            {hasServices && <FooterLink href={`${anchorPrefix}#shop`}>All products</FooterLink>}
+          </Col>
+          {contentPages.length > 0 && (
+            <Col title="Pages">
+              {contentPages.map((p) => <FooterLink key={p.handle} href={pageUrl(p, basePath)}>{p.title || p.handle}</FooterLink>)}
+            </Col>
+          )}
+          {policyPages.length > 0 && (
+            <Col title="Policies">
+              {policyPages.map((p) => <FooterLink key={p.handle} href={pageUrl(p, basePath)}>{p.title || p.handle}</FooterLink>)}
+            </Col>
+          )}
+          <Col title="Contact">
+            {biz.phone && <div className="py-1" style={{ opacity: 0.8 }}>{biz.phone}</div>}
+            {biz.email && <div className="py-1" style={{ opacity: 0.8 }}>{biz.email}</div>}
+            {biz.address && <div className="py-1" style={{ opacity: 0.8 }}>{biz.address}</div>}
+            {wa && <a href={wa} target="_blank" rel="noreferrer" className="block py-1 font-semibold text-white/90">Chat on WhatsApp</a>}
+          </Col>
+        </div>
+        <div className="mt-10 border-t border-white/10 pt-6 text-center">
+          <div className="font-semibold text-white">{biz.name}</div>
+          <div className="mt-3 text-xs opacity-70">Powered by SmartSeller</div>
+        </div>
+      </div>
+    </footer>
+  );
+}
+
+// SharedSectionProps are the values every SectionView needs, computed ONCE per render.
+interface SharedSectionProps {
+  config: WebsiteConfig; ds: DesignSystem; style: TemplateStyle; biz: WebsiteConfig["business"];
+  primary: string; accent: string; wa: string | null; products: Product[];
+  onProductClick?: (p: Product) => void; productHref?: (p: Product) => string | undefined;
+  interactive: boolean; ratings?: Record<string, ProductRating>; categoryOrder?: string[];
+  editorPreview: boolean; googleReviews?: ReputationResponse[]; reviewsSummary?: { avg: number; count: number } | null; razorpaySecure?: boolean;
+  // anchorPrefix prefixes in-section nav anchors (#shop on hero/cta). "" on Home (→ "#shop",
+  // byte-identical); "<basePath>/" off-home so a page's CTA scrolls to the HOME shop section
+  // (/#shop) instead of a dead in-page anchor. Mirrors buildNavLinks' anchorPrefix.
+  anchorPrefix: string;
+}
+
+// renderSections maps a section array → SectionView nodes, reproducing the legacy Home
+// render EXACTLY (same key = filtered index, same data-ss-edit-idx = original index only
+// in the editor preview). Shared by Home AND every S9 standalone page, so all pages draw
+// through one code path. Exported so StorefrontApp renders extra pages with it.
+export function renderSections(sections: WebsiteSection[], shared: SharedSectionProps): ReactNode[] {
+  const visibleWithIdx: { s: WebsiteSection; idx: number }[] = [];
+  (sections || []).forEach((s, idx) => { if (s.visible !== false) visibleWithIdx.push({ s, idx }); });
+  return visibleWithIdx.map(({ s, idx }, i) => {
+    const view = (
+      <SectionView
+        key={i}
+        section={s}
+        sc={resolveSectionScheme(shared.config, s)}
+        ds={shared.ds}
+        products={productsFor(s, shared.products)}
+        biz={shared.biz}
+        primary={shared.primary}
+        accent={shared.accent}
+        wa={shared.wa}
+        style={shared.style}
+        onProductClick={shared.onProductClick}
+        productHref={shared.productHref}
+        interactive={shared.interactive}
+        ratings={shared.ratings}
+        categoryOrder={shared.categoryOrder}
+        editorPreview={shared.editorPreview}
+        googleReviews={shared.googleReviews}
+        reviewsSummary={shared.reviewsSummary}
+        razorpaySecure={shared.razorpaySecure}
+        anchorPrefix={shared.anchorPrefix}
+      />
+    );
+    return shared.editorPreview ? <div key={i} data-ss-edit-idx={idx}>{view}</div> : view;
+  });
+}
+
+// StoreChrome is the shared store shell: root + fonts + announcement + StoreHeader +
+// children (the page body) + StoreFooter + floating WhatsApp. Home renders its sections
+// as children; product + extra pages render their own body. Computing primary/accent/
+// nav/root style here (once) means every page shares identical chrome. Exported so
+// StorefrontApp can wrap product/extra pages in the SAME chrome.
+export function StoreChrome({
+  config, onHome = true, basePath, editorPreview = false, children,
+  onCartClick, cartCount = 0, interactive = false, onAccountClick, accountName,
+}: { config: WebsiteConfig; onHome?: boolean; basePath?: string; editorPreview?: boolean; children: ReactNode } & Pick<StoreHandlers, "onCartClick" | "cartCount" | "interactive" | "onAccountClick" | "accountName">) {
+  const primary = config.theme?.primary || "#b45309";
+  const accent = config.theme?.accent || "#7b42e5";
+  const font = config.theme?.font || "Inter";
+  const ds = designSystem(config.theme);
+  const style = templateStyle(config.template);
+  const biz = config.business;
+  const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
+  const navLinks = buildNavLinks(config, onHome, basePath ?? "");
+  const hasPages = (config.pages?.length ?? 0) > 0;
+
+  const rootStyle = {
+    ["--sp" as string]: primary,
+    ["--sa" as string]: accent,
+    fontFamily: ds.bodyFont ?? `${font}, ui-sans-serif, system-ui, -apple-system, sans-serif`,
+    color: "#1f2937",
+    backgroundColor: "#ffffff",
+  } as CSSProperties;
+
+  return (
+    <div style={rootStyle} className="min-h-full w-full">
+      <FontLoader theme={config.theme} />
+      {/* Store-wide announcement / offer bar (optional). */}
+      {config.announcement && (
+        <div className="px-4 py-2 text-center text-xs font-semibold text-white" style={{ backgroundColor: primary }}>
+          {config.announcement}
+        </div>
+      )}
+      <StoreHeader
+        biz={biz} primary={primary} style={style} ds={ds} wa={wa} navLinks={navLinks}
+        onHome={onHome} basePath={basePath} interactive={interactive} onCartClick={onCartClick}
+        cartCount={cartCount} onAccountClick={onAccountClick} accountName={accountName} hasPages={hasPages}
+      />
+      {children}
+      <StoreFooter config={config} biz={biz} basePath={basePath ?? ""} onHome={onHome} />
+      {/* Floating WhatsApp button — theme-driven, rendered once, storefront-wide.
+          Default OFF (freeze-safe); position:fixed, so it's skipped in the editor's
+          inline preview box (it would escape to the viewport there). */}
+      {!editorPreview && <FloatingWhatsApp theme={config.theme} biz={biz} />}
+    </div>
+  );
+}
+
 export default function SiteRenderer({
   config,
   products,
   onProductClick,
+  productHref,
   onCartClick,
   cartCount = 0,
   interactive = false,
@@ -134,139 +417,35 @@ export default function SiteRenderer({
   reviewsSummary,
   razorpaySecure,
   editorPreview = false,
+  onHome = true,
+  basePath,
 }: { config: WebsiteConfig; products: Product[] } & StoreHandlers) {
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#7b42e5";
-  const font = config.theme?.font || "Inter";
   const ds = designSystem(config.theme);
   const style = templateStyle(config.template);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
-  // Pair each rendered section with its index in the FULL config.sections array, so the
-  // editor preview can tag it with data-ss-edit-idx — the "Ask SmartSeller" scroll+pulse
-  // target (S8). editIdx is emitted ONLY in the editor preview; the published storefront
-  // (editorPreview=false) renders each section bare → its DOM stays byte-identical.
-  // `visible` keeps its EXACT prior value (same object refs, same order) for the callers
-  // below, so nothing else changes.
-  const visibleWithIdx: { s: WebsiteSection; idx: number }[] = [];
-  (config.sections || []).forEach((s, idx) => { if (s.visible !== false) visibleWithIdx.push({ s, idx }); });
-  const visible = visibleWithIdx.map((v) => v.s);
+  const visible = (config.sections || []).filter((s) => s.visible !== false);
   const hasGoogleReviewsSection = visible.some((s) => s.type === "google-reviews");
 
-  // Which nav links to show (only for sections that exist).
-  const navLinks: { label: string; href: string }[] = [];
-  if (visible.some((s) => s.type === "services")) navLinks.push({ label: "Shop", href: "#shop" });
-  if (visible.some((s) => s.type === "gallery")) navLinks.push({ label: "Gallery", href: "#gallery" });
-  if (visible.some((s) => s.type === "about")) navLinks.push({ label: "About", href: "#about" });
-  if (visible.some((s) => s.type === "contact")) navLinks.push({ label: "Contact", href: "#contact" });
-
-  // Body font falls back to the legacy Font string byte-for-byte when unset.
-  const rootStyle = {
-    ["--sp" as string]: primary,
-    ["--sa" as string]: accent,
-    fontFamily: ds.bodyFont ?? `${font}, ui-sans-serif, system-ui, -apple-system, sans-serif`,
-    color: "#1f2937",
-    backgroundColor: "#ffffff",
-  } as CSSProperties;
-
-  const navClass = style.uppercaseNav
-    ? "text-xs font-semibold uppercase tracking-wider"
-    : "text-sm font-medium";
+  const shared: SharedSectionProps = {
+    config, ds, style, biz, primary, accent, wa, products,
+    onProductClick, productHref, interactive, ratings, categoryOrder,
+    editorPreview, googleReviews, reviewsSummary, razorpaySecure,
+    // Home → "" (byte-identical "#shop"); an off-home SiteRenderer (unused today, but
+    // correct if reused) points section anchors at the home page.
+    anchorPrefix: onHome ? "" : `${basePath ?? ""}/`,
+  };
 
   return (
-    <div style={rootStyle} className="min-h-full w-full">
-      <FontLoader theme={config.theme} />
-      {/* Store-wide announcement / offer bar (optional). Header/footer keep the site's
-          base chrome (§B1) — the wordmark/cart follow primary, which a Look updates. */}
-      {config.announcement && (
-        <div className="px-4 py-2 text-center text-xs font-semibold text-white" style={{ backgroundColor: primary }}>
-          {config.announcement}
-        </div>
-      )}
-      {/* Header with nav + cart */}
-      <header
-        className="sticky top-0 z-20 flex items-center justify-between gap-4 px-5 py-3.5 backdrop-blur"
-        style={{ backgroundColor: "rgba(255,255,255,0.9)", borderBottom: "1px solid #eee" }}
-      >
-        <a
-          href="#top"
-          className={`text-lg font-extrabold tracking-tight ${style.uppercaseNav ? "uppercase tracking-[0.15em]" : ""}`}
-          style={{ color: primary, fontFamily: ds.headingFont }}
-        >
-          {biz.name}
-        </a>
-        <nav className={`hidden items-center gap-6 sm:flex ${navClass}`} style={{ color: "#374151" }}>
-          {navLinks.map((l) => (
-            <a key={l.href} href={l.href} className="transition-opacity hover:opacity-60">{l.label}</a>
-          ))}
-        </nav>
-        <div className="flex items-center gap-2">
-          {wa && (
-            <a href={wa} target="_blank" rel="noreferrer" className="hidden rounded-full px-3.5 py-2 text-sm font-semibold sm:inline-block" style={{ color: primary, border: `1px solid ${primary}` }}>
-              WhatsApp
-            </a>
-          )}
-          {onAccountClick && (
-            <button
-              onClick={onAccountClick}
-              className="rounded-full px-3.5 py-2 text-sm font-semibold"
-              style={{ color: primary, border: `1px solid ${primary}` }}
-            >
-              {accountName ? `👤 ${accountName}` : "Log in"}
-            </button>
-          )}
-          {interactive && (
-            <button
-              onClick={onCartClick}
-              className="relative flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold text-white"
-              style={{ backgroundColor: primary }}
-            >
-              🛒 Cart
-              {cartCount > 0 && (
-                <span className="ml-0.5 grid h-5 min-w-5 place-items-center rounded-full bg-white px-1 text-xs font-bold" style={{ color: primary }}>
-                  {cartCount}
-                </span>
-              )}
-            </button>
-          )}
-        </div>
-      </header>
-
+    <StoreChrome
+      config={config} onHome={onHome} basePath={basePath} editorPreview={editorPreview}
+      onCartClick={onCartClick} cartCount={cartCount} interactive={interactive}
+      onAccountClick={onAccountClick} accountName={accountName}
+    >
       <div id="top" />
-      {visibleWithIdx.map(({ s, idx }, i) => {
-        const view = (
-          <SectionView
-            key={i}
-            section={s}
-            sc={resolveSectionScheme(config, s)}
-            ds={ds}
-            products={productsFor(s, products)}
-            biz={biz}
-            primary={primary}
-            accent={accent}
-            wa={wa}
-            style={style}
-            onProductClick={onProductClick}
-            interactive={interactive}
-            ratings={ratings}
-            categoryOrder={categoryOrder}
-            editorPreview={editorPreview}
-            googleReviews={googleReviews}
-            reviewsSummary={reviewsSummary}
-            razorpaySecure={razorpaySecure}
-          />
-        );
-        // Editor preview ONLY: wrap so the assistant can locate + pulse the section it
-        // changed. The published storefront (editorPreview=false) returns the section
-        // BARE — same element, props and key as before → DOM byte-identical. (Verified:
-        // only the editor's inline preview passes editorPreview; StorefrontApp and
-        // /website/preview do not.)
-        return editorPreview ? (
-          <div key={i} data-ss-edit-idx={idx}>{view}</div>
-        ) : (
-          view
-        );
-      })}
+      {renderSections(config.sections || [], shared)}
 
       {/* Google reviews (Reviews pillar — approved customer reviews). DEDUP: when a
           google-reviews SECTION is present the owner controls this content there, so
@@ -287,21 +466,56 @@ export default function SiteRenderer({
           </div>
         </section>
       )}
-
-      {/* Footer */}
-      <footer className="px-5 py-10 text-center text-sm" style={{ backgroundColor: "#0b1020", color: "#94a3b8" }}>
-        <div className="font-semibold text-white">{biz.name}</div>
-        {biz.address && <div className="mt-1">{biz.address}</div>}
-        {biz.phone && <div className="mt-1">{biz.phone}</div>}
-        <div className="mt-4 text-xs opacity-70">Powered by SmartSeller</div>
-      </footer>
-
-      {/* Floating WhatsApp button — theme-driven, rendered once, storefront-wide.
-          Default OFF (freeze-safe); position:fixed, so it's skipped in the editor's
-          inline preview box (it would escape to the viewport there). */}
-      {!editorPreview && <FloatingWhatsApp theme={config.theme} biz={biz} />}
-    </div>
+    </StoreChrome>
   );
+}
+
+// StorePageContent wraps an arbitrary page body (a standalone page's sections, or a
+// product detail) in the shared store chrome (onHome=false). Exported for StorefrontApp
+// (product + extra pages). The chrome is byte-compatible with Home; only onHome flips.
+export function StorePageContent({
+  config, basePath, children, onCartClick, cartCount, interactive = true, onAccountClick, accountName, editorPreview = false,
+}: { config: WebsiteConfig; basePath?: string; children: ReactNode; editorPreview?: boolean } & Pick<StoreHandlers, "onCartClick" | "cartCount" | "interactive" | "onAccountClick" | "accountName">) {
+  return (
+    <StoreChrome
+      config={config} onHome={false} basePath={basePath} editorPreview={editorPreview}
+      onCartClick={onCartClick} cartCount={cartCount} interactive={interactive}
+      onAccountClick={onAccountClick} accountName={accountName}
+    >
+      {children}
+    </StoreChrome>
+  );
+}
+
+// renderPageSections renders a standalone page's section array through the SAME
+// SectionView pipeline as Home (shared renderSections) — used by StorefrontApp for
+// About/Contact/Policy pages. `shared` supplies the resolved theme/products/handlers.
+export function renderPageSections(sections: WebsiteSection[], shared: SharedSectionProps): ReactNode[] {
+  return renderSections(sections, shared);
+}
+
+// buildSharedSectionProps assembles the SharedSectionProps for a page body render from a
+// config + products + live handlers — so StorefrontApp doesn't re-derive theme tokens.
+export function buildSharedSectionProps(
+  config: WebsiteConfig,
+  products: Product[],
+  opts: Pick<StoreHandlers, "onProductClick" | "productHref" | "interactive" | "ratings" | "categoryOrder" | "editorPreview" | "googleReviews" | "reviewsSummary" | "razorpaySecure"> & { basePath?: string },
+): SharedSectionProps {
+  const primary = config.theme?.primary || "#b45309";
+  const accent = config.theme?.accent || "#7b42e5";
+  const ds = designSystem(config.theme);
+  const style = templateStyle(config.template);
+  const biz = config.business;
+  const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
+  return {
+    config, ds, style, biz, primary, accent, wa, products,
+    onProductClick: opts.onProductClick, productHref: opts.productHref, interactive: opts.interactive ?? true,
+    ratings: opts.ratings, categoryOrder: opts.categoryOrder, editorPreview: opts.editorPreview ?? false,
+    googleReviews: opts.googleReviews, reviewsSummary: opts.reviewsSummary, razorpaySecure: opts.razorpaySecure,
+    // These sections always render off-home (product-template appends + About/Contact/Policy
+    // bodies), so section anchors point back at the home shop section (/#shop).
+    anchorPrefix: `${opts.basePath ?? ""}/`,
+  };
 }
 
 // SectionPreview renders exactly ONE section through the SAME SectionView the storefront
@@ -365,6 +579,7 @@ function SectionView({
   wa,
   style,
   onProductClick,
+  productHref,
   interactive,
   ratings,
   categoryOrder,
@@ -373,6 +588,7 @@ function SectionView({
   reviewsSummary,
   razorpaySecure,
   anchorless,
+  anchorPrefix = "",
 }: {
   section: WebsiteSection;
   sc: WebsiteScheme | null;
@@ -384,6 +600,7 @@ function SectionView({
   wa: string | null;
   style: TemplateStyle;
   onProductClick?: (p: Product) => void;
+  productHref?: (p: Product) => string | undefined;
   interactive: boolean;
   ratings?: Record<string, ProductRating>;
   categoryOrder?: string[];
@@ -395,6 +612,9 @@ function SectionView({
   // nav-anchor id so N inert preview cards never collide ids with each other or the live
   // preview. Absent/false everywhere else ⇒ today's exact render (byte-identical).
   anchorless?: boolean;
+  // anchorPrefix ("" on Home = byte-identical) prefixes in-section #shop anchors so a
+  // page's hero/cta scrolls to the home shop section off-home (see SharedSectionProps).
+  anchorPrefix?: string;
 }) {
   const anchor = anchorless ? undefined : sectionAnchor(section.type);
   const C = colorFns(sc, primary, accent);
@@ -412,13 +632,13 @@ function SectionView({
 
   switch (section.type) {
     case "hero":
-      return <Hero section={section} sc={sc} ds={ds} C={C} biz={biz} primary={primary} accent={accent} style={style} />;
+      return <Hero section={section} sc={sc} ds={ds} C={C} biz={biz} primary={primary} accent={accent} style={style} anchorPrefix={anchorPrefix} />;
 
     case "services":
       return (
         <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds)}>
           <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
-          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} />
+          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} productHref={productHref} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} />
         </section>
       );
 
@@ -563,7 +783,7 @@ function SectionView({
       return (
         <section className="px-6 py-16 text-center text-white" style={{ ...(sc ? schemeVars(sc) : {}), ["--btn" as string]: g1, ["--accent" as string]: g2, background: "linear-gradient(135deg, var(--btn), var(--accent))", ...(ds.space ? { paddingTop: ds.space, paddingBottom: ds.space } : {}) } as CSSProperties}>
           <h2 className="mx-auto max-w-2xl text-3xl font-bold" style={{ fontFamily: ds.headingFont, ...scaleHeading("text-3xl", ds.headingScale) }}>{section.heading}</h2>
-          <a href="#shop" className="mt-6 inline-block rounded-full bg-white px-7 py-3.5 text-base font-semibold" style={{ color: C.btn(primary) }}>
+          <a href={`${anchorPrefix}#shop`} className="mt-6 inline-block rounded-full bg-white px-7 py-3.5 text-base font-semibold" style={{ color: C.btn(primary) }}>
             {section.cta || "Shop now"}
           </a>
         </section>
@@ -587,6 +807,7 @@ function Hero({
   primary,
   accent,
   style,
+  anchorPrefix = "",
 }: {
   section: WebsiteSection;
   sc: WebsiteScheme | null;
@@ -596,9 +817,13 @@ function Hero({
   primary: string;
   accent: string;
   style: TemplateStyle;
+  // "" on Home → "#shop" (byte-identical); "<basePath>/" off-home → the hero CTA scrolls
+  // to the HOME shop section instead of a dead in-page anchor.
+  anchorPrefix?: string;
 }) {
   const heading = section.heading || biz.name;
   const cta = section.cta || "Shop now";
+  const shopHref = `${anchorPrefix}#shop`;
   const btnHex = sc ? sc.button : primary;
   const accHex = sc ? sc.accent : accent;
   const vars = sc ? schemeVars(sc) : undefined;
@@ -633,7 +858,7 @@ function Hero({
         <div className="text-left" style={alignStyle}>
           <h1 className={style.heroTitle} style={{ color: C.heading("#0b1020"), ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mt-4 max-w-md text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
-          <a href="#shop" className="mt-7 inline-block rounded-lg px-7 py-3.5 text-base font-bold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+          <a href={shopHref} className="mt-7 inline-block rounded-lg px-7 py-3.5 text-base font-bold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
         </div>
         <div className="hidden md:block">
           {heroImg.url ? (
@@ -664,7 +889,7 @@ function Hero({
         <div className="relative" style={alignStyle}>
           <h1 className={`mx-auto max-w-4xl ${style.heroTitle}`} style={{ ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{section.subheading}</p>}
-          <a href="#shop" className="mt-8 inline-block rounded-xl bg-white px-8 py-3.5 text-base font-bold shadow-lg transition-transform hover:scale-105" style={{ color: heroImg.url ? primary : linkBtn }}>{cta}</a>
+          <a href={shopHref} className="mt-8 inline-block rounded-xl bg-white px-8 py-3.5 text-base font-bold shadow-lg transition-transform hover:scale-105" style={{ color: heroImg.url ? primary : linkBtn }}>{cta}</a>
         </div>
       </section>
     );
@@ -677,7 +902,7 @@ function Hero({
         <h1 className={`mx-auto mt-5 max-w-3xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
         <div className="mx-auto mt-6 h-px w-20" style={{ backgroundColor: C.accent(accent) }} />
         {section.subheading && <p className="mx-auto mt-6 max-w-xl text-lg" style={{ color: C.text("#6b7280"), ...subStyle }}>{section.subheading}</p>}
-        <a href="#shop" className="mt-9 inline-block px-9 py-3.5 text-sm font-medium uppercase tracking-widest text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+        <a href={shopHref} className="mt-9 inline-block px-9 py-3.5 text-sm font-medium uppercase tracking-widest text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
       </section>
     );
   }
@@ -687,7 +912,7 @@ function Hero({
       <section className="px-6 py-16 text-center" style={{ ...wrapStyle(sc, ds), ...alignStyle }}>
         <h1 className={`mx-auto max-w-2xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
         {section.subheading && <p className="mx-auto mt-3 max-w-lg text-base" style={{ color: C.text("#6b7280"), ...scaleBody("text-base", ds.bodyScale) }}>{section.subheading}</p>}
-        <a href="#shop" className="mt-6 inline-block rounded-full px-6 py-3 text-sm font-semibold text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+        <a href={shopHref} className="mt-6 inline-block rounded-full px-6 py-3 text-sm font-semibold text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
       </section>
     );
   }
@@ -702,7 +927,7 @@ function Hero({
         <div className="relative" style={alignStyle}>
           <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: "#fff", ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: "rgba(255,255,255,0.9)" }}>{section.subheading}</p>}
-          <a href="#shop" className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: primary }}>{cta}</a>
+          <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: primary }}>{cta}</a>
         </div>
       </section>
     );
@@ -711,7 +936,7 @@ function Hero({
     <section className="px-6 py-20 text-center" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "14"), ["--hg2" as string]: hexA(accHex, "22"), background: "linear-gradient(135deg, var(--hg1), var(--hg2))", ...pad, ...alignStyle } as CSSProperties}>
       <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
       {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
-      <a href="#shop" className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+      <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
     </section>
   );
 }

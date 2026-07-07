@@ -8,15 +8,20 @@ import {
   type EditableSite,
   type Product,
   type WebsiteConfig,
+  type WebsitePage,
   type WebsiteRegistry,
   type WebsiteSection,
   type WebsiteSectionItem,
   type WebsiteTemplate,
   type WebsiteVersion,
 } from "@/lib/api";
-import SiteRenderer from "@/components/website/SiteRenderer";
+import SiteRenderer, { StorePageContent, renderPageSections, buildSharedSectionProps } from "@/components/website/SiteRenderer";
+import ProductPage from "@/components/website/ProductPage";
 import SectionPanel from "@/components/website/editor/SectionPanel";
 import SectionTree from "@/components/website/editor/SectionTree";
+import PageSwitcher from "@/components/website/editor/PageSwitcher";
+import ProductTemplatePanel from "@/components/website/editor/ProductTemplatePanel";
+import { SAMPLE_PRODUCTS } from "@/components/website/editor/sectionMeta";
 import AddSectionDrawer from "@/components/website/editor/AddSectionDrawer";
 import ThemePanel from "@/components/website/editor/ThemePanel";
 import HistoryDrawer from "@/components/website/editor/HistoryDrawer";
@@ -32,9 +37,15 @@ import { useImportJob } from "@/components/import/useImportJob";
 import { ImportReveal, GoLiveCard } from "@/components/website/editor/OnboardingReveal";
 import Celebrate from "@/components/Celebrate";
 
-type Tab = "section" | "business" | "theme" | "seo" | "checkout" | "assist";
+type Tab = "section" | "business" | "theme" | "seo" | "checkout" | "assist" | "product-core";
 type MobileView = "edit" | "preview" | "theme" | "ask";
 const AUTOSAVE_MS = 30_000;
+
+// EditorSurface — which page the section tree / panel / preview edit (S9). "home" =
+// Config.sections (the freeze anchor); "page" = Config.pages[i].sections; "product" =
+// Config.product_template.sections (the appended rows below the product core). ONE set of
+// section handlers routes to the selected surface, so all the S5 machinery works per-page.
+export type EditorSurface = { kind: "home" } | { kind: "page"; index: number } | { kind: "product" };
 
 // The one-shot scroll+pulse the assistant plays on the section it just changed. Injected
 // once (the editor never touches globals.css); tokens are the CRM vars. The animated ring
@@ -57,6 +68,7 @@ export default function WebsiteEditor() {
   const [selectedBlock, setSelectedBlock] = useState<number | null>(null);
   const [blockNonce, setBlockNonce] = useState(0);
   const [tab, setTab] = useState<Tab>("theme");
+  const [surface, setSurface] = useState<EditorSurface>({ kind: "home" });
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveHint, setSaveHint] = useState("");
@@ -113,40 +125,67 @@ export default function WebsiteEditor() {
     api.websiteTemplates().then((d) => setTemplates(d.templates)).catch(() => {});
   }, [router, resetConfig]);
 
-  // ── section / block editing (all routed through history.update) ──────────────
+  // ── S9 surface routing: the CURRENT sections array + a writer back to the right place
+  // in the config (Home / a Page / the Product template). Every section handler below goes
+  // through these, so all S5 machinery (drag/eye/add/undo) works on whichever page is
+  // selected — no duplication.
+  const currentPage = surface.kind === "page" ? config?.pages?.[surface.index] : undefined;
+  const currentSections: WebsiteSection[] =
+    surface.kind === "home" ? (config?.sections ?? [])
+      : surface.kind === "product" ? (config?.product_template?.sections ?? [])
+        : (currentPage?.sections ?? []);
+  const surfaceKey = surface.kind === "page" ? `page${surface.index}` : surface.kind;
+  const writeSections = (cfg: WebsiteConfig, sections: WebsiteSection[]): WebsiteConfig => {
+    if (surface.kind === "home") return { ...cfg, sections };
+    if (surface.kind === "product") return { ...cfg, product_template: { ...(cfg.product_template ?? {}), sections } };
+    const pages = [...(cfg.pages ?? [])];
+    if (!pages[surface.index]) return cfg;
+    pages[surface.index] = { ...pages[surface.index], sections };
+    return { ...cfg, pages };
+  };
+  // selectSurface switches the edited page and resets the selection into its tree.
+  const selectSurface = (s: EditorSurface) => {
+    setSurface(s);
+    setSelected(null);
+    setSelectedBlock(null);
+    setMobileFocus(false);
+    setTab(s.kind === "product" ? "product-core" : "section");
+  };
+
+  // ── section / block editing (all routed through history.update, on currentSections) ──
   const updateSection = (i: number, patch: Partial<WebsiteSection>, coalesceField?: string) => {
     if (!config) return;
     update(
-      { ...config, sections: config.sections.map((s, idx) => (idx === i ? { ...s, ...patch } : s)) },
-      coalesceField ? `sec:${i}:${coalesceField}` : undefined,
+      writeSections(config, currentSections.map((s, idx) => (idx === i ? { ...s, ...patch } : s))),
+      coalesceField ? `${surfaceKey}:sec:${i}:${coalesceField}` : undefined,
     );
   };
   const toggleVisible = (i: number) => {
     if (!config) return;
-    const visible = config.sections[i]?.visible !== false;
-    update({ ...config, sections: config.sections.map((s, idx) => (idx === i ? { ...s, visible: !visible } : s)) });
+    const visible = currentSections[i]?.visible !== false;
+    update(writeSections(config, currentSections.map((s, idx) => (idx === i ? { ...s, visible: !visible } : s))));
   };
   const removeSection = (i: number) => {
     if (!config) return;
-    update({ ...config, sections: config.sections.filter((_, idx) => idx !== i) });
+    update(writeSections(config, currentSections.filter((_, idx) => idx !== i)));
     setSelected(null);
     setSelectedBlock(null);
     setMobileFocus(false);
   };
   const reorderSection = (from: number, to: number) => {
     if (!config || from === to) return;
-    const n = config.sections.length;
+    const n = currentSections.length;
     if (from < 0 || to < 0 || from >= n || to >= n) return;
-    const sections = [...config.sections];
+    const sections = [...currentSections];
     const [moved] = sections.splice(from, 1);
     sections.splice(to, 0, moved);
-    update({ ...config, sections });
+    update(writeSections(config, sections));
     setSelected(to);
     setSelectedBlock(null);
   };
   const reorderBlock = (si: number, from: number, to: number) => {
     if (!config || from === to) return;
-    const sec = config.sections[si];
+    const sec = currentSections[si];
     if (!sec) return;
     const legacy = registry?.sections.find((d) => d.type === sec.type)?.legacy;
     let nextSec: WebsiteSection;
@@ -163,7 +202,7 @@ export default function WebsiteEditor() {
       arr.splice(to, 0, m);
       nextSec = { ...sec, blocks: arr };
     }
-    update({ ...config, sections: config.sections.map((s, idx) => (idx === si ? nextSec : s)) });
+    update(writeSections(config, currentSections.map((s, idx) => (idx === si ? nextSec : s))));
     setSelected(si);
     setSelectedBlock(to);
     bumpBlockFocus();
@@ -172,7 +211,7 @@ export default function WebsiteEditor() {
   // registry defaults, respect its max, select + pulse-jump to the new card.
   const addBlock = (si: number, blockType: string) => {
     if (!config) return;
-    const sec = config.sections[si];
+    const sec = currentSections[si];
     if (!sec) return;
     const def = registry?.sections.find((d) => d.type === sec.type);
     const bd = def?.blocks?.find((b) => b.type === blockType);
@@ -192,7 +231,7 @@ export default function WebsiteEditor() {
       newIndex = blocks.length;
       nextSec = { ...sec, blocks: [...blocks, { type: blockType, settings: seed }] };
     }
-    update({ ...config, sections: config.sections.map((s, idx) => (idx === si ? nextSec : s)) });
+    update(writeSections(config, currentSections.map((s, idx) => (idx === si ? nextSec : s))));
     setSelected(si);
     setTab("section");
     setMobileFocus(true);
@@ -205,29 +244,77 @@ export default function WebsiteEditor() {
     if (!config) return;
     const def = registry?.sections.find((d) => d.type === type);
     if (!def) return;
-    update({ ...config, sections: [...config.sections, buildSectionFromPreset(def)] });
-    setSelected(config.sections.length);
+    update(writeSections(config, [...currentSections, buildSectionFromPreset(def)]));
+    setSelected(currentSections.length);
     setSelectedBlock(null);
     setTab("section");
     setMobileFocus(true);
   };
 
-  // After undo/redo (or a delete/reorder) clamp the selection into range so it never
-  // points at a removed section/block.
+  // ── S9 page management (Config.pages) ────────────────────────────────────────
+  // addPage seeds a fresh page from a backend preset (About/Contact/policies), respecting
+  // maxPages(12). Pages are locked to the preset set (spec §7) — there is no "blank" page,
+  // because only presets map to a served route (About/Contact = fixed, policies = generic
+  // /policies/<handle>); a routeless page would 404 on the live store. A duplicate handle
+  // gets a numeric suffix so it survives the validator (which drops dup handles).
+  const addPage = (presetId: string) => {
+    if (!config) return;
+    const pages = config.pages ?? [];
+    if (pages.length >= 12) { alert("You've reached the maximum of 12 pages."); return; }
+    const preset = registry?.page_presets?.find((p) => p.id === presetId);
+    if (!preset) return; // unknown id → no-op (never create a routeless page)
+    let page: WebsitePage = { handle: preset.handle, title: preset.title, kind: preset.kind, nav: preset.nav, sections: preset.sections };
+    // De-dup the handle (validator drops duplicates).
+    const taken = new Set(pages.map((p) => p.handle));
+    if (taken.has(page.handle)) {
+      let n = 2;
+      while (taken.has(`${page.handle}-${n}`)) n++;
+      page = { ...page, handle: `${page.handle}-${n}` };
+    }
+    const index = pages.length;
+    update({ ...config, pages: [...pages, page] });
+    selectSurface({ kind: "page", index });
+  };
+  const deletePage = (index: number) => {
+    if (!config) return;
+    const pages = [...(config.pages ?? [])];
+    if (!pages[index]) return;
+    pages.splice(index, 1);
+    update({ ...config, pages });
+    selectSurface({ kind: "home" });
+  };
+  const updatePage = (index: number, patch: Partial<WebsitePage>) => {
+    if (!config) return;
+    const pages = [...(config.pages ?? [])];
+    if (!pages[index]) return;
+    pages[index] = { ...pages[index], ...patch };
+    update({ ...config, pages });
+  };
+  const updateProductTemplate = (patch: Partial<NonNullable<WebsiteConfig["product_template"]>>) => {
+    if (!config) return;
+    update({ ...config, product_template: { ...(config.product_template ?? {}), ...patch } });
+  };
+
+  // After undo/redo (or a delete/reorder) clamp the selection into the CURRENT surface so
+  // it never points at a removed section/block; a removed page falls back to Home.
   useEffect(() => {
     if (!config) return;
-    const n = config.sections.length;
+    if (surface.kind === "page" && !config.pages?.[surface.index]) {
+      setSurface({ kind: "home" }); setSelected(null); setSelectedBlock(null); return;
+    }
+    const n = currentSections.length;
     if (selected != null && selected >= n) {
       setSelected(n > 0 ? n - 1 : null);
       setSelectedBlock(null);
       return;
     }
     if (selected != null && selectedBlock != null) {
-      const sec = config.sections[selected];
+      const sec = currentSections[selected];
       const count = sec ? (sec.blocks?.length ?? sec.items?.length ?? 0) : 0;
       if (selectedBlock >= count) setSelectedBlock(null);
     }
-  }, [config, selected, selectedBlock]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, selected, selectedBlock, surface]);
 
   // ── "Ask SmartSeller" assist (S8): a launchable mode of the right settings panel + a
   // mobile "Ask" tab. openAssist opens it (left-rail pill / Cmd-J / mobile tab) and
@@ -392,6 +479,7 @@ export default function WebsiteEditor() {
     setHighlightReq({ idx, n: ++highlightNonceRef.current });
   }, []);
   const applyAssist = useCallback((next: WebsiteConfig, changedIdx?: number) => {
+    setSurface({ kind: "home" }); // the assistant edits Home (Config.sections) — show it
     update(next); // ONE discrete undo step — NO coalesce key
     if (changedIdx != null && changedIdx >= 0) { setSelected(changedIdx); setSelectedBlock(null); }
     requestHighlight(changedIdx);
@@ -402,7 +490,9 @@ export default function WebsiteEditor() {
   }, []);
   const clearScope = useCallback(() => { setSelected(null); setSelectedBlock(null); }, []);
 
-  const assistant = useAssistant({ config, scope: selected, onApply: applyAssist, onAdd: addSection, onUndo: undo });
+  // The assistant edits Home (Config.sections); scope only the selection when Home is the
+  // current surface, so a page/product-template selection never mis-targets a home op.
+  const assistant = useAssistant({ config, scope: surface.kind === "home" ? selected : null, onApply: applyAssist, onAdd: addSection, onUndo: undo });
 
   // Scroll+pulse the changed section in the visible preview. Runs AFTER the new config
   // commits (the section + its data-ss-edit-idx exist by then). Honours reduced motion
@@ -426,7 +516,7 @@ export default function WebsiteEditor() {
 
   const isLive = site.published && !site.has_draft && !dirty;
   const hasUnpublished = site.published && (dirty || site.has_draft);
-  const def = selected != null ? registry?.sections.find((d) => d.type === config.sections[selected]?.type) : undefined;
+  const def = selected != null ? registry?.sections.find((d) => d.type === currentSections[selected]?.type) : undefined;
 
   // ── shared renderers ────────────────────────────────────────────────────────
   const navBtn = (id: Tab, label: string) => (
@@ -453,8 +543,31 @@ export default function WebsiteEditor() {
         <span>Ask {BRAND}</span>
         <span className="ml-auto text-[10px] font-medium opacity-70">⌘J</span>
       </button>
+
+      {/* S9 page switcher — Home / Product template / About / Contact / Policies. */}
+      <PageSwitcher
+        config={config}
+        registry={registry}
+        surface={surface}
+        onSelect={selectSurface}
+        onAddPage={addPage}
+        onDeletePage={deletePage}
+        onUpdatePage={updatePage}
+      />
+
+      {/* Product template: a fixed "core" node above the appended-sections tree. */}
+      {surface.kind === "product" && (
+        <button
+          onClick={() => { setTab("product-core"); setSelected(null); setSelectedBlock(null); setMobileFocus(true); }}
+          className="mb-1 flex w-full items-center rounded-lg px-2.5 text-sm transition-colors"
+          style={{ minHeight: 40, backgroundColor: tab === "product-core" ? "var(--brand-soft)" : "transparent", boxShadow: tab === "product-core" ? "inset 2px 0 0 0 var(--brand)" : undefined, color: tab === "product-core" ? "var(--brand)" : "var(--text-secondary)" }}
+        >
+          Product details (core)
+        </button>
+      )}
+
       <SectionTree
-        sections={config.sections}
+        sections={currentSections}
         registry={registry}
         selected={tab === "section" ? selected : null}
         selectedBlock={selectedBlock}
@@ -471,7 +584,7 @@ export default function WebsiteEditor() {
       <div className="mt-4 space-y-1 border-t pt-3" style={{ borderColor: "var(--border)" }}>
         {navBtn("theme", "⚙ Theme (colours, fonts, style)")}
         {navBtn("business", "Business info")}
-        {navBtn("seo", "SEO (Google)")}
+        {surface.kind !== "product" && navBtn("seo", surface.kind === "page" ? "SEO (this page)" : "SEO (Google)")}
         {navBtn("checkout", "Checkout & delivery")}
       </div>
 
@@ -490,12 +603,13 @@ export default function WebsiteEditor() {
   );
 
   const panel = (() => {
+    if (tab === "product-core") return <ProductTemplatePanel config={config} controls={registry?.product_template} onChange={updateProductTemplate} />;
     if (tab === "section") {
-      if (selected != null && config.sections[selected] && def) {
+      if (selected != null && currentSections[selected] && def) {
         return (
           <SectionPanel
             def={def}
-            section={config.sections[selected]}
+            section={currentSections[selected]}
             ctx={ctx}
             onChange={(p, key) => updateSection(selected, p, key)}
             onDelete={() => removeSection(selected)}
@@ -508,18 +622,61 @@ export default function WebsiteEditor() {
     }
     if (tab === "business") return <BusinessEditor config={config} onChange={update} />;
     if (tab === "theme") return registry ? <ThemePanel config={config} theme={registry.theme} templates={templates} onChange={update} /> : null;
-    if (tab === "seo") return <SeoEditor config={config} slug={site.slug} onChange={update} />;
+    if (tab === "seo") {
+      if (surface.kind === "page" && currentPage) {
+        const path = currentPage.kind === "policy" ? `/policies/${currentPage.handle}` : `/${currentPage.handle}`;
+        return <SeoEditor config={config} slug={site.slug} onChange={update} page={{ title: currentPage.title, path, seo: currentPage.seo ?? {}, onChange: (seo) => updatePage(surface.index, { seo }) }} />;
+      }
+      return <SeoEditor config={config} slug={site.slug} onChange={update} />;
+    }
     if (tab === "checkout") return <CheckoutEditor config={config} onChange={update} />;
     return null;
   })();
 
+  // The preview renders the SELECTED surface: Home (today's SiteRenderer), a standalone
+  // page (chrome + its sections), or the Product template (a real product page seeded with
+  // the first catalogue product / a sample). All use editorPreview so the assist pulse
+  // (data-ss-edit-idx) targets the current page's sections.
+  const previewShared = buildSharedSectionProps(config, products, { interactive: true, onProductClick: openPreview, editorPreview: true });
+  const sampleProduct = products[0] ?? SAMPLE_PRODUCTS[0];
   const preview = (
     <main className="h-full overflow-y-auto" style={{ backgroundColor: "#e5e7eb" }}>
       <div className="mx-auto mt-4 max-w-3xl px-4 text-center">
-        <span className="text-xs" style={{ color: "var(--text-muted)" }}>Visual preview — click a product or the cart to open the full interactive preview.</span>
+        <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {surface.kind === "home" ? "Visual preview — click a product or the cart to open the full interactive preview." : surface.kind === "product" ? "Product page preview — the shared layout every product uses." : `Preview — ${currentPage?.title ?? "page"}`}
+        </span>
       </div>
       <div className="mx-auto my-4 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
-        <SiteRenderer config={config} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
+        {surface.kind === "home" && (
+          <SiteRenderer config={config} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
+        )}
+        {surface.kind === "page" && currentPage && (
+          <StorePageContent config={config} interactive={false} editorPreview>
+            {renderPageSections(currentPage.sections ?? [], previewShared)}
+          </StorePageContent>
+        )}
+        {surface.kind === "product" && (
+          <StorePageContent config={config} interactive={false} editorPreview>
+            <ProductPage
+              product={sampleProduct}
+              related={products.slice(1, 5)}
+              rating={{ avg: 0, count: 0 }}
+              reviews={[]}
+              primary={config.theme?.primary || "#b45309"}
+              slug=""
+              basePath=""
+              productHref={() => "#"}
+              waNumber={config.business.whatsapp || config.business.phone}
+              businessName={config.business.name}
+              template={{ ...(config.product_template ?? { show_related: true, show_reviews: true }) }}
+              appendedSections={renderPageSections(config.product_template?.sections ?? [], previewShared)}
+              canReview={false}
+              previewInline
+              onAdd={() => {}}
+              onBuyNow={() => {}}
+            />
+          </StorePageContent>
+        )}
       </div>
     </main>
   );
@@ -532,7 +689,7 @@ export default function WebsiteEditor() {
     <AssistantPanel
       assistant={assistant}
       config={config}
-      selected={selected}
+      selected={surface.kind === "home" ? selected : null}
       registry={registry}
       products={products}
       onClearScope={clearScope}

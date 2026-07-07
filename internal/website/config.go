@@ -32,6 +32,8 @@ const (
 	maxItems      = 12 // testimonials / feature items per section
 	maxItemBody   = 400
 	maxProductIDs = 60
+	maxPages      = 12   // S9: standalone pages per site (Home is separate, not counted)
+	maxRichBody   = 5000 // S9: rich-text section body cap (policy/about long-form prose)
 	// maxConfigBytes caps the total stored config JSON (§7.6): a pathological draft
 	// can't bloat the row or the render payload. Deliberately a Go check (not a DB
 	// constraint) so a cap change is a deploy, not a migration. Existing sites are
@@ -55,6 +57,18 @@ type Config struct {
 	// Commerce holds optional store-level commerce settings (delivery, GST,
 	// coupons, min order). All-zero = every feature off (unchanged behaviour).
 	Commerce Commerce `json:"commerce,omitempty"`
+	// Pages + ProductTemplate are the S9 multi-page additions. They are the LAST
+	// Config fields (byte-identical field order) and both omit when empty: a nil
+	// Pages slice AND a nil *ProductTemplate marshal to NOTHING, so a legacy
+	// single-page config's stored bytes are unchanged (proven by the golden tests).
+	// Types + validation + presets live in pages.go. See WEBSITE_V4_S9_MULTIPAGE_SPEC.
+	Pages []Page `json:"pages,omitempty"`
+	// ProductTemplate is a POINTER (not a value) on purpose: a value struct with
+	// `omitempty` still marshals as "product_template":{} (Go never omits an empty
+	// struct), which would break legacy byte-identity. nil = the built-in defaults
+	// (see ResolvedProductTemplate); the pointer also gives a clean tri-state so an
+	// owner who turns ShowRelated/ShowReviews OFF is respected (not read as default).
+	ProductTemplate *ProductTemplate `json:"product_template,omitempty"`
 }
 
 // Commerce is the store-level checkout configuration. Money is in paise to match
@@ -290,33 +304,28 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		c.SEO.Keywords = c.SEO.Keywords[:maxKeywords]
 	}
 
-	// Sanitise sections: keep registry-known types only, trim copy, filter product
-	// ids. normalizeSection is the closed-set gate (registry) + the byte-identical
-	// field trimming (proven by golden tests in upgrade_test.go).
-	if len(c.Sections) > maxSections {
-		c.Sections = c.Sections[:maxSections]
-	}
-	clean := c.Sections[:0]
-	for _, s := range c.Sections {
-		if !normalizeSection(&s, validProductIDs) {
-			continue // unknown section type → drop
-		}
-		clean = append(clean, s)
-	}
-	c.Sections = clean
+	// validSchemes is computed once from the normalised theme and shared by EVERY
+	// section list — Home, the S9 Pages, and the ProductTemplate — so a colour-scheme
+	// ref can never point at a deleted scheme. NO-OP for legacy configs (no schemes ⇒
+	// every color_scheme stays "").
+	validSchemes := c.Theme.schemeIDSet()
+
+	// Sanitise the Home sections. sanitizeSections is the ONE closed-set gate (registry)
+	// + byte-identical field trimming + scheme-ref clearing shared by every section list
+	// (proven by golden tests in upgrade_test.go). Home must keep ≥1 renderable section.
+	c.Sections = sanitizeSections(c.Sections, validProductIDs, validSchemes)
 	if len(c.Sections) == 0 {
 		return fmt.Errorf("no renderable sections")
 	}
 
-	// Clear section colour-scheme refs that don't name a real scheme (fall back to the
-	// default). NO-OP for legacy configs (no schemes ⇒ every color_scheme stays ""), so
-	// no live section ever points at a deleted scheme.
-	validSchemes := c.Theme.schemeIDSet()
-	for i := range c.Sections {
-		if c.Sections[i].ColorScheme != "" && !validSchemes[c.Sections[i].ColorScheme] {
-			c.Sections[i].ColorScheme = ""
-		}
+	// S9 multi-page (additive): the shared product-page template + the standalone Pages.
+	// A nil ProductTemplate and an empty Pages slice leave the config byte-identical, so
+	// a legacy single-page site is untouched. Both reuse sanitizeSections for their
+	// section lists — identical validation everywhere, no divergence.
+	if c.ProductTemplate != nil {
+		c.ProductTemplate.normalize(validProductIDs, validSchemes)
 	}
+	c.Pages = sanitizePages(c.Pages, validProductIDs, validSchemes)
 
 	// Size cap (§7.6): bound the stored JSON so a pathological draft can't bloat the
 	// row or the render payload. Runs last, after normalisation.
@@ -325,6 +334,34 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 			len(raw)/1024, maxConfigBytes/1024)
 	}
 	return nil
+}
+
+// sanitizeSections is the single closed-set section pipeline shared by the Home
+// sections, every S9 Page, and the ProductTemplate's appended sections: cap to
+// maxSections, drop unknown/hallucinated types (registry gate), trim each to the
+// historical caps + filter product ids (normalizeSection), then clear any
+// color-scheme ref that doesn't name a real scheme. Because it wraps the exact same
+// operations the pre-S9 Home path ran, legacy Home normalisation stays byte-identical
+// (the golden tests are the tripwire). It reslices in place (the input backing array
+// may be reused) — callers pass a slice they own.
+func sanitizeSections(sections []Section, validProductIDs map[int64]bool, validSchemes map[string]bool) []Section {
+	if len(sections) > maxSections {
+		sections = sections[:maxSections]
+	}
+	clean := sections[:0]
+	for _, s := range sections {
+		if !normalizeSection(&s, validProductIDs) {
+			continue // unknown section type → drop
+		}
+		clean = append(clean, s)
+	}
+	sections = clean
+	for i := range sections {
+		if sections[i].ColorScheme != "" && !validSchemes[sections[i].ColorScheme] {
+			sections[i].ColorScheme = ""
+		}
+	}
+	return sections
 }
 
 // normalizeSection trims a section's fields to the historical caps and filters its

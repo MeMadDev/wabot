@@ -46,6 +46,7 @@ export default function ProductGrid({
   primary,
   interactive,
   onProductClick,
+  productHref,
   ratings,
   categoryOrder,
   sc = null,
@@ -56,6 +57,7 @@ export default function ProductGrid({
   primary: string;
   interactive: boolean;
   onProductClick?: (p: Product) => void;
+  productHref?: (p: Product) => string | undefined; // live store: card → real <Link href>
   ratings?: Record<string, ProductRating>;
   categoryOrder?: string[]; // owner's preferred category order (from the categories table)
   sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
@@ -125,7 +127,7 @@ export default function ProductGrid({
 
   const grid = `grid gap-5 ${gridCols(style.cols)}`;
   const card = (p: Product) => (
-    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} />
+    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} href={productHref?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} />
   );
 
   // ── Browse toolbar (search · category pills · sort) ──────────────────────────

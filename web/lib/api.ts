@@ -58,6 +58,7 @@ export interface Product {
   details?: string;
   stock?: string; // optional inventory: "" = untracked, "0" = sold out, "N" = "Only N left"
   variants?: VariantGroup; // optional single option group (Size/Colour/…)
+  handle?: string; // storefront payload only: derived /p/<handle> product-page path (Slugify(name)-id)
 }
 export interface Variant {
   label: string;
@@ -474,6 +475,32 @@ export interface Breakdown {
   below_min: boolean;
   min_order?: number;
 }
+// ── Multi-page (WEBSITE_V4 S9) — Home stays Config.sections (the freeze anchor);
+// standalone Pages + ONE shared ProductTemplate are additive data (0-token, no migration).
+// Mirrors internal/website Page / ProductTemplate (Go is the authority).
+export interface PageNav {
+  in_header?: boolean;
+  in_footer?: boolean;
+  order?: number; // sorts links within a nav region (ascending)
+}
+export interface WebsitePage {
+  handle: string; // url-safe, unique per site (path segment: /<handle> or /policies/<handle>)
+  title: string;
+  kind?: "page" | "policy"; // default "page"; policy pages live under /policies/<handle>
+  nav?: PageNav;
+  seo?: { title?: string; description?: string; keywords?: string[] };
+  sections?: WebsiteSection[]; // reuses the exact Section shape + renderers
+}
+// The ONE shared layout for every /p/<handle>. A stored value = the owner's explicit
+// settings; the storefront payload always carries the RESOLVED template (defaults applied).
+export interface WebsiteProductTemplate {
+  show_related?: boolean;
+  related_heading?: string;
+  show_reviews?: boolean;
+  trust?: string[]; // product-page trust-row badge ids (secure/whatsapp/delivery/returns/cod)
+  sections?: WebsiteSection[]; // appended BELOW the product core (extra marketing rows)
+  seo_title_pattern?: string; // only {product}/{store} substituted
+}
 export interface WebsiteConfig {
   template: string;
   theme: WebsiteTheme;
@@ -482,6 +509,8 @@ export interface WebsiteConfig {
   seo: { title?: string; description?: string; keywords?: string[] };
   announcement?: string; // optional store-wide banner at the top of the storefront
   commerce?: Commerce; // delivery / tax / coupons / min-order
+  pages?: WebsitePage[]; // S9 standalone pages (About/Contact/Policies); absent = single-page
+  product_template?: WebsiteProductTemplate; // S9 shared product-page template (null = defaults)
 }
 export interface Site {
   workspace_id: string;
@@ -616,10 +645,31 @@ export interface WebsiteThemeControls {
   tokens: WebsiteNumberControl[];
   looks: WebsiteLook[];
 }
+// WebsitePagePreset — a named "Add page" starter (About/Contact/policies): a ready Page
+// (handle/title/kind/nav) + its section list. The editor clones it into config.pages.
+// Mirrors internal/website PagePreset.
+export interface WebsitePagePreset {
+  id: string;
+  name: string; // label in the "Add page" chooser
+  handle: string;
+  title: string;
+  kind: "page" | "policy";
+  nav: PageNav;
+  sections: WebsiteSection[];
+}
+// WebsiteProductTemplateControls describes the product-page template panel: the built-in
+// defaults + the CLOSED trust-badge vocabulary the toggle set renders from (one source).
+export interface WebsiteProductTemplateControls {
+  defaults: WebsiteProductTemplate;
+  trust_badges: string[];
+}
 export interface WebsiteRegistry {
   sections: WebsiteSectionDef[];
   setting_kinds: WebsiteSettingKind[];
   theme: WebsiteThemeControls;
+  // S9 multi-page (additive): the "Add page" presets + the product-page template panel.
+  page_presets?: WebsitePagePreset[];
+  product_template?: WebsiteProductTemplateControls;
 }
 
 // ── "Ask SmartSeller" assist (WEBSITE_V4 S8) — chat-to-edit ───────────────────
@@ -680,6 +730,23 @@ export interface PublicSite {
   // only when the claim is true.
   reviewsSummary?: { avg: number; count: number } | null;
   razorpaySecure?: boolean;
+  // S9 multi-page (additive). productHandles = every ACTIVE product's /p/<handle>
+  // (sitemap + prefetch); productTemplate = the RESOLVED product-page template
+  // (defaults applied when the owner set none) — render /p/<handle> from this.
+  productHandles?: string[];
+  productTemplate?: WebsiteProductTemplate;
+}
+
+// PublicProductPage is what GET /public/site/{slug}/product/{handle} returns (S9): the
+// live product (+ its canonical handle), same-category-first related products, the
+// aggregate rating, and the review list. Price/stock come from the LIVE catalogue.
+export interface PublicProductPage {
+  slug: string;
+  product: Product; // carries `handle` (canonical)
+  canonicalHandle: string; // 301 target when the request handle's slug prefix drifted
+  related: Product[]; // each carries `handle`
+  rating: ProductRating;
+  reviews: Review[];
 }
 
 // ── Orders & payments (Phase G1.5) ────────────────────────────────────────────
@@ -1373,6 +1440,12 @@ export const api = {
   publicSite: (slug: string) =>
     fetch(`${API_BASE}/public/site/${slug}`).then((r) =>
       r.ok ? (r.json() as Promise<PublicSite>) : null,
+    ),
+  // One product's detail for the SSR product page (S9). Returns null on 404 (inactive/
+  // missing → the route renders notFound + noindex).
+  publicProductPage: (slug: string, handle: string) =>
+    fetch(`${API_BASE}/public/site/${encodeURIComponent(slug)}/product/${encodeURIComponent(handle)}`).then((r) =>
+      r.ok ? (r.json() as Promise<PublicProductPage>) : null,
     ),
   // Reviews & ratings (UNAUTHENTICATED).
   listReviews: (slug: string, productId: number) =>
