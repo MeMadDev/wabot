@@ -121,6 +121,12 @@ func Generate(ctx context.Context, provider llm.Provider, in GenerateInput) (Con
 		if perr == nil {
 			cfg.Template = in.Template
 			cfg.Theme = resolveTheme(in.Theme)
+			// S11 mobile commerce kit: NEW sites default the floating WhatsApp button ON, so a
+			// phone visitor always has a persistent WhatsApp entry point (the FAB simply doesn't
+			// render if the store has no WhatsApp number). Existing/published configs never pass
+			// through Generate, so their render is unchanged (freeze-safe); the owner can turn it
+			// off in the editor. Normalisation (in Validate below) fills the default float colour.
+			cfg.Theme.WhatsAppFloat = true
 			// The owner's business name is authoritative — never let the model
 			// rename the business (this is core to it feeling personalised).
 			if strings.TrimSpace(in.BusinessName) != "" {
