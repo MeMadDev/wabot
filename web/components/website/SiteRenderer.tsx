@@ -23,12 +23,6 @@ import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, type SectionRend
 // path (byte-identical — the legacy render is untouched). Shape/type tokens override
 // the template defaults only when the owner sets them.
 
-// STORE_SCOPE_ID — the single Go↔TS coupling for custom CSS (S10). The Go sanitizer
-// prefixes EVERY custom-CSS selector with "#" + this id; the storefront root <div>
-// carries it. This literal MUST equal Go's website.StoreScopeID ("ss-store"). Drift
-// fails SAFE — mismatched ids just mean the CSS doesn't apply (fail-closed, never open).
-export const STORE_SCOPE_ID = "ss-store";
-
 export interface StoreHandlers {
   onProductClick?: (p: Product) => void;
   // productHref: LIVE store only — a product's /p/<handle> path. When set, product cards
@@ -385,19 +379,8 @@ export function StoreChrome({
   } as CSSProperties;
 
   return (
-    // The scope id is added ONLY when there is custom CSS to scope, so a store with none is
-    // strictly byte-identical to pre-S10 (no stray id on the root). When present, the id and
-    // the <style> appear together (the <style>'s selectors all target #ss-store).
-    <div id={config.custom_css ? STORE_SCOPE_ID : undefined} style={rootStyle} className="min-h-full w-full">
+    <div style={rootStyle} className="min-h-full w-full">
       <FontLoader theme={config.theme} />
-      {/* Custom CSS (S10) — the owner's server-SANITIZED, #ss-store-scoped stylesheet,
-          injected ONLY when non-empty (empty ⇒ DOM byte-identical, like announcement/
-          FontLoader). Safe via dangerouslySetInnerHTML: the string is server-sanitized,
-          scoped, and guaranteed free of '<' (no </style> breakout). Renders on both the
-          live storefront and the editor preview (which passes the sanitized string). */}
-      {config.custom_css && (
-        <style id="ss-custom-css" dangerouslySetInnerHTML={{ __html: config.custom_css }} />
-      )}
       {/* Store-wide announcement / offer bar (optional). */}
       {config.announcement && (
         <div className="px-4 py-2 text-center text-xs font-semibold text-white" style={{ backgroundColor: primary }}>

@@ -32,10 +32,6 @@ var websiteWriteRL = newRateLimiter(120, time.Minute)
 // bot-gen-sized LLM call, so it is capped tight (10/min/workspace) to bound cost/abuse.
 var websiteAssistRL = newRateLimiter(10, time.Minute)
 
-// websiteCSSRL bounds the S10 custom-CSS preview/lint endpoint PER WORKSPACE. The editor calls
-// it debounced on keystrokes, so it is looser than the LLM routes but still capped (30/min/ws).
-var websiteCSSRL = newRateLimiter(30, time.Minute)
-
 const (
 	maxWebsiteDescription = 4000
 	// maxDraftBodyBytes caps save/autosave request bodies so an oversized body
@@ -53,9 +49,8 @@ func (s *Server) websiteRoutes(r chi.Router) {
 	r.Get("/website/registry", s.getWebsiteRegistry)
 	r.Get("/website/templates", s.websiteTemplates)
 	r.Post("/website/generate", s.generateWebsite)
-	r.Post("/website/assist", s.assistWebsite)   // AI chat-to-edit (S8): typed ops → Validate
-	r.Post("/website/css/preview", s.previewCSS) // S10 custom-CSS sanitize preview (0 tokens)
-	r.Put("/website", s.saveWebsite)             // writes DRAFT (v4 S2) — no longer straight to live
+	r.Post("/website/assist", s.assistWebsite) // AI chat-to-edit (S8): typed ops → Validate
+	r.Put("/website", s.saveWebsite)           // writes DRAFT (v4 S2) — no longer straight to live
 	r.Post("/website/autosave", s.autosaveWebsite)
 	r.Post("/website/publish", s.publishWebsite) // atomic promote draft→live + snapshot
 	r.Post("/website/unpublish", s.unpublishWebsite)
@@ -296,51 +291,6 @@ func assistErrStatus(err error) int {
 		return http.StatusBadRequest
 	}
 	return http.StatusBadGateway
-}
-
-type cssPreviewReq struct {
-	CSS string `json:"css"`
-}
-
-// cssPreviewResp mirrors the SanitizeCSS contract for the editor's live preview + "we adjusted N
-// things" honesty card. bytes is the SUBMITTED size (for the N/50KB counter); limit is the cap;
-// error is set ONLY on a hard reject (over the size/rule/nesting caps).
-type cssPreviewResp struct {
-	Sanitized string            `json:"sanitized"`
-	Notes     []website.CSSNote `json:"notes"`
-	Bytes     int               `json:"bytes"`
-	Limit     int               `json:"limit"`
-	Error     string            `json:"error,omitempty"`
-}
-
-// previewCSS sanitizes merchant custom CSS with the EXACT SAME server sanitizer that runs inside
-// Config.Validate on save/publish — never a client mirror — so the editor's preview always equals
-// what publishes. 0 tokens (deterministic Go), no LLM. A per-rule drop returns 200 with the
-// scoped output + notes; a hard reject (over the 50KB/rule/nesting caps) returns 200 with the
-// friendly error + limit so the UI can show "over the 50 KB limit" inline (not a failed request).
-func (s *Server) previewCSS(w http.ResponseWriter, r *http.Request) {
-	wsID := workspaceFromCtx(r.Context())
-	if wsID == "" {
-		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
-		return
-	}
-	if !websiteCSSRL.allow(wsID) {
-		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please slow down"))
-		return
-	}
-	var body cssPreviewReq
-	if !decodeWebsiteBody(w, r, maxWebsiteReqBody, &body) {
-		return
-	}
-	sanitized, notes, err := website.SanitizeCSS(body.CSS)
-	if notes == nil {
-		notes = []website.CSSNote{}
-	}
-	resp := cssPreviewResp{Sanitized: sanitized, Notes: notes, Bytes: len(body.CSS), Limit: website.CustomCSSByteLimit()}
-	if err != nil {
-		resp.Error = err.Error()
-	}
-	writeJSON(w, http.StatusOK, resp)
 }
 
 // emitDraftOrEdit records the activation milestone for a draft write: the FIRST
