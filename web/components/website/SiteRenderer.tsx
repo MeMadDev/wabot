@@ -190,10 +190,11 @@ function StoreHeader({
     >
       <a
         href={homeHref}
-        // A legacy site (no pages) keeps the EXACT class string → byte-identical. When the
-        // site has pages the mobile header also carries a hamburger, so the wordmark gets
-        // min-w-0 truncate (appended) to shrink instead of forcing an h-scroll at 320px.
-        className={hasPages ? `${logoCls} min-w-0 truncate` : logoCls}
+        // min-w-0 truncate is applied ALWAYS: a long business name (with the cart button)
+        // could overflow a 320px header even on a no-pages store. For a short name that
+        // fits, truncate is a no-op (no ellipsis/wrap) → visually unchanged; for a long
+        // one it shrinks instead of forcing an h-scroll at 320px.
+        className={`${logoCls} min-w-0 truncate`}
         style={{ color: primary, fontFamily: ds.headingFont }}
       >
         {biz.name}
@@ -205,15 +206,15 @@ function StoreHeader({
       </nav>
       <div className="flex items-center gap-2">
         {wa && (
-          <a href={wa} target="_blank" rel="noreferrer" className="hidden rounded-full px-3.5 py-2 text-sm font-semibold sm:inline-block" style={{ color: primary, border: `1px solid ${primary}` }}>
+          <a href={wa} target="_blank" rel="noreferrer" className="hidden items-center rounded-full px-3.5 py-2 text-sm font-semibold sm:inline-flex" style={{ color: primary, border: `1px solid ${primary}`, minHeight: 44 }}>
             WhatsApp
           </a>
         )}
         {onAccountClick && (
           <button
             onClick={onAccountClick}
-            className="rounded-full px-3.5 py-2 text-sm font-semibold"
-            style={{ color: primary, border: `1px solid ${primary}` }}
+            className="inline-flex items-center justify-center rounded-full px-3.5 py-2 text-sm font-semibold"
+            style={{ color: primary, border: `1px solid ${primary}`, minHeight: 44 }}
           >
             {accountName ? `👤 ${accountName}` : "Log in"}
           </button>
@@ -222,7 +223,7 @@ function StoreHeader({
           <button
             onClick={onCartClick}
             className="relative flex items-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold text-white"
-            style={{ backgroundColor: primary }}
+            style={{ backgroundColor: primary, minHeight: 44 }}
           >
             🛒 Cart
             {cartCount > 0 && (
@@ -680,6 +681,7 @@ function SectionView({
                   key={p.id}
                   src={p.image_url}
                   alt={p.name}
+                  loading="lazy"
                   onClick={() => interactive && onProductClick?.(p)}
                   className={`aspect-square w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`}
                   style={mediaRadius}
@@ -880,7 +882,7 @@ function Hero({
         <div className="hidden md:block">
           {heroImg.url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={heroImg.url} alt="" className="aspect-[4/3] w-full rounded-2xl object-cover shadow-xl" style={{ ...(ds.radius ? { borderRadius: ds.radius } : {}), ...imgPos }} />
+            <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="aspect-[4/3] w-full rounded-2xl object-cover shadow-xl" style={{ ...(ds.radius ? { borderRadius: ds.radius } : {}), ...imgPos }} />
           ) : (
             <div className="aspect-[4/3] w-full rounded-2xl shadow-xl" style={{ background: "linear-gradient(135deg, var(--btn), var(--accent))", ...(ds.radius ? { borderRadius: ds.radius } : {}) }} />
           )}
@@ -897,7 +899,7 @@ function Hero({
         {heroImg.url ? (
           <>
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={heroImg.url} alt="" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
+            <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
             <div className="absolute inset-0" style={{ backgroundColor: scrim(0.5) }} />
           </>
         ) : (
@@ -939,7 +941,7 @@ function Hero({
     return (
       <section className="relative px-6 py-24 text-center sm:py-28" style={{ overflow: "hidden", ...pad }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={heroImg.url} alt="" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
+        <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
         <div className="absolute inset-0" style={{ backgroundColor: scrim(0.45) }} />
         <div className="relative" style={alignStyle}>
           <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: "#fff", ...titleFont, ...titleScale }}>{heading}</h1>

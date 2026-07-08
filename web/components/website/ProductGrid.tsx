@@ -144,8 +144,8 @@ export default function ProductGrid({
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search products…"
             aria-label="Search products"
-            className="w-full rounded-full border bg-white py-2 pl-9 pr-3 text-sm outline-none transition-colors focus:border-current"
-            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827") }}
+            className="w-full rounded-full border bg-white py-2 pl-9 pr-3 text-base outline-none transition-colors focus:border-current"
+            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827"), minHeight: 44 }}
           />
         </div>
         <div className="flex items-center gap-2 text-sm" style={{ color: C.text("#6b7280") }}>
@@ -155,7 +155,7 @@ export default function ProductGrid({
             value={sort}
             onChange={(e) => setSort(e.target.value as Sort)}
             className="rounded-full border bg-white px-3 py-2 text-sm outline-none"
-            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827") }}
+            style={{ backgroundColor: C.bg(), borderColor: C.border("#e5e7eb"), color: C.heading("#111827"), minHeight: 44 }}
           >
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>{s.label}</option>
@@ -171,7 +171,7 @@ export default function ProductGrid({
               <button
                 key={c || "all"}
                 onClick={() => setCat(c)}
-                className="rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors"
+                className="inline-flex min-h-[44px] items-center rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors"
                 style={
                   on
                     ? { backgroundColor: C.btn(primary), borderColor: C.btn(primary), color: C.on("#fff") }
@@ -203,7 +203,7 @@ export default function ProductGrid({
             <div className="mt-8 text-center">
               <button
                 onClick={() => setVisible((v) => v + PAGE)}
-                className="rounded-full border px-6 py-2.5 text-sm font-semibold transition-colors hover:bg-black/[0.03]"
+                className="inline-flex min-h-[44px] items-center justify-center rounded-full border px-6 py-2.5 text-sm font-semibold transition-colors hover:bg-black/[0.03]"
                 style={{ borderColor: C.btn(primary), color: C.btn(primary) }}
               >
                 Load more ({filtered.length - visible} more)
@@ -249,7 +249,7 @@ export default function ProductGrid({
           <div className="mt-8 text-center">
             <button
               onClick={() => setVisible((v) => v + PAGE)}
-              className="rounded-full border px-6 py-2.5 text-sm font-semibold transition-colors hover:bg-black/[0.03]"
+              className="inline-flex min-h-[44px] items-center justify-center rounded-full border px-6 py-2.5 text-sm font-semibold transition-colors hover:bg-black/[0.03]"
               style={{ borderColor: primary, color: primary }}
             >
               Load more ({products.length - visible} more)

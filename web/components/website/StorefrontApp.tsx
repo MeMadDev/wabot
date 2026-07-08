@@ -646,7 +646,9 @@ export default function StorefrontApp({
   );
 }
 
-const inp = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
+// text-base (16px): iOS Safari auto-zooms a focused input under 16px — every storefront
+// checkout field uses this const so bumping it here fixes the zoom for all of them.
+const inp = "w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
 
 // Row is one line of the checkout order summary (label … value).
 function Row({ label, value, accent }: { label: string; value: string; accent?: string }) {

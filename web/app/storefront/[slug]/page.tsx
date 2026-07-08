@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import type { Product, PublicSite } from "@/lib/api";
 import StorefrontApp from "@/components/website/StorefrontApp";
-import { loadSite, notFoundMeta, priceNumber, safeJsonLd, storeBasePath, storeURL } from "@/lib/storefront";
+import { heroPreloadImage, loadSite, notFoundMeta, priceNumber, safeJsonLd, storeBasePath, storeURL } from "@/lib/storefront";
 
 // Public storefront — server-rendered (SSR), SEO-rich, and 0 tokens per view.
 // We emit full metadata (canonical, Open Graph, Twitter, robots) + JSON-LD
@@ -101,9 +101,14 @@ export default async function Storefront({
   const site = await loadSite(slug);
   if (!site) notFound();
   const basePath = await storeBasePath(site.slug);
+  // Preload the home hero image (the LCP) so 4G fetches it first. Only when the hero
+  // actually renders a full-bleed image on mobile (heroPreloadImage guards null). React
+  // hoists this <link> into <head>. Pairs with the hero <img>'s fetchPriority="high".
+  const heroImg = heroPreloadImage(site.config);
 
   return (
     <>
+      {heroImg && <link rel="preload" as="image" href={heroImg} fetchPriority="high" />}
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: safeJsonLd(jsonLd(site, slug)) }}

@@ -146,7 +146,7 @@ export default function ProductCard({
         <div className={`relative overflow-hidden ${style.radius}`} style={{ border: cardBorder("#eee"), ...mediaRadius }}>
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.image_url} alt={p.name} className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+            <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
           ) : (
             <div className="grid aspect-square w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
           )}
@@ -184,7 +184,7 @@ export default function ProductCard({
       >
         {p.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.image_url} alt={p.name} className="aspect-[4/3] w-full object-cover" />
+          <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" />
         ) : (
           <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f7f7f7", color: "#9ca3af" }}>{p.name}</div>
         )}
@@ -214,7 +214,7 @@ export default function ProductCard({
     >
       {p.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.image_url} alt={p.name} className="aspect-[4/3] w-full object-cover" />
+        <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" />
       ) : (
         <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
       )}

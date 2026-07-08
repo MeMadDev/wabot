@@ -396,7 +396,8 @@ export default function ProductPage({
   );
 }
 
-const rvInput = "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
+// text-base (16px): keeps iOS Safari from auto-zooming on focus of the review fields.
+const rvInput = "w-full rounded-lg border border-gray-300 px-3 py-2 text-base text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
 
 // GalleryCarousel — full-bleed, scroll-snap swipe gallery (mobile-first). Dots + "n/N".
 // First image eager + high fetch-priority (LCP); the rest lazy. Each slide is aspect-boxed

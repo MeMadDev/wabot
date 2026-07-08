@@ -1,8 +1,10 @@
 import { headers } from "next/headers";
 import type { Metadata } from "next";
-import type { PublicProductPage, PublicSite, WebsitePage } from "@/lib/api";
+import type { PublicProductPage, PublicSite, WebsiteConfig, WebsitePage } from "@/lib/api";
 import { API_BASE, storefrontUrl } from "@/lib/config";
 import { storefrontSlug } from "@/lib/host";
+import { resolveImageValue } from "@/components/website/scheme";
+import { templateStyle } from "@/components/website/templateStyles";
 
 // Shared server helpers for the storefront SSR routes (home + S9 product/About/Contact/
 // Policy). One place for the public-API fetches, canonical URL, base path, and JSON-LD
@@ -36,6 +38,26 @@ export async function loadProductPage(slug: string, handle: string): Promise<Pub
 // canonical/OG tags — independent of how the page is served).
 export function storeURL(slug: string): string {
   return storefrontUrl(slug);
+}
+
+// heroPreloadImage resolves the home hero's LCP image URL for an SSR <link rel="preload">,
+// mirroring SiteRenderer's Hero resolution EXACTLY: the first visible `hero` section →
+// resolveImageValue(settings.image, section.image). Returns null unless the effective hero
+// layout renders that image FULL-BLEED on mobile — i.e. banner/centered (and the centered
+// fallthrough for any non-split/editorial/compact id), which is the actual mobile LCP. A
+// `split` hero HIDES its image on mobile (hidden md:block) and editorial/compact carry no
+// image, so preloading those would waste 4G bandwidth (and warn "preloaded but not used").
+// null ⇒ the route emits no preload (empty/no-image/text heroes unaffected).
+export function heroPreloadImage(config: WebsiteConfig): string | null {
+  const hero = (config.sections || []).find((s) => s.visible !== false && s.type === "hero");
+  if (!hero) return null;
+  const hs = (hero.settings ?? {}) as Record<string, unknown>;
+  const { url } = resolveImageValue(hs.image, hero.image);
+  if (!url) return null;
+  const layoutSetting = typeof hs.layout === "string" ? hs.layout : "";
+  const eff = layoutSetting && layoutSetting !== "auto" ? layoutSetting : templateStyle(config.template).hero;
+  if (eff === "split" || eff === "editorial" || eff === "compact") return null; // no mobile full-bleed image
+  return url;
 }
 
 // storeBasePath is "" when the page is served on the store subdomain (production), else
