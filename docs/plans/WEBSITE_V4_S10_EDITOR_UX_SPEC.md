@@ -1,6 +1,15 @@
 # WEBSITE_V4_S10_EDITOR_UX_SPEC.md — Custom CSS (the bounded code layer)
 
-**Status:** 🟡 DRAFT for review (2026-07-07). **Author:** product-designer.
+> **SHIPPED-STATE CORRECTION (2026-07-08):** where this draft says `theme.custom_css`, the shipped
+> design uses **two TOP-LEVEL `Config` fields**: `Config.CustomCSSSource` (the RAW input the editor box
+> binds to — lossless round-trip; stripped from `PublicView`, never rendered) and `Config.CustomCSS`
+> (the sanitized, `#ss-store`-scoped field that Validate derives from the source — this is the ONLY one
+> rendered, and it's kept in `PublicView`). This is a better data model than the single
+> `theme.custom_css` field drafted here (it makes the box lossless). Read this spec for the UX; the
+> field model above + the [S10 code-cage spec](WEBSITE_V4_S10_CODE_CAGE_SPEC.md) §2.1 are authoritative
+> for the data shape.
+
+**Status:** ✅ SHIPPED (2026-07-08, commit `8503cd1`). **Author:** product-designer.
 **For:** frontend-engineer (build) + backend-engineer (the sanitize-preview endpoint) + security-auditor
 (owns the cage this surface consumes). **Parent:** [WEBSITE_V4_PLAN.md](WEBSITE_V4_PLAN.md) S10 + §6.3
 (founder-LOCKED: custom CSS + curated embeds only; no custom HTML in v1; no raw JS ever) +
