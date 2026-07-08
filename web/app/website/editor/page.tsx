@@ -27,17 +27,19 @@ import ThemePanel from "@/components/website/editor/ThemePanel";
 import HistoryDrawer from "@/components/website/editor/HistoryDrawer";
 import PublishModal from "@/components/website/editor/PublishModal";
 import AssistantPanel from "@/components/website/editor/AssistantPanel";
+import CssPanel from "@/components/website/editor/CssPanel";
 import { BusinessEditor, SeoEditor, CheckoutEditor } from "@/components/website/editor/panels";
 import { assertRegistryContract, type ControlCtx } from "@/components/website/editor/controls";
 import { buildSectionFromPreset } from "@/components/website/editor/sectionMeta";
 import { useEditorHistory } from "@/components/website/editor/useEditorHistory";
 import { useAssistant } from "@/components/website/editor/useAssistant";
+import { useCssPreview } from "@/components/website/editor/useCssPreview";
 import { BRAND } from "@/lib/config";
 import { useImportJob } from "@/components/import/useImportJob";
 import { ImportReveal, GoLiveCard } from "@/components/website/editor/OnboardingReveal";
 import Celebrate from "@/components/Celebrate";
 
-type Tab = "section" | "business" | "theme" | "seo" | "checkout" | "assist" | "product-core";
+type Tab = "section" | "business" | "theme" | "seo" | "checkout" | "assist" | "product-core" | "css";
 type MobileView = "edit" | "preview" | "theme" | "ask";
 const AUTOSAVE_MS = 30_000;
 
@@ -108,6 +110,11 @@ export default function WebsiteEditor() {
   // and is never cleared by save/publish/autosave.
   const markDirty = useCallback(() => { setDirty(true); setSaveHint(""); }, []);
   const { config, update, reset: resetConfig, undo, redo, canUndo, canRedo } = useEditorHistory(null, markDirty);
+
+  // Custom CSS (S10): the RAW box text (custom_css_source — the owner's input, NOT the
+  // server-derived custom_css) → the ONE server sanitizer (debounced). Drives the centre
+  // preview (sanitized) + the "we adjusted N things" surface. No-ops when empty.
+  const cssPreview = useCssPreview(config?.custom_css_source ?? "");
 
   const configRef = useRef<WebsiteConfig | null>(null);
   configRef.current = config;
@@ -518,6 +525,25 @@ export default function WebsiteEditor() {
   const hasUnpublished = site.published && (dirty || site.has_draft);
   const def = selected != null ? registry?.sections.find((d) => d.type === currentSections[selected]?.type) : undefined;
 
+  // ── Custom CSS (S10) live-preview substitution ──────────────────────────────
+  // The centre preview renders the SERVER-SANITIZED CSS (never the raw box text) so what the
+  // owner sees == what publishes. Substitute the LIVE sanitized output of the raw source into
+  // a preview-only config. Gate on EITHER field being non-empty: raw source (being edited) OR
+  // the saved custom_css — so clearing the box (source empties before the next save round-trip)
+  // still drops the CSS from the preview. When both are empty the config passes through
+  // UNCHANGED (same reference) → the preview DOM stays byte-identical to today.
+  const hasCustomCss = (config.custom_css_source ?? "") !== "" || (config.custom_css ?? "") !== "";
+  const previewConfig: WebsiteConfig =
+    hasCustomCss ? { ...config, custom_css: cssPreview.sanitized } : config;
+  // The Expand overlay's right pane reuses the SAME sanitized preview (WYSIWYG both places).
+  const cssOverlayPreview = (
+    <div className="h-full overflow-y-auto" style={{ backgroundColor: "#e5e7eb" }}>
+      <div className="mx-auto my-4 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
+        <SiteRenderer config={previewConfig} products={products} interactive={false} editorPreview />
+      </div>
+    </div>
+  );
+
   // ── shared renderers ────────────────────────────────────────────────────────
   const navBtn = (id: Tab, label: string) => (
     <button
@@ -586,6 +612,10 @@ export default function WebsiteEditor() {
         {navBtn("business", "Business info")}
         {surface.kind !== "product" && navBtn("seo", surface.kind === "page" ? "SEO (this page)" : "SEO (Google)")}
         {navBtn("checkout", "Checkout & delivery")}
+        {/* Deepest layer — for the power user; sits LAST, marked with a code glyph. */}
+        <div className="mt-1 border-t pt-1" style={{ borderColor: "var(--border-soft)" }}>
+          {navBtn("css", "</> Custom CSS")}
+        </div>
       </div>
 
       <div className="mt-4 border-t pt-3" style={{ borderColor: "var(--border)" }}>
@@ -630,6 +660,23 @@ export default function WebsiteEditor() {
       return <SeoEditor config={config} slug={site.slug} onChange={update} />;
     }
     if (tab === "checkout") return <CheckoutEditor config={config} onChange={update} />;
+    if (tab === "css") {
+      return (
+        <CssPanel
+          value={config.custom_css_source ?? ""}
+          // The box binds to custom_css_source (RAW — lossless round-trip); the server derives
+          // custom_css (rendered) from it. Writing rides the SAME history.update as every edit:
+          // coalesced keystrokes = one undo step; Clear is discrete (no coalesce key). Lands in
+          // the draft, autosaves, publishes only on Publish — no second save path.
+          onChange={(css, discrete) => update({ ...config, custom_css_source: css }, discrete ? undefined : "css")}
+          onUndo={undo}
+          preview={cssPreview}
+          previewSlot={cssOverlayPreview}
+          // The @import/@font-face note offers a jump to Theme → Fonts (the curated font list).
+          onGoToTheme={() => { setTab("theme"); setMobileView("theme"); }}
+        />
+      );
+    }
     return null;
   })();
 
@@ -648,15 +695,15 @@ export default function WebsiteEditor() {
       </div>
       <div className="mx-auto my-4 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
         {surface.kind === "home" && (
-          <SiteRenderer config={config} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
+          <SiteRenderer config={previewConfig} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
         )}
         {surface.kind === "page" && currentPage && (
-          <StorePageContent config={config} interactive={false} editorPreview>
+          <StorePageContent config={previewConfig} interactive={false} editorPreview>
             {renderPageSections(currentPage.sections ?? [], previewShared)}
           </StorePageContent>
         )}
         {surface.kind === "product" && (
-          <StorePageContent config={config} interactive={false} editorPreview>
+          <StorePageContent config={previewConfig} interactive={false} editorPreview>
             <ProductPage
               product={sampleProduct}
               related={products.slice(1, 5)}

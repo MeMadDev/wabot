@@ -108,7 +108,14 @@ S5's design spec starts during S4's build. If the Meta review clears mid-program
    experiment.
 2. **Multi-page = product pages + About/Contact/Policy pages only** (S9). No arbitrary pages in v1.
 3. **Sanitized custom-HTML section: HELD → v2.** S10 ships custom CSS + curated embeds only. Raw JS
-   stays out permanently.
+   stays out permanently. **RE-CONFIRMED 2026-07-07** by the S10 security spec
+   ([WEBSITE_V4_S10_CODE_CAGE_SPEC.md](WEBSITE_V4_S10_CODE_CAGE_SPEC.md) §1.4): CRM auth is a Bearer
+   token in `app.smartseller.in` localStorage (**no shared `.smartseller.in` cookie** → a storefront XSS
+   can't steal a CRM/Meta-reviewer session), but the storefront CSP still ships `script-src
+   'unsafe-inline'`, so custom HTML would make any sanitizer bypass live XSS on a branded subdomain.
+   HTML is gated behind a dedicated future **storefront-hardening slice** (entry criteria: nonce-based
+   CSP with no `unsafe-inline` + adopted fuzz-tested HTML sanitizer + confirmed origin isolation). Custom
+   CSS is Shopify's real non-dev code lever, runs no script, needs no CSP change → ships in S10.
 4. **Vernacular generation: NOT for now.** Dropped from S7 (revisit later; the LLM path makes it cheap
    whenever we want it).
 5. **Booking = "Book on WhatsApp" CTA** (S4). Slot-picking calendar belongs to the Operations pillar.

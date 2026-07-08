@@ -511,6 +511,44 @@ export interface WebsiteConfig {
   commerce?: Commerce; // delivery / tax / coupons / min-order
   pages?: WebsitePage[]; // S9 standalone pages (About/Contact/Policies); absent = single-page
   product_template?: WebsiteProductTemplate; // S9 shared product-page template (null = defaults)
+  // custom_css (S10) — the SANITIZED, already-#ss-store-scoped stylesheet the storefront
+  // renders in ONE <style>. SERVER-DERIVED: the editor never binds to this; save/publish
+  // re-sanitize custom_css_source into it. TOP-LEVEL (a site-wide sibling of pages/
+  // product_template), NOT under theme. "" / absent = feature off ⇒ storefront DOM
+  // byte-identical. Mirrors the Go Config.CustomCSS `json:"custom_css,omitempty"`.
+  custom_css?: string;
+  // custom_css_source (S10) — the owner's RAW input, EXACTLY as typed. The editor textarea
+  // binds to + edits THIS field, so the box round-trips losslessly (it shows what the owner
+  // wrote, even after reload — never the minified/scoped derivation). The sanitizer derives
+  // custom_css (the rendered field) from it; the raw source is NEVER rendered anywhere.
+  // Mirrors the Go Config.CustomCSSSource `json:"custom_css_source,omitempty"`.
+  custom_css_source?: string;
+}
+// ── Custom CSS (WEBSITE_V4 S10) — the bounded code layer ──────────────────────
+// The editor's box holds the owner's RAW input; the live preview + the "we adjusted N
+// things" notes come from ONE server endpoint (api.cssPreview) that runs the SAME Go
+// sanitizer as save/publish — so what the owner is told is, by construction, what
+// publishes. The client NEVER sanitizes (a JS mirror would drift from the Go cage and
+// then the adjustments card would lie about what shipped). Mirrors internal/website
+// customcss.go (Go is the authority): CssNote = one human-readable adjustment.
+export type CssNoteSeverity = "removed" | "rescoped" | "skipped" | "info";
+export interface CssNote {
+  code: string; // machine tag (e.g. "import", "url_scheme") — drives icon/treatment, not shown
+  severity: CssNoteSeverity;
+  message: string; // the plain sentence, rendered verbatim in the adjustments card
+  snippet?: string; // optional offending fragment (shown truncated, so they can find the line)
+  count?: number; // when the same adjustment fired N times
+}
+export interface CssPreviewResponse {
+  sanitized: string; // scoped, breakout-free CSS ("" when empty/all-dropped) — drives the preview
+  notes: CssNote[]; // every adjustment the cage made (surfaced, never silent)
+  bytes: number; // RAW input size in bytes (the size cap applies to the raw input)
+  limit: number; // the byte cap (bytes > limit ⇒ over-cap)
+  // error — set (WITH sanitized:"") only on a HARD reject: too many rules or nesting too
+  // deep (structural caps the sanitizer refuses rather than truncates). The endpoint still
+  // returns 200; the UI surfaces this message inline and withholds "Applied ✓" (nothing
+  // applied). Absent on the normal (possibly-adjusted) path.
+  error?: string;
 }
 export interface Site {
   workspace_id: string;
@@ -1347,6 +1385,13 @@ export const api = {
   // turn (AbortController). A network/HTTP error throws → the panel shows Retry.
   assistWebsite: (body: AssistRequest, signal?: AbortSignal) =>
     req<AssistResponse>("/api/website/assist", { method: "POST", body: JSON.stringify(body), signal }),
+  // ── Custom CSS preview (WEBSITE_V4 S10) — the ONLY sanitizer the UI talks to ──
+  // Runs the exact same Go cage as save/publish (0-token, pure-CPU, rate-limited): raw
+  // merchant CSS → {sanitized, notes, bytes, limit}. Debounced client-side; `signal`
+  // aborts the in-flight call on the next keystroke. The UI DISPLAYS the result — it
+  // never sanitizes itself (that keeps the "we adjusted N things" surface honest).
+  cssPreview: (css: string, signal?: AbortSignal) =>
+    req<CssPreviewResponse>("/api/website/css/preview", { method: "POST", body: JSON.stringify({ css }), signal }),
   // Upload an image (product photo / section image) to Supabase Storage → returns
   // a public URL. Multipart, so it can't go through req() (which forces JSON).
   uploadImage: async (file: File): Promise<string> => {

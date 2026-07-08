@@ -69,6 +69,17 @@ type Config struct {
 	// (see ResolvedProductTemplate); the pointer also gives a clean tri-state so an
 	// owner who turns ShowRelated/ShowReviews OFF is respected (not read as default).
 	ProductTemplate *ProductTemplate `json:"product_template,omitempty"`
+	// CustomCSSSource is the S10 escape hatch's RAW input — EXACTLY as the owner typed it
+	// (the editor textarea binds to this → a lossless round-trip; QA D3). It is NEVER
+	// rendered anywhere and is STRIPPED from PublicView; it only echoes back into the editor
+	// box (a textarea value is not an HTML/CSS sink). Validate derives CustomCSS from it.
+	CustomCSSSource string `json:"custom_css_source,omitempty"`
+	// CustomCSS is the S10 escape hatch's RENDERED output: sanitized, already-scoped CSS
+	// (never the raw input — Validate sets it to SanitizeCSS(CustomCSSSource)). It is the
+	// ONLY thing rendered (storefront + editor preview) as a single scoped <style>
+	// (customcss.go). Both S10 fields are LAST + omitempty, so a config that sets neither
+	// marshals BYTE-IDENTICALLY to pre-S10 (proven by the golden tests).
+	CustomCSS string `json:"custom_css,omitempty"`
 }
 
 // Commerce is the store-level checkout configuration. Money is in paise to match
@@ -164,6 +175,10 @@ func (cm Commerce) findCoupon(code string) (Coupon, bool) {
 // scraped — a customer applies a code by name and the server validates it.
 func (c Config) PublicView() Config {
 	c.Commerce.Coupons = nil
+	// The RAW custom-CSS source is editor-only (the box's lossless input); the public
+	// storefront needs only the sanitized, rendered CustomCSS. Strip the raw so it never
+	// leaves the CRM (leaner payload; the render field is the only one that's a sink).
+	c.CustomCSSSource = ""
 	return c
 }
 
@@ -326,6 +341,21 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 		c.ProductTemplate.normalize(validProductIDs, validSchemes)
 	}
 	c.Pages = sanitizePages(c.Pages, validProductIDs, validSchemes)
+
+	// S10 custom CSS: derive the RENDERED field from the RAW source — tokenize→scope→
+	// re-serialize the merchant's input into a breakout-free, #ss-store-scoped stylesheet
+	// (0 tokens, deterministic). CustomCSSSource (what the owner typed) is the source of
+	// truth; CustomCSS is always its sanitized output, so the rendered field can NEVER hold
+	// unsanitized bytes regardless of what a client sends. This is the SINGLE hook — it runs
+	// on manual save, autosave, AI-assist, publish re-validate, and version restore, exactly
+	// like safeColor/safeImageURL. Notes are discarded here (Validate stays silent +
+	// idempotent); the editor surfaces them via POST /api/website/css/preview. A hard reject
+	// (over the 50KB/rule/nesting caps) returns a friendly error, like the size-cap message.
+	safe, _, err := SanitizeCSS(c.CustomCSSSource)
+	if err != nil {
+		return err
+	}
+	c.CustomCSS = safe
 
 	// Size cap (§7.6): bound the stored JSON so a pathological draft can't bloat the
 	// row or the render payload. Runs last, after normalisation.
