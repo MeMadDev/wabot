@@ -179,7 +179,7 @@ func buildAssistUser(in AssistInput) string {
 			s := c.Sections[idx]
 			if def, ok := SectionDefByType(s.Type); ok {
 				fmt.Fprintf(&b, "\nFOCUSED SECTION %d (type=%s)\n  editable: %s\n  current: %s\n",
-					idx, s.Type, sectionVocab(def), compactJSON(s))
+					idx, s.Type, sectionVocab(def, true), compactJSON(s))
 			}
 		}
 	}
@@ -205,7 +205,15 @@ func buildAssistUser(in AssistInput) string {
 // sectionVocab is a compact one-line description of a section type's editable surface: the
 // flat copy fields (legacy), the registry settings (id:kind with options/caps), and the block
 // types with their settings + max count. Keeps the prompt small vs. dumping the registry.
-func sectionVocab(def SectionDef) string {
+//
+// forAssist splits the ONE describer between its two callers (the whole prompt-budget
+// strategy, WEBSITE_SECTION_OPTIONS_SPEC §1): the GENERATION vocab (planVocabulary, compose +
+// critique) passes false and DROPS every Appearance:true setting — the AI designs content, not
+// pixels — so those prompts stay byte-identical as display options are added. The Assist
+// FOCUSED-section line passes true and shows the FULL vocab (its ~2,300-token headroom absorbs
+// them), so chat can flip a carousel/card style. The KindImage hint is likewise assist-only
+// (§1d) — redundant on the generation path where the SAFETY RULES already forbid image URLs.
+func sectionVocab(def SectionDef, forAssist bool) string {
 	var parts []string
 	if def.Legacy {
 		parts = append(parts, "copy: heading, subheading, body, cta (whichever apply), image, product_ids")
@@ -215,7 +223,10 @@ func sectionVocab(def SectionDef) string {
 		if st.Kind == KindColorScheme || (def.Legacy && isFlatKey(st.ID)) {
 			continue
 		}
-		sett = append(sett, describeSetting(st))
+		if !forAssist && st.Appearance {
+			continue // display option — the AI never designs it (budget strategy §1b)
+		}
+		sett = append(sett, describeSetting(st, forAssist))
 	}
 	if len(sett) > 0 {
 		parts = append(parts, "settings: "+strings.Join(sett, ", "))
@@ -225,7 +236,10 @@ func sectionVocab(def SectionDef) string {
 		for _, bd := range def.Blocks {
 			var ss []string
 			for _, st := range bd.Settings {
-				ss = append(ss, describeSetting(st))
+				if !forAssist && st.Appearance {
+					continue
+				}
+				ss = append(ss, describeSetting(st, forAssist))
 			}
 			bl = append(bl, fmt.Sprintf("%s{%s}×≤%d", bd.Type, strings.Join(ss, ","), bd.Max))
 		}
@@ -235,8 +249,12 @@ func sectionVocab(def SectionDef) string {
 }
 
 // describeSetting renders one setting as "id:kind" plus its constraint (select options, text
-// cap, range bounds) so the model stays in-bounds; Validate enforces it regardless.
-func describeSetting(st Setting) string {
+// cap, range bounds) so the model stays in-bounds; Validate enforces it regardless. forAssist
+// gates the per-setting KindImage hint (§1d): on the generation path it is redundant — the
+// compose SAFETY RULES already command "leave image/url settings out entirely" — so dropping
+// it there frees ~52 chars per image setting in BOTH compose and critique; Assist keeps it,
+// where the hint stops the model refusing an image field.
+func describeSetting(st Setting, forAssist bool) string {
 	s := st.ID + ":" + string(st.Kind)
 	switch st.Kind {
 	case KindSelect:
@@ -256,7 +274,9 @@ func describeSetting(st Setting) string {
 		// rule) — without this hint it treats every url as forbidden and refuses.
 		s += "(the owner's link, pasted verbatim; server-validated)"
 	case KindImage:
-		s += "(leave empty — the owner uploads photos in the editor)"
+		if forAssist {
+			s += "(leave empty — the owner uploads photos in the editor)"
+		}
 	case KindDate:
 		s += "(yyyy-mm-dd, or empty)"
 	}

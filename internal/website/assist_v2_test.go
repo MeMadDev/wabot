@@ -289,7 +289,7 @@ func TestAssist_AddsOwnerReelEmbed(t *testing.T) {
 	if !strings.Contains(assistSystemFull, "VERBATIM") || !strings.Contains(assistSystemFull, "LINKS:") {
 		t.Error("the LINKS rule is missing from the assist prompt")
 	}
-	if !strings.Contains(describeSetting(Setting{ID: "url", Kind: KindEmbedURL}), "owner's link") {
+	if !strings.Contains(describeSetting(Setting{ID: "url", Kind: KindEmbedURL}, true), "owner's link") {
 		t.Error("KindEmbedURL settings must carry the owner's-link hint in the vocab")
 	}
 

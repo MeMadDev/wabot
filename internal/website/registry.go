@@ -71,6 +71,17 @@ type Setting struct {
 	Help    string      `json:"help,omitempty"`
 	Default any         `json:"default,omitempty"`
 
+	// Appearance marks a pure-visual DISPLAY option (card style, carousel layout,
+	// image aspect): the editor groups it under an "Appearance" header, and the
+	// GENERATION vocab (compose/critique, generate.go) OMITS it — the AI designs
+	// content + structure, owners tune appearance in the panel. Assist still sees
+	// these in the FOCUSED section's vocab (assist_prompt.go passes forAssist=true),
+	// so chat requests like "make my reviews slide" work. Every Appearance setting
+	// MUST carry a Default that renders exactly today's output when unset (the
+	// freeze law). The standing rule: any future Appearance:false addition ships
+	// with an equal-or-greater vocab compaction — the 5,000-token tripwires are law.
+	Appearance bool `json:"appearance,omitempty"`
+
 	MaxLen   int      `json:"max_len,omitempty"`   // text/textarea/richtext/url/color_scheme rune cap
 	MaxItems int      `json:"max_items,omitempty"` // product_list id cap
 	Min      float64  `json:"min,omitempty"`       // range minimum
@@ -204,6 +215,15 @@ var sectionRegistry = []SectionDef{
 			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
 			{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
 			{ID: "product_ids", Label: "Products", Kind: KindProductList, MaxItems: maxProductIDs},
+			// Slice-A display options (WEBSITE_SECTION_OPTIONS_SPEC §4.1 — the product grid, the
+			// #1 display gap). Every default is TODAY's exact render ("grid"/"auto"), so a services
+			// section that sets none stays byte-identical (nil Settings — the S6 gallery guard);
+			// the renderer diverges only when the owner picks a non-default value. All
+			// Appearance:true ⇒ invisible to compose/critique, visible to the Assist focused vocab.
+			{ID: "layout", Label: "Layout", Kind: KindSelect, Appearance: true, Default: "grid", Options: layoutOptions()},
+			{ID: "columns", Label: "Columns", Kind: KindSelect, Appearance: true, Default: "auto", Options: opts("auto", "2", "3", "4")},
+			{ID: "card_style", Label: "Card style", Kind: KindSelect, Appearance: true, Default: "auto", Options: cardStyleOptions()},
+			{ID: "image_aspect", Label: "Image shape", Kind: KindSelect, Appearance: true, Default: "auto", Options: imageAspectOptions()},
 		},
 		Presets: []Preset{{
 			ID: "services-default", Name: "Featured products",

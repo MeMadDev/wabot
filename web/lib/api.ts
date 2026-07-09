@@ -596,6 +596,10 @@ export interface WebsiteSetting {
   // path (untouched); "youtube"/"instagram" = reconstruct-not-allow-list to a fixed
   // nocookie / /embed src. Defense-in-depth is still on allow_hosts.
   embed?: string; // "" | "youtube" | "instagram"
+  // appearance marks a pure-visual display option (WEBSITE_SECTION_OPTIONS_SPEC §1a): the
+  // editor groups it under an "Appearance" header and the generation vocab omits it.
+  // Render-side the flag is inert — every appearance setting still rides Section.settings.
+  appearance?: boolean;
 }
 export interface WebsiteBlockDef { type: string; label: string; max: number; settings: WebsiteSetting[] }
 export interface WebsitePreset {
@@ -883,22 +887,56 @@ export type Recommendation = {
   rationale: string;
   target?: string;
   impact_score: number;
+  urgency: "do_now" | "today" | "this_week"; // S1 tier — ranks + colours the brief (§4)
   status: string; // suggested|approved|dismissed|executed
   created_at: string;
 };
 
+// ── Snapshot v2 compact lines (mirror internal/intel types.go — Go is the authority) ──
+export type ProductBrief = { name: string; qty: number; revenue_paise: number };
+export type StockBrief = { name: string; stock: string; sold_30d: number };
+export type Festival = { name: string; date: string; days_away: number };
+export type CampaignBrief = { name: string; sent: number; delivered: number; read: number; sent_at: string };
+
+// BriefSnapshot mirrors internal/intel BusinessSnapshot. S2 renders almost none of it
+// (the snapshot's job is smarter recs, not chrome); the fields are kept honest + complete
+// so the type never lies about the payload. Money is integer paise (render with formatINR).
 export type BriefSnapshot = {
+  identity?: string;
   growth_goals?: string;
+  // headline trend numbers
   revenue_7d_paise: number;
+  revenue_prev7d_paise: number;
   revenue_30d_paise: number;
+  orders_7d: number;
+  orders_prev7d: number;
   orders_total: number;
   orders_paid: number;
   customers_total: number;
+  // action counters
   winback_count: number;
   dormant_count: number;
   abandoned_count: number;
   needs_reply_count: number;
+  complaints_count: number; // unhappy customers to respond to (was missing from the type)
   opted_in_audience: number;
+  // product intelligence
+  top_products_7d?: ProductBrief[];
+  top_products_30d?: ProductBrief[];
+  declining_products?: ProductBrief[];
+  restock_alerts?: StockBrief[];
+  never_sold?: string[];
+  abandoned_value_paise: number;
+  abandoned_products?: string[];
+  // aggregates + pulses
+  aov_30d_paise: number;
+  repeat_rate_pct: number;
+  new_customers_7d: number;
+  enquiries_7d: number;
+  reviews_avg_30d: number;
+  reviews_count_30d: number;
+  last_campaign?: CampaignBrief;
+  upcoming_festivals?: Festival[];
 };
 
 export type Brief = {
@@ -907,6 +945,9 @@ export type Brief = {
   snapshot?: BriefSnapshot;
   summary?: string;
   recommendations?: Recommendation[];
+  // proof is the S3-fed "this week you shipped N actions" receipt; optional + hidden
+  // until real data exists (rendered only when actions_7d > 0).
+  proof?: { actions_7d: number; customers_returned: number; revenue_paise: number };
   generated_at?: string;
 };
 

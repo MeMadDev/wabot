@@ -1,12 +1,23 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { type Product, type ProductRating, type ReputationResponse, type WebsiteConfig, type WebsitePage, type WebsiteScheme, type WebsiteSection, type WebsiteTheme } from "@/lib/api";
-import { templateStyle, heroTitleClass, headingClass, sectionRhythmClass, type TemplateStyle } from "@/components/website/templateStyles";
+import { templateStyle, heroTitleClass, headingClass, sectionRhythmClass, type TemplateStyle, type CardVariant } from "@/components/website/templateStyles";
 import { colorFns, designSystem, resolveImageValue, resolveSectionScheme, scaleBody, scaleHeading, schemeVars, type ColorFns, type DesignSystem } from "@/components/website/scheme";
 import ProductGrid from "@/components/website/ProductGrid";
+import ProductCard from "@/components/website/ProductCard";
 import Stars from "@/components/website/Stars";
 import StoreMobileNav from "@/components/website/StoreMobileNav";
-import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, type SectionRenderProps } from "@/components/website/sections";
+import { FloatingWhatsApp, renderNewSection, NEW_SECTION_TYPES, SnapCarousel, type SectionRenderProps } from "@/components/website/sections";
+
+// IMAGE_ASPECT_CLASS maps the services `image_aspect` enum (WEBSITE_SECTION_OPTIONS_SPEC
+// §4.1) to a tailwind aspect class fed to ProductCard. "auto"/"" → undefined (each card
+// variant keeps its baked aspect = byte-identical). `wide` is deliberately excluded (a
+// 16:9 card reads as a banner). `portrait` = 3:4, `landscape` = 4:3.
+const IMAGE_ASPECT_CLASS: Record<string, string> = {
+  square: "aspect-square",
+  portrait: "aspect-[3/4]",
+  landscape: "aspect-[4/3]",
+};
 
 // SiteRenderer renders a WebsiteConfig into a themed e-commerce storefront. It is
 // PURELY presentational — the SAME code renders the editor's live preview AND the
@@ -651,13 +662,73 @@ function SectionView({
     case "hero":
       return <Hero section={section} sc={sc} ds={ds} C={C} biz={biz} primary={primary} accent={accent} style={style} anchorPrefix={anchorPrefix} />;
 
-    case "services":
+    case "services": {
+      // Slice-A display options (WEBSITE_SECTION_OPTIONS_SPEC §4.1). FREEZE-SAFE: the
+      // section enters the upgraded branch ONLY when one of the four options is set to a
+      // non-default value (the S6 gallery `upgraded` guard); otherwise the EXACT legacy
+      // ProductGrid call below renders — a services section with no new settings is
+      // byte-identical (published stores + the Meta-reviewer DOM unchanged).
+      const svc = (section.settings ?? {}) as Record<string, unknown>;
+      const layoutV = typeof svc.layout === "string" ? svc.layout : "";
+      const columnsV = typeof svc.columns === "string" ? svc.columns : "";
+      const cardStyleV = typeof svc.card_style === "string" ? svc.card_style : "";
+      const imageAspectV = typeof svc.image_aspect === "string" ? svc.image_aspect : "";
+      const upgraded =
+        (layoutV !== "" && layoutV !== "grid") ||
+        (columnsV !== "" && columnsV !== "auto") ||
+        (cardStyleV !== "" && cardStyleV !== "auto") ||
+        (imageAspectV !== "" && imageAspectV !== "auto");
+
+      const heading = <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />;
+      const wrap = withDivider(wrapStyle(sc, ds), style);
+      const cls = `px-6 ${sectionRhythmClass(style)}`;
+
+      if (!upgraded) {
+        return (
+          <section id={anchor} className={cls} style={wrap}>
+            {heading}
+            <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} productHref={productHref} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} />
+          </section>
+        );
+      }
+
+      // effStyle: the card_style override. The hover backfill exists ONLY inside this
+      // override branch, so a v1 template that never sets card_style keeps cardHover
+      // undefined (the v2Card freeze signal stays honest). auto/"" ⇒ the template's card.
+      const effStyle: TemplateStyle =
+        cardStyleV === "" || cardStyleV === "auto"
+          ? style
+          : { ...style, card: cardStyleV as CardVariant, cardHover: style.cardHover ?? (cardStyleV === "editorial" ? "zoom" : cardStyleV === "bordered" ? "lift" : style.cardHover) };
+      const colsOverride = columnsV === "2" ? 2 : columnsV === "3" ? 3 : columnsV === "4" ? 4 : undefined;
+      const imageAspectCls = IMAGE_ASPECT_CLASS[imageAspectV]; // "" / "auto" → undefined
+
+      // Carousel: every selected product becomes a slide (same ProductCard = identical
+      // click/quick-view/href/ratings). <2 products ⇒ the grid path (a one-item carousel
+      // is dishonest UI — §2b). Empty ⇒ ProductGrid's existing empty handling (grid path).
+      if (layoutV === "carousel" && products.length >= 2) {
+        return (
+          <section id={anchor} className={cls} style={wrap}>
+            {heading}
+            <div className="mx-auto max-w-6xl" style={maxW}>
+              <SnapCarousel
+                C={C}
+                ariaLabel={section.heading || "Products"}
+                slides={products.map((p) => (
+                  <ProductCard key={p.id} p={p} primary={primary} style={effStyle} onClick={() => onProductClick?.(p)} href={productHref?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} imageAspect={imageAspectCls} />
+                ))}
+              />
+            </div>
+          </section>
+        );
+      }
+
       return (
-        <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
-          <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
-          <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} productHref={productHref} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} />
+        <section id={anchor} className={cls} style={wrap}>
+          {heading}
+          <ProductGrid products={products} style={effStyle} primary={primary} interactive={interactive} onProductClick={onProductClick} productHref={productHref} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} colsOverride={colsOverride} imageAspect={imageAspectCls} />
         </section>
       );
+    }
 
     case "gallery": {
       // S6 §8 upgrade (ADDITIVE): aspect/columns overrides + optional own-image blocks.

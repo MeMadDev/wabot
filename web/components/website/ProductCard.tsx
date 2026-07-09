@@ -127,6 +127,7 @@ export default function ProductCard({
   rating,
   sc = null,
   ds,
+  imageAspect,
 }: {
   p: Product;
   primary: string;
@@ -137,6 +138,11 @@ export default function ProductCard({
   rating?: ProductRating;
   sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
   ds?: DesignSystem; // shape tokens (radius/border/shadow); undefined = template defaults
+  // imageAspect (WEBSITE_SECTION_OPTIONS_SPEC §4.1) — an explicit tailwind aspect class
+  // (e.g. "aspect-square"/"aspect-[3/4]"/"aspect-[4/3]") that overrides the variant's
+  // BAKED aspect on the image AND its no-image fallback. Undefined ⇒ the variant's own
+  // aspect (byte-identical to today), so an unset services section is unchanged.
+  imageAspect?: string;
 }) {
   const isService = p.kind === "service";
   const clickable = interactive ? "cursor-pointer" : "";
@@ -169,9 +175,9 @@ export default function ProductCard({
         <div className={`relative overflow-hidden ${style.radius}`} style={{ border: cardBorder("#eee"), ...mediaRadius }}>
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-square w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+            <img src={p.image_url} alt={p.name} loading="lazy" className={`${imageAspect ?? "aspect-square"} w-full object-cover transition-transform duration-300 group-hover:scale-105`} />
           ) : (
-            <div className="grid aspect-square w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
+            <div className={`grid ${imageAspect ?? "aspect-square"} w-full place-items-center text-sm`} style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
           )}
           {!st.soldOut && <OffBadge pct={pct} />}
           <SoldOutOverlay st={st} />
@@ -207,9 +213,9 @@ export default function ProductCard({
       >
         {p.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+          <img src={p.image_url} alt={p.name} loading="lazy" className={`${imageAspect ?? "aspect-[4/3]"} w-full object-cover`} />
         ) : (
-          <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f7f7f7", color: "#9ca3af" }}>{p.name}</div>
+          <div className={`grid ${imageAspect ?? "aspect-[4/3]"} w-full place-items-center text-sm`} style={{ backgroundColor: "#f7f7f7", color: "#9ca3af" }}>{p.name}</div>
         )}
         {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
         <div className="p-5 text-center">
@@ -240,9 +246,9 @@ export default function ProductCard({
       >
         {p.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/3] w-full object-cover ${zoomImg}`} />
+          <img src={p.image_url} alt={p.name} loading="lazy" className={`${imageAspect ?? "aspect-[4/3]"} w-full object-cover ${zoomImg}`} />
         ) : (
-          <MonogramFallback name={p.name} className="aspect-[4/3]" />
+          <MonogramFallback name={p.name} className={imageAspect ?? "aspect-[4/3]"} />
         )}
         {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
         <div className="p-4">
@@ -268,9 +274,9 @@ export default function ProductCard({
         <div className={`relative overflow-hidden ${style.radius}`} style={mediaRadius}>
           {p.image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/5] w-full object-cover ${zoomImg}`} />
+            <img src={p.image_url} alt={p.name} loading="lazy" className={`${imageAspect ?? "aspect-[4/5]"} w-full object-cover ${zoomImg}`} />
           ) : (
-            <MonogramFallback name={p.name} className="aspect-[4/5]" />
+            <MonogramFallback name={p.name} className={imageAspect ?? "aspect-[4/5]"} />
           )}
           {!st.soldOut && <OffBadge pct={pct} />}
           <SoldOutOverlay st={st} />
@@ -301,9 +307,9 @@ export default function ProductCard({
     >
       {p.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/3] w-full object-cover ${zoomImg}`} />
+        <img src={p.image_url} alt={p.name} loading="lazy" className={`${imageAspect ?? "aspect-[4/3]"} w-full object-cover ${zoomImg}`} />
       ) : (
-        <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
+        <div className={`grid ${imageAspect ?? "aspect-[4/3]"} w-full place-items-center text-sm`} style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
       )}
       {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
       <div className="p-4">

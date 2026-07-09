@@ -151,7 +151,7 @@ func planVocabulary() string {
 			b.WriteString(" — " + hint)
 		}
 		b.WriteString("\n")
-		if v := sectionVocab(def); v != "" {
+		if v := sectionVocab(def, false); v != "" {
 			fmt.Fprintf(&b, "    editable: %s\n", v)
 		}
 		if ids := presetIDList(def); ids != "" {

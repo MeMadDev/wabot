@@ -58,6 +58,27 @@ export default function SectionPanel({
     return () => clearTimeout(t);
   }, [focusBlock, focusNonce]);
 
+  // Appearance grouping (WEBSITE_SECTION_OPTIONS_SPEC §6): pure-visual display options
+  // (appearance:true) render LAST under an "Appearance" micro-header so a rich panel
+  // (services hits ~8 controls) doesn't read as a flat wall. Grouping keys off the FLAG,
+  // not ordering. The color_scheme picker is appearance too — it joins the group only for
+  // sections that HAVE appearance options, so every other panel is byte-identical (its
+  // settings render in place, no header). No appearance settings ⇒ no grouping at all.
+  const hasAppearance = def.settings.some((st) => st.appearance === true);
+  const isAppearance = (st: (typeof def.settings)[number]) => st.appearance === true || (hasAppearance && st.id === "color_scheme");
+  const contentSettings = def.settings.filter((st) => !isAppearance(st));
+  const appearanceSettings = def.settings.filter(isAppearance);
+
+  const control = (st: (typeof def.settings)[number]) => (
+    <SettingControl
+      key={st.id}
+      setting={st}
+      value={readSectionSetting(section, def, st.id)}
+      onChange={(v) => onChange(writeSectionSetting(section, def, st.id, v), TEXT_LIKE.has(st.kind) ? st.id : undefined)}
+      ctx={ctx}
+    />
+  );
+
   return (
     <div ref={panelRef} className="space-y-4">
       <style>{PULSE_CSS}</style>
@@ -69,15 +90,7 @@ export default function SectionPanel({
         </label>
       </div>
 
-      {def.settings.map((st) => (
-        <SettingControl
-          key={st.id}
-          setting={st}
-          value={readSectionSetting(section, def, st.id)}
-          onChange={(v) => onChange(writeSectionSetting(section, def, st.id, v), TEXT_LIKE.has(st.kind) ? st.id : undefined)}
-          ctx={ctx}
-        />
-      ))}
+      {contentSettings.map(control)}
 
       {(def.blocks ?? []).length > 0 && (
         def.legacy ? (
@@ -89,6 +102,13 @@ export default function SectionPanel({
           // New-type (S4) blocks ride the canonical Section.blocks ([{type, settings}]).
           <CanonicalBlockList defBlocks={def.blocks ?? []} blocks={section.blocks ?? []} ctx={ctx} onChange={(blocks) => onChange({ blocks })} />
         )
+      )}
+
+      {appearanceSettings.length > 0 && (
+        <div className="space-y-4 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+          <span className="block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Appearance</span>
+          {appearanceSettings.map(control)}
+        </div>
       )}
 
       <button onClick={onDelete} className="mt-2 text-xs font-medium text-red-400 transition-opacity hover:opacity-80">Delete this section</button>

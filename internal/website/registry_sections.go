@@ -255,6 +255,22 @@ var offerFestivalDef = SectionDef{
 	}},
 }
 
+// Shared display-option enums (WEBSITE_SECTION_OPTIONS_SPEC §2a) — one source so the
+// same values mean the same thing wherever a section reuses them (consistency + no drift).
+//
+//   - layoutOptions: grid | carousel — the shared "make it slide" value (google-reviews
+//     already ships these exact ids; services/gallery/testimonials/offer-festival/flex adopt them).
+//   - cardStyleOptions: the five proven product-card variants + "auto" (the template's card).
+//   - imageAspectOptions: the gallery aspect vocabulary minus "wide" (a 16:9 product card
+//     reads as a banner, not a card) + "auto" (each card variant's baked aspect).
+//
+// "auto"/"grid" is always first so the UNSET/default value renders EXACTLY today's output.
+func layoutOptions() []Option { return opts("grid", "carousel") }
+func cardStyleOptions() []Option {
+	return opts("auto", "overlay", "flat", "bordered", "elevated", "editorial")
+}
+func imageAspectOptions() []Option { return opts("auto", "square", "portrait", "landscape") }
+
 // opts builds select Options from value strings, deriving a readable label (hyphens and
 // underscores → spaces, first letter capitalised). Explicit Option structs are used
 // where a nicer label matters (e.g. the trust badges).

@@ -54,6 +54,13 @@ var flexDef = SectionDef{
 			Help: "Optional — shown above the layout."},
 		{ID: "columns", Label: "Columns", Kind: KindSelect, Default: "2", Options: opts("1", "2", "3")},
 		{ID: "align", Label: "Vertical alignment", Kind: KindSelect, Default: "top", Options: opts("top", "center")},
+		// Slice-A display option (WEBSITE_SECTION_OPTIONS_SPEC §5 — the founder's "6 reels
+		// sliding one by one"). "grid" (default) = today's exact 1/2/3-col grid; "carousel"
+		// turns each block into a slide (slides-in-view follow the existing columns setting).
+		// Appearance:true ⇒ invisible to compose/critique; the AI adds a reel strip via the
+		// flex-reel-carousel preset (paid for by the KindImage vocab compaction), while Assist
+		// can flip layout directly on the focused flex section ("make my reels slide").
+		{ID: "layout", Label: "Layout", Kind: KindSelect, Appearance: true, Default: "grid", Options: layoutOptions()},
 	},
 	Blocks: []BlockDef{
 		{Type: "text", Label: "Text", Max: maxFlexBlocks, Settings: []Setting{
@@ -90,19 +97,37 @@ var flexDef = SectionDef{
 			{ID: "size", Label: "Size", Kind: KindSelect, Default: "m", Options: opts("s", "m", "l")},
 		}},
 	},
-	Presets: []Preset{{
-		ID: "flex-image-story", Name: "Image + story",
-		Settings: map[string]any{"columns": "2"},
-		Blocks: []PresetBlock{
-			// Empty image → the editor's designed upload placeholder, never a grey box.
-			{Type: "image"},
-			{Type: "text", Settings: map[string]any{
-				"heading": "The story behind what we make",
-				"body":    "Share the moment this began — what you make, who it's for, and why customers keep coming back. Add a photo alongside to bring it to life.",
-			}},
-			{Type: "button", Settings: map[string]any{
-				"label": "Chat on WhatsApp", "style": "solid", "link": "whatsapp",
-			}},
+	Presets: []Preset{
+		{
+			ID: "flex-image-story", Name: "Image + story",
+			Settings: map[string]any{"columns": "2"},
+			Blocks: []PresetBlock{
+				// Empty image → the editor's designed upload placeholder, never a grey box.
+				{Type: "image"},
+				{Type: "text", Settings: map[string]any{
+					"heading": "The story behind what we make",
+					"body":    "Share the moment this began — what you make, who it's for, and why customers keep coming back. Add a photo alongside to bring it to life.",
+				}},
+				{Type: "button", Settings: map[string]any{
+					"label": "Chat on WhatsApp", "style": "solid", "link": "whatsapp",
+				}},
+			},
 		},
-	}},
+		{
+			// The founder's "reel strip" recipe (WEBSITE_SECTION_OPTIONS_SPEC §1e/§5): a
+			// carousel flex section seeded with 3 EMPTY instagram blocks — empty embeds show
+			// the editor's designed placeholder (the S6 add-section contract), so the owner
+			// just pastes 3-6 reel links and the strip slides. layout=carousel + columns=3 =
+			// the standard 1/2/3-in-view geometry. This preset id rides the generation vocab,
+			// so compose/assist can add a sliding reel strip WITHOUT the Appearance layout
+			// setting ever entering the compose/critique prompt.
+			ID: "flex-reel-carousel", Name: "Instagram reel strip",
+			Settings: map[string]any{"columns": "3", "layout": "carousel"},
+			Blocks: []PresetBlock{
+				{Type: "instagram"},
+				{Type: "instagram"},
+				{Type: "instagram"},
+			},
+		},
+	},
 }

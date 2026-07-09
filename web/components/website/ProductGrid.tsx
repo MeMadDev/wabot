@@ -51,6 +51,8 @@ export default function ProductGrid({
   categoryOrder,
   sc = null,
   ds,
+  colsOverride,
+  imageAspect,
 }: {
   products: Product[];
   style: TemplateStyle;
@@ -62,6 +64,11 @@ export default function ProductGrid({
   categoryOrder?: string[]; // owner's preferred category order (from the categories table)
   sc?: WebsiteScheme | null; // parent section's scheme, null = legacy literal path
   ds?: DesignSystem; // shape/width tokens; undefined = template defaults
+  // colsOverride / imageAspect (WEBSITE_SECTION_OPTIONS_SPEC §4.1) — the services section's
+  // explicit `columns` / `image_aspect` display options. Both undefined ⇒ the template's own
+  // grid columns + each card variant's baked aspect (byte-identical to today).
+  colsOverride?: 2 | 3 | 4;
+  imageAspect?: string;
 }) {
   // C.x(lit) → scheme var when `sc` is set, else the exact legacy literal. maxW
   // overrides the content band only when the content-width token is set.
@@ -125,9 +132,9 @@ export default function ProductGrid({
     return <p className="col-span-full text-center text-sm" style={{ color: "#9ca3af" }}>Add products to your catalogue to feature them here.</p>;
   }
 
-  const grid = `grid gap-5 ${gridCols(style.cols)}`;
+  const grid = `grid gap-5 ${gridCols(colsOverride ?? style.cols)}`;
   const card = (p: Product) => (
-    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} href={productHref?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} />
+    <ProductCard key={p.id} p={p} primary={primary} style={style} onClick={() => onProductClick?.(p)} href={productHref?.(p)} interactive={interactive} rating={ratings?.[String(p.id)]} sc={sc} ds={ds} imageAspect={imageAspect} />
   );
 
   // ── Browse toolbar (search · category pills · sort) ──────────────────────────

@@ -313,6 +313,122 @@ function ReviewsCarousel({ reviews, C }: { reviews: ReputationResponse[]; C: Col
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// SnapCarousel — the shared scroll-snap slider (WEBSITE_SECTION_OPTIONS_SPEC §2b)
+// ═══════════════════════════════════════════════════════════════════════════════
+// Generalises the shipped ReviewsCarousel (~236–313) pattern into a reusable leaf so
+// the new services / flex `layout: carousel` options reuse ONE swipe implementation.
+// ReviewsCarousel is deliberately NOT refactored onto this (freeze; folded in later).
+//
+// SSR: the scroller + slides server-render (content crawlable, zero CLS); dots/arrows
+// hydrate at index 0. No autoplay, ever — reduced-motion only swaps the arrow scroll
+// from smooth to instant (the swipe itself always works). Colours stay in the scheme
+// cage: dots/arrows use C.* roles only. A caller with <2 slides should render its grid
+// path instead (a one-item carousel is dishonest UI); we still render safely if it does.
+export function SnapCarousel({
+  slides,
+  C,
+  ariaLabel,
+  slideClass = "w-[85vw] sm:w-[45%] lg:w-[31%]",
+}: {
+  slides: ReactNode[];
+  C: ColorFns;
+  ariaLabel: string;
+  slideClass?: string;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const ref = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(0);
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+
+  // measure derives the active slide (nearest to the scroller centre), the end flags
+  // (arrow enablement) and whether the content overflows at all (honest dots/arrows).
+  const measure = () => {
+    const el = ref.current;
+    if (!el) return;
+    setOverflow(el.scrollWidth > el.clientWidth + 1);
+    setAtStart(el.scrollLeft <= 1);
+    setAtEnd(el.scrollLeft >= el.scrollWidth - el.clientWidth - 1);
+    const center = el.scrollLeft + el.clientWidth / 2;
+    let best = 0;
+    let bestDist = Infinity;
+    Array.from(el.children).forEach((c, i) => {
+      const k = c as HTMLElement;
+      const d = Math.abs(k.offsetLeft + k.offsetWidth / 2 - center);
+      if (d < bestDist) { bestDist = d; best = i; }
+    });
+    setActive(best);
+  };
+
+  useEffect(() => {
+    measure();
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => measure());
+    ro.observe(el);
+    return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slides.length]);
+
+  const nudge = (dir: -1 | 1) => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollBy({ left: dir * el.clientWidth * 0.9, behavior: reduced ? "auto" : "smooth" });
+  };
+
+  return (
+    <div className="mt-8">
+      <div className="flex items-center gap-2 lg:gap-3">
+        <CarouselArrow dir={-1} disabled={atStart} onClick={() => nudge(-1)} C={C} />
+        <div
+          ref={ref}
+          onScroll={measure}
+          tabIndex={0}
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={ariaLabel}
+          className="flex min-w-0 grow snap-x snap-mandatory gap-4 overflow-x-auto px-[7.5vw] pb-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-0"
+        >
+          {slides.map((s, i) => (
+            <div key={i} className={`${slideClass} shrink-0 snap-center`}>{s}</div>
+          ))}
+        </div>
+        <CarouselArrow dir={1} disabled={atEnd} onClick={() => nudge(1)} C={C} />
+      </div>
+      {overflow && slides.length > 1 && (
+        <div className="mt-4 flex justify-center gap-1.5">
+          {slides.map((_, i) => (
+            <span key={i} className="h-1.5 rounded-full transition-all" style={{ width: i === active ? 18 : 6, backgroundColor: i === active ? C.btn("#111827") : C.border("#d1d5db") }} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// CarouselArrow — a 44×44 desktop-only scroll button for SnapCarousel (module-level so it
+// never remounts on the carousel's scroll re-renders → keyboard focus survives repeats).
+// Scheme-caged colours; disabled (dimmed, aria-disabled) at the corresponding end.
+function CarouselArrow({ dir, disabled, onClick, C }: { dir: -1 | 1; disabled: boolean; onClick: () => void; C: ColorFns }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-disabled={disabled}
+      aria-label={dir === -1 ? "Previous" : "Next"}
+      className="hidden h-11 w-11 shrink-0 items-center justify-center rounded-full transition-opacity focus-visible:outline-none focus-visible:ring-2 lg:flex"
+      style={{ backgroundColor: C.bg("#ffffff"), border: `1px solid ${C.border("#e5e7eb")}`, color: C.heading("#111827"), opacity: disabled ? 0.4 : 1, ["--tw-ring-color" as string]: C.accent("#6b7280") } as CSSProperties}
+    >
+      <svg width={18} height={18} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {dir === -1 ? <path d="M15 6l-6 6 6 6" /> : <path d="M9 6l6 6-6 6" />}
+      </svg>
+    </button>
+  );
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // 3 · hours-location — hours + address + optional Maps iframe (§3)
 // ═══════════════════════════════════════════════════════════════════════════════
 const DAY_ORDER = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
@@ -1378,6 +1494,14 @@ export function RichTextSection({ section, sc, ds, primary, accent, style }: Sec
 const FLEX_MAX_BLOCKS = 8; // mirrors the Go registry cap (defensive on hand-edited configs)
 const FLEX_MD_COLS: Record<string, string> = { "1": "", "2": "md:grid-cols-2", "3": "md:grid-cols-3" };
 const FLEX_SPACER_H: Record<string, number> = { s: 16, m: 32, l: 64 };
+// Carousel slide widths follow the existing `columns` knob (WEBSITE_SECTION_OPTIONS_SPEC
+// §5): 1 ⇒ one wide slide, 2 ⇒ two-up on desktop, 3 (the reel case) ⇒ the reviews
+// geometry. 360 is ALWAYS one slide + peek (85vw) so a reel is one-at-a-time.
+const FLEX_SLIDE_CLASS: Record<string, string> = {
+  "1": "w-[85vw] sm:w-[70%] lg:w-[46%]",
+  "2": "w-[85vw] sm:w-[45%] lg:w-[47%]",
+  "3": "w-[85vw] sm:w-[45%] lg:w-[31%]",
+};
 
 // flexLiveContent reports whether a block will produce output on the LIVE store — used
 // to hide an effectively-empty section (spacers alone never count as content).
@@ -1502,6 +1626,24 @@ export function FlexSection({ section, sc, ds, primary, accent, style, biz, edit
   const alignCenter = str(set.align, "top") === "center";
   const blocks = (section.blocks ?? []).slice(0, FLEX_MAX_BLOCKS);
   const hasWa = !!waLink(biz.whatsapp || biz.phone);
+  // The reel slider (WEBSITE_SECTION_OPTIONS_SPEC §5). Default "grid" = today's exact
+  // grid render (byte-identical); only "carousel" diverges.
+  const carousel = str(set.layout, "grid") === "carousel";
+
+  // blockNode renders ONE block — the exact switch used by the grid below, extracted so
+  // the carousel reuses the identical leaf components (same click/embed/a11y contract).
+  const blockNode = (b: WebsiteBlock, i: number): ReactNode => {
+    const bs = (b.settings ?? {}) as Record<string, unknown>;
+    switch (b.type) {
+      case "text": return <FlexTextBlock key={i} bs={bs} C={C} ds={ds} />;
+      case "image": return <FlexImageBlock key={i} bs={bs} C={C} ds={ds} editorPreview={editorPreview} />;
+      case "button": return <FlexButtonBlock key={i} bs={bs} C={C} primary={primary} biz={biz} anchorPrefix={anchorPrefix} editorPreview={editorPreview} />;
+      case "video": return <FlexVideoBlock key={i} bs={bs} C={C} ds={ds} sc={sc} primary={primary} accent={accent} biz={biz} />;
+      case "instagram": return <FlexInstagramBlock key={i} bs={bs} C={C} biz={biz} />;
+      case "spacer": return <div key={i} aria-hidden style={{ height: FLEX_SPACER_H[str(bs.size, "m")] ?? 32 }} />;
+      default: return null; // unknown block type (the backend drops it) — render nothing
+    }
+  };
 
   // Empty (or effectively empty) layout: live → nothing; editor → a guiding placeholder.
   // In the editor an image block always shows (its placeholder) and a labelled WhatsApp
@@ -1521,22 +1663,33 @@ export function FlexSection({ section, sc, ds, primary, accent, style, biz, edit
     );
   }
 
+  // Carousel mode: each block becomes a slide (spacers are meaningless as slides → skipped;
+  // empty blocks would render an empty slide box → filtered out). <2 renderable slides ⇒
+  // fall through to the grid (a one-item carousel is dishonest UI — §2b).
+  const slideBlocks = carousel
+    ? blocks.filter((b) => b.type !== "spacer" && (editorPreview ? (b.type === "image" || flexLiveContent(b, true)) : flexLiveContent(b, hasWa)))
+    : [];
+  if (carousel && slideBlocks.length >= 2) {
+    return (
+      <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+        <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
+        <div className="mx-auto max-w-6xl">
+          <SnapCarousel
+            slides={slideBlocks.map((b, i) => blockNode(b, i))}
+            C={C}
+            ariaLabel={heading || "Gallery"}
+            slideClass={FLEX_SLIDE_CLASS[colsKey] ?? "w-[85vw] sm:w-[45%] lg:w-[31%]"}
+          />
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
       <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
       <div className={`mx-auto grid grid-cols-1 gap-8 ${colsKey === "1" ? "max-w-3xl" : "max-w-5xl"} ${mdCols} ${alignCenter ? "items-center" : "items-start"} ${heading ? "mt-10" : ""}`}>
-        {blocks.map((b, i) => {
-          const bs = (b.settings ?? {}) as Record<string, unknown>;
-          switch (b.type) {
-            case "text": return <FlexTextBlock key={i} bs={bs} C={C} ds={ds} />;
-            case "image": return <FlexImageBlock key={i} bs={bs} C={C} ds={ds} editorPreview={editorPreview} />;
-            case "button": return <FlexButtonBlock key={i} bs={bs} C={C} primary={primary} biz={biz} anchorPrefix={anchorPrefix} editorPreview={editorPreview} />;
-            case "video": return <FlexVideoBlock key={i} bs={bs} C={C} ds={ds} sc={sc} primary={primary} accent={accent} biz={biz} />;
-            case "instagram": return <FlexInstagramBlock key={i} bs={bs} C={C} biz={biz} />;
-            case "spacer": return <div key={i} aria-hidden style={{ height: FLEX_SPACER_H[str(bs.size, "m")] ?? 32 }} />;
-            default: return null; // unknown block type (the backend drops it) — render nothing
-          }
-        })}
+        {blocks.map((b, i) => blockNode(b, i))}
       </div>
     </section>
   );
