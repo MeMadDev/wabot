@@ -184,7 +184,7 @@ func Assist(ctx context.Context, provider llm.Provider, in AssistInput) (AssistR
 	in.Instruction = instruction
 	validIDs := productIDSet(in.Products)
 
-	system := assistSystemPrompt
+	system := assistSystemFull // the S8 contract + the AI-3 pattern/guidance enrichments
 	user := buildAssistUser(in)
 
 	var totalTokens int
