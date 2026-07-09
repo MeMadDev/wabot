@@ -189,6 +189,18 @@ function TextareaControl({ st, value, onChange, rows = 4, note }: { st: WebsiteS
   );
 }
 
+// imageUrlOf unwraps a KindImage value — a bare URL string OR the typed
+// {url, focal_x, focal_y} object (the importer/presets write typed values; renderers
+// accept both via resolveImageValue) — to the URL the control displays. Editing writes
+// a bare string back (focal-point editing is deferred; the renderer accepts both).
+function imageUrlOf(v: unknown): string {
+  if (v && typeof v === "object") {
+    const u = (v as { url?: unknown }).url;
+    return typeof u === "string" ? u : "";
+  }
+  return typeof v === "string" ? v : "";
+}
+
 // ImageControl — ImageUpload for the URL + a 16:10 frame showing the crop. Focal-point
 // positioning is deferred to S4 (legacy Section.image is a flat URL string; storing a
 // focal object needs the typed-value backend path — see the handback note).
@@ -519,7 +531,7 @@ export function SettingControl({
     case "richtext":
       return <TextareaControl st={setting} value={String(value ?? "")} onChange={onChange} rows={6} note={setting.help ?? "Line breaks are preserved."} />;
     case "image":
-      return <ImageControl st={setting} value={String(value ?? "")} onChange={onChange} />;
+      return <ImageControl st={setting} value={imageUrlOf(value)} onChange={onChange} />;
     case "color_scheme":
       return <ColorSchemeControl st={setting} value={String(value ?? "")} onChange={onChange} ctx={ctx} />;
     case "range":

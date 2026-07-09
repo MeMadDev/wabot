@@ -25,6 +25,7 @@ export const SECTION_BLURBS: Record<string, { description: string; keywords?: st
   testimonials: { description: "Quote happy customers in their own words.", keywords: ["reviews", "quotes", "customers", "words", "feedback"] },
   contact: { description: "Invite customers to call, message or visit.", keywords: ["contact", "call", "phone", "email", "reach"] },
   cta: { description: "One clear prompt to chat, book or buy.", keywords: ["call to action", "cta", "button", "prompt"] },
+  flex: { description: "Mix text, photos, buttons and video in your own columns.", keywords: ["custom", "layout", "columns", "grid", "rows", "blocks", "builder", "flex"] },
 };
 
 // ADD_ORDER — India-P0 first: the order sections appear in the add drawer. Types not

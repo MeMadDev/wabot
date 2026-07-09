@@ -198,6 +198,9 @@ var sectionUseHints = map[string]string{
 	typeMulticolumn:    "2-4 short value columns (why choose us / credentials)",
 	"team":             "the people behind the business — only when names are known",
 	typeRichText:       "long-form prose (policies, a detailed story)",
+	// Kept terse (the editable-vocab line beneath already lists the block kinds) — the
+	// prompt-budget tripwires sit ~40 chars from the 5k-token ceiling.
+	typeFlex: "free-form 1-3 column layout when no dedicated section fits",
 }
 
 // lookVibes is the one-line vibe per curated look (looks.go carries the palettes).

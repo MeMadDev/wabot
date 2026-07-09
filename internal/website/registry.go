@@ -307,12 +307,14 @@ var sectionByType map[string]SectionDef
 
 func init() {
 	// Fold in the S4 section library (registry_sections.go) after the legacy 7, then the
-	// S6 wave (registry_sections_s6.go), then the S9 wave (rich-text), so the ordered
-	// registry is legacy-then-S4-then-S6-then-S9 and all flow through the same enrichment
+	// S6 wave (registry_sections_s6.go), then the S9 wave (rich-text), then the S10 flex
+	// composer (registry_sections_flex.go), so the ordered registry is
+	// legacy-then-S4-then-S6-then-S9-then-flex and all flow through the same enrichment
 	// below.
 	sectionRegistry = append(sectionRegistry, s4SectionDefs...)
 	sectionRegistry = append(sectionRegistry, s6SectionDefs...)
 	sectionRegistry = append(sectionRegistry, s9SectionDefs...)
+	sectionRegistry = append(sectionRegistry, flexSectionDefs...)
 	// Every section supports the global colour-scheme picker. Append it once here (DRY)
 	// so every section type inherits it automatically, then build the type index from
 	// the enriched defs. This is descriptive only — legacy sections validate via their

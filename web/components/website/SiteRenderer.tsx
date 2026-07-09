@@ -627,7 +627,9 @@ function SectionView({
   // own renderers in sections.tsx. A legacy config never carries these types, so this
   // branch never fires for one (byte-identity preserved for the legacy 7).
   if (NEW_SECTION_TYPES.has(section.type)) {
-    const np: SectionRenderProps = { section, sc, ds, primary, accent, style, biz, editorPreview, googleReviews, reviewsSummary, razorpaySecure };
+    // anchorPrefix rides along for the flex section's shop/contact buttons (the S9
+    // hero/cta pattern); every other new-type renderer ignores it.
+    const np: SectionRenderProps = { section, sc, ds, primary, accent, style, biz, editorPreview, googleReviews, reviewsSummary, razorpaySecure, anchorPrefix };
     return <>{renderNewSection(section.type, np)}</>;
   }
 

@@ -14,7 +14,7 @@
 // because they need hooks; the core content still server-renders (SEO + zero CLS).
 
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from "react";
-import type { ReputationResponse, WebsiteBusiness, WebsiteScheme, WebsiteSection, WebsiteTheme } from "@/lib/api";
+import type { ReputationResponse, WebsiteBlock, WebsiteBusiness, WebsiteScheme, WebsiteSection, WebsiteTheme } from "@/lib/api";
 import { colorFns, schemeVars, scaleHeading, resolveImageValue, type ColorFns, type DesignSystem } from "@/components/website/scheme";
 import { type TemplateStyle } from "@/components/website/templateStyles";
 import Stars from "@/components/website/Stars";
@@ -59,6 +59,11 @@ export interface SectionRenderProps {
   googleReviews?: ReputationResponse[];
   reviewsSummary?: { avg: number; count: number } | null;
   razorpaySecure?: boolean;
+  // anchorPrefix prefixes in-section nav anchors, mirroring the hero/cta S9 pattern:
+  // "" on Home (→ "#shop", byte-identical) or "<basePath>/" off-home so a shop/contact
+  // button scrolls to the HOME section instead of a dead in-page anchor. Optional —
+  // only the flex section's button blocks read it today.
+  anchorPrefix?: string;
 }
 
 // sectionStyle mirrors SiteRenderer.wrapStyle for the new sections: scheme CSS vars +
@@ -1081,6 +1086,25 @@ export function VideoSection({ section, sc, ds, primary, accent, style, biz, edi
 // ═══════════════════════════════════════════════════════════════════════════════
 // 10 · instagram-embed — one post/reel; caption + link OUTSIDE the sandboxed frame (§2)
 // ═══════════════════════════════════════════════════════════════════════════════
+// InstagramFrame — the sandboxed IG embed iframe in an aspect box. EXTRACTED verbatim
+// from InstagramEmbedSection (byte-identical DOM there) so the flex section's
+// `instagram` block reuses the exact same sandbox/referrer contract.
+function InstagramFrame({ url, title, pad, borderColor }: { url: string; title: string; pad: string; borderColor: string }) {
+  return (
+    <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: pad, border: `1px solid ${borderColor}` }}>
+      <iframe
+        src={url}
+        title={title}
+        loading="lazy"
+        referrerPolicy="strict-origin-when-cross-origin"
+        sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+        className="absolute inset-0 h-full w-full"
+        style={{ border: 0 }}
+      />
+    </div>
+  );
+}
+
 export function InstagramEmbedSection({ section, sc, ds, primary, accent, style, biz, editorPreview }: SectionRenderProps) {
   const C = colorFns(sc, primary, accent);
   const set = settingsOf(section);
@@ -1111,17 +1135,7 @@ export function InstagramEmbedSection({ section, sc, ds, primary, accent, style,
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
       <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
       <div className="mx-auto mt-8 w-full max-w-[400px]">
-        <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: pad, border: `1px solid ${C.border("#e5e7eb")}` }}>
-          <iframe
-            src={url}
-            title={heading || `Instagram — ${biz.name}`}
-            loading="lazy"
-            referrerPolicy="strict-origin-when-cross-origin"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-            className="absolute inset-0 h-full w-full"
-            style={{ border: 0 }}
-          />
-        </div>
+        <InstagramFrame url={url} title={heading || `Instagram — ${biz.name}`} pad={pad} borderColor={C.border("#e5e7eb")} />
         {caption && <p className="mt-3 text-sm leading-relaxed" style={{ color: C.text("#6b7280"), display: "-webkit-box", WebkitLineClamp: 3, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{caption}</p>}
         <div className="mt-3 flex items-center justify-between gap-3">
           {handle ? <span className="text-sm font-medium" style={{ color: C.text("#374151") }}>{handle.startsWith("@") ? handle : `@${handle}`}</span> : <span aria-hidden />}
@@ -1351,6 +1365,183 @@ export function RichTextSection({ section, sc, ds, primary, accent, style }: Sec
   );
 }
 
+// ═══════════════════════════════════════════════════════════════════════════════
+// 16 · flex — "Custom layout": a typed rows/columns composer of small blocks (S10)
+// ═══════════════════════════════════════════════════════════════════════════════
+// The section is a grid the blocks FLOW INTO in order (wrapping): 360 = single column
+// always (blocks stack in order); ≥768 = the chosen 1/2/3-column grid. Every block is
+// typed data (text/image/button/video/instagram/spacer) — never HTML — so the render
+// stays 0-token and injection-free: embed URLs are the backend-caged srcs (reused
+// VideoFacade / InstagramFrame), buttons only ever link to wa.me (shared waLink) or
+// the #shop/#contact anchors (anchorPrefix-aware, the S9 hero/cta pattern).
+
+const FLEX_MAX_BLOCKS = 8; // mirrors the Go registry cap (defensive on hand-edited configs)
+const FLEX_MD_COLS: Record<string, string> = { "1": "", "2": "md:grid-cols-2", "3": "md:grid-cols-3" };
+const FLEX_SPACER_H: Record<string, number> = { s: 16, m: 32, l: 64 };
+
+// flexLiveContent reports whether a block will produce output on the LIVE store — used
+// to hide an effectively-empty section (spacers alone never count as content).
+function flexLiveContent(b: WebsiteBlock, hasWa: boolean): boolean {
+  const bs = (b.settings ?? {}) as Record<string, unknown>;
+  switch (b.type) {
+    case "text": return !!(str(bs.heading).trim() || str(bs.body).trim());
+    case "image": return !!resolveImageValue(bs.image).url;
+    case "button": {
+      if (!str(bs.label).trim()) return false;
+      return str(bs.link, "whatsapp") !== "whatsapp" || hasWa; // a dead wa button never shows
+    }
+    case "video": return !!youTubeId(str(bs.url).trim());
+    case "instagram": return !!str(bs.url).trim();
+    default: return false; // spacer / unknown never make a section worth showing alone
+  }
+}
+
+function FlexTextBlock({ bs, C, ds }: { bs: Record<string, unknown>; C: ColorFns; ds: DesignSystem }) {
+  const heading = str(bs.heading).trim();
+  const body = str(bs.body).trim();
+  const center = str(bs.align, "left") === "center";
+  if (!heading && !body) return null;
+  return (
+    <div className={center ? "text-center" : "text-left"}>
+      {heading && <h3 className="text-xl font-bold" style={{ color: C.heading("#111827"), fontFamily: ds.headingFont }}>{heading}</h3>}
+      {body && <p className={`whitespace-pre-line text-base leading-relaxed ${heading ? "mt-3" : ""}`} style={{ color: C.text("#4b5563") }}>{body}</p>}
+    </div>
+  );
+}
+
+function FlexImageBlock({ bs, C, ds, editorPreview }: { bs: Record<string, unknown>; C: ColorFns; ds: DesignSystem; editorPreview: boolean }) {
+  const img = resolveImageValue(bs.image);
+  const pad = ratioPad(bs.ratio, "75%"); // default 4-3
+  const caption = str(bs.caption).trim();
+  const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
+  // Empty image: editor → the designed dashed placeholder (same aspect box, zero CLS
+  // when the photo lands); live → nothing.
+  if (!img.url) {
+    if (!editorPreview) return null;
+    return (
+      <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: pad, border: `1px dashed ${C.border("#d1d5db")}`, ...radius }}>
+        <span className="absolute inset-0 grid place-items-center px-4 text-center text-sm" style={{ color: C.text("#6b7280") }}>Add a photo to this block.</span>
+      </div>
+    );
+  }
+  return (
+    <figure>
+      <div className="relative w-full overflow-hidden rounded-2xl" style={{ paddingTop: pad, border: `1px solid ${C.border("#e5e7eb")}`, ...radius }}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={img.url} alt={caption} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={img.pos ? { objectPosition: img.pos } : undefined} />
+      </div>
+      {caption && <figcaption className="mt-2 text-sm" style={{ color: C.text("#6b7280") }}>{caption}</figcaption>}
+    </figure>
+  );
+}
+
+function FlexButtonBlock({ bs, C, primary, biz, anchorPrefix, editorPreview }: { bs: Record<string, unknown>; C: ColorFns; primary: string; biz: WebsiteBusiness; anchorPrefix: string; editorPreview: boolean }) {
+  const label = str(bs.label).trim();
+  if (!label) return null;
+  const outline = str(bs.style, "solid") === "outline";
+  const link = str(bs.link, "whatsapp");
+
+  let href: string | null;
+  let external = false;
+  if (link === "shop") href = `${anchorPrefix}#shop`;
+  else if (link === "contact") href = `${anchorPrefix}#contact`;
+  else { href = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}!`); external = true; }
+
+  // WhatsApp link with no usable number: live → hide (never a dead button); editor → warn.
+  if (!href) {
+    if (!editorPreview) return null;
+    return <p className="text-sm" style={{ color: "#b45309" }}>Add your WhatsApp number in <strong>Business settings</strong> to enable this button.</p>;
+  }
+
+  const btnStyle: CSSProperties = outline
+    ? { minHeight: 48, border: `1px solid ${C.btn(primary)}`, color: C.btn(primary), backgroundColor: "transparent" }
+    : { minHeight: 48, backgroundColor: C.btn(primary), color: C.on("#ffffff") };
+  return (
+    <div>
+      <a href={href} {...(external ? { target: "_blank", rel: "noreferrer" } : {})} className="inline-flex w-full items-center justify-center gap-2 rounded-xl px-6 text-sm font-semibold sm:w-auto" style={btnStyle}>
+        {link === "whatsapp" && <WaGlyph size={18} />}
+        {label}
+      </a>
+    </div>
+  );
+}
+
+function FlexVideoBlock({ bs, C, ds, sc, primary, accent, biz }: { bs: Record<string, unknown>; C: ColorFns; ds: DesignSystem; sc: WebsiteScheme | null; primary: string; accent: string; biz: WebsiteBusiness }) {
+  const raw = str(bs.url).trim(); // backend-caged youtube-nocookie embed src
+  const id = youTubeId(raw);
+  const caption = str(bs.caption).trim();
+  if (!id) return null; // empty/invalid (the cage returned "") → nothing
+  const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
+  return (
+    <figure>
+      <VideoFacade id={id} src={raw} title={caption || `Video — ${biz.name}`} C={C} primary={primary} accent={accent} sc={sc} radius={radius} />
+      {caption && <figcaption className="mt-2 text-sm" style={{ color: C.text("#6b7280") }}>{caption}</figcaption>}
+    </figure>
+  );
+}
+
+function FlexInstagramBlock({ bs, C, biz }: { bs: Record<string, unknown>; C: ColorFns; biz: WebsiteBusiness }) {
+  const url = str(bs.url).trim(); // backend-caged https://www.instagram.com/{p|reel|tv}/{code}/embed
+  const caption = str(bs.caption).trim();
+  if (!url) return null; // empty/invalid (the cage returned "") → nothing
+  return (
+    <figure className="w-full max-w-[400px]">
+      <InstagramFrame url={url} title={caption || `Instagram — ${biz.name}`} pad="125%" borderColor={C.border("#e5e7eb")} />
+      {caption && <figcaption className="mt-2 text-sm" style={{ color: C.text("#6b7280") }}>{caption}</figcaption>}
+    </figure>
+  );
+}
+
+export function FlexSection({ section, sc, ds, primary, accent, style, biz, editorPreview, anchorPrefix = "" }: SectionRenderProps) {
+  const C = colorFns(sc, primary, accent);
+  const set = settingsOf(section);
+  const heading = str(set.heading).trim();
+  // Accept a stray numeric columns value like MulticolumnSection does (select stores strings).
+  const colsKey = typeof set.columns === "number" ? String(set.columns) : str(set.columns, "2");
+  const mdCols = FLEX_MD_COLS[colsKey] ?? "md:grid-cols-2";
+  const alignCenter = str(set.align, "top") === "center";
+  const blocks = (section.blocks ?? []).slice(0, FLEX_MAX_BLOCKS);
+  const hasWa = !!waLink(biz.whatsapp || biz.phone);
+
+  // Empty (or effectively empty) layout: live → nothing; editor → a guiding placeholder.
+  // In the editor an image block always shows (its placeholder) and a labelled WhatsApp
+  // button shows its warning, so the grid renders whenever something is visible.
+  const showable = editorPreview
+    ? blocks.some((b) => b.type === "image" || flexLiveContent(b, true))
+    : blocks.some((b) => flexLiveContent(b, hasWa));
+  if (!showable) {
+    if (!editorPreview) return null;
+    return (
+      <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+        <SectionTitle heading={heading || "Custom layout"} C={C} ds={ds} accent={accent} style={style} />
+        <div className="mx-auto mt-8 max-w-md rounded-2xl p-8 text-center" style={{ border: `1px dashed ${C.border("#d1d5db")}` }}>
+          <p className="text-sm" style={{ color: C.text("#6b7280") }}>Add text, photo, button or video blocks to build your own layout.</p>
+        </div>
+      </section>
+    );
+  }
+
+  return (
+    <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
+      <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
+      <div className={`mx-auto grid grid-cols-1 gap-8 ${colsKey === "1" ? "max-w-3xl" : "max-w-5xl"} ${mdCols} ${alignCenter ? "items-center" : "items-start"} ${heading ? "mt-10" : ""}`}>
+        {blocks.map((b, i) => {
+          const bs = (b.settings ?? {}) as Record<string, unknown>;
+          switch (b.type) {
+            case "text": return <FlexTextBlock key={i} bs={bs} C={C} ds={ds} />;
+            case "image": return <FlexImageBlock key={i} bs={bs} C={C} ds={ds} editorPreview={editorPreview} />;
+            case "button": return <FlexButtonBlock key={i} bs={bs} C={C} primary={primary} biz={biz} anchorPrefix={anchorPrefix} editorPreview={editorPreview} />;
+            case "video": return <FlexVideoBlock key={i} bs={bs} C={C} ds={ds} sc={sc} primary={primary} accent={accent} biz={biz} />;
+            case "instagram": return <FlexInstagramBlock key={i} bs={bs} C={C} biz={biz} />;
+            case "spacer": return <div key={i} aria-hidden style={{ height: FLEX_SPACER_H[str(bs.size, "m")] ?? 32 }} />;
+            default: return null; // unknown block type (the backend drops it) — render nothing
+          }
+        })}
+      </div>
+    </section>
+  );
+}
+
 // renderNewSection dispatches a new-type section (S4 + S6 + S9) to its renderer, or null
 // for a type this module doesn't own (SiteRenderer handles the legacy 7). Keeps
 // SiteRenderer's switch lean and the new-type mapping in one place.
@@ -1374,6 +1565,8 @@ export function renderNewSection(type: string, props: SectionRenderProps): React
     case "team": return <TeamSection {...props} />;
     // S9 (multi-page)
     case "rich-text": return <RichTextSection {...props} />;
+    // S10 (custom layout composer)
+    case "flex": return <FlexSection {...props} />;
     default: return null;
   }
 }
@@ -1385,4 +1578,5 @@ export const NEW_SECTION_TYPES = new Set([
   "price-list", "google-reviews", "hours-location", "trust-strip", "whatsapp-banner", "booking-cta", "offer-festival",
   "before-after", "video", "instagram-embed", "faq", "image-with-text", "multicolumn", "team",
   "rich-text",
+  "flex",
 ]);
