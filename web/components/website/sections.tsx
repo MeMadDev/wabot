@@ -132,6 +132,10 @@ export function PriceListSection({ section, sc, ds, primary, accent, style }: Se
   const heading = str(set.heading, section.heading || "");
   const subheading = str(set.subheading, section.subheading || "");
   const twoCol = str(set.layout, "list") === "two-col";
+  // Slice-C density option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 8): default "comfortable" =
+  // py-3 rows + always-visible desc (today, byte-identical); "compact" tightens to py-2 and
+  // hides the description on 360 (shown from sm up) for a denser menu.
+  const compact = str(set.density, "comfortable") === "compact";
 
   const cats = blocksOf(section, "category");
   const rows = blocksOf(section, "row");
@@ -162,10 +166,10 @@ export function PriceListSection({ section, sc, ds, primary, accent, style }: Se
     const price = str(r.price);
     const showFrom = bool(r.from) && !/from/i.test(price);
     return (
-      <div className="flex items-baseline justify-between gap-4 py-3" style={{ minHeight: 44, borderBottom: `1px solid ${C.border("#ececec")}` }}>
+      <div className={`flex items-baseline justify-between gap-4 ${compact ? "py-2" : "py-3"}`} style={{ minHeight: 44, borderBottom: `1px solid ${C.border("#ececec")}` }}>
         <div className="min-w-0">
           <div className="text-[15px] font-semibold" style={{ color: C.heading("#111827") }}>{name}</div>
-          {desc && <div className="mt-0.5 text-[13px] leading-snug" style={{ color: C.text("#6b7280") }}>{desc}</div>}
+          {desc && <div className={`mt-0.5 text-[13px] leading-snug${compact ? " hidden sm:block" : ""}`} style={{ color: C.text("#6b7280") }}>{desc}</div>}
         </div>
         {price && (
           <div className="shrink-0 whitespace-nowrap text-[15px] font-semibold" style={{ color: C.heading("#111827") }}>
@@ -505,6 +509,10 @@ export function HoursLocationSection({ section, sc, ds, primary, accent, style, 
   const hasHours = ordered.length > 0;
   const fallbackHours = (biz.hours || "").trim();
   const showMapFrame = showMap && !!mapEmbed;
+  // Slice-C map_side option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 10): default "right" =
+  // hours-then-map DOM order (today; map lands on the right at md+, byte-identical). "left"
+  // reorders to map-left/hours-right at md+ ONLY; 360 always stacks hours→map (DOM order).
+  const mapLeft = showMapFrame && str(set.map_side, "right") === "left";
 
   // "Today" is time-dependent → resolve only after mount (empty on SSR + first client
   // render) so the bolded row never causes a hydration mismatch.
@@ -517,7 +525,7 @@ export function HoursLocationSection({ section, sc, ds, primary, accent, style, 
   const directions = address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` : null;
 
   const left = (
-    <div>
+    <div className={mapLeft ? "md:order-2" : undefined}>
       {showOpenNow && hasHours && (
         <div className="mb-4 min-h-[28px]"><OpenNowPill hours={ordered} C={C} /></div>
       )}
@@ -561,7 +569,7 @@ export function HoursLocationSection({ section, sc, ds, primary, accent, style, 
       <div className={`mx-auto mt-8 max-w-5xl ${showMapFrame ? "grid items-start gap-8 md:grid-cols-2" : "max-w-xl"}`}>
         {left}
         {showMapFrame && (
-          <div className="overflow-hidden rounded-xl" style={{ border: `1px solid ${C.border("#e5e7eb")}` }}>
+          <div className={`overflow-hidden rounded-xl${mapLeft ? " md:order-1" : ""}`} style={{ border: `1px solid ${C.border("#e5e7eb")}` }}>
             {/* The ONLY iframe in S4 — src is the backend host-allow-listed embed URL.
                 Lazy + aspect-boxed = zero CLS. SANDBOXED (defense-in-depth): the
                 minimal grant a Google-Maps embed needs — scripts + same-origin (it
@@ -923,17 +931,29 @@ export function OfferFestivalSection({ section, sc, ds, primary, accent, style, 
   const subheading = str(set.subheading).trim();
   const showCountdown = bool(set.show_countdown, true);
   const expiredMode = (str(set.expired, "hide") === "show_ended" ? "show_ended" : "hide") as "hide" | "show_ended";
+  // Slice-C layout option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 14). Default "grid" = today's
+  // exact 2-col grid (byte-identical); "carousel" slides the same offer cards (countdown
+  // unchanged). <2 cards ⇒ the grid path (a one-item carousel is dishonest UI, §2b).
+  const carousel = str(set.layout, "grid") === "carousel";
   const offers = blocksOf(section, "offer").filter((o) => str(o.title).trim() || str(o.description).trim());
   if (offers.length === 0) return null;
+
+  const cards = offers.map((o, i) => (
+    <OfferCard key={i} block={o} sc={sc} C={C} primary={primary} accent={accent} biz={biz} showCountdown={showCountdown} expiredMode={expiredMode} editorPreview={editorPreview} />
+  ));
 
   return (
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
       <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
-      <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-2">
-        {offers.map((o, i) => (
-          <OfferCard key={i} block={o} sc={sc} C={C} primary={primary} accent={accent} biz={biz} showCountdown={showCountdown} expiredMode={expiredMode} editorPreview={editorPreview} />
-        ))}
-      </div>
+      {carousel && offers.length >= 2 ? (
+        <div className="mx-auto max-w-5xl">
+          <SnapCarousel C={C} ariaLabel={heading || "Offers"} slides={cards} slideClass="w-[85vw] sm:w-[60%] lg:w-[45%]" />
+        </div>
+      ) : (
+        <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-2">
+          {cards}
+        </div>
+      )}
     </section>
   );
 }
@@ -1174,6 +1194,9 @@ export function VideoSection({ section, sc, ds, primary, accent, style, biz, edi
   const caption = str(set.caption).trim();
   const raw = str(set.url).trim();
   const id = youTubeId(raw);
+  // Slice-C width option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 17): default "narrow" =
+  // max-w-3xl (today, byte-identical); "wide" = max-w-5xl for a bigger stage.
+  const wide = str(set.width, "narrow") === "wide";
   const radius = ds.radius ? { borderRadius: ds.radius } : undefined;
 
   if (!id) {
@@ -1191,7 +1214,7 @@ export function VideoSection({ section, sc, ds, primary, accent, style, biz, edi
   return (
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
       <SectionTitle heading={heading} C={C} ds={ds} accent={accent} style={style} />
-      <div className="mx-auto mt-8 max-w-3xl">
+      <div className={`mx-auto mt-8 ${wide ? "max-w-5xl" : "max-w-3xl"}`}>
         <VideoFacade id={id} src={raw} title={heading || `Video — ${biz.name}`} C={C} primary={primary} accent={accent} sc={sc} radius={radius} />
         {caption && <p className="mt-3 text-center text-sm" style={{ color: C.text("#6b7280") }}>{caption}</p>}
       </div>
@@ -1370,15 +1393,27 @@ export function MulticolumnSection({ section, sc, ds, primary, accent, style }: 
   const want = Math.min(4, Math.max(2, parseInt(colStr, 10) || 3));
   const eff = Math.min(want, Math.max(2, cols.length)); // clamp to block count, min 2
   const lg = MULTICOL_LG[eff] ?? "lg:grid-cols-3";
+  // Slice-C display options (WEBSITE_SECTION_OPTIONS_SPEC §3 row 20). Defaults (center,
+  // plain) → the EXACT legacy markup (byte-identical). `badge` tints a 48px accent chip
+  // behind the icon (the team-monogram color-mix idiom); `align` left-aligns the section.
+  const alignLeft = str(set.align, "center") === "left";
+  const badge = str(set.icon_style, "plain") === "badge";
+  const iconAlign = alignLeft ? "" : "mx-auto ";
+  const iconRound = badge ? " rounded-full" : "";
 
   return (
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
-      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} />
+      <SectionTitle heading={heading} subheading={subheading} C={C} ds={ds} accent={accent} style={style} align={alignLeft ? "left" : "center"} />
       <div className={`mx-auto mt-10 grid max-w-5xl gap-8 sm:grid-cols-2 ${lg}`}>
         {cols.map((c, i) => (
-          <div key={i} className="text-center">
+          <div key={i} className={alignLeft ? "text-left" : "text-center"}>
             {c.icon !== "none" && (
-              <span className="mx-auto mb-3 inline-flex h-12 w-12 items-center justify-center" style={{ color: C.accent(accent) }}>
+              <span
+                className={`${iconAlign}mb-3 inline-flex h-12 w-12 items-center justify-center${iconRound}`}
+                style={badge
+                  ? ({ color: C.accent(accent), ["--mc" as string]: sc ? "var(--accent)" : accent, backgroundColor: "color-mix(in srgb, var(--mc) 12%, transparent)" } as CSSProperties)
+                  : { color: C.accent(accent) }}
+              >
                 <BadgeIcon kind={c.icon} size={30} />
               </span>
             )}

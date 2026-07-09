@@ -244,7 +244,14 @@ var sectionRegistry = []SectionDef{
 			{ID: "aspect", Label: "Image shape", Kind: KindSelect, Default: "square",
 				Options: opts("square", "portrait", "landscape", "wide")},
 			{ID: "columns", Label: "Columns", Kind: KindSelect, Default: "auto",
-				Options: opts("auto", "2", "3", "4")},
+				Options: opts("auto", "2", "3", "4"), Help: "Applies to the grid layout."},
+			// Slice-B/C display options (WEBSITE_SECTION_OPTIONS_SPEC §4.4, §8). Defaults are
+			// TODAY's render — "grid" layout and captions kept as alt-text only (show_captions
+			// off) — so an unset gallery stays byte-identical (the S6 upgrade guard already keeps
+			// nil Settings/Blocks a no-op). Appearance:true ⇒ omitted from compose/critique.
+			{ID: "layout", Label: "Layout", Kind: KindSelect, Appearance: true, Default: "grid", Options: layoutOptions()},
+			{ID: "show_captions", Label: "Show captions", Kind: KindCheckbox, Appearance: true, Default: false,
+				Help: "Overlay each image's caption as a small pill (otherwise captions are alt-text only)."},
 		},
 		Blocks: []BlockDef{
 			// Optional own images (render before product images at 0 tokens); focal per image.
@@ -264,6 +271,12 @@ var sectionRegistry = []SectionDef{
 			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
 			{ID: "body", Label: "Text", Kind: KindRichText, MaxLen: maxBody},
 			{ID: "image", Label: "Photo", Kind: KindImage},
+			// Slice-B display options (WEBSITE_SECTION_OPTIONS_SPEC §4.5), mirroring image-with-text.
+			// Defaults are TODAY's render — image on the left, 4:3 crop — so an unset about section
+			// stays byte-identical (nil Settings; both ignored when the section has no image).
+			// Appearance:true ⇒ invisible to compose/critique, visible to the Assist focused vocab.
+			{ID: "image_side", Label: "Image side", Kind: KindSelect, Appearance: true, Default: "left", Options: opts("left", "right")},
+			{ID: "ratio", Label: "Image ratio", Kind: KindSelect, Appearance: true, Default: "4-3", Options: ratioOptions()},
 		},
 		Presets: []Preset{{
 			ID: "about-default", Name: "About us",
@@ -277,6 +290,13 @@ var sectionRegistry = []SectionDef{
 		Type: "testimonials", Label: "Testimonials", Legacy: true,
 		Settings: []Setting{
 			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
+			// Slice-B display options (WEBSITE_SECTION_OPTIONS_SPEC §4.3). Both default to
+			// TODAY's render ("grid", "auto" = sm:2/lg:3), so a testimonials section that sets
+			// neither stays byte-identical (nil Settings — the S6 gallery guard); the renderer
+			// diverges only on a non-default pick. Appearance:true ⇒ invisible to compose/
+			// critique, visible to the Assist focused vocab ("make my reviews slide").
+			{ID: "layout", Label: "Layout", Kind: KindSelect, Appearance: true, Default: "grid", Options: layoutOptions()},
+			{ID: "columns", Label: "Columns", Kind: KindSelect, Appearance: true, Default: "auto", Options: opts("auto", "2", "3")},
 		},
 		Blocks: []BlockDef{legacyItemBlock},
 		Presets: []Preset{{
@@ -305,6 +325,10 @@ var sectionRegistry = []SectionDef{
 			{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading},
 			{ID: "body", Label: "Text", Kind: KindTextarea, MaxLen: maxBody},
 			{ID: "cta", Label: "Button text", Kind: KindText, MaxLen: maxCTA},
+			// Slice-B display option (WEBSITE_SECTION_OPTIONS_SPEC §4.6). Default "gradient" is
+			// TODAY's btn→accent 135° band (byte-identical when unset); "solid" fills with the
+			// scheme's button colour. Appearance:true ⇒ omitted from compose/critique.
+			{ID: "style", Label: "Style", Kind: KindSelect, Appearance: true, Default: "gradient", Options: opts("gradient", "solid")},
 		},
 		Presets: []Preset{{
 			ID: "cta-default", Name: "Call to action",

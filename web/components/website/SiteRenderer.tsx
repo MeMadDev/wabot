@@ -107,6 +107,11 @@ function hexA(color: string, alpha: string): string {
 const GALLERY_ASPECT: Record<string, string> = { square: "aspect-square", portrait: "aspect-[3/4]", landscape: "aspect-[4/3]", wide: "aspect-[16/9]" };
 const GALLERY_COLS: Record<string, string> = { "2": "grid-cols-2", "3": "grid-cols-2 sm:grid-cols-3", "4": "grid-cols-2 sm:grid-cols-4" };
 
+// ABOUT_RATIO maps the about `ratio` enum (WEBSITE_SECTION_OPTIONS_SPEC §4.5) to a
+// tailwind aspect class. "4-3"/"" → aspect-[4/3] (today = byte-identical); the rest are
+// the shared ratioOptions vocabulary (1-1 · 16-9 · 3-4).
+const ABOUT_RATIO: Record<string, string> = { "4-3": "aspect-[4/3]", "1-1": "aspect-square", "16-9": "aspect-[16/9]", "3-4": "aspect-[3/4]" };
+
 // wrapStyle builds a section wrapper's inline style: the scheme CSS vars + bg/text
 // when a scheme is active (§B2), the legacy band background otherwise, plus the
 // section-spacing token when set. Returns undefined when nothing applies (so the
@@ -737,8 +742,14 @@ function SectionView({
       const gset = (section.settings ?? {}) as Record<string, unknown>;
       const aspectSet = typeof gset.aspect === "string" ? gset.aspect : "";
       const columnsSet = typeof gset.columns === "string" ? gset.columns : "";
+      // Slice-B/C additions (WEBSITE_SECTION_OPTIONS_SPEC §4.4 + §3 row 8): `layout` slides
+      // the gallery; `show_captions` overlays block captions. Both default off ⇒ the guard
+      // and render below stay byte-identical (show_captions only affects own-image blocks,
+      // which already force the upgraded path, so it's not part of the guard).
+      const layoutV = typeof gset.layout === "string" ? gset.layout : "";
+      const showCaptions = gset.show_captions === true;
       const imageBlocks = (section.blocks ?? []).filter((b) => b.type === "image");
-      const upgraded = (aspectSet !== "" && aspectSet !== "square") || (columnsSet !== "" && columnsSet !== "auto") || imageBlocks.length > 0;
+      const upgraded = (aspectSet !== "" && aspectSet !== "square") || (columnsSet !== "" && columnsSet !== "auto") || (layoutV !== "" && layoutV !== "grid") || imageBlocks.length > 0;
 
       if (!upgraded) {
         return (
@@ -762,7 +773,10 @@ function SectionView({
         );
       }
 
-      // Upgraded: own-image blocks first (focal), then product images, one grid, lazy.
+      // Upgraded: own-image blocks first (focal), then product images. Slice-B adds a
+      // `layout: carousel` (§4.4) that slides those same tiles; Slice-C adds `show_captions`
+      // (§3 row 8) overlaying block captions. Defaults (grid, captions off) = the exact S6
+      // markup below (byte-identical).
       const aspectClass = GALLERY_ASPECT[aspectSet] ?? "aspect-square";
       const colsClass = GALLERY_COLS[columnsSet] ?? "grid-cols-2 sm:grid-cols-3 lg:grid-cols-4";
       const ownImages = imageBlocks
@@ -772,33 +786,48 @@ function SectionView({
           return { url: im.url, pos: im.pos, caption: typeof bs.caption === "string" ? bs.caption : "" };
         })
         .filter((im) => im.url);
+      const prodImages = products.filter((p) => p.image_url);
+
+      // ownTile — one own-image block. show_captions (default off) overlays the caption as a
+      // forced-light scrim pill (the before-after LabeledPane idiom); off = the exact S6 bare
+      // <img> (byte-identical). prodTile — the exact S6 product image (click → quick-view).
+      const ownTile = (im: { url: string; pos?: string; caption: string }, key: string): ReactNode =>
+        showCaptions && im.caption ? (
+          <figure key={key} className={`relative ${aspectClass} w-full overflow-hidden ${style.radius}`} style={mediaRadius}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={im.url} alt={im.caption} loading="lazy" className="absolute inset-0 h-full w-full object-cover" style={im.pos ? { objectPosition: im.pos } : undefined} />
+            <figcaption className="pointer-events-none absolute inset-x-2 bottom-2">
+              <span className="inline-block max-w-full truncate rounded-full px-2.5 py-1 text-[11px] font-semibold" style={{ backgroundColor: "rgba(0,0,0,0.45)", color: "#ffffff" }}>{im.caption}</span>
+            </figcaption>
+          </figure>
+        ) : (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img key={key} src={im.url} alt={im.caption} loading="lazy" className={`${aspectClass} w-full object-cover ${style.radius}`} style={{ ...mediaRadius, ...(im.pos ? { objectPosition: im.pos } : {}) }} />
+        );
+      const prodTile = (p: Product): ReactNode => (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img key={p.id} src={p.image_url} alt={p.name} loading="lazy" onClick={() => interactive && onProductClick?.(p)} className={`${aspectClass} w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`} style={mediaRadius} />
+      );
+
+      // Carousel (§4.4): own images then product images become slides, section aspect kept,
+      // reviews slide geometry. <2 tiles ⇒ the grid path (a one-item carousel is dishonest).
+      if (layoutV === "carousel" && ownImages.length + prodImages.length >= 2) {
+        return (
+          <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
+            <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
+            <div className="mx-auto max-w-5xl" style={maxW}>
+              <SnapCarousel C={C} ariaLabel={section.heading || "Gallery"} slides={[...ownImages.map((im, i) => ownTile(im, `b${i}`)), ...prodImages.map((p) => prodTile(p))]} />
+            </div>
+          </section>
+        );
+      }
+
       return (
         <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
           <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
           <div className={`mx-auto mt-10 grid max-w-5xl gap-3 ${colsClass}`} style={maxW}>
-            {ownImages.map((im, i) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={`b${i}`}
-                src={im.url}
-                alt={im.caption}
-                loading="lazy"
-                className={`${aspectClass} w-full object-cover ${style.radius}`}
-                style={{ ...mediaRadius, ...(im.pos ? { objectPosition: im.pos } : {}) }}
-              />
-            ))}
-            {products.filter((p) => p.image_url).map((p) => (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                key={p.id}
-                src={p.image_url}
-                alt={p.name}
-                loading="lazy"
-                onClick={() => interactive && onProductClick?.(p)}
-                className={`${aspectClass} w-full object-cover ${style.radius} ${interactive ? "cursor-pointer transition-transform hover:scale-[1.02]" : ""}`}
-                style={mediaRadius}
-              />
-            ))}
+            {ownImages.map((im, i) => ownTile(im, `b${i}`))}
+            {prodImages.map((p) => prodTile(p))}
           </div>
         </section>
       );
@@ -806,12 +835,19 @@ function SectionView({
 
     case "about":
       if (section.image) {
+        // Slice-B display options (WEBSITE_SECTION_OPTIONS_SPEC §4.5): image_side (left|right)
+        // mirrors image-with-text; ratio picks the media aspect. Default (left, 4-3) → no
+        // order classes + aspect-[4/3] = the EXACT legacy markup (byte-identical). 360/768
+        // stacks image-first in DOM both ways (order applies at md+ only).
+        const aset = (section.settings ?? {}) as Record<string, unknown>;
+        const imageRight = (typeof aset.image_side === "string" ? aset.image_side : "") === "right";
+        const aspectCls = ABOUT_RATIO[typeof aset.ratio === "string" ? aset.ratio : ""] ?? "aspect-[4/3]";
         return (
           <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
             <div className="mx-auto grid max-w-5xl items-center gap-8 md:grid-cols-2" style={maxW}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={section.image} alt={section.heading || "About"} className={`aspect-[4/3] w-full object-cover ${style.radius}`} style={mediaRadius} />
-              <div>
+              <img src={section.image} alt={section.heading || "About"} className={`${aspectCls} w-full object-cover ${style.radius}${imageRight ? " md:order-2" : ""}`} style={mediaRadius} />
+              <div className={imageRight ? "md:order-1" : undefined}>
                 <h2 className={headingClass(style)} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(headingClass(style), ds.headingScale) }}>{section.heading || "About us"}</h2>
                 {style.rule && <div className="mt-3 h-1 w-16 rounded-full" style={{ backgroundColor: C.accent(accent) }} />}
                 <p className="mt-5 whitespace-pre-line text-base leading-relaxed" style={{ color: C.text("#4b5563"), ...bodyStyle }}>{section.body || biz.about}</p>
@@ -829,20 +865,62 @@ function SectionView({
         </section>
       );
 
-    case "testimonials":
+    case "testimonials": {
+      // Slice-B display options (WEBSITE_SECTION_OPTIONS_SPEC §4.3). FREEZE-SAFE: the upgraded
+      // branch is entered ONLY when layout/columns is set to a non-default value (the S6
+      // gallery `upgraded` guard); otherwise the EXACT legacy grid renders below.
+      const tset = (section.settings ?? {}) as Record<string, unknown>;
+      const layoutV = typeof tset.layout === "string" ? tset.layout : "";
+      const columnsV = typeof tset.columns === "string" ? tset.columns : "";
+      const upgraded = (layoutV !== "" && layoutV !== "grid") || (columnsV !== "" && columnsV !== "auto");
+      const items = section.items || [];
+      const heading = <SectionHeading heading={section.heading || "What our customers say"} C={C} ds={ds} accent={accent} style={style} />;
+      const wrap = withDivider(wrapStyle(sc, ds, bandBg(style)), style);
+      const cls = `px-6 ${sectionRhythmClass(style)}`;
+
+      // One quote card. `clamp` bounds long quotes to 6 lines — applied ONLY in the carousel
+      // branch (equal slide heights); the grid path stays unclamped = byte-identical.
+      const card = (it: { body?: string; author?: string }, i: number, clamp: boolean) => (
+        <div key={i} className={`bg-white p-6 shadow-sm ${style.radius}`} style={{ backgroundColor: C.bg(), border: `${ds.border ?? "1px"} solid ${C.border("#eee")}`, boxShadow: ds.shadow, ...mediaRadius }}>
+          <p className="text-sm italic leading-relaxed" style={clamp ? { color: C.text("#374151"), display: "-webkit-box", WebkitLineClamp: 6, WebkitBoxOrient: "vertical", overflow: "hidden" } : { color: C.text("#374151") }}>“{it.body}”</p>
+          {it.author && <p className="mt-3 text-sm font-semibold" style={{ color: C.btn(primary) }}>— {it.author}</p>}
+        </div>
+      );
+
+      if (!upgraded) {
+        return (
+          <section className={cls} style={wrap}>
+            {heading}
+            <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-3" style={maxW}>
+              {items.map((it, i) => card(it, i, false))}
+            </div>
+          </section>
+        );
+      }
+
+      // Carousel: the exact quote cards (clamped) become slides. <2 ⇒ the grid path.
+      if (layoutV === "carousel" && items.length >= 2) {
+        return (
+          <section className={cls} style={wrap}>
+            {heading}
+            <div className="mx-auto max-w-5xl" style={maxW}>
+              <SnapCarousel C={C} ariaLabel={section.heading || "Testimonials"} slides={items.map((it, i) => card(it, i, true))} />
+            </div>
+          </section>
+        );
+      }
+
+      // Grid with a columns override (auto = sm:2 lg:3 today; 2 = calmer 2-up at 1280).
+      const colsClass = columnsV === "2" ? "sm:grid-cols-2" : "sm:grid-cols-2 lg:grid-cols-3";
       return (
-        <section className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
-          <SectionHeading heading={section.heading || "What our customers say"} C={C} ds={ds} accent={accent} style={style} />
-          <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-3" style={maxW}>
-            {(section.items || []).map((it, i) => (
-              <div key={i} className={`bg-white p-6 shadow-sm ${style.radius}`} style={{ backgroundColor: C.bg(), border: `${ds.border ?? "1px"} solid ${C.border("#eee")}`, boxShadow: ds.shadow, ...mediaRadius }}>
-                <p className="text-sm italic leading-relaxed" style={{ color: C.text("#374151") }}>“{it.body}”</p>
-                {it.author && <p className="mt-3 text-sm font-semibold" style={{ color: C.btn(primary) }}>— {it.author}</p>}
-              </div>
-            ))}
+        <section className={cls} style={wrap}>
+          {heading}
+          <div className={`mx-auto mt-10 grid max-w-5xl gap-5 ${colsClass}`} style={maxW}>
+            {items.map((it, i) => card(it, i, false))}
           </div>
         </section>
       );
+    }
 
     case "contact":
       return (
@@ -865,13 +943,20 @@ function SectionView({
       );
 
     case "cta": {
-      // CTA keeps a full brand gradient (button → accent under a scheme). On-gradient
-      // text stays forced-light (guaranteed contrast); the button follows the scheme.
+      // CTA keeps a full brand gradient by default (button → accent under a scheme).
+      // Slice-B `style` option (WEBSITE_SECTION_OPTIONS_SPEC §4.6): "solid" swaps the band for
+      // a flat scheme-button fill with on-button ink. Default gradient = byte-identical; the
+      // white pill button is unchanged either way (its text already rides C.btn).
+      const cset = (section.settings ?? {}) as Record<string, unknown>;
+      const solid = (typeof cset.style === "string" ? cset.style : "") === "solid";
       const g1 = sc ? sc.button : primary;
       const g2 = sc ? sc.accent : accent;
+      const bandStyle = (solid
+        ? { ...(sc ? schemeVars(sc) : {}), ["--btn" as string]: g1, ["--accent" as string]: g2, backgroundColor: sc ? "var(--btn)" : primary, ...(ds.space ? { paddingTop: ds.space, paddingBottom: ds.space } : {}) }
+        : { ...(sc ? schemeVars(sc) : {}), ["--btn" as string]: g1, ["--accent" as string]: g2, background: "linear-gradient(135deg, var(--btn), var(--accent))", ...(ds.space ? { paddingTop: ds.space, paddingBottom: ds.space } : {}) }) as CSSProperties;
       return (
-        <section className="px-6 py-16 text-center text-white" style={{ ...(sc ? schemeVars(sc) : {}), ["--btn" as string]: g1, ["--accent" as string]: g2, background: "linear-gradient(135deg, var(--btn), var(--accent))", ...(ds.space ? { paddingTop: ds.space, paddingBottom: ds.space } : {}) } as CSSProperties}>
-          <h2 className="mx-auto max-w-2xl text-3xl font-bold" style={{ fontFamily: ds.headingFont, ...scaleHeading("text-3xl", ds.headingScale) }}>{section.heading}</h2>
+        <section className="px-6 py-16 text-center text-white" style={bandStyle}>
+          <h2 className="mx-auto max-w-2xl text-3xl font-bold" style={{ ...(solid ? { color: sc ? "var(--on-btn)" : "#ffffff" } : {}), fontFamily: ds.headingFont, ...scaleHeading("text-3xl", ds.headingScale) }}>{section.heading}</h2>
           <a href={`${anchorPrefix}#shop`} className="mt-6 inline-block rounded-full bg-white px-7 py-3.5 text-base font-semibold" style={{ color: C.btn(primary) }}>
             {section.cta || "Shop now"}
           </a>

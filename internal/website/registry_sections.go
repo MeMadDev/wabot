@@ -48,6 +48,10 @@ var priceListDef = SectionDef{
 		{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxTerms},
 		{ID: "layout", Label: "Layout", Kind: KindSelect, Default: "list", Options: opts("list", "two-col")},
 		{ID: "currency", Label: "Currency symbol", Kind: KindText, MaxLen: 4, Default: "₹"},
+		// Slice-C display option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 8). "comfortable" (default)
+		// = today's row spacing; "compact" tightens rows (py-2, descriptions hidden on 360).
+		// Appearance:true ⇒ omitted from compose/critique, shown in the Assist focused vocab.
+		{ID: "density", Label: "Density", Kind: KindSelect, Appearance: true, Default: "comfortable", Options: opts("comfortable", "compact")},
 	},
 	Blocks: []BlockDef{
 		{Type: "category", Label: "Category", Max: maxPriceCategories, Settings: []Setting{
@@ -107,6 +111,11 @@ var hoursLocationDef = SectionDef{
 		{ID: "map_embed", Label: "Google Maps embed link", Kind: KindEmbedURL, AllowHosts: googleMapsEmbedHosts,
 			Help: "Paste the \"Embed a map\" link from Google Maps (Share → Embed a map)."},
 		{ID: "show_open_now", Label: "Show \"Open now\"", Kind: KindCheckbox, Default: true},
+		// Slice-C display option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 10). "right" (default) =
+		// today's map-on-the-right split on md+; "left" mirrors it. Below md the section always
+		// stacks hours→map, so this is md+ only. Appearance:true ⇒ omitted from compose/critique.
+		{ID: "map_side", Label: "Map side", Kind: KindSelect, Appearance: true, Default: "right", Options: opts("right", "left"),
+			Help: "Which side the map sits on (desktop only — mobile always stacks hours then map)."},
 	},
 	Blocks: []BlockDef{
 		{Type: "hours", Label: "Opening hours", Max: maxHoursRows, Settings: []Setting{
@@ -232,6 +241,10 @@ var offerFestivalDef = SectionDef{
 		{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxTerms},
 		{ID: "show_countdown", Label: "Show countdown", Kind: KindCheckbox, Default: true},
 		{ID: "expired", Label: "When an offer ends", Kind: KindSelect, Default: "hide", Options: opts("hide", "show_ended")},
+		// Slice-C display option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 14). "grid" (default) =
+		// today's offer-card grid; "carousel" turns the offer cards into slides (countdown
+		// unchanged). Appearance:true ⇒ omitted from compose/critique, shown in Assist vocab.
+		{ID: "layout", Label: "Layout", Kind: KindSelect, Appearance: true, Default: "grid", Options: layoutOptions()},
 	},
 	Blocks: []BlockDef{
 		{Type: "offer", Label: "Offer", Max: maxOfferCards, Settings: []Setting{

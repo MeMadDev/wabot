@@ -92,6 +92,10 @@ var videoDef = SectionDef{
 		{ID: "url", Label: "YouTube link", Kind: KindEmbedURL, Embed: embedYouTube, AllowHosts: youTubeEmbedHosts,
 			Help: "Paste any YouTube link (watch, youtu.be, shorts, or embed)."},
 		{ID: "caption", Label: "Caption", Kind: KindTextarea, MaxLen: maxCaption},
+		// Slice-C display option (WEBSITE_SECTION_OPTIONS_SPEC §3 row 17) — reuses rich-text's
+		// width enum. "narrow" (default) = today's max-w-3xl; "wide" = max-w-5xl. Appearance:true
+		// ⇒ omitted from compose/critique, shown in the Assist focused vocab.
+		{ID: "width", Label: "Width", Kind: KindSelect, Appearance: true, Default: "narrow", Options: opts("narrow", "wide")},
 	},
 	Presets: []Preset{{
 		ID: "video-default", Name: "Video",
@@ -158,6 +162,12 @@ var multicolumnDef = SectionDef{
 		{ID: "heading", Label: "Heading", Kind: KindText, MaxLen: maxHeading, Default: "Why shop with us"},
 		{ID: "subheading", Label: "Subheading", Kind: KindTextarea, MaxLen: maxSubheading},
 		{ID: "columns", Label: "Columns", Kind: KindSelect, Default: "3", Options: opts("2", "3", "4")},
+		// Slice-C display options (WEBSITE_SECTION_OPTIONS_SPEC §3 row 20). Defaults are TODAY's
+		// render — centred columns, plain icons — so an unset section is byte-identical. "left"
+		// left-aligns each column; "badge" wraps the icon in a 48px accent-tinted chip.
+		// Appearance:true ⇒ omitted from compose/critique, shown in the Assist focused vocab.
+		{ID: "align", Label: "Alignment", Kind: KindSelect, Appearance: true, Default: "center", Options: opts("center", "left")},
+		{ID: "icon_style", Label: "Icon style", Kind: KindSelect, Appearance: true, Default: "plain", Options: opts("plain", "badge")},
 	},
 	Blocks: []BlockDef{
 		{Type: "column", Label: "Column", Max: maxColumns, Settings: []Setting{
