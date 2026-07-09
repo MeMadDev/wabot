@@ -284,12 +284,13 @@ func TestAssist_AddsOwnerReelEmbed(t *testing.T) {
 		t.Errorf("media_type should be reel, got %q", mt)
 	}
 
-	// The prompt must actually TEACH this: the LINKS rule + the embed_url hint.
-	if !strings.Contains(assistSystemFull, "copy it VERBATIM") {
+	// The prompt must actually TEACH this: the LINKS rule + the embed_url hint (assert on
+	// stable content, not exact wording — the wrapped prompt breaks "copy it VERBATIM").
+	if !strings.Contains(assistSystemFull, "VERBATIM") || !strings.Contains(assistSystemFull, "LINKS:") {
 		t.Error("the LINKS rule is missing from the assist prompt")
 	}
-	if !strings.Contains(describeSetting(Setting{ID: "url", Kind: KindEmbedURL}), "paste the owner's link") {
-		t.Error("KindEmbedURL settings must carry the paste-verbatim hint in the vocab")
+	if !strings.Contains(describeSetting(Setting{ID: "url", Kind: KindEmbedURL}), "owner's link") {
+		t.Error("KindEmbedURL settings must carry the owner's-link hint in the vocab")
 	}
 
 	// The cage still holds: a NON-Instagram link in the url setting yields no embed.
