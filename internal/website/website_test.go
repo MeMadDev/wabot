@@ -126,13 +126,16 @@ func TestResolveThemeFillsFromPreset(t *testing.T) {
 	}
 }
 
-func TestParseGenerated_StripsFences(t *testing.T) {
+func TestParsePlan_StripsFences(t *testing.T) {
 	raw := "```json\n{\"business\":{\"name\":\"Glow\"},\"sections\":[{\"type\":\"hero\"}]}\n```"
-	cfg, err := parseGenerated(raw)
+	plan, err := parsePlan(raw)
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if cfg.Business.Name != "Glow" || len(cfg.Sections) != 1 {
-		t.Errorf("unexpected parse result: %+v", cfg)
+	if plan.Business.Name != "Glow" || len(plan.Sections) != 1 {
+		t.Errorf("unexpected parse result: %+v", plan)
+	}
+	if _, err := parsePlan("{\"sections\":[]}"); err == nil {
+		t.Error("expected an error for a plan with no sections")
 	}
 }

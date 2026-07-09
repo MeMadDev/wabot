@@ -1327,8 +1327,10 @@ export const api = {
   getWebsiteRegistry: () => req<WebsiteRegistry>("/api/website/registry"),
   websiteTemplates: () =>
     req<{ templates: WebsiteTemplate[]; themes: ThemePreset[] }>("/api/website/templates"),
-  // ONE content-only AI generation → a draft config (not saved). Long timeout.
-  generateWebsite: (body: { business_name: string; template: string; theme: WebsiteTheme; description: string; url?: string }) =>
+  // ONE AI generation → a draft config (not saved). Long timeout. Website AI v2
+  // (AI-1): template ""/omitted = the AI recommends the template; theme omitted/zero
+  // = the AI chooses a curated look. A non-empty explicit pick always wins server-side.
+  generateWebsite: (body: { business_name: string; template?: string; theme?: WebsiteTheme; description: string; url?: string }) =>
     req<WebsiteConfig>("/api/website/generate", { method: "POST", body: JSON.stringify(body) }),
   // Save the working config into the DRAFT (v4 S2) — a 0-token write; NOT live until publish.
   saveWebsite: (template: string, config: WebsiteConfig) =>

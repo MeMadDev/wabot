@@ -2,9 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type WebsiteTheme } from "@/lib/api";
+import { api, type ThemePreset, type WebsiteTemplate } from "@/lib/api";
 import VoiceInput from "@/components/website/VoiceInput";
-import { recommendTemplateId } from "@/components/website/templateStyles";
 import { useImportJob, type ImportLane } from "@/components/import/useImportJob";
 
 // Content limits (WEBSITE_V4 S7 §1.7). URL/name/description caps mirror the server.
@@ -12,30 +11,15 @@ const MAX_DESC = 1000;
 const MAX_NAME = 60;
 const MAX_URL = 2048;
 
-// A fitting STARTER colour per template (the owner refines instantly in the editor's
-// Style tab — a 0-token re-skin). Keeps the first impression on-brand.
-const DEFAULT_THEME: Record<string, string> = {
-  "classic-store": "warm-rose",
-  "modern-grid": "ocean-blue",
-  "elegant": "midnight-gold",
-  "minimal": "royal-indigo",
-  "bold-shop": "warm-rose",
-  "warm-craft": "coral-blush",
-  "fresh-market": "emerald-fresh",
-  "studio-folio": "midnight-gold",
-  "care-clinic": "ocean-blue",
-  "boutique-luxe": "midnight-gold",
-};
-
 // Steps shown in the "designing" animation (visual only — they advance on a timer
 // while the single generation call runs).
 const BUILD_STEPS = [
   "Understanding your business",
-  "Choosing the best design",
+  "Choosing a design that fits",
+  "Choosing a look that fits your business",
   "Writing your headline & copy",
   "Laying out your shop",
   "Adding your products",
-  "Applying your colours",
   "Polishing the details",
 ];
 
@@ -68,6 +52,19 @@ export default function NewWebsite() {
   const [stepIdx, setStepIdx] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
+  // Optional style override (Website AI v2, AI-1). null = the DEFAULT: SmartSeller
+  // designs it — the AI recommends the template + picks a curated look. The gallery
+  // is lazy-loaded the first time the disclosure opens (0 cost on the default path).
+  const [styleOpen, setStyleOpen] = useState(false);
+  const [pickedTemplate, setPickedTemplate] = useState<string | null>(null);
+  const [pickedTheme, setPickedTheme] = useState<string | null>(null);
+  const [gallery, setGallery] = useState<{ templates: WebsiteTemplate[]; themes: ThemePreset[] } | null>(null);
+  const [galleryErr, setGalleryErr] = useState(false);
+  const toggleStyle = () => {
+    setStyleOpen((v) => !v);
+    if (!gallery) api.websiteTemplates().then(setGallery).catch(() => setGalleryErr(true));
+  };
+
   // Import lane state (set once startImport resolves). importStartError = the URL
   // couldn't even be started (unsupported/blocked/rate-limited) → CSV recovery.
   const [importJobId, setImportJobId] = useState<string | null>(null);
@@ -96,12 +93,20 @@ export default function NewWebsite() {
 
   // Draft lane: generate → save → reveal (navigate to the editor). Shared by both
   // paths; `storeUrl` is passed only for the import path so the backend can read it.
+  // DEFAULT = SmartSeller designs it: template "" + no theme → the AI recommends the
+  // template and chooses a curated look from the description / scraped store (Website
+  // AI v2, AI-1). An explicit "Choose a style yourself" pick always wins server-side.
   const runDraft = async (name: string, desc: string, storeUrl?: string, saveName = true) => {
     if (saveName) api.updateWorkspace(name).catch(() => {});
-    const template = recommendTemplateId(`${name} ${desc}`);
-    const theme: WebsiteTheme = { preset: DEFAULT_THEME[template] ?? "warm-rose" };
-    const cfg = await api.generateWebsite({ business_name: name, template, theme, description: desc, url: storeUrl });
-    await api.saveWebsite(template, cfg);
+    const cfg = await api.generateWebsite({
+      business_name: name,
+      template: pickedTemplate ?? "",
+      ...(pickedTheme ? { theme: { preset: pickedTheme } } : {}),
+      description: desc,
+      url: storeUrl,
+    });
+    // Save under the RESOLVED template (the AI's recommendation when none was picked).
+    await api.saveWebsite(cfg.template, cfg);
   };
 
   // PRIMARY: bring the whole store across. Fire startImport + generate in the SAME
@@ -188,6 +193,13 @@ export default function NewWebsite() {
   const fieldStyle = { backgroundColor: "var(--input-bg)", color: "var(--text-primary)", border: "1px solid var(--input-border)" };
   const canImport = url.trim().length > 0 && owns;
 
+  // Collapsed summary for the style disclosure — reflects any explicit pick.
+  const tplName = pickedTemplate ? gallery?.templates.find((t) => t.id === pickedTemplate)?.name : null;
+  const themeName = pickedTheme ? gallery?.themes.find((t) => t.id === pickedTheme)?.name : null;
+  const styleSummary = tplName || themeName
+    ? `Design: ${tplName ?? "SmartSeller picks"} · Colours: ${themeName ?? "SmartSeller picks"}`
+    : "SmartSeller picks a design and colours that fit your business.";
+
   return (
     <div className="min-h-screen" style={{ backgroundColor: "var(--bg-app)" }}>
       <div
@@ -224,7 +236,7 @@ export default function NewWebsite() {
           </div>
           <p className="mt-1.5 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
             Paste your existing store link — SmartSeller reads your products (names, prices, photos, variants)
-            and builds a fresh site around them.
+            and designs a fresh store around them: sections, colours and copy. You can change anything after.
           </p>
 
           <label className="mt-4 block text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Your store link</label>
@@ -262,7 +274,8 @@ export default function NewWebsite() {
         <div className="mt-5 rounded-2xl p-5 sm:p-6" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Start from scratch</h2>
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-            No store yet? Tell SmartSeller about your business and we&apos;ll start you with sample products you can edit.
+            No store yet? SmartSeller will design your store — sections, colours and copy — from your
+            description, plus sample products you can edit. You can change anything after.
           </p>
 
           <div className="mt-4">
@@ -305,8 +318,171 @@ export default function NewWebsite() {
             Build from scratch
           </button>
         </div>
+
+        {/* ── OPTIONAL: choose a style yourself (SmartSeller designs it by default) ── */}
+        <div className="mt-5 rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <button
+            onClick={toggleStyle}
+            aria-expanded={styleOpen}
+            className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl px-5 py-4 text-left"
+          >
+            <span className="min-w-0">
+              <span className="block text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                Choose a style yourself <span className="font-normal" style={{ color: "var(--text-muted)" }}>(optional)</span>
+              </span>
+              <span className="mt-0.5 block text-xs" style={{ color: "var(--text-muted)" }}>{styleSummary}</span>
+            </span>
+            <span
+              aria-hidden
+              className="shrink-0 text-xs transition-transform"
+              style={{ color: "var(--text-muted)", transform: styleOpen ? "rotate(180deg)" : undefined }}
+            >
+              ▼
+            </span>
+          </button>
+
+          {styleOpen && (
+            <div className="px-5 pb-5" style={{ borderTop: "1px solid var(--border)" }}>
+              {!gallery ? (
+                <div className="flex items-center gap-2.5 py-4 text-sm" style={{ color: "var(--text-muted)" }}>
+                  {galleryErr ? (
+                    <span>Styles couldn&apos;t load right now — SmartSeller will design it for you.</span>
+                  ) : (
+                    <>
+                      <span className="h-4 w-4 shrink-0 animate-spin rounded-full" style={{ border: "2px solid var(--border)", borderTopColor: "var(--brand)" }} />
+                      <span>Loading styles…</span>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="mt-4 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Design</p>
+                  <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Design">
+                    <PickCard
+                      selected={pickedTemplate === null}
+                      onClick={() => setPickedTemplate(null)}
+                      title="SmartSeller picks for me"
+                      caption="Matched to your business"
+                      badge="Default"
+                    />
+                    {gallery.templates.map((t) => (
+                      <PickCard
+                        key={t.id}
+                        selected={pickedTemplate === t.id}
+                        onClick={() => setPickedTemplate(t.id)}
+                        title={t.name}
+                        caption={t.best_for?.[0] ?? t.description}
+                      />
+                    ))}
+                  </div>
+
+                  <p className="mt-5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Colours</p>
+                  <div className="mt-2 flex flex-wrap gap-2" role="radiogroup" aria-label="Colours">
+                    <Swatch selected={pickedTheme === null} onClick={() => setPickedTheme(null)} name="SmartSeller picks" />
+                    {gallery.themes.map((th) => (
+                      <Swatch
+                        key={th.id}
+                        selected={pickedTheme === th.id}
+                        onClick={() => setPickedTheme(th.id)}
+                        name={th.name}
+                        primary={th.primary}
+                        accent={th.accent}
+                      />
+                    ))}
+                  </div>
+
+                  <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
+                    Your picks always win — and you can change the design and colours anytime in the editor.
+                  </p>
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </div>
     </div>
+  );
+}
+
+// PickCard — one option in the "Design" radio gallery (≥44px target).
+function PickCard({
+  selected,
+  onClick,
+  title,
+  caption,
+  badge,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  title: string;
+  caption?: string;
+  badge?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onClick}
+      className="min-h-11 rounded-xl px-3.5 py-2.5 text-left transition-all"
+      style={{
+        backgroundColor: selected ? "var(--brand-soft)" : "var(--bg-app)",
+        border: `1px solid ${selected ? "var(--brand)" : "var(--border)"}`,
+      }}
+    >
+      <span className="flex items-center gap-2">
+        <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{title}</span>
+        {badge && (
+          <span className="rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white" style={{ backgroundColor: "var(--brand)" }}>
+            {badge}
+          </span>
+        )}
+        {selected && <span className="ml-auto text-xs font-bold" style={{ color: "var(--brand)" }}>✓</span>}
+      </span>
+      {caption && <span className="mt-0.5 block text-xs" style={{ color: "var(--text-muted)" }}>{caption}</span>}
+    </button>
+  );
+}
+
+// Swatch — one option in the "Colours" radio row. The two dots are DATA from the
+// server's theme presets (api.websiteTemplates), not design constants.
+function Swatch({
+  selected,
+  onClick,
+  name,
+  primary,
+  accent,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  name: string;
+  primary?: string;
+  accent?: string;
+}) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onClick}
+      className="flex min-h-11 items-center gap-2 rounded-xl px-3 py-2 text-sm transition-all"
+      style={{
+        backgroundColor: selected ? "var(--brand-soft)" : "var(--bg-app)",
+        border: `1px solid ${selected ? "var(--brand)" : "var(--border)"}`,
+        color: "var(--text-secondary)",
+      }}
+    >
+      {primary ? (
+        <span className="flex -space-x-1" aria-hidden>
+          <span className="h-4 w-4 rounded-full" style={{ backgroundColor: primary, border: "1px solid var(--border)" }} />
+          <span className="h-4 w-4 rounded-full" style={{ backgroundColor: accent, border: "1px solid var(--border)" }} />
+        </span>
+      ) : (
+        <span aria-hidden>✨</span>
+      )}
+      {name}
+      {selected && <span className="text-xs font-bold" style={{ color: "var(--brand)" }}>✓</span>}
+    </button>
   );
 }
 

@@ -162,10 +162,20 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	if !decodeWebsiteBody(w, r, maxWebsiteReqBody, &body) {
 		return
 	}
-	tmpl, ok := website.TemplateByID(body.Template)
-	if !ok {
-		writeErr(w, http.StatusBadRequest, errors.New("unknown template"))
-		return
+	// Website AI v2 (AI-1): the template is OPTIONAL. Empty = the "describe it" path
+	// — the AI recommends the template (and a curated look, when no theme was sent);
+	// a non-empty pick is the owner's explicit choice and always wins (plan §4.4,
+	// website.resolveTemplateChoice / resolveThemeChoice own the precedence).
+	body.Template = strings.TrimSpace(body.Template)
+	aiPicksTemplate := body.Template == ""
+	sampleBizType := "general"
+	if !aiPicksTemplate {
+		tmpl, ok := website.TemplateByID(body.Template)
+		if !ok {
+			writeErr(w, http.StatusBadRequest, errors.New("unknown template"))
+			return
+		}
+		sampleBizType = tmpl.BusinessType
 	}
 	if len(body.Description) > maxWebsiteDescription {
 		body.Description = body.Description[:maxWebsiteDescription]
@@ -179,11 +189,11 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	if len(refs) == 0 {
 		if ps, ok := s.store.(bot.ProductStore); ok {
 			if all, err := ps.ListProductsByWorkspace(wsID); err == nil && len(all) == 0 {
-				samples := bot.SampleProductsFor(tmpl.BusinessType)
+				samples := bot.SampleProductsFor(sampleBizType)
 				if len(samples) > 0 {
 					if err := ps.ReplaceProductsInWorkspace(wsID, samples); err == nil {
 						refs = s.workspaceProductRefs(wsID) // reload — samples now have ids
-						s.log.Info("seeded sample products", "workspace", wsID, "type", tmpl.BusinessType, "count", len(samples))
+						s.log.Info("seeded sample products", "workspace", wsID, "type", sampleBizType, "count", len(samples))
 					} else {
 						s.log.Warn("seed sample products failed", "workspace", wsID, "error", err)
 					}
@@ -193,11 +203,12 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := website.GenerateInput{
-		BusinessName: strings.TrimSpace(body.BusinessName),
-		Template:     body.Template,
-		Theme:        body.Theme,
-		Description:  body.Description,
-		Products:     refs,
+		BusinessName:        strings.TrimSpace(body.BusinessName),
+		Template:            body.Template,
+		Theme:               body.Theme,
+		AllowTemplateChoice: aiPicksTemplate,
+		Description:         body.Description,
+		Products:            refs,
 	}
 
 	// Optional: read an existing site (reuses internal/scrape — no new code).
@@ -216,7 +227,8 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	s.log.Info("website generated", "workspace", wsID, "template", body.Template, "tokens", tokens,
+	s.log.Info("website generated", "workspace", wsID, "template", cfg.Template,
+		"ai_template", aiPicksTemplate, "look", cfg.Theme.Look, "tokens", tokens,
 		"sections", len(cfg.Sections))
 	// Activation funnel (S7): a draft was generated (the AI path). Fires for both
 	// import-first and scratch — the wizard runs this before dropping into the editor.
