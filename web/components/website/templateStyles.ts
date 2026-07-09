@@ -10,10 +10,22 @@
 // Behaviour-preserving: an unknown/empty template id falls back to `defaultStyle`.
 
 export type HeroVariant = "centered" | "split" | "editorial" | "compact" | "banner";
-export type CardVariant = "elevated" | "flat" | "overlay";
+// Card variants. `elevated｜flat｜overlay` are the frozen v1 set; `bordered` (hairline
+// card, no shadow) + `editorial` (no card chrome, caption-under image) are the v2
+// additions — only a v2 descriptor selects them, so legacy cards render unchanged.
+export type CardVariant = "elevated" | "flat" | "overlay" | "bordered" | "editorial";
 // Section-background rhythm: "none" = all white (editorial); "alt" = alternate white
 // / light-grey bands; "warm" = alternate white / warm bands (food/handmade).
 export type SectionTint = "none" | "alt" | "warm";
+// ── v2 (template-refresh) OPTIONAL flag vocabulary (WEBSITE_TEMPLATE_REFRESH_SPEC §2) ──
+// A richer no-image hero structure. Unset ⇒ today's flat two-tone gradient wash.
+export type HeroTreatment = "gradient" | "panel" | "framed" | "editorial-split";
+// A coordinated h1/h2 ramp. Unset ⇒ the template's own heroTitle/heading strings (today).
+export type TypeScale = "compact" | "standard" | "expressive";
+// Vertical spacing rhythm (py). Unset OR "standard" ⇒ today's `py-16`.
+export type SectionRhythm = "tight" | "standard" | "roomy";
+// One consistent card hover language (used by the v2 card variants). Unset ⇒ today.
+export type CardHover = "lift" | "zoom" | "none";
 
 export interface TemplateStyle {
   id: string;
@@ -33,6 +45,23 @@ export interface TemplateStyle {
   uppercaseNav: boolean;
   /** section background rhythm */
   tint: SectionTint;
+
+  // ── v2 template-refresh flags — ALL OPTIONAL. Every one is unset on the 10 frozen
+  // descriptors, and the renderer falls through to today's EXACT output when a flag is
+  // unset (the freeze guarantee). Only a v2-stamped store (Theme.template_version >= 2)
+  // selects a refreshed descriptor that sets these. ──
+  /** eyebrow/kicker above the hero h1 (tagline or a lead word). Unset ⇒ no kicker. */
+  heroKicker?: boolean;
+  /** richer no-image hero structure. Unset ⇒ today's flat gradient wash. */
+  heroTreatment?: HeroTreatment;
+  /** coordinated h1/h2 ramp (overrides heading/heroTitle). Unset ⇒ today's strings. */
+  typeScale?: TypeScale;
+  /** vertical spacing rhythm. Unset/"standard" ⇒ today's py-16. */
+  sectionRhythm?: SectionRhythm;
+  /** hairline dividers between content sections. Unset ⇒ no dividers (today). */
+  divider?: boolean;
+  /** consistent hover language for the v2 card variants. Unset ⇒ today's per-variant hover. */
+  cardHover?: CardHover;
 }
 
 export const defaultStyle: TemplateStyle = {
@@ -124,8 +153,71 @@ const styles: Record<string, TemplateStyle> = {
   },
 };
 
-export function templateStyle(id?: string): TemplateStyle {
-  return (id && styles[id]) || defaultStyle;
+// ── v2 (template-refresh) descriptor overrides (WEBSITE_TEMPLATE_REFRESH_SPEC §3) ──
+// stylesV2 holds the REFRESHED descriptor variant for a template id — a NEW object built
+// by spreading the frozen v1 descriptor and adding the route-A flags. The v1 objects in
+// `styles` are NEVER mutated, so a v1/absent store keeps its exact render. Slice 1 ships
+// only classic-store; the other 9 fall back to their v1 descriptor at v2 too (they'll get
+// their own refreshed variants in a later slice).
+const stylesV2: Record<string, TemplateStyle> = {
+  // classic-store v2 — the default everyone lands on, brought to a Dawn-class bar:
+  // a structured hero PANEL with a kicker (not a flat wash), a tighter coordinated
+  // type scale, a hairline BORDERED card with a lift hover, and section dividers.
+  // COLOUR still comes only from the scheme system (no raw colour here).
+  "classic-store": {
+    ...defaultStyle,
+    heroTreatment: "panel",
+    heroKicker: true,
+    typeScale: "standard",
+    card: "bordered",
+    divider: true,
+    cardHover: "lift",
+  },
+};
+
+// templateStyle looks up a template's style descriptor. `version` opts into the refreshed
+// (v2) descriptor: for version >= 2 the refreshed variant is returned when one exists,
+// else the frozen v1 descriptor. For undefined / < 2 (every existing published store) the
+// EXACT current descriptor object is returned unchanged — the freeze guarantee.
+export function templateStyle(id?: string, version?: number): TemplateStyle {
+  const base = (id && styles[id]) || defaultStyle;
+  if ((version ?? 0) >= 2) return (id && stylesV2[id]) || base;
+  return base;
+}
+
+// ── v2 render helpers — resolve the EFFECTIVE class for a descriptor. When the relevant
+// flag is unset they return today's EXACT value, so every legacy descriptor is byte-
+// identical; a v2 descriptor gets the refreshed value. Shared by SiteRenderer + sections. ──
+
+// TYPE_SCALES: coordinated h1/h2 ramps a v2 descriptor opts into via `typeScale`.
+const TYPE_SCALES: Record<TypeScale, { heroTitle: string; heading: string }> = {
+  compact: { heroTitle: "text-3xl font-bold leading-tight sm:text-4xl", heading: "text-xl font-bold sm:text-2xl" },
+  standard: { heroTitle: "text-4xl font-bold tracking-tight leading-[1.1] sm:text-5xl", heading: "text-2xl font-bold tracking-tight sm:text-3xl" },
+  expressive: { heroTitle: "text-5xl font-extrabold tracking-tight leading-[1.03] sm:text-6xl", heading: "text-3xl font-extrabold tracking-tight sm:text-4xl" },
+};
+
+/** Effective hero <h1> class: the coordinated scale when `typeScale` is set, else the
+ *  template's own heroTitle (unset ⇒ today's EXACT string → byte-identical). */
+export function heroTitleClass(style: TemplateStyle): string {
+  return style.typeScale ? TYPE_SCALES[style.typeScale].heroTitle : style.heroTitle;
+}
+
+/** Effective section <h2> class: the coordinated scale when `typeScale` is set, else the
+ *  template's own heading (unset ⇒ today's EXACT string → byte-identical). */
+export function headingClass(style: TemplateStyle): string {
+  return style.typeScale ? TYPE_SCALES[style.typeScale].heading : style.heading;
+}
+
+/** Effective section vertical-padding class. Unset OR "standard" ⇒ today's `py-16`. */
+export function sectionRhythmClass(style: TemplateStyle): string {
+  switch (style.sectionRhythm) {
+    case "tight":
+      return "py-12";
+    case "roomy":
+      return "py-24";
+    default:
+      return "py-16"; // unset or "standard" → today's value (byte-identical)
+  }
 }
 
 // recommendTemplateId picks the best-fit template from free text (business name +

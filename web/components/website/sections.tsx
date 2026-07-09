@@ -16,7 +16,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from "react";
 import type { ReputationResponse, WebsiteBlock, WebsiteBusiness, WebsiteScheme, WebsiteSection, WebsiteTheme } from "@/lib/api";
 import { colorFns, schemeVars, scaleHeading, resolveImageValue, type ColorFns, type DesignSystem } from "@/components/website/scheme";
-import { type TemplateStyle } from "@/components/website/templateStyles";
+import { headingClass, type TemplateStyle } from "@/components/website/templateStyles";
 import Stars from "@/components/website/Stars";
 
 // ── shared value accessors (a section's settings map is untyped JSON) ────────────
@@ -91,7 +91,7 @@ function SectionTitle({ heading, subheading, C, ds, accent, style, align = "cent
   if (!heading && !subheading) return null;
   return (
     <div className={align === "center" ? "text-center" : "text-left"}>
-      {heading && <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>}
+      {heading && <h2 className={headingClass(style)} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(headingClass(style), ds.headingScale) }}>{heading}</h2>}
       {style.rule && <div className={`mt-3 h-1 w-16 rounded-full ${align === "center" ? "mx-auto" : ""}`} style={{ backgroundColor: C.accent(accent) }} />}
       {subheading && <p className={`mt-4 max-w-xl text-base ${align === "center" ? "mx-auto" : ""}`} style={{ color: C.text("#6b7280") }}>{subheading}</p>}
     </div>
@@ -1207,7 +1207,7 @@ export function ImageWithTextSection({ section, sc, ds, primary, accent, style }
 
   const text = (
     <div className={hasImg ? "" : "mx-auto max-w-2xl text-center"}>
-      {heading && <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>}
+      {heading && <h2 className={headingClass(style)} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(headingClass(style), ds.headingScale) }}>{heading}</h2>}
       {style.rule && <div className={`mt-3 h-1 w-16 rounded-full ${hasImg ? "" : "mx-auto"}`} style={{ backgroundColor: C.accent(accent) }} />}
       {body && <p className="mt-4 whitespace-pre-line text-base leading-relaxed" style={{ color: C.text("#4b5563") }}>{body}</p>}
       {btnLabel && btnLink && (
@@ -1355,7 +1355,7 @@ export function RichTextSection({ section, sc, ds, primary, accent, style }: Sec
     <section className="px-6 py-16" style={sectionStyle(sc, ds)}>
       <div className={`mx-auto ${wide ? "max-w-5xl" : "max-w-3xl"} ${center ? "text-center" : "text-left"}`}>
         {heading && (
-          <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>
+          <h2 className={headingClass(style)} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(headingClass(style), ds.headingScale) }}>{heading}</h2>
         )}
         {body && (
           <p className={`whitespace-pre-line text-base leading-relaxed ${heading ? "mt-5" : ""}`} style={{ color: C.text("#374151") }}>{body}</p>

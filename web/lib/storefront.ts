@@ -55,7 +55,7 @@ export function heroPreloadImage(config: WebsiteConfig): string | null {
   const { url } = resolveImageValue(hs.image, hero.image);
   if (!url) return null;
   const layoutSetting = typeof hs.layout === "string" ? hs.layout : "";
-  const eff = layoutSetting && layoutSetting !== "auto" ? layoutSetting : templateStyle(config.template).hero;
+  const eff = layoutSetting && layoutSetting !== "auto" ? layoutSetting : templateStyle(config.template, config.theme?.template_version).hero;
   if (eff === "split" || eff === "editorial" || eff === "compact") return null; // no mobile full-bleed image
   return url;
 }

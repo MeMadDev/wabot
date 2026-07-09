@@ -375,6 +375,7 @@ export interface WebsiteTheme {
   accent?: string;
   font?: string;
   // ── design system v2 (all optional; absent/zero = derive / feature-off) ──
+  template_version?: number; // template-refresh opt-in; absent/<2 = v1 = today's EXACT render, >=2 = refreshed descriptor
   look?: string; // applied curated-look id (informational)
   schemes?: WebsiteScheme[]; // 1-6 global schemes; synthesized on read so the panel has one
   heading_font?: string; // curated family; "" = derive from font

@@ -20,6 +20,11 @@ import (
 // (preset/primary/accent/font) render a legacy site with today's literal neutrals; the
 // v2 fields (schemes + tokens) are all OPTIONAL and default to "derive / feature-off",
 // so a legacy theme (v2 fields absent) renders byte-identical.
+// TemplateVersionCurrent is the template-design generation NEW sites are stamped with
+// (Theme.TemplateVersion). Bump it when a template refresh ships; existing stores keep
+// their stored version (absent = 1 = today's render) until the owner opts in.
+const TemplateVersionCurrent = 2
+
 type Theme struct {
 	// Legacy anchors (v1) — kept as-is; NEVER mutated by the design-system upgrade.
 	Preset  string `json:"preset"`
@@ -29,6 +34,13 @@ type Theme struct {
 
 	// --- design system v2 (all optional; zero value = derive / feature-off) ---
 
+	// TemplateVersion opts a site into the refreshed template designs (the
+	// WEBSITE_TEMPLATE_REFRESH work). 0/absent = v1 = today's EXACT descriptor
+	// (byte-identical — every existing published store), so the refresh NEVER repaints
+	// a live store under the owner's feet. New generation sets TemplateVersionCurrent;
+	// an owner opts an existing store in via "Refresh my design". The frontend
+	// templateStyle(id, version) returns the improved variant only for version >= 2.
+	TemplateVersion int `json:"template_version,omitempty"`
 	// Look is the id of the curated look this theme was seeded from (informational).
 	Look string `json:"look,omitempty"`
 	// Schemes are the site's 1-6 global colour schemes (7 roles each). Schemes[0] is

@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import Link from "next/link";
 import { type Product, type ProductRating, type ReputationResponse, type WebsiteConfig, type WebsitePage, type WebsiteScheme, type WebsiteSection, type WebsiteTheme } from "@/lib/api";
-import { templateStyle, type TemplateStyle } from "@/components/website/templateStyles";
+import { templateStyle, heroTitleClass, headingClass, sectionRhythmClass, type TemplateStyle } from "@/components/website/templateStyles";
 import { colorFns, designSystem, resolveImageValue, resolveSectionScheme, scaleBody, scaleHeading, schemeVars, type ColorFns, type DesignSystem } from "@/components/website/scheme";
 import ProductGrid from "@/components/website/ProductGrid";
 import Stars from "@/components/website/Stars";
@@ -114,6 +114,20 @@ function wrapStyle(sc: WebsiteScheme | null, ds: DesignSystem, legacyBg?: string
     s.paddingBottom = ds.space;
   }
   return Object.keys(s).length ? s : undefined;
+}
+
+// HAIRLINE — the faint neutral 1px chrome border the v2 refresh uses (section dividers +
+// the hero panel edge). Colour-neutral ink (not a scheme/raw brand colour), matching the
+// file's existing literal-neutral chrome (e.g. the #eee header border).
+const HAIRLINE = "1px solid rgba(17,24,39,0.08)";
+
+// withDivider adds a hairline top border to a content-section wrapper style when the v2
+// descriptor sets `divider` (editorial polish between sections). When unset it returns
+// the base style UNCHANGED (same reference / undefined), so a legacy render is byte-
+// identical.
+function withDivider(base: CSSProperties | undefined, style: TemplateStyle): CSSProperties | undefined {
+  if (!style.divider) return base;
+  return { ...(base ?? {}), borderTop: HAIRLINE };
 }
 
 // FontLoader loads the store's curated fonts (only when the owner picked one — a
@@ -364,7 +378,7 @@ export function StoreChrome({
   const accent = config.theme?.accent || "#7b42e5";
   const font = config.theme?.font || "Inter";
   const ds = designSystem(config.theme);
-  const style = templateStyle(config.template);
+  const style = templateStyle(config.template, config.theme?.template_version);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
   const navLinks = buildNavLinks(config, onHome, basePath ?? "");
@@ -424,7 +438,7 @@ export default function SiteRenderer({
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#7b42e5";
   const ds = designSystem(config.theme);
-  const style = templateStyle(config.template);
+  const style = templateStyle(config.template, config.theme?.template_version);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
   const visible = (config.sections || []).filter((s) => s.visible !== false);
@@ -505,7 +519,7 @@ export function buildSharedSectionProps(
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#7b42e5";
   const ds = designSystem(config.theme);
-  const style = templateStyle(config.template);
+  const style = templateStyle(config.template, config.theme?.template_version);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
   return {
@@ -538,7 +552,7 @@ export function SectionPreview({
   const primary = config.theme?.primary || "#b45309";
   const accent = config.theme?.accent || "#7b42e5";
   const ds = designSystem(config.theme);
-  const style = templateStyle(config.template);
+  const style = templateStyle(config.template, config.theme?.template_version);
   const biz = config.business;
   const wa = waLink(biz.whatsapp || biz.phone, `Hi ${biz.name}, I found you on your website!`);
   // Preview-only product resolution: services/gallery presets carry no product_ids, so
@@ -639,7 +653,7 @@ function SectionView({
 
     case "services":
       return (
-        <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds)}>
+        <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
           <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
           <ProductGrid products={products} style={style} primary={primary} interactive={interactive} onProductClick={onProductClick} productHref={productHref} ratings={ratings} categoryOrder={categoryOrder} sc={sc} ds={ds} />
         </section>
@@ -657,7 +671,7 @@ function SectionView({
 
       if (!upgraded) {
         return (
-          <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds, bandBg(style))}>
+          <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
             <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
             <div className="mx-auto mt-10 grid max-w-5xl grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4" style={maxW}>
               {products.filter((p) => p.image_url).map((p) => (
@@ -688,7 +702,7 @@ function SectionView({
         })
         .filter((im) => im.url);
       return (
-        <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds, bandBg(style))}>
+        <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
           <SectionHeading heading={section.heading} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
           <div className={`mx-auto mt-10 grid max-w-5xl gap-3 ${colsClass}`} style={maxW}>
             {ownImages.map((im, i) => (
@@ -722,12 +736,12 @@ function SectionView({
     case "about":
       if (section.image) {
         return (
-          <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds)}>
+          <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
             <div className="mx-auto grid max-w-5xl items-center gap-8 md:grid-cols-2" style={maxW}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={section.image} alt={section.heading || "About"} className={`aspect-[4/3] w-full object-cover ${style.radius}`} style={mediaRadius} />
               <div>
-                <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{section.heading || "About us"}</h2>
+                <h2 className={headingClass(style)} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(headingClass(style), ds.headingScale) }}>{section.heading || "About us"}</h2>
                 {style.rule && <div className="mt-3 h-1 w-16 rounded-full" style={{ backgroundColor: C.accent(accent) }} />}
                 <p className="mt-5 whitespace-pre-line text-base leading-relaxed" style={{ color: C.text("#4b5563"), ...bodyStyle }}>{section.body || biz.about}</p>
               </div>
@@ -736,7 +750,7 @@ function SectionView({
         );
       }
       return (
-        <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds)}>
+        <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
           <div className="mx-auto max-w-3xl text-center">
             <SectionHeading heading={section.heading || "About us"} C={C} ds={ds} accent={accent} style={style} />
             <p className="mt-6 whitespace-pre-line text-base leading-relaxed" style={{ color: C.text("#4b5563"), ...bodyStyle }}>{section.body || biz.about}</p>
@@ -746,7 +760,7 @@ function SectionView({
 
     case "testimonials":
       return (
-        <section className="px-6 py-16" style={wrapStyle(sc, ds, bandBg(style))}>
+        <section className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds, bandBg(style)), style)}>
           <SectionHeading heading={section.heading || "What our customers say"} C={C} ds={ds} accent={accent} style={style} />
           <div className="mx-auto mt-10 grid max-w-5xl gap-5 sm:grid-cols-2 lg:grid-cols-3" style={maxW}>
             {(section.items || []).map((it, i) => (
@@ -761,7 +775,7 @@ function SectionView({
 
     case "contact":
       return (
-        <section id={anchor} className="px-6 py-16" style={wrapStyle(sc, ds)}>
+        <section id={anchor} className={`px-6 ${sectionRhythmClass(style)}`} style={withDivider(wrapStyle(sc, ds), style)}>
           <div className="mx-auto max-w-xl text-center">
             <SectionHeading heading={section.heading || "Get in touch"} subheading={section.subheading} C={C} ds={ds} accent={accent} style={style} />
             <div className="mt-8 space-y-2 text-base" style={{ color: C.text("#4b5563") }}>
@@ -833,7 +847,10 @@ function Hero({
   const vars = sc ? schemeVars(sc) : undefined;
   const pad = ds.space ? { paddingTop: ds.space, paddingBottom: ds.space } : undefined;
   const titleFont = ds.headingFont ? { fontFamily: ds.headingFont } : undefined;
-  const titleScale = scaleHeading(style.heroTitle, ds.headingScale);
+  // heroTitleCls = the effective hero <h1> class: the v2 typeScale ramp when set, else
+  // style.heroTitle (unset ⇒ today's EXACT string, so titleScale + the class are identical).
+  const heroTitleCls = heroTitleClass(style);
+  const titleScale = scaleHeading(heroTitleCls, ds.headingScale);
   const subStyle = scaleBody("text-lg", ds.bodyScale);
   const linkBtn = C.btn(primary);
   // Hero CTA links keep the `text-white` class on the legacy path (no added inline
@@ -860,7 +877,7 @@ function Hero({
     return (
       <section className="grid items-center gap-8 px-6 py-16 md:grid-cols-2 md:py-24" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "0a"), ["--hg2" as string]: hexA(accHex, "14"), background: "linear-gradient(135deg, var(--hg1), var(--hg2))", ...pad } as CSSProperties}>
         <div className="text-left" style={alignStyle}>
-          <h1 className={style.heroTitle} style={{ color: C.heading("#0b1020"), ...titleFont, ...titleScale }}>{heading}</h1>
+          <h1 className={heroTitleCls} style={{ color: C.heading("#0b1020"), ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mt-4 max-w-md text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
           <a href={shopHref} className="mt-7 inline-block rounded-lg px-7 py-3.5 text-base font-bold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
         </div>
@@ -891,7 +908,7 @@ function Hero({
           <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 30%, #fff 0, transparent 35%), radial-gradient(circle at 80% 70%, #fff 0, transparent 30%)" }} />
         )}
         <div className="relative" style={alignStyle}>
-          <h1 className={`mx-auto max-w-4xl ${style.heroTitle}`} style={{ ...titleFont, ...titleScale }}>{heading}</h1>
+          <h1 className={`mx-auto max-w-4xl ${heroTitleCls}`} style={{ ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg text-white/90">{section.subheading}</p>}
           <a href={shopHref} className="mt-8 inline-block rounded-xl bg-white px-8 py-3.5 text-base font-bold shadow-lg transition-transform hover:scale-105" style={{ color: heroImg.url ? primary : linkBtn }}>{cta}</a>
         </div>
@@ -903,7 +920,7 @@ function Hero({
     return (
       <section className="px-6 py-28 text-center" style={{ ...(sc ? { ...vars, backgroundColor: "var(--bg)", color: "var(--text)" } : { backgroundColor: "#ffffff" }), ...pad, ...alignStyle }}>
         {biz.tagline && <div className="text-xs uppercase tracking-[0.3em]" style={{ color: C.accent(accent) }}>{biz.tagline}</div>}
-        <h1 className={`mx-auto mt-5 max-w-3xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
+        <h1 className={`mx-auto mt-5 max-w-3xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
         <div className="mx-auto mt-6 h-px w-20" style={{ backgroundColor: C.accent(accent) }} />
         {section.subheading && <p className="mx-auto mt-6 max-w-xl text-lg" style={{ color: C.text("#6b7280"), ...subStyle }}>{section.subheading}</p>}
         <a href={shopHref} className="mt-9 inline-block px-9 py-3.5 text-sm font-medium uppercase tracking-widest text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
@@ -914,7 +931,7 @@ function Hero({
   if (effHero === "compact") {
     return (
       <section className="px-6 py-16 text-center" style={{ ...wrapStyle(sc, ds), ...alignStyle }}>
-        <h1 className={`mx-auto max-w-2xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
+        <h1 className={`mx-auto max-w-2xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
         {section.subheading && <p className="mx-auto mt-3 max-w-lg text-base" style={{ color: C.text("#6b7280"), ...scaleBody("text-base", ds.bodyScale) }}>{section.subheading}</p>}
         <a href={shopHref} className="mt-6 inline-block rounded-full px-6 py-3 text-sm font-semibold text-white transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
       </section>
@@ -929,16 +946,37 @@ function Hero({
         <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
         <div className="absolute inset-0" style={{ backgroundColor: scrim(0.45) }} />
         <div className="relative" style={alignStyle}>
-          <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: "#fff", ...titleFont, ...titleScale }}>{heading}</h1>
+          <h1 className={`mx-auto max-w-3xl ${heroTitleCls}`} style={{ color: "#fff", ...titleFont, ...titleScale }}>{heading}</h1>
           {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: "rgba(255,255,255,0.9)" }}>{section.subheading}</p>}
           <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: primary }}>{cta}</a>
         </div>
       </section>
     );
   }
+
+  // v2 heroTreatment="panel" (no-image, centered): a structured, bordered CONTENT PANEL
+  // with an optional kicker over a soft tinted field — the Dawn-class opener that replaces
+  // the flat two-tone wash. Only a v2 descriptor sets heroTreatment, so a legacy hero
+  // never enters here (the gradient wash below stays byte-identical). Colour still comes
+  // only from the scheme (btnHex/accHex) — no raw colour introduced.
+  if (style.heroTreatment === "panel") {
+    return (
+      <section className="px-6 py-20 sm:py-24" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "0d"), ["--hg2" as string]: hexA(accHex, "14"), background: "linear-gradient(160deg, var(--hg1), var(--hg2))", ...pad } as CSSProperties}>
+        <div className="mx-auto max-w-2xl rounded-3xl bg-white/70 px-6 py-12 text-center shadow-sm backdrop-blur sm:px-12 sm:py-14" style={{ border: HAIRLINE, ...alignStyle }}>
+          {style.heroKicker && (biz.tagline || heading) && (
+            <div className="text-xs font-semibold uppercase tracking-[0.22em]" style={{ color: C.accent(accent) }}>{biz.tagline || "Welcome"}</div>
+          )}
+          <h1 className={`mx-auto ${style.heroKicker ? "mt-4" : ""} max-w-2xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
+          {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
+          <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section className="px-6 py-20 text-center" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "14"), ["--hg2" as string]: hexA(accHex, "22"), background: "linear-gradient(135deg, var(--hg1), var(--hg2))", ...pad, ...alignStyle } as CSSProperties}>
-      <h1 className={`mx-auto max-w-3xl ${style.heroTitle}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
+      <h1 className={`mx-auto max-w-3xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
       {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
       <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
     </section>
@@ -947,9 +985,10 @@ function Hero({
 
 function SectionHeading({ heading, subheading, C, ds, accent, style }: { heading?: string; subheading?: string; C: ColorFns; ds: DesignSystem; accent: string; style: TemplateStyle }) {
   if (!heading && !subheading) return null;
+  const hCls = headingClass(style);
   return (
     <div className="text-center">
-      {heading && <h2 className={style.heading} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(style.heading, ds.headingScale) }}>{heading}</h2>}
+      {heading && <h2 className={hCls} style={{ color: C.heading("#111827"), fontFamily: ds.headingFont, ...scaleHeading(hCls, ds.headingScale) }}>{heading}</h2>}
       {style.rule && <div className="mx-auto mt-3 h-1 w-16 rounded-full" style={{ backgroundColor: C.accent(accent) }} />}
       {subheading && <p className="mx-auto mt-4 max-w-xl text-base" style={{ color: C.text("#6b7280"), ...scaleBody("text-base", ds.bodyScale) }}>{subheading}</p>}
     </div>

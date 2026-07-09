@@ -94,6 +94,18 @@ function PriceText({ p, color, className }: { p: Product; color: string; classNa
   );
 }
 
+// MonogramFallback — the v2 empty-image placeholder: a soft gradient tile with the
+// product's initial (never a bare grey box). Colour-neutral (light neutral gradient +
+// muted ink), so it introduces no raw brand colour. Used only by the v2 card variants.
+function MonogramFallback({ name, className }: { name: string; className?: string }) {
+  const initial = (name || "").trim().charAt(0).toUpperCase() || "•";
+  return (
+    <div className={`grid w-full place-items-center ${className ?? ""}`} style={{ background: "linear-gradient(135deg, #f8fafc, #eef2f7)" }}>
+      <span className="text-3xl font-bold" style={{ color: "#cbd5e1" }}>{initial}</span>
+    </div>
+  );
+}
+
 // RatingRow — a compact stars + count line for cards (hidden when no reviews).
 function RatingRow({ rating, className }: { rating?: ProductRating; className?: string }) {
   if (!rating || rating.count === 0) return null;
@@ -130,6 +142,12 @@ export default function ProductCard({
   const clickable = interactive ? "cursor-pointer" : "";
   const pct = offPct(p);
   const st = stockInfo(p);
+
+  // v2 cardHover — one consistent hover language for the NEW card variants (bordered/
+  // editorial). Only a v2 descriptor sets cardHover, and only the v2 variants read these,
+  // so the three frozen variants (which carry their own inline hover) are byte-identical.
+  const hoverCls = interactive && style.cardHover === "lift" ? "transition-all hover:-translate-y-0.5 hover:shadow-md" : "";
+  const zoomImg = interactive && style.cardHover === "zoom" ? "transition-transform duration-300 group-hover:scale-105" : "";
 
   // Colour + shape resolvers. C.x(lit) → the scheme var when `sc` is set, else `lit`
   // (the exact legacy literal). ds tokens override template shape only when present.
@@ -198,6 +216,70 @@ export default function ProductCard({
           <div className="mt-4 inline-block text-xs font-semibold uppercase tracking-wider" style={{ color: st.soldOut ? "#9ca3af" : priceColor }}>
             {st.soldOut ? "Sold out" : isService ? "Book now" : "View & buy"}
           </div>
+        </div>
+      </CardRoot>
+    );
+  }
+
+  // Bordered (v2 — the classic-store refresh card): a hairline card, NO shadow. 2-line
+  // name clamp (not truncate), price stacked below, hover follows cardHover. A NEW branch
+  // only a v2 descriptor reaches, so the frozen variants are untouched.
+  if (style.card === "bordered") {
+    return (
+      <CardRoot
+        href={href}
+        onClick={onClick}
+        interactive={interactive}
+        className={`group relative overflow-hidden bg-white ${style.radius} ${clickable} ${hoverCls}`}
+        style={{ backgroundColor: C.bg(), border: cardBorder("#e5e7eb"), ...mediaRadius }}
+      >
+        {p.image_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/3] w-full object-cover ${zoomImg}`} />
+        ) : (
+          <MonogramFallback name={p.name} className="aspect-[4/3]" />
+        )}
+        {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
+        <div className="p-4">
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          {p.price && <div className="mt-1.5"><PriceText p={p} color={priceColor} className="text-sm" /></div>}
+          {st.low && <LowStockNote st={st} className="mt-1 block" />}
+          <RatingRow rating={rating} className="mt-1.5" />
+          {p.description && <p className="mt-2 line-clamp-2 text-xs" style={{ color: C.text("#6b7280") }}>{p.description}</p>}
+          <div className="mt-3 inline-flex items-center gap-1 text-xs font-semibold" style={{ color: st.soldOut ? "#9ca3af" : buyHint }}>
+            {st.soldOut ? "Sold out" : isService ? "Book now →" : "View & buy →"}
+          </div>
+        </div>
+      </CardRoot>
+    );
+  }
+
+  // Editorial (v2): NO card chrome — a tall image with caption-style text below and a
+  // generous gap (magazine/lookbook feel). Used by the editorial templates, not classic-
+  // store; a NEW branch reached only at v2.
+  if (style.card === "editorial") {
+    return (
+      <CardRoot href={href} onClick={onClick} interactive={interactive} className={`group ${clickable}`}>
+        <div className={`relative overflow-hidden ${style.radius}`} style={mediaRadius}>
+          {p.image_url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/5] w-full object-cover ${zoomImg}`} />
+          ) : (
+            <MonogramFallback name={p.name} className="aspect-[4/5]" />
+          )}
+          {!st.soldOut && <OffBadge pct={pct} />}
+          <SoldOutOverlay st={st} />
+        </div>
+        <div className="mt-3">
+          <h3 className="line-clamp-2 text-sm font-medium leading-snug" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          <div className="mt-1.5 flex items-center gap-2">
+            <PriceText p={p} color={priceColor} className="text-sm" />
+            <RatingRow rating={rating} />
+          </div>
+          <LowStockNote st={st} className="mt-1 block" />
+          <span className="mt-2 inline-block text-xs font-semibold opacity-70 transition-opacity group-hover:opacity-100" style={{ color: st.soldOut ? "#9ca3af" : buyHint }}>
+            {st.soldOut ? "Sold out" : isService ? "Book →" : "View →"}
+          </span>
         </div>
       </CardRoot>
     );

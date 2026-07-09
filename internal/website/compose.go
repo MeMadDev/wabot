@@ -83,6 +83,9 @@ func composePlan(p sitePlan, in GenerateInput, validIDs map[int64]bool) Config {
 		Business: p.Business,
 		SEO:      p.SEO,
 	}
+	// NEW sites get the refreshed template designs (WEBSITE_TEMPLATE_REFRESH). Existing
+	// stores never re-enter Generate, so they stay v1 = today's render (freeze-safe).
+	cfg.Theme.TemplateVersion = TemplateVersionCurrent
 	for _, ps := range p.Sections {
 		if len(cfg.Sections) >= maxSections {
 			break
