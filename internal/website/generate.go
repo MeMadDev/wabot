@@ -122,8 +122,12 @@ SAFETY RULES (follow exactly — the server enforces them anyway):
 - Write 2-3 short testimonials ONLY if the source content supports them; otherwise omit the
   testimonials section entirely (never fabricate named people). google-reviews shows real
   reviews automatically, so prefer it when the business has a Google presence.
-- NEVER output image URLs, links, embed URLs, colours, fonts, HTML, or markdown. Plain text
-  only — leave image/url settings out entirely (the owner adds photos later).`
+- NEVER invent or guess an image URL, link, embed URL, colour, font, HTML, or markdown. Plain
+  text only — leave image/url settings out entirely (the owner adds photos later). ONE
+  exception: when the OWNER'S description or their existing site carries a link to a public
+  Instagram post/reel or a YouTube video, you may copy that link VERBATIM into the matching
+  section's url setting (instagram-embed / video; for a reel set media_type "reel") — the
+  server validates and cages every link, and nothing else may carry one.`
 
 // composeSystemPrompt returns the full system prompt, assembled once (lazily — the
 // section registry is finalised in registry.go's init(), so this must not run at
