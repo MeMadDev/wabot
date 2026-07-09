@@ -252,3 +252,57 @@ func TestAssistPromptBudget(t *testing.T) {
 		t.Errorf("assist prompt too large: est %d tokens (target <=5000)", estTokens)
 	}
 }
+
+// TestAssist_AddsOwnerReelEmbed pins the founder-reported fix (2026-07-09): "add my
+// reel <link>" must land an instagram-embed section carrying the owner's link — the
+// LINKS prompt rule allows copying an OWNER-GIVEN embed link verbatim, and the server
+// cages it (safeInstagramEmbed reconstructs the fixed-template /embed src).
+func TestAssist_AddsOwnerReelEmbed(t *testing.T) {
+	reel := "https://www.instagram.com/reel/Cabc123XYZ/"
+	// baseConfig has 3 sections (hero/services/contact) → the added embed is index 3.
+	resp := `{"ops":[
+	  {"op":"add_section","type":"instagram-embed"},
+	  {"op":"edit_section","index":3,"settings":{"url":"` + reel + `","media_type":"reel","heading":"Watch our latest reel"}}
+	]}`
+	res, _ := runAssist(t, resp, "add my reel "+reel, nil)
+	cfg := mustApply(t, res)
+
+	var emb *Section
+	for i := range cfg.Sections {
+		if cfg.Sections[i].Type == "instagram-embed" {
+			emb = &cfg.Sections[i]
+		}
+	}
+	if emb == nil {
+		t.Fatal("no instagram-embed section was added")
+	}
+	url, _ := emb.Settings["url"].(string)
+	if url != "https://www.instagram.com/reel/Cabc123XYZ/embed" {
+		t.Errorf("owner's reel should be caged to the fixed /embed src, got %q", url)
+	}
+	if mt, _ := emb.Settings["media_type"].(string); mt != "reel" {
+		t.Errorf("media_type should be reel, got %q", mt)
+	}
+
+	// The prompt must actually TEACH this: the LINKS rule + the embed_url hint.
+	if !strings.Contains(assistSystemFull, "copy it VERBATIM") {
+		t.Error("the LINKS rule is missing from the assist prompt")
+	}
+	if !strings.Contains(describeSetting(Setting{ID: "url", Kind: KindEmbedURL}), "paste the owner's link") {
+		t.Error("KindEmbedURL settings must carry the paste-verbatim hint in the vocab")
+	}
+
+	// The cage still holds: a NON-Instagram link in the url setting yields no embed.
+	evil := `{"ops":[{"op":"edit_section","index":2,"settings":{"url":"https://evil.example/reel/x/"}}]}`
+	cfg2 := *cfg
+	res2 := runAssistOn(t, cfg2, evil)
+	if res2.Status == StatusApplied {
+		for _, s := range res2.Config.Sections {
+			if s.Type == "instagram-embed" {
+				if u, _ := s.Settings["url"].(string); strings.Contains(u, "evil") {
+					t.Errorf("a non-Instagram host must never survive the cage, got %q", u)
+				}
+			}
+		}
+	}
+}
