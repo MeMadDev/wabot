@@ -126,6 +126,9 @@ func buildCritiqueUser(base Config, in GenerateInput) string {
 	writeProductsBlock(&b, in.Products)
 
 	if in.Scraped != nil {
+		// AI-4: the extracted brand — context for the look-on-brand rubric check (a
+		// replacement plan's look_id flows through the same resolveThemeChoice).
+		writeBrandBlock(&b, in)
 		if txt := trim(in.Scraped.Text, maxCritiqueScrape); txt != "" {
 			fmt.Fprintf(&b, "EXISTING SITE EXCERPT (verify prices/claims against it):\n%s\n\n", txt)
 		}

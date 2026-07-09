@@ -190,15 +190,29 @@ func resolveTemplateChoice(in GenerateInput, aiPick string) string {
 // template rule): an EXPLICITLY chosen theme (any gallery preset / colour / font /
 // look / schemes on the input) wins, exactly as today (resolveTheme). Only when the
 // owner made no pick does the AI's curated look apply — via applyLookToTheme, so the
-// palette/fonts/shape come from OUR curatedLooks table, never from the model. An
-// unknown/empty look falls back to today's path (Theme.normalize synthesizes the
-// default scheme inside Validate).
+// palette/fonts/shape come from OUR curatedLooks table, never from the model.
+//
+// AI-4: when the AI named no usable look AND the scrape extracted brand colours,
+// the brand fills the gap — snap to the nearest curated look (palette still OURS),
+// else the caged brand scheme (brandTheme — through the same normalizeSchemes/
+// clampContrast path a human save runs; never a raw colour). Everything else falls
+// back to today's path (Theme.normalize synthesizes the default scheme in Validate).
 func resolveThemeChoice(in GenerateInput, lookID string) Theme {
 	if !themeIsZero(in.Theme) {
 		return resolveTheme(in.Theme)
 	}
 	if l, ok := LookByID(strings.TrimSpace(lookID)); ok {
 		return applyLookToTheme(Theme{}, l)
+	}
+	if brand := brandColorsFrom(in); len(brand) > 0 {
+		if id, ok := nearestLook(brand); ok {
+			if l, ok := LookByID(id); ok {
+				return applyLookToTheme(Theme{}, l)
+			}
+		}
+		if t, ok := brandTheme(brand); ok {
+			return t
+		}
 	}
 	return resolveTheme(in.Theme)
 }

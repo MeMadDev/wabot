@@ -308,6 +308,8 @@ func buildUserMessage(in GenerateInput) string {
 		if t := strings.TrimSpace(in.Scraped.Title); t != "" {
 			fmt.Fprintf(&b, "EXISTING SITE TITLE: %s\n", t)
 		}
+		// AI-4: the extracted brand (colours/fonts as tone context + the look steer).
+		writeBrandBlock(&b, in)
 		if txt := strings.TrimSpace(in.Scraped.Text); txt != "" {
 			fmt.Fprintf(&b, "EXISTING SITE CONTENT (read for facts/voice/prices; do not copy verbatim):\n%s\n", txt)
 		}

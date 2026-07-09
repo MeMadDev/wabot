@@ -20,6 +20,7 @@ type Result struct {
 	Title  string
 	Text   string   // readable text across the fetched pages (capped)
 	Images []string // absolute image URLs found
+	Brand  Brand    // best-effort visual identity (colours/fonts/logo candidate) — see brand.go
 }
 
 const (
@@ -62,6 +63,7 @@ func Site(ctx context.Context, raw string) (*Result, error) {
 	seen := map[string]bool{}
 	var textParts []string
 	imageSet := map[string]bool{}
+	brand := newBrandAccum()
 
 	fetch := func(u string) (html string, ok bool) {
 		if seen[u] || len(seen) >= maxPages {
@@ -97,6 +99,9 @@ func Site(ctx context.Context, raw string) (*Result, error) {
 				res.Images = append(res.Images, abs)
 			}
 		}
+		// Brand extraction (AI-4): parses THIS already-fetched HTML only — no
+		// additional requests (external stylesheets are never fetched).
+		brand.collect(html)
 		textParts = append(textParts, htmlToText(html))
 	}
 
@@ -106,6 +111,7 @@ func Site(ctx context.Context, raw string) (*Result, error) {
 		return nil, fmt.Errorf("could not fetch %s", raw)
 	}
 	process(mainHTML)
+	brand.collectLogo(base, mainHTML) // logo candidate: main page only, never fetched
 
 	// a few relevant internal links
 	for _, m := range reHref.FindAllStringSubmatch(mainHTML, -1) {
@@ -136,6 +142,7 @@ func Site(ctx context.Context, raw string) (*Result, error) {
 	if strings.TrimSpace(res.Text) == "" {
 		return nil, fmt.Errorf("no readable content found at %s", raw)
 	}
+	res.Brand = brand.brand()
 	return res, nil
 }
 
