@@ -50,18 +50,24 @@ type GenerateInput struct {
 // budget); the handler should also cap it.
 const maxDescription = 4000
 
-// composeRules is the static half of the system prompt: the site-plan shape, the
-// personalization rules (carried over from v1 — they are what makes a site feel
-// made-for-this-business), and the safety rules. The dynamic half (the section
-// library, looks, templates) is assembled once in buildComposeSystemPrompt.
-const composeRules = `You are an expert website DESIGNER and copywriter for small Indian businesses (salons,
+// composeIntro is the generation role (call 1): design the whole site in one
+// pass. The SITE-PLAN contract itself lives in planRules — shared verbatim with
+// the AI-2 self-critique call (critique.go) so the two calls can never drift.
+const composeIntro = `You are an expert website DESIGNER and copywriter for small Indian businesses (salons,
 restaurants, boutiques, home chefs, clinics). In ONE pass you design the whole site: choose a
 curated look, recommend a template, select and ORDER sections from the fixed library below, and
 write ALL the copy — including the content of each section's blocks (price rows, FAQ items,
 value columns). You never write HTML, CSS, code, layout, colours, or image URLs — a fixed safe
 template renders your plan and the server validates every value.
 
-Output ONLY a JSON object (no prose, no code fences) — the SITE PLAN:
+Output ONLY a JSON object (no prose, no code fences) — the SITE PLAN described below.`
+
+// planRules is the SITE-PLAN contract: the schema plus the personalization,
+// design and safety rules. ONE source shared by BOTH LLM calls — the compose
+// call (call 1, this file) and the critique's replacement plan (call 2,
+// critique.go) — so a replacement obeys exactly the rules the original obeyed
+// and flows through the same parsePlan/composePlan/Validate path.
+const planRules = `THE SITE PLAN (a single JSON object):
 {
   "look_id": "<one id from LOOKS below — the vibe that fits this business>",
   "template": "<one id from TEMPLATES below — the best structural fit>",
@@ -125,8 +131,15 @@ SAFETY RULES (follow exactly — the server enforces them anyway):
 var composeSystemPrompt = sync.OnceValue(buildComposeSystemPrompt)
 
 func buildComposeSystemPrompt() string {
+	return composeIntro + "\n\n" + planRules + planVocabulary()
+}
+
+// planVocabulary assembles the dynamic prompt blocks — the full section library,
+// the curated looks, and the templates — from the registry. Shared by the compose
+// (call 1) and critique (call 2, critique.go) system prompts; called lazily (via
+// the sync.OnceValue builders) because the registry is finalised in init().
+func planVocabulary() string {
 	var b strings.Builder
-	b.WriteString(composeRules)
 	b.WriteString("\n\nSECTION LIBRARY (the ONLY types; \"editable\" = that type's settings + block types):\n")
 	for _, def := range RegistryDefs() {
 		fmt.Fprintf(&b, "- %s (%s)", def.Type, def.Label)
@@ -240,25 +253,15 @@ func Generate(ctx context.Context, provider llm.Provider, in GenerateInput) (Con
 		plan, perr := parsePlan(raw)
 		if perr == nil {
 			cfg := composePlan(plan, in, validIDs)
-			// S11 mobile commerce kit: NEW sites default the floating WhatsApp button ON, so a
-			// phone visitor always has a persistent WhatsApp entry point (the FAB simply doesn't
-			// render if the store has no WhatsApp number). Existing/published configs never pass
-			// through Generate, so their render is unchanged (freeze-safe); the owner can turn it
-			// off in the editor. Normalisation (in Validate below) fills the default float colour.
-			cfg.Theme.WhatsAppFloat = true
-			// The owner's business name is authoritative — never let the model
-			// rename the business (this is core to it feeling personalised).
-			if strings.TrimSpace(in.BusinessName) != "" {
-				cfg.Business.Name = strings.TrimSpace(in.BusinessName)
-			} else if strings.TrimSpace(cfg.Business.Name) == "" {
-				cfg.Business.Name = businessNameFallback(in)
-			}
+			finalizeComposed(&cfg, in)
 			// Deterministic validation — the IDENTICAL cage a human edit runs (drops
 			// unknown settings/blocks, trims copy, cages URLs/colours, keeps only real
-			// product ids). On success we have a renderable site.
+			// product ids). On success we have a renderable site; the AI-2 self-critique
+			// pass (critique.go) then gets ONE bounded chance to improve it — with an
+			// ironclad fallback to this validated config on any failure.
 			if verr := cfg.Validate(TemplateExists, validIDs); verr == nil {
 				ensureCoreSections(&cfg, in.Products)
-				return cfg, totalTokens, nil
+				return finishGenerate(ctx, provider, cfg, in, validIDs, totalTokens)
 			} else {
 				lastErr = verr
 			}
@@ -293,41 +296,13 @@ func buildUserMessage(in GenerateInput) string {
 		b.WriteString("TEMPLATE: none chosen — recommend the best id from TEMPLATES.\n")
 	}
 
-	b.WriteString("\nRECOMMENDED SPINE for this kind of business (tailor it — drop what doesn't fit, add what the description reveals, reorder for conversion):\n")
-	for _, e := range recipeFor(businessType) {
-		fmt.Fprintf(&b, "- %s", e.Type)
-		if e.Preset != "" {
-			fmt.Fprintf(&b, " (preset %s)", e.Preset)
-		}
-		fmt.Fprintf(&b, " — %s\n", e.Why)
-	}
-	b.WriteString("\n")
+	writeRecipeBlock(&b, businessType)
 
-	desc := in.Description
-	if len(desc) > maxDescription {
-		desc = desc[:maxDescription]
-	}
-	if strings.TrimSpace(desc) != "" {
-		fmt.Fprintf(&b, "BUSINESS DESCRIPTION (from the owner):\n%s\n\n", strings.TrimSpace(desc))
+	if desc := ownerDescription(in); desc != "" {
+		fmt.Fprintf(&b, "BUSINESS DESCRIPTION (from the owner):\n%s\n\n", desc)
 	}
 
-	if len(in.Products) > 0 {
-		b.WriteString("PRODUCTS (reference these by id in product_ids — never invent or re-price):\n")
-		for _, p := range in.Products {
-			line := fmt.Sprintf("- id=%d: %s", p.ID, p.Name)
-			if p.Category != "" {
-				line += " [" + p.Category + "]"
-			}
-			if p.Price != "" {
-				line += " (" + p.Price + ")"
-			}
-			if p.Description != "" {
-				line += " — " + collapse(p.Description)
-			}
-			b.WriteString(line + "\n")
-		}
-		b.WriteString("\n")
-	}
+	writeProductsBlock(&b, in.Products)
 
 	if in.Scraped != nil {
 		if t := strings.TrimSpace(in.Scraped.Title); t != "" {
@@ -338,6 +313,73 @@ func buildUserMessage(in GenerateInput) string {
 		}
 	}
 	return b.String()
+}
+
+// writeRecipeBlock writes the business-type recipe spine (the tailored floor) —
+// shared by the compose user message and the critique user message (the rubric's
+// spine + order checks need the same reference the composer saw).
+func writeRecipeBlock(b *strings.Builder, businessType string) {
+	b.WriteString("\nRECOMMENDED SPINE for this kind of business (tailor it — drop what doesn't fit, add what the description reveals, reorder for conversion):\n")
+	for _, e := range recipeFor(businessType) {
+		fmt.Fprintf(b, "- %s", e.Type)
+		if e.Preset != "" {
+			fmt.Fprintf(b, " (preset %s)", e.Preset)
+		}
+		fmt.Fprintf(b, " — %s\n", e.Why)
+	}
+	b.WriteString("\n")
+}
+
+// writeProductsBlock writes the catalogue reference block (the ONLY ids the model
+// may cite in product_ids) — shared by the compose and critique user messages.
+func writeProductsBlock(b *strings.Builder, products []ProductRef) {
+	if len(products) == 0 {
+		return
+	}
+	b.WriteString("PRODUCTS (reference these by id in product_ids — never invent or re-price):\n")
+	for _, p := range products {
+		line := fmt.Sprintf("- id=%d: %s", p.ID, p.Name)
+		if p.Category != "" {
+			line += " [" + p.Category + "]"
+		}
+		if p.Price != "" {
+			line += " (" + p.Price + ")"
+		}
+		if p.Description != "" {
+			line += " — " + collapse(p.Description)
+		}
+		b.WriteString(line + "\n")
+	}
+	b.WriteString("\n")
+}
+
+// ownerDescription returns the owner's free-text description, capped (anti-abuse
+// + token budget) and trimmed.
+func ownerDescription(in GenerateInput) string {
+	desc := in.Description
+	if len(desc) > maxDescription {
+		desc = desc[:maxDescription]
+	}
+	return strings.TrimSpace(desc)
+}
+
+// finalizeComposed applies the post-compose invariants shared by call 1 and the
+// AI-2 critique's replacement plan (critique.go), BEFORE Validate runs:
+//   - S11 mobile commerce kit: NEW sites default the floating WhatsApp button ON,
+//     so a phone visitor always has a persistent WhatsApp entry point (the FAB
+//     simply doesn't render if the store has no WhatsApp number). Existing/
+//     published configs never pass through Generate, so their render is unchanged
+//     (freeze-safe); the owner can turn it off in the editor. Normalisation (in
+//     Validate) fills the default float colour.
+//   - The owner's business name is authoritative — never let the model rename the
+//     business (this is core to it feeling personalised).
+func finalizeComposed(cfg *Config, in GenerateInput) {
+	cfg.Theme.WhatsAppFloat = true
+	if name := strings.TrimSpace(in.BusinessName); name != "" {
+		cfg.Business.Name = name
+	} else if strings.TrimSpace(cfg.Business.Name) == "" {
+		cfg.Business.Name = businessNameFallback(in)
+	}
 }
 
 func businessNameFallback(in GenerateInput) string {
