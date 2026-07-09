@@ -329,6 +329,12 @@ const stylesV2: Record<string, TemplateStyle> = {
   "playful-pop": { ...styles["playful-pop"] },
 };
 
+// TEMPLATE_VERSION_CURRENT mirrors the Go const website.TemplateVersionCurrent (= 2): the
+// latest refreshed-descriptor generation. A store whose theme.template_version is >= this is
+// on the refreshed design; absent / < 2 stays on today's EXACT v1 render (the freeze). The
+// editor's "Refresh my design" opt-in stamps this value on the draft.
+export const TEMPLATE_VERSION_CURRENT = 2;
+
 // templateStyle looks up a template's style descriptor. `version` opts into the refreshed
 // (v2) descriptor: for version >= 2 the refreshed variant is returned when one exists,
 // else the frozen v1 descriptor. For undefined / < 2 (every existing published store) the

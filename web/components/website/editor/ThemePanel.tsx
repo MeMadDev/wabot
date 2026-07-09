@@ -13,7 +13,7 @@ import {
 } from "@/lib/api";
 import { contrastRatio, CONTRAST_AA, fontStack } from "@/components/website/scheme";
 import { RangeControl, SelectControl, fieldClass, fieldStyle } from "@/components/website/editor/controls";
-import { recommendTemplateId } from "@/components/website/templateStyles";
+import { recommendTemplateId, TEMPLATE_VERSION_CURRENT } from "@/components/website/templateStyles";
 
 // ThemePanel is the global "⚙ Theme" gear (WEBSITE_V4 §B3) — Shopify's settings_schema
 // vs per-section {% schema %} split. Collapsible groups: Looks (apply a curated look),
@@ -115,6 +115,14 @@ export default function ThemePanel({
       <h3 className="mb-1 text-sm font-bold" style={{ color: "var(--text-primary)" }}>Theme</h3>
       <p className="mb-2 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>The whole store&apos;s look — colours, fonts, and shape. Changes apply everywhere.</p>
 
+      {/* 0 · Refresh my design — the template-refresh opt-in (WEBSITE_TEMPLATE_REFRESH_SPEC
+          route B). Shown ONLY while the store is on the OLD design (template_version < 2).
+          Refreshing rides the normal edit path (onChange = the editor's history.update): the
+          live preview re-renders on the refreshed v2 descriptor as ONE undo step, lands in
+          the draft, and only goes live on Publish. It writes template_version and nothing
+          else — a store that never clicks stays byte-identical. */}
+      <DesignRefresh version={t.template_version ?? 1} onSet={(v) => setTheme({ template_version: v })} />
+
       {/* 1 · Looks */}
       <Group id="looks" title="Looks" subtitle="one-tap restyle" open={!!open.looks} onToggle={toggle}>
         <p className="mb-3 text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
@@ -205,6 +213,46 @@ export default function ThemePanel({
       <Group id="template" title="Template &amp; style" subtitle="layout" open={!!open.template} onToggle={toggle}>
         <TemplateGallery config={config} templates={templates} onChange={onChange} />
       </Group>
+    </div>
+  );
+}
+
+// DesignRefresh — the "Refresh my design" opt-in card. While the store is on the old design
+// (version < 2) it offers the upgrade; once opted in (>= 2) it shows a quiet confirmed state
+// with a low-key, reversible "switch back" link. It only ever sets theme.template_version,
+// via the parent's onChange (= the editor's history.update) — one undo step, draft-only,
+// live on Publish. Voice = SmartSeller-as-doer (MANIFESTO §2.1), reassuring.
+function DesignRefresh({ version, onSet }: { version: number; onSet: (v: number) => void }) {
+  if (version < TEMPLATE_VERSION_CURRENT) {
+    return (
+      <div className="mb-4 rounded-xl p-4" style={{ border: "1px solid var(--brand)", background: "var(--brand-soft)" }}>
+        <div className="mb-1 flex items-center gap-2">
+          <span aria-hidden className="text-base leading-none">✨</span>
+          <span className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>A fresher look for your store</span>
+        </div>
+        <p className="mb-3 text-[12px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+          SmartSeller has a fresher, more polished look for your template — refined type, spacing, and cards. Preview it here — nothing changes on your live store until you Publish.
+        </p>
+        <button
+          onClick={() => onSet(TEMPLATE_VERSION_CURRENT)}
+          className="flex w-full items-center justify-center gap-2 rounded-lg px-4 font-semibold text-white transition-opacity hover:opacity-90"
+          style={{ minHeight: 44, fontSize: 16, background: "var(--brand-gradient)" }}
+        >
+          Refresh my design
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl px-3 py-2.5" style={{ border: "1px solid var(--border)" }}>
+      <span className="text-xs font-semibold" style={{ color: "var(--text-primary)" }}>You&apos;re on the latest design ✨</span>
+      <button
+        onClick={() => onSet(1)}
+        className="rounded py-1 text-[12px] font-medium underline-offset-2 hover:underline"
+        style={{ color: "var(--text-muted)" }}
+      >
+        Switch back to the classic look
+      </button>
     </div>
   );
 }
