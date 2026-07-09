@@ -166,11 +166,26 @@ func planVocabulary() string {
 		}
 		fmt.Fprintf(&b, "- %s — %s\n", l.ID, vibe)
 	}
-	b.WriteString("\nTEMPLATES (structural style — recommend the best fit):\n")
+	b.WriteString("\nTEMPLATES (recommend the best fit; the paired look is its coherent default):\n")
 	for _, t := range Templates {
-		fmt.Fprintf(&b, "- %s — %s: %s\n", t.ID, t.Name, strings.Join(t.BestFor, ", "))
+		fmt.Fprintf(&b, "- %s (look %s): %s\n", t.ID, t.DefaultLook, promptBestFor(t))
 	}
 	return b.String()
+}
+
+// templatePromptTags caps how many of a template's BestFor tags the generation prompt
+// renders. The full set stays in the gallery metadata (templates.go), but the prompt
+// keeps only the primary uses so the 13-template list + the coherent look pairing stay
+// under the compose/critique token tripwires (compose_test.go / critique_test.go).
+const templatePromptTags = 2
+
+// promptBestFor renders a template's primary "best for" tags for the generation prompt.
+func promptBestFor(t Template) string {
+	tags := t.BestFor
+	if len(tags) > templatePromptTags {
+		tags = tags[:templatePromptTags]
+	}
+	return strings.Join(tags, ", ")
 }
 
 // sectionUseHints is the one-line "when to use it" per section type, shown in the

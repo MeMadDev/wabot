@@ -18,6 +18,13 @@ type Template struct {
 	BestFor      []string `json:"best_for"`      // short "great for…" tags shown in the picker so the owner can choose with clarity
 	Description  string   `json:"description"`   // shown in the gallery + steers AI template choice
 	Sections     []string `json:"sections"`      // default section order for generation
+	// DefaultLook is the coherence map (WEBSITE_TEMPLATE_REFRESH_SPEC §5): the curated
+	// look id (looks.go) that pairs best with this template's vibe. Generation seeds
+	// this palette when the AI leaves the look empty (resolveThemeChoice), and the
+	// compose prompt echoes the pairing so the AI's own pick trends coherent — a
+	// template + look never clash. Every row sets a real curated-look id
+	// (TestTemplateDefaultLooks pins that DefaultLookForTemplate resolves for all).
+	DefaultLook string `json:"default_look"`
 }
 
 // Templates is the v1 set — presented as VISUAL STYLES (not business types), so
@@ -33,6 +40,7 @@ var Templates = []Template{
 		BestFor:      []string{"New or general stores", "Products & services together", "A safe first website"},
 		Description:  "A clean, classic storefront — bold hero, product grid, story and contact. A safe, professional look for any business.",
 		Sections:     []string{"hero", "services", "about", "testimonials", "contact"},
+		DefaultLook:  "clean-retail",
 	},
 	{
 		ID:           "modern-grid",
@@ -41,6 +49,7 @@ var Templates = []Template{
 		BestFor:      []string{"Product-led shops", "Boutiques & retail", "Lots of photos"},
 		Description:  "Image-forward and modern — puts your products front and centre in a tidy grid, with a gallery.",
 		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+		DefaultLook:  "clean-retail",
 	},
 	{
 		ID:           "elegant",
@@ -49,6 +58,7 @@ var Templates = []Template{
 		BestFor:      []string{"Salons & spas", "Clinics & premium services", "A refined, editorial look"},
 		Description:  "Refined and editorial, with generous spacing — great for premium brands and services.",
 		Sections:     []string{"hero", "about", "services", "testimonials", "contact"},
+		DefaultLook:  "warm-handmade",
 	},
 	{
 		ID:           "minimal",
@@ -57,6 +67,7 @@ var Templates = []Template{
 		BestFor:      []string{"Simple one-page sites", "Personal brands & freelancers", "Portfolios"},
 		Description:  "A simple, fast one-page site — your story, what you offer, and how to reach you.",
 		Sections:     []string{"hero", "services", "about", "contact"},
+		DefaultLook:  "minimal-mono",
 	},
 	{
 		ID:           "bold-shop",
@@ -65,6 +76,7 @@ var Templates = []Template{
 		BestFor:      []string{"Restaurants & cafés", "Food, bakery & sweets", "Bold, vibrant brands"},
 		Description:  "Vibrant and appetising — a full-width banner hero, image-led tiles and a gallery. Built to make food and products look irresistible.",
 		Sections:     []string{"hero", "services", "gallery", "about", "testimonials", "contact"},
+		DefaultLook:  "bold-food",
 	},
 	{
 		ID:           "warm-craft",
@@ -73,6 +85,7 @@ var Templates = []Template{
 		BestFor:      []string{"Home chefs & tiffin", "Handmade & artisan", "Cosy, personal brands"},
 		Description:  "Warm and homely, with soft rounded cards and generous spacing — perfect for home chefs, handmade goods and small personal brands.",
 		Sections:     []string{"hero", "about", "services", "testimonials", "contact"},
+		DefaultLook:  "warm-handmade",
 	},
 	{
 		ID:           "fresh-market",
@@ -81,6 +94,7 @@ var Templates = []Template{
 		BestFor:      []string{"Grocery & kirana", "Organic & produce", "Dairy & daily needs"},
 		Description:  "Bright and fresh, with a dense category grid — built for groceries, organic stores and daily-needs shops where people scan lots of items fast.",
 		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+		DefaultLook:  "fresh-grocery",
 	},
 	{
 		ID:           "studio-folio",
@@ -89,6 +103,7 @@ var Templates = []Template{
 		BestFor:      []string{"Photographers & artists", "Portfolios & lookbooks", "Creators & designers"},
 		Description:  "A gallery-first lookbook — large imagery, editorial type and lots of breathing room. Ideal for photographers, artists and visual portfolios.",
 		Sections:     []string{"hero", "gallery", "services", "about", "contact"},
+		DefaultLook:  "minimal-mono",
 	},
 	{
 		ID:           "care-clinic",
@@ -97,6 +112,7 @@ var Templates = []Template{
 		BestFor:      []string{"Clinics & dental", "Wellness & physio", "Trust-first services"},
 		Description:  "Calm and trustworthy — services, hours and credentials up front. Made for clinics, dentists, wellness and healthcare practices.",
 		Sections:     []string{"hero", "services", "about", "testimonials", "contact"},
+		DefaultLook:  "clinical-trust",
 	},
 	{
 		ID:           "boutique-luxe",
@@ -105,7 +121,51 @@ var Templates = []Template{
 		BestFor:      []string{"Jewellery & premium", "Designer fashion", "Editorial brands"},
 		Description:  "A premium editorial look — full-bleed imagery, refined uppercase type and sharp lines. For jewellery, designer fashion and luxury brands.",
 		Sections:     []string{"hero", "gallery", "services", "testimonials", "contact"},
+		DefaultLook:  "jewellery-luxe",
 	},
+	// --- new templates (WEBSITE_TEMPLATE_REFRESH_SPEC §4) — fill real vibe gaps the
+	// existing 10 miss. New ids, so no freeze concern (no live store is on them). Each
+	// pairs with a curated DefaultLook (§5) and a business type wired into recipeFor.
+	{
+		ID:           "bold-modern",
+		Name:         "Bold Modern",
+		BusinessType: "dtc",
+		BestFor:      []string{"D2C & brand stores", "Electronics & gadgets", "Fitness & apparel"},
+		Description:  "High-contrast and brand-led — big expressive type, generous whitespace and sharp lines. Made for D2C brands, electronics, gadgets and fitness or apparel labels.",
+		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+		DefaultLook:  "clean-retail",
+	},
+	{
+		ID:           "editorial-lux",
+		Name:         "Editorial Lux",
+		BusinessType: "lifestyle",
+		BestFor:      []string{"Skincare & wellness", "Premium home & décor", "Slow-fashion & ateliers"},
+		Description:  "Magazine-style and refined — asymmetric image-and-text rhythm, a big serif display and wide margins. For skincare, wellness, premium décor and slow-fashion brands.",
+		Sections:     []string{"hero", "about", "gallery", "services", "contact"},
+		DefaultLook:  "premium-editorial",
+	},
+	{
+		ID:           "playful-pop",
+		Name:         "Playful Pop",
+		BusinessType: "playful",
+		BestFor:      []string{"Bakeries & desserts", "Kids, toys & gifting", "Cafés & home bakers"},
+		Description:  "Fun, rounded and colourful — chunky display type, big soft cards and warm energy. Perfect for bakeries, dessert shops, kids and gifting brands and cafés.",
+		Sections:     []string{"hero", "services", "gallery", "about", "contact"},
+		DefaultLook:  "festive-vibrant",
+	},
+}
+
+// DefaultLookForTemplate returns the curated look paired with a template in the
+// coherence map (WEBSITE_TEMPLATE_REFRESH_SPEC §5). ok=false for an unknown template
+// or (defensively) one whose DefaultLook is not a curated look id — the caller then
+// falls back to today's neutral synthesis. This is the single, data-driven source the
+// compose path (resolveThemeChoice) and the generation prompt both read.
+func DefaultLookForTemplate(templateID string) (Look, bool) {
+	t, ok := TemplateByID(templateID)
+	if !ok {
+		return Look{}, false
+	}
+	return LookByID(t.DefaultLook)
 }
 
 // TemplateByID returns the template and whether it exists.

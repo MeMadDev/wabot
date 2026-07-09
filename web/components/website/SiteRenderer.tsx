@@ -872,6 +872,61 @@ function Hero({
   const imgPos: CSSProperties | undefined = heroImg.pos ? { objectPosition: heroImg.pos } : undefined;
   const alignSetting = typeof hs.content_align === "string" ? hs.content_align : "";
   const alignStyle: CSSProperties | undefined = alignSetting === "left" ? { textAlign: "left" } : alignSetting === "center" ? { textAlign: "center" } : undefined;
+  // noLayoutOverride: the owner hasn't hand-picked a hero layout, so the template's own v2
+  // heroTreatment governs the structure. When they HAVE picked one, effHero wins (the
+  // treatments below yield to it, mirroring how the panel branch yields to an explicit pick).
+  const noLayoutOverride = !layoutSetting || layoutSetting === "auto";
+
+  // ── v2 structured hero treatments (WEBSITE_TEMPLATE_REFRESH_SPEC §3/§4). Only a v2
+  // descriptor sets heroTreatment, so a legacy hero never enters these branches → the
+  // existing variants below stay byte-identical. Colour comes only from the scheme
+  // (btnHex/accHex via CSS vars) — no raw brand colour introduced. ──
+
+  // editorial-split (bold-modern): an asymmetric DTC hero — a big left-aligned lede + kicker
+  // + accent rule + CTA, with the media (or a bold scheme block) on the right. Image is
+  // desktop-only (hidden md:block, like `split`) so the mobile LCP stays text-first.
+  if (style.heroTreatment === "editorial-split" && noLayoutOverride) {
+    return (
+      <section className="grid items-center gap-8 px-6 py-20 md:grid-cols-[1.1fr_0.9fr] md:py-28" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "0a"), ["--hg2" as string]: hexA(accHex, "12"), background: "linear-gradient(150deg, var(--hg1), var(--hg2))", ...pad } as CSSProperties}>
+        <div className="text-left" style={alignStyle}>
+          {style.heroKicker && (biz.tagline || heading) && (
+            <div className="text-xs font-semibold uppercase tracking-[0.24em]" style={{ color: C.accent(accent) }}>{biz.tagline || "New in"}</div>
+          )}
+          <h1 className={`${style.heroKicker ? "mt-4" : ""} ${heroTitleCls}`} style={{ color: C.heading("#0b1020"), ...titleFont, ...titleScale }}>{heading}</h1>
+          <div className="mt-5 h-1 w-16 rounded-full" style={{ backgroundColor: C.accent(accent) }} />
+          {section.subheading && <p className="mt-6 max-w-md text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
+          <a href={shopHref} className="mt-8 inline-block rounded-lg px-8 py-4 text-base font-bold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+        </div>
+        <div className="hidden md:block">
+          {heroImg.url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="aspect-[4/5] w-full rounded-lg object-cover shadow-xl" style={{ ...(ds.radius ? { borderRadius: ds.radius } : {}), ...imgPos }} />
+          ) : (
+            <div className="aspect-[4/5] w-full rounded-lg shadow-xl" style={{ background: "linear-gradient(140deg, var(--btn), var(--accent))", ...(ds.radius ? { borderRadius: ds.radius } : {}) }} />
+          )}
+        </div>
+      </section>
+    );
+  }
+
+  // framed (care-clinic / editorial-lux): a centred content block inside a hairline FRAME
+  // (a ruled outline over a plain field, not a filled panel) — calm, precise, magazine. No-
+  // image only; when a hero image is present it falls through to the variant's image render.
+  if (style.heroTreatment === "framed" && !heroImg.url && noLayoutOverride) {
+    return (
+      <section className="px-6 py-20 sm:py-28" style={{ ...(sc ? { ...vars, backgroundColor: "var(--bg)", color: "var(--text)" } : { backgroundColor: "#ffffff" }), ...pad } as CSSProperties}>
+        <div className="mx-auto max-w-2xl px-6 py-14 text-center sm:px-12" style={{ border: HAIRLINE, ...alignStyle }}>
+          {style.heroKicker && (biz.tagline || heading) && (
+            <div className="text-xs font-semibold uppercase tracking-[0.26em]" style={{ color: C.accent(accent) }}>{biz.tagline || "Welcome"}</div>
+          )}
+          <h1 className={`mx-auto ${style.heroKicker ? "mt-5" : ""} max-w-xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
+          <div className="mx-auto mt-6 h-px w-16" style={{ backgroundColor: C.accent(accent) }} />
+          {section.subheading && <p className="mx-auto mt-6 max-w-lg text-lg" style={{ color: C.text("#6b7280"), ...subStyle }}>{section.subheading}</p>}
+          <a href={shopHref} className="mt-8 inline-block rounded-full px-8 py-3.5 text-base font-semibold text-white shadow-sm transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>
+        </div>
+      </section>
+    );
+  }
 
   if (effHero === "split") {
     return (
@@ -904,6 +959,12 @@ function Hero({
             <img src={heroImg.url} alt="" loading="eager" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" style={imgPos} />
             <div className="absolute inset-0" style={{ backgroundColor: scrim(0.5) }} />
           </>
+        ) : style.heroTreatment === "gradient" ? (
+          // v2 banner refresh: a modern scheme-inked DUOTONE MESH over the base gradient
+          // (soft-light-blended scheme roles + a white highlight) — replaces the dated
+          // radial-dots. Colour rides --btn/--accent (set on this section), so it's still
+          // 0-token + scheme-only. Only a v2 descriptor sets heroTreatment=gradient.
+          <div className="absolute inset-0" style={{ backgroundImage: "radial-gradient(60% 60% at 18% 22%, var(--accent), transparent 60%), radial-gradient(55% 55% at 82% 28%, var(--btn), transparent 58%), radial-gradient(70% 65% at 60% 108%, rgba(255,255,255,0.16), transparent 55%)", mixBlendMode: "soft-light" }} />
         ) : (
           <div className="absolute inset-0 opacity-20" style={{ backgroundImage: "radial-gradient(circle at 20% 30%, #fff 0, transparent 35%), radial-gradient(circle at 80% 70%, #fff 0, transparent 30%)" }} />
         )}
@@ -976,6 +1037,11 @@ function Hero({
 
   return (
     <section className="px-6 py-20 text-center" style={{ ...vars, ["--btn" as string]: btnHex, ["--accent" as string]: accHex, ["--hg1" as string]: hexA(btnHex, "14"), ["--hg2" as string]: hexA(accHex, "22"), background: "linear-gradient(135deg, var(--hg1), var(--hg2))", ...pad, ...alignStyle } as CSSProperties}>
+      {/* Optional kicker over the wash (v2 warm-craft leans cosy: kicker + display type).
+          Unset on every legacy descriptor ⇒ no kicker ⇒ byte-identical. */}
+      {style.heroKicker && (biz.tagline || heading) && (
+        <div className="mb-4 text-xs font-semibold uppercase tracking-[0.22em]" style={{ color: C.accent(accent) }}>{biz.tagline || "Welcome"}</div>
+      )}
       <h1 className={`mx-auto max-w-3xl ${heroTitleCls}`} style={{ color: C.heading("#111827"), ...titleFont, ...titleScale }}>{heading}</h1>
       {section.subheading && <p className="mx-auto mt-4 max-w-xl text-lg" style={{ color: C.text("#4b5563"), ...subStyle }}>{section.subheading}</p>}
       <a href={shopHref} className="mt-8 inline-block rounded-full px-7 py-3.5 text-base font-semibold text-white shadow-lg transition-transform hover:scale-105" style={{ backgroundColor: linkBtn, color: linkOn }}>{cta}</a>

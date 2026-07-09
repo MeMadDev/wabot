@@ -90,23 +90,24 @@ func TestResolveThemeChoice_BrandPrecedence(t *testing.T) {
 	// 1. Owner's explicit theme wins over everything (brand + AI look ignored).
 	owner := brandIn
 	owner.Theme = Theme{Primary: "#123456"}
-	if th := resolveThemeChoice(owner, "premium-editorial"); th.Primary != "#123456" {
+	if th := resolveThemeChoice(owner, "premium-editorial", ""); th.Primary != "#123456" {
 		t.Errorf("owner's explicit theme must win, got %+v", th)
 	}
 
 	// 2. No owner pick + a valid AI look → the look wins over the brand.
-	if th := resolveThemeChoice(brandIn, "minimal-mono"); th.Look != "minimal-mono" {
+	if th := resolveThemeChoice(brandIn, "minimal-mono", ""); th.Look != "minimal-mono" {
 		t.Errorf("the AI's valid look should win over the brand, got look %q", th.Look)
 	}
 
-	// 3. No owner pick + no AI look + a snappable brand → the nearest curated look.
-	if th := resolveThemeChoice(brandIn, ""); th.Look != "festive-vibrant" {
+	// 3. No owner pick + no AI look + a snappable brand → the nearest curated look
+	//    (the brand chain runs BEFORE the template coherence fallback).
+	if th := resolveThemeChoice(brandIn, "", ""); th.Look != "festive-vibrant" {
 		t.Errorf("brand pink should snap to festive-vibrant, got look %q", th.Look)
 	}
 
 	// 4. An unsnappable brand → the caged brand scheme (button = the brand colour).
 	garish := GenerateInput{Scraped: &scrape.Result{Brand: scrape.Brand{Colors: []string{"#ff00ff"}}}}
-	th := resolveThemeChoice(garish, "")
+	th := resolveThemeChoice(garish, "", "")
 	if len(th.Schemes) != 1 || th.Schemes[0].Button != "#ff00ff" {
 		t.Errorf("unsnappable brand should yield the caged brand scheme, got %+v", th)
 	}
@@ -114,8 +115,10 @@ func TestResolveThemeChoice_BrandPrecedence(t *testing.T) {
 		t.Errorf("caged brand scheme must hold contrast, got %.2f", r)
 	}
 
-	// 5. Nothing at all → today's legacy default path (no schemes, no look).
-	if th := resolveThemeChoice(GenerateInput{}, ""); th.Look != "" || len(th.Schemes) != 0 {
-		t.Errorf("no signal should fall back to the legacy default, got %+v", th)
+	// 5. No signal AND no (known) template → today's legacy default path (no schemes,
+	//    no look). In real generation a template is always resolved, so the coherence
+	//    fallback covers the no-look case; the empty-template case stays legacy.
+	if th := resolveThemeChoice(GenerateInput{}, "", ""); th.Look != "" || len(th.Schemes) != 0 {
+		t.Errorf("no signal + no template should fall back to the legacy default, got %+v", th)
 	}
 }

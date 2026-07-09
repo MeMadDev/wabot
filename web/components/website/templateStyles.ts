@@ -151,19 +151,60 @@ const styles: Record<string, TemplateStyle> = {
     heroTitle: "text-5xl font-semibold leading-[1.05] sm:text-6xl",
     rule: false, uppercaseNav: true, tint: "none",
   },
+
+  // ── NEW templates (WEBSITE_TEMPLATE_REFRESH_SPEC §4). These have NO existing published
+  // stores, so their v1 base descriptor may already carry the v2 route-A flags (bold from
+  // birth) — no freeze concern. stylesV2 mirrors them below (v1 == v2). COLOUR still comes
+  // only from the scheme/look system; a descriptor carries layout/type/shape tokens only. ──
+
+  // bold-modern — the DTC / brand template the set lacked: high-contrast, big EXPRESSIVE
+  // type, an asymmetric EDITORIAL-SPLIT hero (lede left, media right), hairline BORDERED
+  // cards, sharp corners, uppercase nav, section dividers. Framer / boAt / Gymshark-class.
+  "bold-modern": {
+    id: "bold-modern", hero: "split", card: "bordered", cols: 3, radius: "rounded-lg",
+    heading: "text-3xl font-extrabold tracking-tight",
+    heroTitle: "text-5xl font-black leading-[1.03] sm:text-6xl",
+    rule: false, uppercaseNav: true, tint: "none",
+    heroTreatment: "editorial-split", heroKicker: true, typeScale: "expressive",
+    divider: true, cardHover: "lift",
+  },
+
+  // editorial-lux — lifestyle / wellness editorial beyond salon "elegant": big serif-ready
+  // display, a FRAMED hero (hairline rule), caption-under EDITORIAL cards, wide margins
+  // (roomy), sharp corners, magazine rhythm. Skincare / wellness / premium décor / ateliers.
+  "editorial-lux": {
+    id: "editorial-lux", hero: "editorial", card: "editorial", cols: 2, radius: "rounded-none",
+    heading: "text-2xl font-semibold uppercase tracking-[0.2em]",
+    heroTitle: "text-5xl font-semibold leading-[1.05] sm:text-6xl",
+    rule: true, uppercaseNav: true, tint: "none",
+    heroTreatment: "framed", heroKicker: true, typeScale: "expressive",
+    sectionRhythm: "roomy", divider: true, cardHover: "zoom",
+  },
+
+  // playful-pop — fun, rounded, colourful (the set had no joyful vibe): a rounded PANEL hero
+  // with a kicker, chunky display type, big rounded-3xl ELEVATED cards, warm bands, a soft
+  // zoom. Bakeries / dessert / kids & toys / party / gifting / cafés.
+  "playful-pop": {
+    id: "playful-pop", hero: "centered", card: "elevated", cols: 3, radius: "rounded-3xl",
+    heading: "text-2xl font-bold",
+    heroTitle: "text-4xl font-bold leading-tight sm:text-5xl",
+    rule: true, uppercaseNav: false, tint: "warm",
+    heroTreatment: "panel", heroKicker: true, typeScale: "expressive",
+    cardHover: "zoom",
+  },
 };
 
-// ── v2 (template-refresh) descriptor overrides (WEBSITE_TEMPLATE_REFRESH_SPEC §3) ──
-// stylesV2 holds the REFRESHED descriptor variant for a template id — a NEW object built
-// by spreading the frozen v1 descriptor and adding the route-A flags. The v1 objects in
-// `styles` are NEVER mutated, so a v1/absent store keeps its exact render. Slice 1 ships
-// only classic-store; the other 9 fall back to their v1 descriptor at v2 too (they'll get
-// their own refreshed variants in a later slice).
+// ── v2 (template-refresh) descriptor overrides (WEBSITE_TEMPLATE_REFRESH_SPEC §3-§4) ──
+// stylesV2 holds the REFRESHED descriptor variant for a template id — a NEW object built by
+// spreading the frozen v1 descriptor and adding the route-A flags. The v1 objects in
+// `styles` are NEVER mutated, so a v1/absent store keeps its exact render (the freeze).
+// Slice 2 refreshes all 10 existing templates (de-twinning the Centered / Split / Editorial
+// / Banner look-alikes) and mirrors the 3 NEW templates' rich descriptors (v1 == v2, since
+// they have no legacy stores). COLOUR still comes only from the scheme/look system.
 const stylesV2: Record<string, TemplateStyle> = {
   // classic-store v2 — the default everyone lands on, brought to a Dawn-class bar:
   // a structured hero PANEL with a kicker (not a flat wash), a tighter coordinated
   // type scale, a hairline BORDERED card with a lift hover, and section dividers.
-  // COLOUR still comes only from the scheme system (no raw colour here).
   "classic-store": {
     ...defaultStyle,
     heroTreatment: "panel",
@@ -173,6 +214,119 @@ const stylesV2: Record<string, TemplateStyle> = {
     divider: true,
     cardHover: "lift",
   },
+
+  // ── Break the CENTERED cluster (classic / warm-craft / care-clinic) ──
+
+  // warm-craft v2 — cosy & generous: a DISPLAY (expressive) heading with a kicker over the
+  // warm wash, ROOMY rhythm, elevated cards with a soft zoom. Leans all the way into
+  // homemade warmth through STRUCTURE (type + rhythm), not just a warm band.
+  "warm-craft": {
+    ...styles["warm-craft"],
+    heroKicker: true,
+    typeScale: "expressive",
+    sectionRhythm: "roomy",
+    cardHover: "zoom",
+  },
+
+  // care-clinic v2 — calm & precise, trust-first: a FRAMED hero (a hairline rule, not a
+  // wash) with a kicker naming the assurance, hairline BORDERED cards, a standard scale,
+  // section dividers, a gentle lift. Distinct from classic (panel) + warm-craft (wash).
+  "care-clinic": {
+    ...styles["care-clinic"],
+    heroTreatment: "framed",
+    heroKicker: true,
+    card: "bordered",
+    typeScale: "standard",
+    divider: true,
+    cardHover: "lift",
+  },
+
+  // ── Break the EDITORIAL cluster (elegant / studio-folio) ──
+
+  // elegant v2 — salon-premium editorial: more air (ROOMY rhythm), a caption-under EDITORIAL
+  // card (no chrome, portrait image), an expressive refined-serif scale, hairline dividers.
+  elegant: {
+    ...styles.elegant,
+    typeScale: "expressive",
+    sectionRhythm: "roomy",
+    card: "editorial",
+    divider: true,
+    cardHover: "zoom",
+  },
+
+  // studio-folio v2 — gallery-stark lookbook: near-zero chrome kept, big EXPRESSIVE type,
+  // TIGHT rhythm, edge-to-edge overlay imagery with a soft zoom. Diverges from elegant
+  // (which goes airy + caption-under).
+  "studio-folio": {
+    ...styles["studio-folio"],
+    typeScale: "expressive",
+    sectionRhythm: "tight",
+    cardHover: "zoom",
+  },
+
+  // ── Break the SPLIT cluster (modern-grid / fresh-market) ──
+
+  // modern-grid v2 — bold retail grid, kept dense (cols 4) but de-cramped: an EXPRESSIVE
+  // display scale, a 2-line name clamp + aligned price on the overlay card (via cardHover),
+  // section dividers, a lift hover. Split hero + uppercase nav stay (its frozen identity).
+  "modern-grid": {
+    ...styles["modern-grid"],
+    typeScale: "expressive",
+    divider: true,
+    cardHover: "lift",
+  },
+
+  // fresh-market v2 — genuinely DENSE grocery scan: a compact BORDERED card + TIGHT rhythm
+  // so "see lots fast" is real, a standard scale, a lift hover. Split hero + alt bands stay.
+  "fresh-market": {
+    ...styles["fresh-market"],
+    card: "bordered",
+    typeScale: "standard",
+    sectionRhythm: "tight",
+    cardHover: "lift",
+  },
+
+  // ── Break the BANNER cluster (bold-shop / boutique-luxe) ──
+
+  // bold-shop v2 — punchy food/bold: the no-image banner swaps the dated radial-dots for a
+  // modern scheme-inked MESH (heroTreatment=gradient), an EXPRESSIVE scale, zoom cards.
+  // Warm bands + uppercase stay.
+  "bold-shop": {
+    ...styles["bold-shop"],
+    heroTreatment: "gradient",
+    typeScale: "expressive",
+    cardHover: "zoom",
+  },
+
+  // boutique-luxe v2 — premium jewellery editorial: the no-image banner becomes a duotone
+  // scheme MESH, caption-under EDITORIAL cards, an expressive scale, ROOMY rhythm, hairline
+  // dividers. Airy luxury vs bold-shop's punch (both banner, now clearly distinct).
+  "boutique-luxe": {
+    ...styles["boutique-luxe"],
+    heroTreatment: "gradient",
+    card: "editorial",
+    typeScale: "expressive",
+    sectionRhythm: "roomy",
+    divider: true,
+    cardHover: "zoom",
+  },
+
+  // minimal v2 — restraint by RHYTHM, not emptiness: bump the tiny heading to a standard
+  // scale, open the spacing (ROOMY), add hairline dividers, keep hover off. Flat card +
+  // compact hero stay (its calm identity).
+  minimal: {
+    ...styles.minimal,
+    typeScale: "standard",
+    sectionRhythm: "roomy",
+    divider: true,
+    cardHover: "none",
+  },
+
+  // ── NEW templates (§4) — v1 == v2 (their rich descriptor already lives in `styles`);
+  // mirrored here so an explicit v2 stamp resolves identically. ──
+  "bold-modern": { ...styles["bold-modern"] },
+  "editorial-lux": { ...styles["editorial-lux"] },
+  "playful-pop": { ...styles["playful-pop"] },
 };
 
 // templateStyle looks up a template's style descriptor. `version` opts into the refreshed
@@ -233,6 +387,11 @@ const RECO: { id: string; kw: RegExp }[] = [
   { id: "bold-shop", kw: /(restaurant|cafe|café|dhaba|bistro|bar|food|kitchen|bakery|bakehouse|sweets|mithai|cloud\s*kitchen|catering|pizza|biryani)/i },
   { id: "modern-grid", kw: /(shop|store|boutique|retail|fashion|clothing|apparel|saree|electronics|mart|product)/i },
   { id: "minimal", kw: /(freelanc|coach|consultant|personal|tutor|trainer)/i },
+  // NEW templates (§4/§5) — appended with strictly non-overlapping keywords so no existing
+  // mapping above changes; they only catch genuinely new vibes the set couldn't serve.
+  { id: "bold-modern", kw: /(d2c|dtc|streetwear|sneaker|athleisure|gadget|smartwatch|earbuds)/i },
+  { id: "editorial-lux", kw: /(atelier|slow\s*fashion|scented|candle|home\s*d[eé]cor|artisanal)/i },
+  { id: "playful-pop", kw: /(cupcake|dessert|toys|kids|party|gifting|birthday|confection)/i },
 ];
 
 export function recommendTemplateId(text: string): string {

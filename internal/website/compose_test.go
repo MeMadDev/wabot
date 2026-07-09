@@ -151,20 +151,28 @@ func TestResolveTemplateChoice_Precedence(t *testing.T) {
 
 func TestResolveThemeChoice_Precedence(t *testing.T) {
 	// An explicit owner theme wins — the AI's look is ignored, today's resolveTheme path.
-	got := resolveThemeChoice(GenerateInput{Theme: Theme{Preset: "warm-rose"}}, "warm-handmade")
+	got := resolveThemeChoice(GenerateInput{Theme: Theme{Preset: "warm-rose"}}, "warm-handmade", "classic-store")
 	if got.Look != "" || got.Primary != "#b45309" || len(got.Schemes) != 0 {
 		t.Errorf("owner theme should win untouched: %+v", got)
 	}
 	// No owner pick → the AI's curated look applies (palette from OUR table).
-	got = resolveThemeChoice(GenerateInput{}, "warm-handmade")
+	got = resolveThemeChoice(GenerateInput{}, "warm-handmade", "classic-store")
 	look, _ := LookByID("warm-handmade")
 	if got.Look != "warm-handmade" || len(got.Schemes) == 0 || got.Schemes[0].Background != look.Schemes[0].Background {
 		t.Errorf("AI look not applied: %+v", got)
 	}
-	// No pick + unusable look → today's fallback (normalize synthesizes the default later).
-	got = resolveThemeChoice(GenerateInput{}, "#ff0000")
+	// No pick + unusable AI look → the coherence map fills the CHOSEN TEMPLATE's default
+	// look (§5), so the site is template-coherent rather than a bare neutral.
+	got = resolveThemeChoice(GenerateInput{}, "#ff0000", "boutique-luxe")
+	def, _ := DefaultLookForTemplate("boutique-luxe")
+	if got.Look != def.ID || def.ID != "jewellery-luxe" || len(got.Schemes) == 0 {
+		t.Errorf("coherence default look not applied for boutique-luxe: %+v", got)
+	}
+	// No pick + unusable look + unknown template → today's fallback (normalize
+	// synthesizes the neutral default later).
+	got = resolveThemeChoice(GenerateInput{}, "#ff0000", "")
 	if got.Look != "" || len(got.Schemes) != 0 {
-		t.Errorf("bogus look must fall back to the empty theme: %+v", got)
+		t.Errorf("bogus look + no template must fall back to the empty theme: %+v", got)
 	}
 }
 
@@ -233,8 +241,13 @@ func TestGenerate_AdversarialPlanCaged(t *testing.T) {
 	if cfg.Template != defaultTemplateID {
 		t.Errorf("template = %q, want %q", cfg.Template, defaultTemplateID)
 	}
+	// The injected look string never survives: compose falls to the resolved template's
+	// TRUSTED curated default look (coherence map §5), never a raw model value. Any look
+	// present must be a real curated id.
 	if cfg.Theme.Look != "" {
-		t.Errorf("bogus look survived: %q", cfg.Theme.Look)
+		if _, ok := LookByID(cfg.Theme.Look); !ok {
+			t.Errorf("non-curated look survived: %q", cfg.Theme.Look)
+		}
 	}
 	hero := cfg.Sections[0]
 	if hero.Image != "" {

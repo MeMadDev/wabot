@@ -63,31 +63,29 @@ const maxCritiqueAboutQuote = 300
 // SITE-PLAN contract + vocabulary are the SAME blocks call 1 uses (planRules +
 // planVocabulary, generate.go) — one source, so a replacement plan follows
 // exactly the rules the original followed.
-const critiqueRules = `You are the QUALITY REVIEWER for an AI-designed small-business website. You are given the
-business's real details plus the CURRENT DRAFT (already valid and renderable). Judge the draft
-against the rubric below, then output EXACTLY ONE of (no prose, no code fences):
-1. {"verdict":"good"} — the draft passes every check; it will be kept unchanged.
-2. A FULL replacement SITE PLAN (the complete improved site, not a diff) in the exact schema
-   below — only when you can make the draft clearly better. Fix every failed check, KEEP
-   everything that already works (carry the good sections through), and include at least as
-   many sections as the draft. The replacement must follow ALL the plan rules below.
+const critiqueRules = `You are the QUALITY REVIEWER for an AI-designed small-business website. You get the business's
+real details plus the CURRENT DRAFT (already valid and renderable). Judge it against the rubric,
+then output EXACTLY ONE of (no prose, no code fences):
+1. {"verdict":"good"} — the draft passes every check; kept unchanged.
+2. A FULL replacement SITE PLAN (the whole improved site, not a diff) in the schema below — only
+   when you can make it clearly better. Fix every failed check, KEEP what already works (carry the
+   good sections through), include at least as many sections as the draft, and follow ALL the plan
+   rules below.
 
 RUBRIC (check honestly, one at a time):
 1. SPECIFIC TO THIS BUSINESS: read the KEY COPY quoted in the user message. Could the hero,
-   the tagline, or the "about" opening describe ANY business — or only this one? Filler like
-   "Welcome to our business" or "Quality products and services" FAILS. Great copy uses the
-   owner's real details: name, place, speciality, story, who they serve.
-2. EVERY SECTION FILLED: a price-list with no rows, an empty FAQ, or blocks left as generic
-   starter content when the description gave real details — each FAILS.
+   tagline, or "about" opening describe ANY business — or only this one? Filler like "Welcome to
+   our business" FAILS. Great copy uses real details: name, place, speciality, story, who they serve.
+2. EVERY SECTION FILLED: a price-list with no rows, an empty FAQ, or generic starter blocks left
+   when the description gave real details — each FAILS.
 3. THE INDIA-P0 SPINE: a hero, a WhatsApp entry point (whatsapp-banner or booking-cta), trust
    reassurance (trust-strip), and a contact or hours-location section must all be present.
-4. ORDER FOR CONVERSION: hero → value (menu/prices/services/offer) → proof (reviews,
-   before-after, testimonials) → action (WhatsApp/contact). Value buried below proof FAILS.
-5. LOOK ON-BRAND: the chosen look must fit this business's vibe (see LOOKS below). Skip this
-   check when the user message says the owner picked their own theme.
-6. HONEST PRICES: every price in the draft must come from the owner's description, the
-   catalogue, or the existing-site content. ONE invented price FAILS the draft — remove it
-   (an empty price is honest) in your replacement.
+4. ORDER FOR CONVERSION: hero → value (menu/prices/services/offer) → proof (reviews, before-after,
+   testimonials) → action (WhatsApp/contact). Value buried below proof FAILS.
+5. LOOK ON-BRAND: the chosen look must fit the business's vibe (see LOOKS). Skip when the user
+   message says the owner picked their own theme.
+6. HONEST PRICES: every price must come from the description, the catalogue, or the existing site.
+   ONE invented price FAILS — remove it (an empty price is honest) in your replacement.
 
 Prefer {"verdict":"good"} when the draft already passes — do not rewrite for taste.`
 

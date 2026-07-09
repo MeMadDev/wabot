@@ -148,6 +148,11 @@ export default function ProductCard({
   // so the three frozen variants (which carry their own inline hover) are byte-identical.
   const hoverCls = interactive && style.cardHover === "lift" ? "transition-all hover:-translate-y-0.5 hover:shadow-md" : "";
   const zoomImg = interactive && style.cardHover === "zoom" ? "transition-transform duration-300 group-hover:scale-105" : "";
+  // v2Card — the freeze-safe signal that this is a REFRESHED descriptor (only v2 sets a
+  // cardHover; the 3 frozen v1 variants never do). It gates two polish fixes on the FROZEN
+  // overlay/elevated cards (§3 card pass) — a 2-line name clamp (no truncation at cols=4)
+  // and a shared price baseline — so a legacy store (cardHover unset) is byte-identical.
+  const v2Card = style.cardHover !== undefined;
 
   // Colour + shape resolvers. C.x(lit) → the scheme var when `sc` is set, else `lit`
   // (the exact legacy literal). ds tokens override template shape only when present.
@@ -177,7 +182,7 @@ export default function ProductCard({
           )}
         </div>
         <div className="mt-2 flex items-center justify-between gap-2">
-          <h3 className="truncate text-sm font-semibold" style={{ color: C.heading("#111827") }}>{p.name}</h3>
+          <h3 className={`${v2Card ? "line-clamp-2 leading-snug" : "truncate"} text-sm font-semibold`} style={{ color: C.heading("#111827") }}>{p.name}</h3>
           <span className="shrink-0 text-xs font-semibold opacity-70 transition-opacity group-hover:opacity-100" style={{ color: st.soldOut ? "#9ca3af" : buyHint }}>
             {st.soldOut ? "Sold out" : isService ? "Book →" : "Buy →"}
           </span>
@@ -296,13 +301,13 @@ export default function ProductCard({
     >
       {p.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={p.image_url} alt={p.name} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+        <img src={p.image_url} alt={p.name} loading="lazy" className={`aspect-[4/3] w-full object-cover ${zoomImg}`} />
       ) : (
         <div className="grid aspect-[4/3] w-full place-items-center text-sm" style={{ backgroundColor: "#f3f4f6", color: "#9ca3af" }}>{p.name}</div>
       )}
       {st.soldOut ? <SoldOutBadge st={st} /> : <OffBadge pct={pct} />}
       <div className="p-4">
-        <div className="flex items-start justify-between gap-2">
+        <div className={`flex ${v2Card ? "items-baseline" : "items-start"} justify-between gap-2`}>
           <h3 className="text-sm font-semibold" style={{ color: C.heading("#111827") }}>{p.name}</h3>
           <PriceText p={p} color={priceColor} className="shrink-0 text-sm" />
         </div>

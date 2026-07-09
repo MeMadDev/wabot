@@ -77,9 +77,10 @@ func parsePlan(raw string) (sitePlan, error) {
 // like an assistant op or a human edit. Sections beyond maxSections are dropped
 // (the recipe orders conversion-critical sections first, so the first 12 win).
 func composePlan(p sitePlan, in GenerateInput, validIDs map[int64]bool) Config {
+	template := resolveTemplateChoice(in, p.Template)
 	cfg := Config{
-		Template: resolveTemplateChoice(in, p.Template),
-		Theme:    resolveThemeChoice(in, p.LookID),
+		Template: template,
+		Theme:    resolveThemeChoice(in, p.LookID, template),
 		Business: p.Business,
 		SEO:      p.SEO,
 	}
@@ -198,9 +199,14 @@ func resolveTemplateChoice(in GenerateInput, aiPick string) string {
 // AI-4: when the AI named no usable look AND the scrape extracted brand colours,
 // the brand fills the gap — snap to the nearest curated look (palette still OURS),
 // else the caged brand scheme (brandTheme — through the same normalizeSchemes/
-// clampContrast path a human save runs; never a raw colour). Everything else falls
-// back to today's path (Theme.normalize synthesizes the default scheme in Validate).
-func resolveThemeChoice(in GenerateInput, lookID string) Theme {
+// clampContrast path a human save runs; never a raw colour).
+//
+// Coherence map (§5): with no owner theme, no usable AI look and no brand signal, the
+// theme is seeded from the CHOSEN TEMPLATE's curated default look (DefaultLookForTemplate)
+// so a generated site is template-coherent instead of a bare neutral synthesis. Only
+// then does it fall back to today's path (Theme.normalize synthesizes the default in
+// Validate). Freeze-safe: only NEW generation runs this — existing stores never re-enter.
+func resolveThemeChoice(in GenerateInput, lookID, templateID string) Theme {
 	if !themeIsZero(in.Theme) {
 		return resolveTheme(in.Theme)
 	}
@@ -216,6 +222,9 @@ func resolveThemeChoice(in GenerateInput, lookID string) Theme {
 		if t, ok := brandTheme(brand); ok {
 			return t
 		}
+	}
+	if l, ok := DefaultLookForTemplate(templateID); ok {
+		return applyLookToTheme(Theme{}, l)
 	}
 	return resolveTheme(in.Theme)
 }

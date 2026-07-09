@@ -32,9 +32,9 @@ func recipeFor(businessType string) []recipeEntry {
 		return restaurantRecipe
 	case "homemade": // home chef / tiffin / artisan
 		return homeChefRecipe
-	case "retail", "luxe", "grocery": // boutique / retail / kirana
+	case "retail", "luxe", "grocery", "dtc", "playful": // boutique / retail / kirana / DTC brand / bakery-gifting (§5)
 		return retailRecipe
-	default: // general, personal, portfolio + anything future
+	default: // general, personal, portfolio, lifestyle + anything future
 		return genericRecipe
 	}
 }
