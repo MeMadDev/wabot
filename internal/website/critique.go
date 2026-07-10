@@ -115,7 +115,7 @@ func buildCritiqueUser(base Config, in GenerateInput) string {
 		b.WriteString("; the owner picked their own theme — skip the look check)\n")
 	}
 
-	writeRecipeBlock(&b, businessTypeOf(base.Template))
+	writeRecipeBlock(&b, businessTypeOf(base.Template), base.Kind)
 
 	if desc := ownerDescription(in); desc != "" {
 		fmt.Fprintf(&b, "BUSINESS DESCRIPTION (from the owner — the source of truth for specifics and honest prices):\n%s\n\n", desc)

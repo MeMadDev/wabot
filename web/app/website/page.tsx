@@ -34,6 +34,9 @@ export default function WebsiteOverview() {
 
   const liveUrl = site?.slug ? storefrontUrl(site.slug) : "";
   const visitUrl = site?.slug ? storeUrl(site.slug) : "";
+  // Landing sites (config.kind === "landing") read for their goal — WhatsApp enquiries —
+  // instead of a store's product/order framing. Absent/"" ⇒ today's exact store copy.
+  const landing = site?.config.kind === "landing";
 
   const copy = () => {
     if (!liveUrl) return;
@@ -86,6 +89,11 @@ export default function WebsiteOverview() {
                   </span>
                 </div>
                 <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{site.config.business.name}</p>
+                {landing && (
+                  <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+                    Landing page — its job is to bring you enquiries on WhatsApp.
+                  </p>
+                )}
               </div>
             </div>
 
@@ -104,7 +112,9 @@ export default function WebsiteOverview() {
                   </a>
                 </div>
                 <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                  Your store is live at this address. Share it with customers.
+                  {landing
+                    ? "Your website is live at this address. Share it to get enquiries on WhatsApp."
+                    : "Your store is live at this address. Share it with customers."}
                 </p>
               </div>
             ) : (

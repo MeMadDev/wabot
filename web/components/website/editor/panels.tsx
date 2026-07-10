@@ -31,7 +31,60 @@ export function BusinessEditor({ config, onChange }: { config: WebsiteConfig; on
       <Labeled label="Email"><input className={field} style={fieldStyle} value={b.email ?? ""} onChange={(e) => set({ email: e.target.value })} /></Labeled>
       <Labeled label="Address"><input className={field} style={fieldStyle} value={b.address ?? ""} onChange={(e) => set({ address: e.target.value })} /></Labeled>
       <Labeled label="Hours"><input className={field} style={fieldStyle} value={b.hours ?? ""} onChange={(e) => set({ hours: e.target.value })} /></Labeled>
+      <SiteTypeControl config={config} onChange={onChange} />
     </div>
+  );
+}
+
+// SiteTypeControl flips the site between an online store and a landing page. It rides the
+// same onChange (the editor's undo/draft/publish) as every other field — one edit. The
+// flip is honest per the plan: landing→store = "Turn on selling" (additive, no warning);
+// store→landing warns (the cart/checkout hide) but keeps any orders/CRM history.
+function SiteTypeControl({ config, onChange }: { config: WebsiteConfig; onChange: (c: WebsiteConfig) => void }) {
+  const kind: "" | "landing" = config.kind === "landing" ? "landing" : "";
+  const setKind = (next: "" | "landing") => {
+    if (next === kind) return;
+    if (next === "landing" && !confirm(
+      "Switch to a landing page?\n\nYour cart and checkout will be hidden and the page will send customers to WhatsApp instead. Any existing orders stay in your Orders inbox — you can turn selling back on anytime.",
+    )) return;
+    onChange({ ...config, kind: next });
+  };
+  return (
+    <div className="space-y-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+      <h4 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>Site type</h4>
+      <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
+        An online store sells products with a cart &amp; checkout. A landing page is a one-page site with
+        no cart — it sends customers straight to your WhatsApp.
+      </p>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Site type">
+        <SiteTypeOption selected={kind === ""} onClick={() => setKind("")} title="Online store" caption="Cart, checkout & orders" />
+        <SiteTypeOption selected={kind === "landing"} onClick={() => setKind("landing")} title="Landing page" caption="No cart — enquiries via WhatsApp" />
+      </div>
+      {kind === "landing" && (
+        <p className="rounded-lg px-3 py-2 text-[11px] leading-relaxed" style={{ backgroundColor: "var(--brand-soft)", color: "var(--text-secondary)" }}>
+          Selling is off. Choose <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Online store</span> to turn it back on — your products and orders are still here.
+        </p>
+      )}
+    </div>
+  );
+}
+
+function SiteTypeOption({ selected, onClick, title, caption }: { selected: boolean; onClick: () => void; title: string; caption: string }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onClick}
+      className="min-h-11 rounded-xl px-3.5 py-2.5 text-left transition-all"
+      style={{ backgroundColor: selected ? "var(--brand-soft)" : "var(--bg-app)", border: `1px solid ${selected ? "var(--brand)" : "var(--border)"}` }}
+    >
+      <span className="flex items-center gap-2">
+        <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{title}</span>
+        {selected && <span className="ml-auto text-xs font-bold" style={{ color: "var(--brand)" }}>✓</span>}
+      </span>
+      <span className="mt-0.5 block text-xs" style={{ color: "var(--text-muted)" }}>{caption}</span>
+    </button>
   );
 }
 

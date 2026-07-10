@@ -23,7 +23,22 @@ const BUILD_STEPS = [
   "Polishing the details",
 ];
 
+// Landing sites have no catalogue — the ticker swaps the shop/products steps for the
+// page + WhatsApp-CTA steps (same length, so the timer logic is unchanged).
+const LANDING_BUILD_STEPS = [
+  "Understanding your business",
+  "Choosing a design that fits",
+  "Choosing a look that fits your business",
+  "Writing your headline & copy",
+  "Laying out your page",
+  "Adding your WhatsApp call-to-action",
+  "Polishing the details",
+];
+
 type Mode = "import" | "scratch";
+// Site shape the wizard will generate: "" = an online store (default), "landing" = a
+// simple one-page site (no products/cart) that funnels enquiries to WhatsApp.
+type SiteKind = "" | "landing";
 
 // prettyHost turns a store URL into a friendly fallback name so we never block the
 // import on a typed business name (the store title/OG refines it; owner renames later).
@@ -47,6 +62,10 @@ export default function NewWebsite() {
   const [description, setDescription] = useState("");
   const [wsName, setWsName] = useState("");
 
+  // Site type — one extra tap before generating. "" (Online store) is the default and
+  // keeps the wizard byte-identical to today; "landing" hides the store-import lane and
+  // rides through to the generator as kind="landing".
+  const [siteKind, setSiteKind] = useState<SiteKind>("");
   const [building, setBuilding] = useState(false);
   const [mode, setMode] = useState<Mode>("import");
   const [stepIdx, setStepIdx] = useState(0);
@@ -96,7 +115,7 @@ export default function NewWebsite() {
   // DEFAULT = SmartSeller designs it: template "" + no theme → the AI recommends the
   // template and chooses a curated look from the description / scraped store (Website
   // AI v2, AI-1). An explicit "Choose a style yourself" pick always wins server-side.
-  const runDraft = async (name: string, desc: string, storeUrl?: string, saveName = true) => {
+  const runDraft = async (name: string, desc: string, storeUrl?: string, saveName = true, kind: SiteKind = "") => {
     if (saveName) api.updateWorkspace(name).catch(() => {});
     const cfg = await api.generateWebsite({
       business_name: name,
@@ -104,6 +123,8 @@ export default function NewWebsite() {
       ...(pickedTheme ? { theme: { preset: pickedTheme } } : {}),
       description: desc,
       url: storeUrl,
+      // Only send kind for landing — a store request stays byte-identical to today.
+      ...(kind === "landing" ? { kind: "landing" as const } : {}),
     });
     // Save under the RESOLVED template (the AI's recommendation when none was picked).
     await api.saveWebsite(cfg.template, cfg);
@@ -154,7 +175,7 @@ export default function NewWebsite() {
     setStepIdx(0);
     setBuilding(true);
     try {
-      await runDraft(name, description.trim(), undefined, true);
+      await runDraft(name, description.trim(), undefined, true, siteKind);
       router.replace("/website/editor?welcome=1");
     } catch (e) {
       setError((e as Error).message);
@@ -181,6 +202,7 @@ export default function NewWebsite() {
         businessName={name}
         stepIdx={stepIdx}
         mode={mode}
+        landing={siteKind === "landing"}
         lane={lane}
         importStarted={importJobId != null}
         importStartError={importStartError}
@@ -213,10 +235,13 @@ export default function NewWebsite() {
       </div>
 
       <div className="mx-auto max-w-2xl px-5 py-10 sm:px-6 sm:py-12 animate-fade-up">
-        <h1 className="text-2xl font-bold sm:text-3xl" style={{ color: "var(--text-primary)" }}>Let&apos;s get your store online ✨</h1>
+        <h1 className="text-2xl font-bold sm:text-3xl" style={{ color: "var(--text-primary)" }}>
+          {siteKind === "landing" ? "Let's build your website ✨" : "Let's get your store online ✨"}
+        </h1>
         <p className="mt-2 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-          Already selling somewhere? Bring it across in one step. Starting fresh? Just describe your
-          business — SmartSeller designs, writes and stocks a complete store for you.
+          {siteKind === "landing"
+            ? "A simple one-page site to showcase your business — SmartSeller designs, writes and lays it out, with a clear button that sends customers straight to your WhatsApp."
+            : "Already selling somewhere? Bring it across in one step. Starting fresh? Just describe your business — SmartSeller designs, writes and stocks a complete store for you."}
         </p>
 
         {error && (
@@ -225,9 +250,30 @@ export default function NewWebsite() {
           </div>
         )}
 
-        {/* ── PRIMARY: bring your store across ─────────────────────────────── */}
+        {/* ── Site type: one extra tap (Online store vs Simple website) ─────── */}
+        <div className="mt-8">
+          <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>What are you building?</p>
+          <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Site type">
+            <PickCard
+              selected={siteKind === ""}
+              onClick={() => setSiteKind("")}
+              title="Online store"
+              caption="Sell products with a cart & checkout"
+              badge="Default"
+            />
+            <PickCard
+              selected={siteKind === "landing"}
+              onClick={() => setSiteKind("landing")}
+              title="Simple website — a landing page"
+              caption="Showcase your business and get enquiries on WhatsApp — no products or cart"
+            />
+          </div>
+        </div>
+
+        {/* ── PRIMARY: bring your store across (store only — landing has no catalogue) ── */}
+        {siteKind === "" && (
         <div
-          className="mt-8 rounded-2xl p-5 sm:p-6"
+          className="mt-5 rounded-2xl p-5 sm:p-6"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--brand)", boxShadow: "0 10px 40px -20px var(--brand-glow)" }}
         >
           <div className="flex items-center gap-2">
@@ -269,13 +315,22 @@ export default function NewWebsite() {
             Re-importing later updates existing items and adds new ones — it never deletes anything.
           </p>
         </div>
+        )}
 
-        {/* ── SECONDARY: start from scratch ────────────────────────────────── */}
-        <div className="mt-5 rounded-2xl p-5 sm:p-6" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Start from scratch</h2>
+        {/* ── SECONDARY: start from scratch (landing's primary path) ─────────── */}
+        <div
+          className="mt-5 rounded-2xl p-5 sm:p-6"
+          style={siteKind === "landing"
+            ? { backgroundColor: "var(--bg-card)", border: "1px solid var(--brand)", boxShadow: "0 10px 40px -20px var(--brand-glow)" }
+            : { backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
+            {siteKind === "landing" ? "Tell us about your business" : "Start from scratch"}
+          </h2>
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
-            No store yet? SmartSeller will design your store — sections, colours and copy — from your
-            description, plus sample products you can edit. You can change anything after.
+            {siteKind === "landing"
+              ? "SmartSeller will design a one-page website — sections, colours and copy — from your description, with a strong button that opens WhatsApp. You can change anything after."
+              : "No store yet? SmartSeller will design your store — sections, colours and copy — from your description, plus sample products you can edit. You can change anything after."}
           </p>
 
           <div className="mt-4">
@@ -313,9 +368,11 @@ export default function NewWebsite() {
             onClick={startScratch}
             disabled={!businessName.trim()}
             className="mt-5 w-full rounded-xl py-3.5 text-sm font-semibold transition-all disabled:opacity-40"
-            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+            style={siteKind === "landing"
+              ? { backgroundColor: "var(--brand)", color: "#fff" }
+              : { backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
           >
-            Build from scratch
+            {siteKind === "landing" ? "Build my website →" : "Build from scratch"}
           </button>
         </div>
 
@@ -493,6 +550,7 @@ function BuildingScreen({
   businessName,
   stepIdx,
   mode,
+  landing,
   lane,
   importStarted,
   importStartError,
@@ -501,12 +559,14 @@ function BuildingScreen({
   businessName: string;
   stepIdx: number;
   mode: Mode;
+  landing: boolean;
   lane: ImportLane;
   importStarted: boolean;
   importStartError: string | null;
   onCsv: (file: File) => void;
 }) {
   const twoLane = mode === "import";
+  const steps = landing ? LANDING_BUILD_STEPS : BUILD_STEPS;
   return (
     <div className="grid min-h-screen place-items-center px-5 py-10 sm:px-6" style={{ backgroundColor: "var(--bg-app)" }}>
       <div className="w-full max-w-3xl animate-fade-up">
@@ -522,16 +582,16 @@ function BuildingScreen({
             </div>
           </div>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>
-            Building {businessName}&apos;s store…
+            Building {businessName}&apos;s {landing ? "website" : "store"}…
           </h1>
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>Hang tight — this takes about 10–20 seconds.</p>
         </div>
 
         <div className={`grid gap-4 ${twoLane ? "md:grid-cols-2" : "max-w-md mx-auto"}`}>
           {/* Lane A — designing */}
-          <LaneCard title="Designing your store" icon="🎨">
+          <LaneCard title={landing ? "Designing your website" : "Designing your store"} icon="🎨">
             <div className="space-y-2.5 text-left">
-              {BUILD_STEPS.map((s, i) => {
+              {steps.map((s, i) => {
                 const done = i < stepIdx;
                 const active = i === stepIdx;
                 return (

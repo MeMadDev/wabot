@@ -41,12 +41,40 @@ const (
 	maxConfigBytes = 256 * 1024
 )
 
+// Site kinds (Config.Kind). KindStore is the empty string so legacy configs — which
+// have no "kind" key — normalise to store and marshal byte-identically (omitempty drops
+// it). KindLanding is a landing / business page: no commerce, a WhatsApp enquiry CTA as
+// the single conversion path.
+const (
+	KindStore   = ""
+	KindLanding = "landing"
+)
+
+// NormalizeKind coerces a site kind to the closed set: KindLanding stays, EVERYTHING
+// else (including "" and any garbage a client posts) becomes KindStore. The single
+// source shared by Validate and the httpapi handlers, so the render, the generation
+// recipe, and the commerce endpoint block all agree on what "landing" means.
+func NormalizeKind(kind string) string {
+	if kind == KindLanding {
+		return KindLanding
+	}
+	return KindStore
+}
+
 // Config is the entire website as data (never HTML). Products are referenced by
 // id from the shared workspace catalogue (Phase F.5) — never duplicated, never
 // re-emitted by the LLM. Images come from product images / uploads, never
 // AI-generated URLs.
 type Config struct {
-	Template string    `json:"template"` // which static template (0 tokens — it's code)
+	Template string `json:"template"` // which static template (0 tokens — it's code)
+	// Kind selects the site MODE. "" (omitted) = store — the LEGACY default, so every
+	// existing config marshals byte-identically (the golden tests are the tripwire).
+	// KindLanding = a landing / business page: no products / cart / checkout, a WhatsApp
+	// enquiry as the single conversion path. Validate() normalises any other value to "".
+	// It only gates the generation recipe (generate.go), the storefront commerce chrome
+	// (frontend), and the commerce ENDPOINTS (httpapi block) — one renderer, one editor,
+	// one publish pipeline. A config-JSONB field like every v4 addition — no migration.
+	Kind     string    `json:"kind,omitempty"`
 	Theme    Theme     `json:"theme"`
 	Business Business  `json:"business"`
 	Sections []Section `json:"sections"`
@@ -293,6 +321,7 @@ func (c *Config) Validate(validTemplate func(string) bool, validProductIDs map[i
 	// Trim identity/SEO copy + normalise commerce + the design-system theme. Theme
 	// normalise is a NO-OP when the v2 fields are absent (legacy configs), so a v1 site
 	// stays byte-identical; when present it validates schemes/tokens + clamps contrast.
+	c.Kind = NormalizeKind(c.Kind) // "" (store) unless exactly KindLanding — anything else → store
 	c.Announcement = trim(c.Announcement, maxSubheading)
 	c.Commerce.normalise()
 	c.Theme.normalize()

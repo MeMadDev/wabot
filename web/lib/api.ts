@@ -504,6 +504,12 @@ export interface WebsiteProductTemplate {
 }
 export interface WebsiteConfig {
   template: string;
+  // kind selects the site's shape: "" / absent = an online store (cart + checkout +
+  // orders; today's exact behaviour), "landing" = a simple one-page site that hides all
+  // commerce and funnels enquiries to WhatsApp. Mirrors the Go Config.Kind (omitempty), so
+  // a legacy store config never carries it (byte-identical). Rides save/publish like any
+  // other config field.
+  kind?: "" | "landing";
   theme: WebsiteTheme;
   business: WebsiteBusiness;
   sections: WebsiteSection[];
@@ -1372,7 +1378,9 @@ export const api = {
   // ONE AI generation → a draft config (not saved). Long timeout. Website AI v2
   // (AI-1): template ""/omitted = the AI recommends the template; theme omitted/zero
   // = the AI chooses a curated look. A non-empty explicit pick always wins server-side.
-  generateWebsite: (body: { business_name: string; template?: string; theme?: WebsiteTheme; description: string; url?: string }) =>
+  // kind (omitted/"" = store; "landing" = a no-commerce landing page) selects the
+  // generation recipe server-side; a store import always implies a store (kind "").
+  generateWebsite: (body: { business_name: string; template?: string; theme?: WebsiteTheme; description: string; url?: string; kind?: "" | "landing" }) =>
     req<WebsiteConfig>("/api/website/generate", { method: "POST", body: JSON.stringify(body) }),
   // Save the working config into the DRAFT (v4 S2) — a 0-token write; NOT live until publish.
   saveWebsite: (template: string, config: WebsiteConfig) =>

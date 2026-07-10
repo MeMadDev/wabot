@@ -118,6 +118,13 @@ export default function StorefrontApp({
   productTemplate?: WebsiteProductTemplate;
 }) {
   const router = useRouter();
+  // Landing mode (config.kind === "landing"): a no-commerce one-page site. We pass NO
+  // cart/account handlers (so the header cart/login buttons vanish), keep product cards
+  // inert, short-circuit any product route home (a landing site has no cart route), and
+  // never mount the cart/checkout/account overlays. The floating WhatsApp button (theme-
+  // driven, in StoreChrome) stays — it's the conversion path. When kind is absent/"" this
+  // is `false` and every store render below is byte-identical to today.
+  const landing = config.kind === "landing";
   const primary = config.theme?.primary || "#b45309";
   // Local product copy so inline edits (preview/owner) reflect immediately.
   const [prods, setProds] = useState<Product[]>(products);
@@ -357,7 +364,9 @@ export default function StorefrontApp({
     <div className="min-h-screen bg-white">
       {preview && (
         <div className="px-4 py-2 text-center text-xs font-medium text-white" style={{ backgroundColor: "#111827" }}>
-          👁 Preview — the full shopping flow works here, but orders are simulated. Publish to take real orders.
+          {landing
+            ? "👁 Preview — this is a landing page. Publish to share it and get enquiries on WhatsApp."
+            : "👁 Preview — the full shopping flow works here, but orders are simulated. Publish to take real orders."}
         </div>
       )}
       {(() => {
@@ -366,25 +375,30 @@ export default function StorefrontApp({
         // product routes aren't served under /website/preview).
         const productHref = (p: Product) => (p.handle ? `${basePath}/p/${p.handle}` : undefined);
         const goToProduct = (p: Product) => { const h = productHref(p); if (h) router.push(h); };
+        // On a landing site, drop every commerce handler: no cart button (interactive
+        // false), no login, inert product cards. A store keeps today's exact chrome.
         const chrome = {
-          interactive: true,
+          interactive: !landing,
           cartCount,
-          onCartClick: () => setCartOpen(true),
-          onAccountClick: preview ? undefined : () => setAccountOpen(true),
-          accountName: customer?.name?.split(" ")[0] || (customer ? "Account" : ""),
+          onCartClick: landing ? undefined : () => setCartOpen(true),
+          onAccountClick: preview || landing ? undefined : () => setAccountOpen(true),
+          accountName: landing ? "" : customer?.name?.split(" ")[0] || (customer ? "Account" : ""),
         };
         // Shared SectionView props for the product-template appends + extra pages (drawn
-        // through the SAME renderer as Home). Cards → Links on the live store.
+        // through the SAME renderer as Home). Cards → Links on the live store; on landing
+        // cards are inert with no href (safe — the landing recipe ships no product sections).
         const shared = buildSharedSectionProps(config, prods, {
-          interactive: true,
-          onProductClick: preview ? (p: Product) => setModal(p) : goToProduct,
-          productHref: preview ? undefined : productHref,
+          interactive: !landing,
+          onProductClick: landing ? undefined : preview ? (p: Product) => setModal(p) : goToProduct,
+          productHref: landing ? undefined : preview ? undefined : productHref,
           ratings, categoryOrder,
           googleReviews: testimonials, reviewsSummary, razorpaySecure,
           basePath,
         });
 
-        if (route.kind === "product") {
+        // A landing site has no product route — short-circuit /p/<handle> to the page body
+        // (belt-and-suspenders: the backend also blocks commerce endpoints for landing).
+        if (route.kind === "product" && !landing) {
           const d = route.data;
           const tmpl = productTemplate ?? {};
           const appended = tmpl.sections && tmpl.sections.length ? renderPageSections(tmpl.sections, shared) : null;
@@ -417,20 +431,21 @@ export default function StorefrontApp({
             </StorePageContent>
           );
         }
-        // Home (default = today's storefront, byte-identical when no pages).
+        // Home (default = today's storefront, byte-identical when no pages / kind absent).
+        // Landing: no cart/account handlers + interactive false ⇒ commerce chrome vanishes.
         return (
           <SiteRenderer
             config={config}
             products={prods}
-            interactive
+            interactive={!landing}
             onHome
             basePath={basePath}
             cartCount={cartCount}
-            onCartClick={() => setCartOpen(true)}
-            onProductClick={preview ? (p) => setModal(p) : goToProduct}
-            productHref={preview ? undefined : productHref}
-            onAccountClick={preview ? undefined : () => setAccountOpen(true)}
-            accountName={customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
+            onCartClick={landing ? undefined : () => setCartOpen(true)}
+            onProductClick={landing ? undefined : preview ? (p) => setModal(p) : goToProduct}
+            productHref={landing ? undefined : preview ? undefined : productHref}
+            onAccountClick={landing ? undefined : preview ? undefined : () => setAccountOpen(true)}
+            accountName={landing ? "" : customer?.name?.split(" ")[0] || (customer ? "Account" : "")}
             ratings={ratings}
             categoryOrder={categoryOrder}
             googleReviews={testimonials}
@@ -442,7 +457,7 @@ export default function StorefrontApp({
 
       {/* Editor / in-app-preview quick-view MODAL — ONLY in preview (the live store opens
           the product PAGE via a real <Link>). Kept byte-identical for the editor preview. */}
-      {preview && modal && (
+      {!landing && preview && modal && (
         <ProductDetail
           product={modal}
           primary={primary}
@@ -459,8 +474,8 @@ export default function StorefrontApp({
         />
       )}
 
-      {/* Cart drawer */}
-      {cartOpen && view === "store" && (
+      {/* Cart drawer (never on a landing site — no commerce) */}
+      {!landing && cartOpen && view === "store" && (
         <Drawer title="Your cart" onClose={() => setCartOpen(false)}>
           {cart.length === 0 ? (
             <p className="text-sm text-gray-500">Your cart is empty.</p>
@@ -509,8 +524,8 @@ export default function StorefrontApp({
         </Drawer>
       )}
 
-      {/* Checkout / Pay / Done overlay */}
-      {view !== "store" && (
+      {/* Checkout / Pay / Done overlay (never on a landing site — no checkout) */}
+      {!landing && view !== "store" && (
         <Overlay onClose={view === "done" ? () => setView("store") : undefined}>
           {view === "checkout" && (
             <div className="space-y-4">
@@ -627,8 +642,9 @@ export default function StorefrontApp({
         </Overlay>
       )}
 
-      {/* Customer account (per-store): login / signup / profile / addresses / orders. */}
-      {accountOpen && (
+      {/* Customer account (per-store): login / signup / profile / addresses / orders.
+          Never on a landing site (no accounts). */}
+      {!landing && accountOpen && (
         <CustomerAccount
           slug={slug}
           primary={primary}

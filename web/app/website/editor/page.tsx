@@ -648,7 +648,11 @@ export default function WebsiteEditor() {
       </div>
       <div className="mx-auto my-4 max-w-3xl overflow-hidden rounded-xl bg-white shadow-2xl">
         {surface.kind === "home" && (
-          <SiteRenderer config={config} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
+          // Landing preview: no cart/product handlers ⇒ the cart button + card clicks vanish,
+          // matching the published landing site. A store keeps today's exact interactive preview.
+          config.kind === "landing"
+            ? <SiteRenderer config={config} products={products} editorPreview />
+            : <SiteRenderer config={config} products={products} interactive editorPreview cartCount={0} onCartClick={openPreview} onProductClick={openPreview} />
         )}
         {surface.kind === "page" && currentPage && (
           <StorePageContent config={config} interactive={false} editorPreview>

@@ -20,6 +20,17 @@ type recipeEntry struct {
 	Why    string
 }
 
+// recipeForKind returns the section spine for a generation. When kind is KindLanding it
+// returns the landing spine (a business page, NOT a shop — no product grid, no price
+// list, the WhatsApp enquiry CTA is the single conversion goal); otherwise the
+// business-type recipe. The ONE branch point between store and landing generation.
+func recipeForKind(businessType, kind string) []recipeEntry {
+	if kind == KindLanding {
+		return landingRecipe()
+	}
+	return recipeFor(businessType)
+}
+
 // recipeFor returns the recommended spine for a template BusinessType (templates.go).
 // Unknown/empty types get the generic spine — never nil.
 func recipeFor(businessType string) []recipeEntry {
@@ -103,4 +114,26 @@ var genericRecipe = []recipeEntry{
 	{Type: typeGoogleReviews, Why: "social proof"},
 	{Type: typeWhatsAppBanner, Why: "the WhatsApp entry point"},
 	{Type: "contact", Why: "how to get in touch"},
+}
+
+// landingRecipe is the spine for a LANDING PAGE (Config.Kind == KindLanding,
+// WEBSITE_DOMAINS_LANDING_PLAN §5.1): a business site whose single conversion goal is a
+// WhatsApp enquiry. It deliberately has NO services/product-grid and NO price-list —
+// hero → value props → proof → testimonials → faq → strong WhatsApp CTA →
+// contact/hours-location. Every entry names a registry type reused from the S4/S6
+// library (zero new section types); TestLandingRecipe pins registry-validity + that the
+// deterministic floor still yields the landing India-P0 set (hero + WhatsApp + contact).
+func landingRecipe() []recipeEntry { return landingSpine }
+
+var landingSpine = []recipeEntry{
+	{Type: "hero", Why: "name the business and what it does, in one warm line"},
+	{Type: typeMulticolumn, Why: "2-4 value props — why choose this business"},
+	{Type: typeImageWithText, Why: "a signature story moment beside a photo"},
+	{Type: "gallery", Why: "visual proof of the work (owner adds photos later)"},
+	{Type: typeGoogleReviews, Why: "real social proof from customers"},
+	{Type: "testimonials", Why: "2-3 short quotes — only when the description supports them"},
+	{Type: typeFAQ, Why: "answer common questions (services, timings, area) upfront"},
+	{Type: typeWhatsAppBanner, Why: "the single conversion goal: message us on WhatsApp"},
+	{Type: typeHoursLocation, Why: "when and where to find the business"},
+	{Type: "contact", Why: "every way to get in touch"},
 }

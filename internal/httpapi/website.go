@@ -139,6 +139,9 @@ type generateWebsiteReq struct {
 	Theme        website.Theme `json:"theme"`
 	Description  string        `json:"description"`
 	URL          string        `json:"url"`
+	// Kind is the wizard's one-tap site-type choice: "" (default) = store, "landing" =
+	// landing page. NormalizeKind coerces anything else to store, so a bad value is safe.
+	Kind string `json:"kind"`
 }
 
 // generateWebsite runs the ONE content-only LLM call → a draft Config. It does
@@ -180,13 +183,17 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	if len(body.Description) > maxWebsiteDescription {
 		body.Description = body.Description[:maxWebsiteDescription]
 	}
+	// The site MODE (§5.1): "" = store, "landing" = a WhatsApp-lead business page.
+	// NormalizeKind fails closed to store on any unexpected value.
+	kind := website.NormalizeKind(body.Kind)
 
 	// Use the owner's real catalogue if they have one; otherwise seed theme-matched
 	// sample products (web images) so the generated site never looks empty (A5). We
 	// only seed when the catalogue is TRULY empty (all products, not just active) so
-	// we never delete the owner's inactive items.
+	// we never delete the owner's inactive items. A LANDING page has no product surface,
+	// so we never seed a fake catalogue for it.
 	refs := s.workspaceProductRefs(wsID)
-	if len(refs) == 0 {
+	if len(refs) == 0 && kind != website.KindLanding {
 		if ps, ok := s.store.(bot.ProductStore); ok {
 			if all, err := ps.ListProductsByWorkspace(wsID); err == nil && len(all) == 0 {
 				samples := bot.SampleProductsFor(sampleBizType)
@@ -209,6 +216,7 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 		AllowTemplateChoice: aiPicksTemplate,
 		Description:         body.Description,
 		Products:            refs,
+		Kind:                kind,
 	}
 
 	// Optional: read an existing site (reuses internal/scrape — no new code).
@@ -229,7 +237,7 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	s.log.Info("website generated", "workspace", wsID, "template", cfg.Template,
 		"ai_template", aiPicksTemplate, "look", cfg.Theme.Look, "tokens", tokens,
-		"sections", len(cfg.Sections))
+		"sections", len(cfg.Sections), "kind", cfg.Kind)
 	// Activation funnel (S7): a draft was generated (the AI path). Fires for both
 	// import-first and scratch — the wizard runs this before dropping into the editor.
 	s.activation.Emit(wsID, activation.DraftGenerated)

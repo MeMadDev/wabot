@@ -30,6 +30,19 @@ func (s *Server) orderStore() (bot.OrderStore, bool) {
 	return os, ok
 }
 
+// rejectLandingCommerce writes a 404 and returns true when a resolved site is a LANDING
+// page — landing sites take NO orders or payments (WEBSITE_DOMAINS_LANDING_PLAN §5.1).
+// This endpoint-level block is the SECURITY GUARANTEE; hiding the storefront's checkout
+// chrome is only UX (defence in depth). A store site (Config.Kind == KindStore) is never
+// blocked, so every existing store is unaffected. Callers return immediately when true.
+func rejectLandingCommerce(w http.ResponseWriter, cfg website.Config) bool {
+	if cfg.Kind == website.KindLanding {
+		writeErr(w, http.StatusNotFound, errors.New("not found"))
+		return true
+	}
+	return false
+}
+
 // ── public storefront: order → pay → confirm ────────────────────────────────
 
 type orderItemReq struct {
@@ -150,6 +163,9 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errors.New("store not found"))
 		return
 	}
+	if rejectLandingCommerce(w, site.Config) { // a landing page takes no orders
+		return
+	}
 
 	var body createOrderReq
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
@@ -226,6 +242,9 @@ func (s *Server) publicQuote(w http.ResponseWriter, r *http.Request) {
 	site, err := ws.GetPublishedBySlug(slug)
 	if err != nil || !site.Exists {
 		writeErr(w, http.StatusNotFound, errors.New("store not found"))
+		return
+	}
+	if rejectLandingCommerce(w, site.Config) { // a landing page has no cart to quote
 		return
 	}
 	var body quoteReq
@@ -381,6 +400,11 @@ func (s *Server) lookupPublicOrder(r *http.Request) (bot.Order, error) {
 	site, err := ws.GetPublishedBySlug(slug)
 	if err != nil || !site.Exists {
 		return bot.Order{}, errors.New("store not found")
+	}
+	// A landing page takes no payments — block pay/confirm/status defensively even though
+	// no order could have been created for it (§5.1: the endpoint block is the guarantee).
+	if site.Config.Kind == website.KindLanding {
+		return bot.Order{}, errors.New("order not found")
 	}
 	order, err := os.GetOrder(ref)
 	if err != nil || order.WorkspaceID != site.WorkspaceID {

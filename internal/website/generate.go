@@ -44,6 +44,11 @@ type GenerateInput struct {
 	Description         string         // the owner's description (typed or spoken)
 	Products            []ProductRef   // the shared catalogue (referenced by id)
 	Scraped             *scrape.Result // optional: an existing site to read (reuses internal/scrape)
+	// Kind is the site MODE from the wizard's one-tap type choice (§3.7 — the AI never
+	// infers it). "" = store (the business-type recipe); KindLanding = a landing page (the
+	// landing spine — no product grid / price list, a WhatsApp enquiry CTA as the single
+	// goal). finalizeComposed stamps it onto the composed Config.
+	Kind string
 }
 
 // maxDescription bounds the free-text the owner provides (anti-abuse + token
@@ -318,7 +323,7 @@ func buildUserMessage(in GenerateInput) string {
 		b.WriteString("TEMPLATE: none chosen — recommend the best id from TEMPLATES.\n")
 	}
 
-	writeRecipeBlock(&b, businessType)
+	writeRecipeBlock(&b, businessType, in.Kind)
 
 	if desc := ownerDescription(in); desc != "" {
 		fmt.Fprintf(&b, "BUSINESS DESCRIPTION (from the owner):\n%s\n\n", desc)
@@ -339,12 +344,23 @@ func buildUserMessage(in GenerateInput) string {
 	return b.String()
 }
 
-// writeRecipeBlock writes the business-type recipe spine (the tailored floor) —
-// shared by the compose user message and the critique user message (the rubric's
-// spine + order checks need the same reference the composer saw).
-func writeRecipeBlock(b *strings.Builder, businessType string) {
+// landingSpineNote is the terse per-request steer the compose + critique user messages
+// prepend when kind == KindLanding: a business site, not a shop, whose only conversion
+// goal is a WhatsApp enquiry. Kept to one line — it rides the same user message the
+// prompt-budget tripwires bound (TestComposePromptBudget / TestCritiquePromptBudget), so
+// it must stay a small conditional string, never a second vocabulary.
+const landingSpineNote = "SITE TYPE: LANDING PAGE — a business site, NOT a shop. Never add a product grid or a price list; the WhatsApp enquiry CTA is the single conversion goal — make it prominent.\n"
+
+// writeRecipeBlock writes the recommended section spine (the tailored floor) — shared by
+// the compose user message and the critique user message (the rubric's spine + order
+// checks need the same reference the composer saw). kind selects the spine: KindLanding
+// uses the landing spine and prepends the landing note; "" uses the business-type recipe.
+func writeRecipeBlock(b *strings.Builder, businessType, kind string) {
+	if kind == KindLanding {
+		b.WriteString(landingSpineNote)
+	}
 	b.WriteString("\nRECOMMENDED SPINE for this kind of business (tailor it — drop what doesn't fit, add what the description reveals, reorder for conversion):\n")
-	for _, e := range recipeFor(businessType) {
+	for _, e := range recipeForKind(businessType, kind) {
 		fmt.Fprintf(b, "- %s", e.Type)
 		if e.Preset != "" {
 			fmt.Fprintf(b, " (preset %s)", e.Preset)
@@ -398,6 +414,10 @@ func ownerDescription(in GenerateInput) string {
 //   - The owner's business name is authoritative — never let the model rename the
 //     business (this is core to it feeling personalised).
 func finalizeComposed(cfg *Config, in GenerateInput) {
+	// The site mode comes from the wizard, never the model — stamp it onto every composed
+	// config (call 1 AND the critique's replacement) so landing carries through both.
+	// Validate normalises it; "" (store) is omitted, so a store config stays byte-identical.
+	cfg.Kind = in.Kind
 	cfg.Theme.WhatsAppFloat = true
 	if name := strings.TrimSpace(in.BusinessName); name != "" {
 		cfg.Business.Name = name
@@ -419,7 +439,12 @@ func businessNameFallback(in GenerateInput) string {
 // thin generation yields a complete site. Missing sections get a minimal stub or
 // the type's trusted registry preset. Appends respect maxSections (nothing that
 // exists is dropped; an append is skipped at the cap).
+//
+// For a LANDING page (c.Kind == KindLanding, §5.1) the floor is hero + WhatsApp entry +
+// contact ONLY — it never injects a services product-grid or a trust-strip (those are
+// store concerns): a landing page has no commerce surface to reassure.
 func ensureCoreSections(c *Config, products []ProductRef) {
+	landing := c.Kind == KindLanding
 	has := func(types ...string) bool {
 		for _, s := range c.Sections {
 			for _, t := range types {
@@ -443,7 +468,8 @@ func ensureCoreSections(c *Config, products []ProductRef) {
 			CTA: "Chat on WhatsApp", Visible: true}
 		c.Sections = append([]Section{hero}, c.Sections...)
 	}
-	if !has("services") && len(products) > 0 && len(c.Sections) < maxSections {
+	// A store floor guarantees a product grid (never for a landing page).
+	if !landing && !has("services") && len(products) > 0 && len(c.Sections) < maxSections {
 		ids := make([]int64, 0, len(products))
 		for _, p := range products {
 			ids = append(ids, p.ID)
@@ -451,11 +477,12 @@ func ensureCoreSections(c *Config, products []ProductRef) {
 		c.Sections = append(c.Sections, Section{Type: "services", Heading: "What we offer",
 			ProductIDs: ids, Visible: true})
 	}
-	// India-P0: a WhatsApp entry point + trust badges on every generated site.
+	// India-P0: a WhatsApp entry point on every generated site (store AND landing).
 	if !has(typeWhatsAppBanner, typeBookingCTA) {
 		appendPreset(typeWhatsAppBanner)
 	}
-	if !has(typeTrustStrip) {
+	// Trust badges reassure a commerce checkout — a store-only floor concern.
+	if !landing && !has(typeTrustStrip) {
 		appendPreset(typeTrustStrip)
 	}
 	if !has("contact") && len(c.Sections) < maxSections {
