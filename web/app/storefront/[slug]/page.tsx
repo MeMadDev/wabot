@@ -51,11 +51,30 @@ export async function generateMetadata({
   };
 }
 
-// jsonLd builds Store + Product structured data for Google rich results.
+// jsonLd builds structured data for Google rich results: a Store + its Products for a
+// store, or a single LocalBusiness for a landing page (WEBSITE_DOMAINS_LANDING_PLAN §5.1
+// — a landing site sells nothing, so Store+Product would be misleading; LocalBusiness is
+// the honest, rank-appropriate type for a coach/salon/clinic page).
 function jsonLd(site: PublicSite, slug: string): object[] {
   const biz = site.config.business || { name: "" };
   const url = storeURL(slug);
   const img = firstImage(site.products || []);
+
+  if (site.config.kind === "landing") {
+    const lb: Record<string, unknown> = {
+      "@context": "https://schema.org",
+      "@type": "LocalBusiness",
+      name: biz.name,
+      url,
+      description: biz.about || biz.tagline || site.config.seo?.description,
+    };
+    if (biz.phone) lb.telephone = biz.phone;
+    if (biz.email) lb.email = biz.email;
+    if (img) lb.image = img;
+    if (biz.address) lb.address = { "@type": "PostalAddress", streetAddress: biz.address };
+    if (biz.hours) lb.openingHours = biz.hours;
+    return [lb];
+  }
 
   const store: Record<string, unknown> = {
     "@context": "https://schema.org",
