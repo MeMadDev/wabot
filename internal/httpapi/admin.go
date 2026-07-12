@@ -153,6 +153,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/intel/goals", s.updateIntelGoals)
 		r.Put("/recommendations/{id}", s.updateRecommendation)
 		r.Post("/recommendations/{id}/draft", s.draftRecommendation)
+		r.Post("/recommendations/{id}/send", s.sendRecommendation) // execute (inbox nav / draft campaign)
 
 		// Unified Customers ("Customer 360"), driven by the persisted spine.
 		r.Get("/customers", s.listCustomers)

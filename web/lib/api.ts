@@ -898,6 +898,69 @@ export type Recommendation = {
   created_at: string;
 };
 
+// ── Recommendation execution (BRAIN_V2 S3 — the "send flow") ─────────────────
+// RecLane mirrors intel.Lane() (Go is the authority) so the brief knows a rec's lane
+// BEFORE any network call: inbox = a per-person one-tap navigate; campaign = the
+// prepared-draft → review → send panel; none = informational (acknowledged, never sent).
+export type RecLane = "inbox" | "campaign" | "none" | "billing";
+const REC_LANE: Record<string, RecLane> = {
+  reply_enquiry: "inbox",
+  address_complaint: "inbox",
+  winback_whatsapp: "campaign",
+  abandoned_cart_nudge: "campaign",
+  launch_campaign: "campaign",
+  recommend_upsell: "campaign",
+  request_review: "campaign",
+  restock_alert: "none",
+  // Cross-sell (S5): the owner-facing "billing" lane — deep-links /billing, never sends.
+  crosssell_website: "billing",
+  crosssell_whatsapp: "billing",
+  crosssell_reviews: "billing",
+};
+export function recLane(capabilityId: string): RecLane {
+  return REC_LANE[capabilityId] ?? "none";
+}
+
+// SendResult is the POST /api/recommendations/{id}/send response (intel_exec.go is the
+// authority). Discriminated on `lane`:
+//   • "inbox"    — navigate to a conversation / feedback tab + the drafted reply; the rec
+//                  is marked executed. bot_id may be "" ⇒ resolve via listBots.
+//   • "campaign" — a prepared draft: built (campaign_id) OR needs a template (handoff)
+//                  OR already linked (already_linked). `connected` gates the Send button.
+//   • ""         — intel.LaneNone: informational, acknowledged (restock_alert).
+export interface SendInboxResult {
+  lane: "inbox";
+  nav: "conversations" | "reviews_feedback";
+  message: string;
+  bot_id: string; // "" ⇒ resolve via listBots (first non-disabled bot)
+  status: string;
+}
+export interface SendCampaignResult {
+  lane: "campaign";
+  handoff?: "template_needed"; // present ⇒ no approved template yet (no campaign_id)
+  campaign_id?: string; // draft-built + already_linked
+  already_linked?: boolean; // idempotent re-send
+  message?: string; // absent on already_linked
+  audience_count?: number;
+  matched?: number;
+  opted_in_count: number;
+  connected: boolean; // a WhatsApp number is linked ⇒ Send is live
+  audience_sample?: string[]; // NAMES only; may be SHORTER than audience_count (nameless omitted)
+}
+export interface SendNoneResult {
+  lane: ""; // intel.LaneNone
+  status: string;
+}
+// billing (S5 cross-sell) — targets the OWNER: marks the rec executed + hands back where to
+// go (/billing?product=<sku>). No audience, no PII, never a send. Re-send ⇒ 409.
+export interface SendBillingResult {
+  lane: "billing";
+  product: string; // website | whatsapp | reviews
+  url: string; // /billing?product=<sku>
+  status: string;
+}
+export type SendResult = SendInboxResult | SendCampaignResult | SendNoneResult | SendBillingResult;
+
 // ── Snapshot v2 compact lines (mirror internal/intel types.go — Go is the authority) ──
 export type ProductBrief = { name: string; qty: number; revenue_paise: number };
 export type StockBrief = { name: string; stock: string; sold_30d: number };
@@ -1267,9 +1330,21 @@ export const api = {
     req<void>("/api/intel/goals", { method: "PUT", body: JSON.stringify({ goals }) }),
   updateRecommendation: (id: string, status: string) =>
     req<void>(`/api/recommendations/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
+  // Draft a message + resolve the audience for review (BRAIN_V2). opted_in_count is now
+  // returned too (optional so an older backend degrades). May return 429 on rapid repeat
+  // (throttled) — the caller falls back to the already-shown draft rather than hard-erroring.
   draftRecommendation: (id: string) =>
-    req<{ capability_id: string; message: string; audience_count: number; audience_sample: string[] }>(
+    req<{ capability_id: string; message: string; audience_count: number; opted_in_count?: number; audience_sample: string[] }>(
       `/api/recommendations/${id}/draft`, { method: "POST" }),
+  // Prepare an approved recommendation for execution (BRAIN_V2 S3). Body {message?} is the
+  // owner-edited draft (backend falls back to the stored draft, then a fresh one for the
+  // campaign lane). Branches by lane — see SendResult. This PREPARES only; the actual
+  // broadcast is the separate sendCampaign(campaign_id). 409 if already dismissed/executed.
+  sendRecommendation: (id: string, message?: string) =>
+    req<SendResult>(`/api/recommendations/${id}/send`, {
+      method: "POST",
+      body: JSON.stringify(message !== undefined ? { message } : {}),
+    }),
   // Admin: the global agent roster (default skills) + reference + per-business tuning.
   adminListAgents: () => req<IntelAgent[]>("/api/admin/agents"),
   adminUpdateAgent: (slug: string, body: IntelAgent) =>

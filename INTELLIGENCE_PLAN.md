@@ -1,6 +1,9 @@
 # INTELLIGENCE_PLAN.md — the Brain (SmartSeller Growth Intelligence Engine)
 
-**Status**: 🟡 DESIGN — architecture for the multi-agent reasoning layer that turns the unified business
+**Status**: 🟡 DESIGN (v1 shipped 2026-06-29) — **superseded-in-part by
+[BRAIN_V2_PLAN.md](docs/plans/BRAIN_V2_PLAN.md)** (2026-07-08): the five-layer architecture below
+stands; §5 "weekend v1 scope" and the §6 open decisions are resolved there. Architecture for the
+multi-agent reasoning layer that turns the unified business
 data into conclusions + recommended actions. The manifesto's "experienced business management team" and
 "Daily Business Brief," realized.
 **Created**: 2026-06-28. **Subordinate to** [MANIFESTO.md](MANIFESTO.md) (Intelligent Business Management +

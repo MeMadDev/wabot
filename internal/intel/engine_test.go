@@ -109,3 +109,77 @@ func TestRankFindings(t *testing.T) {
 		t.Errorf("expected 'dup' ranked first, got %q (score %d)", recs[0].Title, recs[0].ImpactScore)
 	}
 }
+
+func TestRankFindingsUrgencyDefaults(t *testing.T) {
+	findings := []Finding{
+		{CapabilityID: "reply_enquiry", Title: "reply", Impact: 90, Confidence: 100},
+		{CapabilityID: "address_complaint", Title: "fix", Impact: 80, Confidence: 90},
+		{CapabilityID: "abandoned_cart_nudge", Title: "nudge", Impact: 70, Confidence: 90},
+		{CapabilityID: "restock_alert", Title: "restock", Impact: 60, Confidence: 90},
+		{CapabilityID: "winback_whatsapp", Title: "winback", Impact: 50, Confidence: 90},
+		{CapabilityID: "launch_campaign", Title: "promo", Impact: 40, Confidence: 90},
+	}
+	want := map[string]string{
+		"reply_enquiry":        UrgencyDoNow,
+		"address_complaint":    UrgencyDoNow,
+		"abandoned_cart_nudge": UrgencyToday,
+		"restock_alert":        UrgencyToday,
+		"winback_whatsapp":     UrgencyThisWeek,
+		"launch_campaign":      UrgencyThisWeek,
+	}
+	for _, r := range rankFindings("ws", findings, nil) {
+		if r.Urgency != want[r.CapabilityID] {
+			t.Errorf("%s: urgency = %q, want %q", r.CapabilityID, r.Urgency, want[r.CapabilityID])
+		}
+	}
+}
+
+// TestSuppressDismissed proves the deterministic anti-nag backstop (BRAIN_V2_PLAN §6):
+// a capability dismissed ≥2× (dismissalSuppressThreshold) is dropped; a single dismissal
+// is left to the prompt + feedback weight; unrelated capabilities pass through. The
+// 14-day window itself is enforced by the RecentDismissals SQL (live-gated store test);
+// here the map already reflects the in-window counts.
+func TestSuppressDismissed(t *testing.T) {
+	findings := []Finding{
+		{CapabilityID: "request_review", Title: "twice-dismissed"},   // ≥2 → dropped
+		{CapabilityID: "winback_whatsapp", Title: "once-dismissed"},  // 1 → kept
+		{CapabilityID: "launch_campaign", Title: "never-dismissed"},  // 0 → kept
+		{CapabilityID: "request_review", Title: "twice-dismissed-2"}, // same suppressed cap → dropped
+	}
+	dismissals := map[string]int{"request_review": 2, "winback_whatsapp": 1}
+
+	got := suppressDismissed(findings, dismissals)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 findings kept, got %d: %+v", len(got), got)
+	}
+	for _, f := range got {
+		if f.CapabilityID == "request_review" {
+			t.Errorf("a capability dismissed ≥%d× must be suppressed, but %q survived", dismissalSuppressThreshold, f.Title)
+		}
+	}
+
+	// No dismissal history ⇒ every finding passes through untouched.
+	if out := suppressDismissed(findings, nil); len(out) != len(findings) {
+		t.Errorf("no dismissals should keep all findings, got %d/%d", len(out), len(findings))
+	}
+	// A capability at the threshold minus one is NOT suppressed (boundary).
+	if out := suppressDismissed(
+		[]Finding{{CapabilityID: "request_review"}},
+		map[string]int{"request_review": dismissalSuppressThreshold - 1},
+	); len(out) != 1 {
+		t.Errorf("one dismissal (below threshold) must be kept, got %d", len(out))
+	}
+}
+
+func TestRankFindingsScoreClamped(t *testing.T) {
+	// A max-impact finding boosted by the 1.5× all-approved feedback weight lands
+	// at 135 raw (observed live) — the final score must clamp to 100.
+	findings := []Finding{
+		{CapabilityID: "winback_whatsapp", Title: "boosted", Impact: 90, Confidence: 100},
+	}
+	fb := map[string]Feedback{"winback_whatsapp": {Approved: 5}}
+	recs := rankFindings("ws", findings, fb)
+	if len(recs) != 1 || recs[0].ImpactScore != 100 {
+		t.Fatalf("boosted score should clamp to 100, got %+v", recs)
+	}
+}

@@ -17,6 +17,7 @@ func setValidEnv(t *testing.T) {
 	t.Setenv("GEMINI_API_KEY", "gkey")
 	for _, k := range []string{
 		"PORT", "GEMINI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY",
+		"WEBSITE_LLM_MODEL", "INTEL_SMART_MODEL",
 		"BOTS_DIR", "DATABASE_URL", "SUPABASE_URL", "ADMIN_CORS_ORIGIN",
 		"META_APP_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
 		"INSTAGRAM_CONFIG_ID", "INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_REDIRECT_URI",
@@ -55,7 +56,7 @@ func TestInstagramGating(t *testing.T) {
 
 	t.Run("app id + secret fall back to Meta/WhatsApp app", func(t *testing.T) {
 		setValidEnv(t)
-		t.Setenv("META_APP_ID", "shared-app")        // IG app id falls back to this
+		t.Setenv("META_APP_ID", "shared-app")         // IG app id falls back to this
 		t.Setenv("WHATSAPP_APP_SECRET", "shared-sec") // IG secret falls back to this
 		t.Setenv("INSTAGRAM_REDIRECT_URI", "https://api.example.com/instagram/callback")
 		t.Setenv("INSTAGRAM_VERIFY_TOKEN", "vtok")
@@ -101,6 +102,14 @@ func TestLoadDefaults(t *testing.T) {
 	}
 	if c.GeminiModel != "gemini-2.5-flash" {
 		t.Errorf("GeminiModel = %q, want gemini-2.5-flash", c.GeminiModel)
+	}
+	if c.WebsiteModel != "gemini-2.5-flash" {
+		t.Errorf("WebsiteModel = %q, want gemini-2.5-flash", c.WebsiteModel)
+	}
+	// The Brain's smart tier defaults to Pro (BRAIN_V2_PLAN founder decision 2),
+	// independent of the website builder's model.
+	if c.IntelSmartModel != "gemini-2.5-pro" {
+		t.Errorf("IntelSmartModel = %q, want gemini-2.5-pro", c.IntelSmartModel)
 	}
 	if c.OpenAIModel != "gpt-4o-mini" {
 		t.Errorf("OpenAIModel = %q, want gpt-4o-mini", c.OpenAIModel)

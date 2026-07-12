@@ -60,6 +60,15 @@ type Config struct {
 	// (fast, verified, picks products well); set WEBSITE_LLM_MODEL=gemini-2.5-pro
 	// to opt into Pro's stronger copy (slower — it thinks). (V-3.)
 	WebsiteModel string
+	// IntelSmartModel is the Gemini model for the Brain's smart tier (the Daily
+	// Brief's judgment-heavy agents + synthesis). Default Pro per founder decision
+	// (BRAIN_V2_PLAN §2.2 / §10 flag 1) — deliberately decoupled from WebsiteModel
+	// so the Brain's tier never rides the website builder's model choice.
+	IntelSmartModel string
+	// WebsiteCritique gates the website generation self-critique pass (AI-2 kill
+	// switch, WEBSITE_AI_V2 §4.2): WEBSITE_CRITIQUE=off disables the second LLM
+	// call (generation falls back to the one-shot AI-1 path); default on.
+	WebsiteCritique bool
 
 	// Where per-bot config folders live (file-based config / import source).
 	BotsDir string
@@ -117,22 +126,24 @@ func Load() (Config, error) {
 		// Instagram (DEV-002). IG app id falls back to META_APP_ID; the IG app
 		// secret falls back to WHATSAPP_APP_SECRET (same Meta app). The state
 		// secret falls back to ENCRYPTION_KEY then CUSTOMER_SESSION_SECRET.
-		IGAppID:       getenv("INSTAGRAM_APP_ID", os.Getenv("META_APP_ID")),
-		IGAppSecret:   getenv("INSTAGRAM_APP_SECRET", os.Getenv("WHATSAPP_APP_SECRET")),
-		IGConfigID:    os.Getenv("INSTAGRAM_CONFIG_ID"),
-		IGVerifyToken: os.Getenv("INSTAGRAM_VERIFY_TOKEN"),
-		IGRedirectURI: strings.TrimSpace(os.Getenv("INSTAGRAM_REDIRECT_URI")),
-		IGStateSecret: firstNonEmpty(os.Getenv("INSTAGRAM_STATE_SECRET"), os.Getenv("ENCRYPTION_KEY"), os.Getenv("CUSTOMER_SESSION_SECRET")),
-		Provider:      LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
-		GeminiKey:     os.Getenv("GEMINI_API_KEY"),
-		GeminiModel:   getenv("GEMINI_MODEL", "gemini-2.5-flash"),
-		OpenAIKey:     os.Getenv("OPENAI_API_KEY"),
-		OpenAIModel:   getenv("OPENAI_MODEL", "gpt-4o-mini"),
-		WebsiteModel:  getenv("WEBSITE_LLM_MODEL", "gemini-2.5-flash"),
-		BotsDir:       getenv("BOTS_DIR", "bots"),
-		DatabaseURL:   os.Getenv("DATABASE_URL"),
-		SupabaseURL:   strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
-		AdminOrigin:   os.Getenv("ADMIN_CORS_ORIGIN"),
+		IGAppID:         getenv("INSTAGRAM_APP_ID", os.Getenv("META_APP_ID")),
+		IGAppSecret:     getenv("INSTAGRAM_APP_SECRET", os.Getenv("WHATSAPP_APP_SECRET")),
+		IGConfigID:      os.Getenv("INSTAGRAM_CONFIG_ID"),
+		IGVerifyToken:   os.Getenv("INSTAGRAM_VERIFY_TOKEN"),
+		IGRedirectURI:   strings.TrimSpace(os.Getenv("INSTAGRAM_REDIRECT_URI")),
+		IGStateSecret:   firstNonEmpty(os.Getenv("INSTAGRAM_STATE_SECRET"), os.Getenv("ENCRYPTION_KEY"), os.Getenv("CUSTOMER_SESSION_SECRET")),
+		Provider:        LLMProvider(strings.ToLower(getenv("LLM_PROVIDER", string(ProviderGemini)))),
+		GeminiKey:       os.Getenv("GEMINI_API_KEY"),
+		GeminiModel:     getenv("GEMINI_MODEL", "gemini-2.5-flash"),
+		OpenAIKey:       os.Getenv("OPENAI_API_KEY"),
+		OpenAIModel:     getenv("OPENAI_MODEL", "gpt-4o-mini"),
+		WebsiteModel:    getenv("WEBSITE_LLM_MODEL", "gemini-2.5-flash"),
+		IntelSmartModel: getenv("INTEL_SMART_MODEL", "gemini-2.5-pro"),
+		WebsiteCritique: !strings.EqualFold(strings.TrimSpace(os.Getenv("WEBSITE_CRITIQUE")), "off"),
+		BotsDir:         getenv("BOTS_DIR", "bots"),
+		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		SupabaseURL:     strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
+		AdminOrigin:     os.Getenv("ADMIN_CORS_ORIGIN"),
 
 		SupabaseServiceKey:    os.Getenv("SUPABASE_SERVICE_ROLE_KEY"),
 		StorageBucket:         getenv("SUPABASE_STORAGE_BUCKET", "uploads"),

@@ -93,12 +93,26 @@ export default function Templates() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<MarketingTemplate | null>(null);
   const [creating, setCreating] = useState(false);
+  // Prefill (BRAIN_V2 S3): the Daily Brief's "template_needed" handoff lands here with
+  // ?prefill=<message> (+ optional ?suggest_name) → open the builder seeded with the text.
+  const [prefill, setPrefill] = useState<{ body?: string; name?: string } | null>(null);
 
   const load = () => {
     api.listTemplates().then(setTemplates).catch((e) => setError(e.message));
     api.getMarketingConnection().then(setConn).catch(() => {});
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    try {
+      const p = new URLSearchParams(window.location.search);
+      const body = p.get("prefill");
+      if (body) {
+        setPrefill({ body, name: p.get("suggest_name") || undefined });
+        setCreating(true);
+      }
+    } catch { /* ignore */ }
+  }, []);
+  const closeBuilder = () => { setCreating(false); setEditing(null); setPrefill(null); };
 
   const sync = async () => {
     setBusy(true); setError(null);
@@ -173,7 +187,7 @@ export default function Templates() {
       </div>
 
       {(creating || editing) && (
-        <BuilderModal template={editing} onClose={() => { setCreating(false); setEditing(null); }} onSaved={() => { setCreating(false); setEditing(null); load(); }} />
+        <BuilderModal template={editing} prefill={editing ? undefined : prefill} onClose={closeBuilder} onSaved={() => { closeBuilder(); load(); }} />
       )}
     </div>
   );
@@ -205,15 +219,15 @@ function WabaConnect({ onSaved }: { onSaved: (c: MarketingConnection) => void })
 }
 
 /* ── The builder ──────────────────────────────────────────────────────────── */
-function BuilderModal({ template, onClose, onSaved }: { template?: MarketingTemplate | null; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState(template?.name ?? "");
+function BuilderModal({ template, prefill, onClose, onSaved }: { template?: MarketingTemplate | null; prefill?: { body?: string; name?: string } | null; onClose: () => void; onSaved: () => void }) {
+  const [name, setName] = useState(template?.name ?? prefill?.name ?? "");
   const [category, setCategory] = useState<TemplateCategory>(template?.category ?? "marketing");
   const [language, setLanguage] = useState(template?.language ?? "en");
   const [headerFormat, setHeaderFormat] = useState<HeaderFormat>(template?.header_format ?? "");
   const [headerText, setHeaderText] = useState(template?.header ?? "");
   const [headerSample, setHeaderSample] = useState(template?.header_sample ?? "");
   const [headerMediaURL, setHeaderMediaURL] = useState(template?.header_media_url ?? "");
-  const [body, setBody] = useState(template?.body ?? "");
+  const [body, setBody] = useState(template?.body ?? prefill?.body ?? "");
   const [footer, setFooter] = useState(template?.footer ?? "");
   const [samples, setSamples] = useState<string[]>(template?.variable_samples ?? []);
   const [buttons, setButtons] = useState<TemplateButton[]>(template?.buttons ?? []);

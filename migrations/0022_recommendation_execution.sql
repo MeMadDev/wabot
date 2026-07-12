@@ -1,0 +1,72 @@
+-- 0022_recommendation_execution.sql — BRAIN_V2_PLAN S3 (ticket f14c481f):
+-- real execution + outcome attribution on recommendations.
+--
+-- Today (verified intel_store.go:243) SaveRecommendationDraft OVERLOADS the `outcome`
+-- jsonb to stash the draft: {draft_message, audience_count}. S3 splits that overload
+-- into three clean, single-purpose jsonb columns and repurposes `outcome` to hold ONLY
+-- the measured result of an action. This file is the schema half of S3; the backend
+-- (executor + ComputeOutcomes) and frontend (send wiring + proof strip) follow on the
+-- same ticket and RIDE WITH this migration at deploy.
+--
+--   NOTE ON NUMBERING: BRAIN_V2_PLAN §5.1 calls this "0021", but 0021 was already taken
+--   on this shared tree by 0021_order_scheduled_at.sql (brain-data, another concurrent
+--   slice). Numbers must be unique + monotonic, so the execution migration is 0022 (the
+--   next free number after 0019 urgency / 0020 prompts / 0021 scheduled_at).
+--
+-- LIVE-SAFETY (all three points hold):
+--   * Additive only — two new columns, both `not null default '{}'`. Every existing row
+--     gets the empty-object default in place; no row is rewritten in a way that changes
+--     behaviour, no destructive ALTER, no drop/recreate.
+--   * Idempotent — `add column if not exists`; safe to re-run on the populated shared
+--     Supabase DB and on the live-bot / Meera workspace.
+--   * Touches no table the messaging/webhook path reads. `recommendations` is a
+--     Brain-only table; the live WhatsApp flow never touches it.
+--
+-- NO BACKFILL: per Test-Data-Freedom the DB is disposable test data except the live
+-- admin/Meera workspaces, and the only pre-existing `outcome` payloads are the old
+-- {draft_message, audience_count} draft blobs. Those simply go INERT — nothing reads
+-- them once SaveRecommendationDraft writes `draft` instead, and outcome attribution only
+-- reads keys the old blobs never had (see the outcome contract below). No data to move.
+
+-- (1) audience — the RESOLVED recipients + send linkage, stamped at approve/send time.
+--     Canonical shape:
+--       { "phones": ["9198…", …],   -- PII: the resolved E.164 recipients (cap 500)
+--         "count":            int,   -- resolved audience size
+--         "opted_in_count":   int,   -- of those, how many are send-eligible (opt-in)
+--         "campaign_id":     uuid,   -- link to the marketing_campaigns draft this created
+--         "sent_at":  timestamptz }  -- attribution anchor (see the single-source note)
+--
+--     PII WARNING: `audience.phones` is customer PII. It must NEVER be returned by any
+--     list/detail endpoint — ListRecommendations / GetRecommendation already select an
+--     explicit column set that excludes it; keep it that way. API responses expose only
+--     counts + a ≤5-name sample (matches today's draft response, BRAIN_V2_PLAN §7.2).
+alter table recommendations add column if not exists audience jsonb not null default '{}';
+
+-- (2) draft — the drafted message, moved OFF the overloaded `outcome` column.
+--     Canonical shape: { "message": text, "created_at": timestamptz }
+alter table recommendations add column if not exists draft jsonb not null default '{}';
+
+-- (3) outcome — NO schema change (stays jsonb). It is REPURPOSED, semantics only:
+--     from the old draft stash to the measured result of the action. New contract,
+--     written by ComputeOutcomes at brief-generation time (BRAIN_V2_PLAN §5.3):
+--       { "sent":           int,          -- how many were sent (= audience.opted_in_count)
+--         "returned":       int,          -- distinct recipients with a paid order in-window
+--         "revenue_paise":  bigint,       -- attributed revenue, PAISE (integer, never float)
+--         "computed_at":    timestamptz,  -- when this outcome was last recomputed
+--         "final":          bool }        -- true once the 7-day window closed (frozen)
+--     `outcome` keeps its `not null default '{}'` from 0012 — recs start with no outcome.
+
+-- INDEX: intentionally NONE added. The attribution scan (ComputeOutcomes) is
+--     `... from recommendations
+--       where workspace_id=$1 and status='executed'
+--         and created_at >= now()-interval '30 days'
+--         and coalesce(outcome->>'final','') <> 'true'`.
+--     The equality+range prefix (workspace_id, status, created_at) is served EXACTLY by
+--     the existing `recommendations_ws_idx (workspace_id, status, created_at desc)` from
+--     0012. The `outcome->>'final'` predicate is a cheap residual filter on an already-
+--     tiny result set: a workspace emits ≤8 recs/brief and ~1 brief/day, so at most a few
+--     dozen executed recs land in any 30-day window — the filtered scan is trivial.
+--     BRAIN_V2_PLAN §5.1 floated `(workspace_id, status, acted_at)`; rejected here because
+--     acted_at ≈ created_at within a day (a rec is sent right after it's drafted, and
+--     briefs regenerate daily so recs don't linger), the window is a fuzzy "~30d", and the
+--     row volume never justifies a second index. No speculative index (R3).

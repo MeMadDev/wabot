@@ -36,6 +36,19 @@ func buildAgentSystemPrompt(a Agent) string {
 		"'re-engage', 'retention', 'attribution', 'funnel'. Say it plainly instead, e.g. 'customers who haven't come back " +
 		"in a while', 'people who left without paying', 'offer them something extra', 'ask happy customers for a review'. " +
 		"The title is a short, friendly thing to do (max ~7 words).")
+	// Agent memory (BRAIN_V2_PLAN §6): the user message carries what this owner was
+	// recently recommended and how it landed. Composed here with the other guardrails
+	// (never per-prompt, R1) so it appears exactly once. A deterministic engine backstop
+	// still drops a capability the owner dismissed repeatedly — the prompt handles the
+	// softer "the data changed" judgment call the code can't.
+	b.WriteString("\n\nYOU HAVE A MEMORY — 'What you've recently suggested to this owner' is listed in the data. Use it:\n" +
+		"- If the owner DISMISSED an action recently, do NOT suggest the same thing again unless the numbers have clearly changed since then — nagging loses their trust.\n" +
+		"- If a past action WORKED (it was sent and customers came back), say so warmly and suggest the natural next step instead of repeating the same action.")
+	// Entitlement guardrail (S5): the data carries a "live_on" line = the channels this
+	// business is live on. Advise only those; never pitch or up-sell other SmartSeller
+	// products (that gentle cross-sell is engine-injected separately, never by an agent).
+	b.WriteString("\n\nOnly suggest actions for the channels this business is live on (see \"live_on\" in the data). " +
+		"Do NOT pitch or suggest signing up for other SmartSeller products — that is handled separately.")
 	b.WriteString("\n\nReturn STRICT JSON only, no prose, no markdown:\n")
 	b.WriteString(`{"findings":[{"observation":"…","capability_id":"<one of the ids above>","title":"short friendly action in plain words","rationale":"why, in simple everyday words, using the real numbers","target":"who it is for, in plain words","impact":0-100,"confidence":0-100}]}`)
 	b.WriteString("\nReturn an empty findings array if nothing is worth acting on. Use the real numbers — never invent data.")
@@ -43,16 +56,66 @@ func buildAgentSystemPrompt(a Agent) string {
 }
 
 // buildAgentUserMessage gives the agent the business context (scoped to its data_scope)
-// + the business's overall goal. The snapshot is already a compact summary (0-token
-// aggregates), so this is small.
-func buildAgentUserMessage(a Agent, snap Snapshot) string {
+// + the business's overall goal + the recent-recommendation memory. The snapshot is
+// already a compact summary (0-token aggregates), so this is small.
+func buildAgentUserMessage(a Agent, snap Snapshot, history []RecHistory) string {
 	scoped := scopeSnapshot(a.DataScope, snap)
-	data, _ := json.Marshal(scoped)
+	// D4: present money as integer RUPEES (*_rupees fields), never paise — the ₹ figure
+	// the agent writes then equals the number it reads (no fragile ÷100 in the model).
+	data, _ := json.Marshal(presentForLLM(scoped))
 	goal := strings.TrimSpace(snap.GrowthGoals)
 	if goal == "" {
 		goal = "(not set)"
 	}
-	return fmt.Sprintf("Business goal: %s\n\nBusiness data:\n%s", goal, string(data))
+	return fmt.Sprintf("Business goal: %s\n\nBusiness data (all money is already in rupees):\n%s%s",
+		goal, string(data), renderHistory(history))
+}
+
+// renderHistory formats the agent-memory block (BRAIN_V2_PLAN §6): the workspace's
+// recent recommendations, one compact plain line each (NOT JSON — no repeated keys),
+// so a full 10-line block stays ~250 tokens. The title is truncated and the tail is a
+// short outcome/status, keeping each line ~25 tokens. Empty ⇒ no block at all.
+func renderHistory(history []RecHistory) string {
+	if len(history) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\nWhat you've recently suggested to this owner (most recent first):")
+	for _, h := range history {
+		tail := strings.TrimSpace(h.Outcome)
+		if tail == "" {
+			tail = statusWord(h.Status)
+		}
+		fmt.Fprintf(&b, "\n- \"%s\" (%s) — %s", truncateTitle(h.Title), h.CapabilityID, tail)
+	}
+	return b.String()
+}
+
+// statusWord is the plain trailing word for a recommendation with no sent-outcome yet.
+func statusWord(status string) string {
+	switch status {
+	case "dismissed":
+		return "dismissed"
+	case "approved":
+		return "approved"
+	case "executed":
+		return "done"
+	default:
+		return "suggested"
+	}
+}
+
+// historyTitleMax bounds a memory line's title so one long title can't blow the ~25
+// tokens/line budget (BRAIN_V2_PLAN §6).
+const historyTitleMax = 48
+
+func truncateTitle(s string) string {
+	s = strings.TrimSpace(s)
+	r := []rune(s)
+	if len(r) <= historyTitleMax {
+		return s
+	}
+	return string(r[:historyTitleMax-1]) + "…"
 }
 
 // DataScopes are the data sources an agent can read. An agent's data_scope is a
@@ -78,44 +141,75 @@ func parseScopes(scope string) map[string]bool {
 // scopeSnapshot returns the UNION of every requested scope's fields, so a multi-scope
 // agent (e.g. "customers,orders") sees all the data it asked for. Unknown scopes
 // (website/ads — no snapshot fields yet) contribute nothing. "all" returns everything.
+// v2 mapping (BRAIN_V2_PLAN §3.1): identity + WoW trends + festivals + the reviews
+// pulse go to EVERY agent; product intel + abandoned value → orders (+marketing);
+// last_campaign → marketing.
 func scopeSnapshot(scope string, s Snapshot) Snapshot {
 	scopes := parseScopes(scope)
-	if scopes["all"] {
-		return s
+	out := s
+	if !scopes["all"] {
+		// EVERY agent sees the headline block (identity, revenue/orders/customers, the
+		// week-over-week trend, upcoming festivals, and the reviews pulse) regardless of
+		// scope — otherwise a scope-blind agent (e.g. marketing) wrongly assumes "no sales"
+		// and fabricates "get your first order" even when revenue is healthy, or (black-box
+		// D1) an orders/marketing agent recommends request_review while inventing "no new
+		// reviews in the last month" because it cannot see reviews_count_30d.
+		out = Snapshot{
+			Identity:           s.Identity,
+			GrowthGoals:        s.GrowthGoals,
+			Revenue7dPaise:     s.Revenue7dPaise,
+			RevenuePrev7dPaise: s.RevenuePrev7dPaise,
+			Revenue30dPaise:    s.Revenue30dPaise,
+			Orders7d:           s.Orders7d,
+			OrdersPrev7d:       s.OrdersPrev7d,
+			OrdersTotal:        s.OrdersTotal,
+			OrdersPaid:         s.OrdersPaid,
+			CustomersTotal:     s.CustomersTotal,
+			ReviewsAvg30d:      s.ReviewsAvg30d,
+			ReviewsCount30d:    s.ReviewsCount30d,
+			UpcomingFestivals:  s.UpcomingFestivals,
+		}
+		if scopes["customers"] {
+			out.WinBackCount = s.WinBackCount
+			out.DormantCount = s.DormantCount
+			out.NeedsReplyCount = s.NeedsReplyCount
+			out.ComplaintsCount = s.ComplaintsCount
+			out.Enquiries7d = s.Enquiries7d
+			out.NewCustomers7d = s.NewCustomers7d
+			out.RepeatRatePct = s.RepeatRatePct
+			// reviews pulse now lives in the shared headline block above (D1)
+			out.TopCustomers = s.TopCustomers
+			out.AtRiskCustomers = s.AtRiskCustomers
+		}
+		if scopes["orders"] {
+			copyProductIntel(&out, s)
+			out.TopCustomers = s.TopCustomers
+		}
+		if scopes["marketing"] {
+			copyProductIntel(&out, s)
+			out.OptedInAudience = s.OptedInAudience
+			out.WinBackCount = s.WinBackCount
+			out.DormantCount = s.DormantCount
+			out.LastCampaign = s.LastCampaign
+		}
 	}
-	// EVERY agent sees the headline numbers (revenue/orders/customers) regardless of
-	// scope — otherwise a scope-blind agent (e.g. marketing) wrongly assumes "no sales"
-	// and fabricates "get your first order" even when revenue is healthy (black-box bug).
-	out := Snapshot{
-		GrowthGoals:     s.GrowthGoals,
-		Revenue7dPaise:  s.Revenue7dPaise,
-		Revenue30dPaise: s.Revenue30dPaise,
-		OrdersTotal:     s.OrdersTotal,
-		OrdersPaid:      s.OrdersPaid,
-		CustomersTotal:  s.CustomersTotal,
-	}
-	if scopes["customers"] {
-		out.CustomersTotal = s.CustomersTotal
-		out.WinBackCount = s.WinBackCount
-		out.DormantCount = s.DormantCount
-		out.NeedsReplyCount = s.NeedsReplyCount
-		out.ComplaintsCount = s.ComplaintsCount
-		out.TopCustomers = s.TopCustomers
-		out.AtRiskCustomers = s.AtRiskCustomers
-	}
-	if scopes["orders"] {
-		out.Revenue7dPaise = s.Revenue7dPaise
-		out.Revenue30dPaise = s.Revenue30dPaise
-		out.OrdersTotal = s.OrdersTotal
-		out.OrdersPaid = s.OrdersPaid
-		out.AbandonedCount = s.AbandonedCount
-		out.TopCustomers = s.TopCustomers
-	}
-	if scopes["marketing"] {
-		out.OptedInAudience = s.OptedInAudience
-		out.WinBackCount = s.WinBackCount
-		out.DormantCount = s.DormantCount
-		out.CustomersTotal = s.CustomersTotal
-	}
+	// S5: hand every agent the terse, LLM-safe "live on" line so it only advises the
+	// channels the business is live on. Derived from LiveSKUs; the raw LiveSKUs/
+	// Entitlements are stripped by presentForLLM so only this line reaches the model.
+	out.LiveOn = liveOnLine(s.LiveSKUs)
 	return out
+}
+
+// copyProductIntel copies the product-intelligence + abandoned-value block — shared
+// by the orders and marketing scopes (both act on what sells and what's stuck).
+func copyProductIntel(out *Snapshot, s Snapshot) {
+	out.TopProducts7d = s.TopProducts7d
+	out.TopProducts30d = s.TopProducts30d
+	out.DecliningProducts = s.DecliningProducts
+	out.RestockAlerts = s.RestockAlerts
+	out.NeverSold = s.NeverSold
+	out.AbandonedCount = s.AbandonedCount
+	out.AbandonedValuePaise = s.AbandonedValuePaise
+	out.AbandonedProducts = s.AbandonedProducts
+	out.AOV30dPaise = s.AOV30dPaise
 }

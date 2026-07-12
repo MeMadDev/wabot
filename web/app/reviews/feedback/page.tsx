@@ -9,6 +9,9 @@ export default function ReviewsFeedback() {
   const [responses, setResponses] = useState<ReputationResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<"feedback" | "testimonials">("feedback");
+  // Suggested reply (BRAIN_V2 S3): the Daily Brief's "Make it right →" (address_complaint)
+  // lands here with ?draft=<AI-drafted response> → a copyable strip above the feedback list.
+  const [draft, setDraft] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -16,7 +19,10 @@ export default function ReviewsFeedback() {
     catch { /* ignore */ }
     finally { setLoading(false); }
   };
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    try { const d = new URLSearchParams(window.location.search).get("draft"); if (d) setDraft(d); } catch { /* ignore */ }
+  }, []);
 
   const feedback = responses.filter((r) => r.route === "feedback");
   const testimonials = responses.filter((r) => r.route === "google" && (r.review_text || "").trim());
@@ -45,6 +51,8 @@ export default function ReviewsFeedback() {
         <TabBtn active={tab === "feedback"} onClick={() => setTab("feedback")} label={`Private feedback${feedback.length ? ` (${feedback.length})` : ""}`} />
         <TabBtn active={tab === "testimonials"} onClick={() => setTab("testimonials")} label={`Testimonials${testimonials.length ? ` (${testimonials.length})` : ""}`} />
       </div>
+
+      {draft && tab === "feedback" && <SuggestedReply text={draft} onDismiss={() => setDraft(null)} />}
 
       {loading ? (
         <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>
@@ -100,6 +108,31 @@ export default function ReviewsFeedback() {
           </div>
         )
       )}
+    </div>
+  );
+}
+
+// SuggestedReply — the AI-drafted response to an unhappy customer (BRAIN_V2 S3). It's a
+// copyable suggestion, not a composer (§9 OUT): the owner copies it, then replies wherever
+// they talk to the customer (WhatsApp/phone). Reply channel-agnostic on purpose.
+function SuggestedReply({ text, onDismiss }: { text: string; onDismiss: () => void }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* ignore */ }
+  };
+  return (
+    <div className="rounded-2xl p-4 space-y-2" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--brand)" }}>
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--brand)" }}>Suggested reply</p>
+        <button onClick={onDismiss} aria-label="Dismiss suggestion" className="text-xs" style={{ color: "var(--text-muted)" }}>✕</button>
+      </div>
+      <p className="whitespace-pre-wrap text-sm" style={{ color: "var(--text-primary)" }}>{text}</p>
+      <div className="flex items-center gap-3">
+        <button onClick={copy} className="min-h-11 sm:min-h-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>
+          {copied ? "Copied ✓" : "Copy reply"}
+        </button>
+        <span className="text-xs" style={{ color: "var(--text-muted)" }}>Reach out to the customer to make it right.</span>
+      </div>
     </div>
   );
 }

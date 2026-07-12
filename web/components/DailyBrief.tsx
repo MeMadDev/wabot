@@ -1,29 +1,45 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { api, type Brief, type Recommendation } from "@/lib/api";
+import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { api, formatINR, recLane, type Brief, type IntelAgent, type Recommendation } from "@/lib/api";
+import BriefAction, { type SendState, tierOf, TIER, type Urgency } from "./BriefAction";
 
-const CHAIN_STEPS = [
-  "Reading your business data",
-  "Retention specialist analysing",
-  "Sales specialist analysing",
-  "Insights analyst analysing",
-  "Marketing strategist analysing",
-  "Grounding & ranking recommendations",
-  "Writing your brief",
-];
+// ── selectBrief — pure, unit-testable ranking (spec §9) ────────────────────────
+// Rank by urgency tier, then by impact (stable tie-break). Splits the sorted list
+// into hero / two secondary / overflow, and flags the "healthy" all-`this_week` case.
+const RANK: Record<Urgency, number> = { do_now: 0, today: 1, this_week: 2 };
+export function selectBrief(recs: Recommendation[]) {
+  const rankOf = (u: Recommendation["urgency"]) => RANK[u] ?? 1; // unknown urgency ⇒ "today"
+  const sorted = [...recs].sort(
+    (a, b) => rankOf(a.urgency) - rankOf(b.urgency) || b.impact_score - a.impact_score,
+  );
+  const healthy = sorted.length > 0 && sorted.every((r) => r.urgency === "this_week");
+  return { hero: sorted[0] ?? null, secondary: sorted.slice(1, 3), more: sorted.slice(3), healthy };
+}
 
-// ThinkingChain animates the multi-agent analysis flowing step-by-step while the
-// engine runs server-side (a single API call, so the steps are paced, not literal).
-function ThinkingChain() {
+// chainSteps builds the ThinkingChain labels from the REAL agent roster (§6): enabled
+// agents in position order, wrapped by read → ground → write. Falls back to the five
+// seed specialists (incl. Customer Care, previously missing) when the roster is empty.
+const FALLBACK_AGENTS = ["Customer Care", "Retention Specialist", "Sales Specialist", "Insights Analyst", "Marketing Strategist"];
+function chainSteps(agents: IntelAgent[] | null): string[] {
+  const roster = (agents ?? []).filter((a) => a.enabled).sort((a, b) => a.position - b.position).map((a) => a.name);
+  const names = roster.length > 0 ? roster : FALLBACK_AGENTS;
+  return ["Reading your business data", ...names.map((n) => `${n} analysing`), "Grounding & ranking", "Writing your brief"];
+}
+
+// ThinkingChain animates the multi-agent analysis flowing step-by-step while the engine
+// runs server-side (a single API call, so the 850ms-paced steps are illustrative). Only
+// the label source changed (§6) — the ✓/ping/number dot styling is preserved.
+function ThinkingChain({ steps }: { steps: string[] }) {
   const [step, setStep] = useState(0);
   useEffect(() => {
-    const t = setInterval(() => setStep((s) => Math.min(s + 1, CHAIN_STEPS.length - 1)), 850);
+    const t = setInterval(() => setStep((s) => Math.min(s + 1, steps.length - 1)), 850);
     return () => clearInterval(t);
-  }, []);
+  }, [steps.length]);
   return (
     <div className="space-y-2">
-      {CHAIN_STEPS.map((label, i) => {
+      {steps.map((label, i) => {
         const done = i < step, active = i === step;
         return (
           <div key={label} className="flex items-center gap-3 transition-opacity duration-300" style={{ opacity: i <= step ? 1 : 0.35 }}>
@@ -32,7 +48,6 @@ function ThinkingChain() {
               {done ? "✓" : active ? <span className="inline-block h-2 w-2 animate-ping rounded-full" style={{ backgroundColor: "var(--brand)" }} /> : i + 1}
             </span>
             <span className="text-sm" style={{ color: active ? "var(--text-primary)" : "var(--text-muted)", fontWeight: active ? 600 : 400 }}>{label}</span>
-            {i < CHAIN_STEPS.length - 1 && <span className="ml-auto" />}
           </div>
         );
       })}
@@ -40,34 +55,80 @@ function ThinkingChain() {
   );
 }
 
+// MoreBlock — the "Show N more" overflow (§5.3). Grouping lives ONLY here: the expanded
+// remainder is grouped under small tier headers (dot + label), never at the top.
+const GROUP_ORDER: Urgency[] = ["do_now", "today", "this_week"];
+function MoreBlock({
+  overflow, open, onToggle, renderAction,
+}: {
+  overflow: Recommendation[];
+  open: boolean;
+  onToggle: () => void;
+  renderAction: (r: Recommendation, variant: "hero" | "row") => ReactNode;
+}) {
+  if (overflow.length === 0) return null;
+  const groups = GROUP_ORDER
+    .map((u) => ({ u, items: overflow.filter((r) => (TIER[r.urgency as Urgency] ? r.urgency : "today") === u) }))
+    .filter((g) => g.items.length > 0);
+  return (
+    <div>
+      <button onClick={onToggle} className="min-h-11 w-full text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+        {open ? "Show less" : `Show ${overflow.length} more`}
+      </button>
+      {open && (
+        <div className="mt-2 space-y-3">
+          {groups.map((g) => (
+            <div key={g.u} className="space-y-2">
+              <div className="flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full" style={{ backgroundColor: tierOf(g.u).dot }} aria-hidden />
+                <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>{tierOf(g.u).label}</span>
+              </div>
+              <div className="space-y-2">{g.items.map((r) => renderAction(r, "row"))}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // DailyBrief renders the Brain's output: a synthesized morning summary + the ranked,
-// approve-first recommended actions. It degrades silently when the engine is off.
-type Draft = { message: string; count: number; sample: string[]; busy?: boolean };
-
+// approve-first recommended actions (one decisive hero, two quiet rows, the rest folded
+// away). It degrades silently when the engine is off.
 export default function DailyBrief() {
+  const router = useRouter();
   const [brief, setBrief] = useState<Brief | null>(null);
+  const [agents, setAgents] = useState<IntelAgent[] | null>(null);
   const [loading, setLoading] = useState(true);
+  const [slowLoad, setSlowLoad] = useState(false); // initial load still pending >1.5s → thinking
   const [refreshing, setRefreshing] = useState(false);
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({});
-  const [sent, setSent] = useState<Record<string, boolean>>({});
+  // send: per-recommendation send-flow state (keyed by rec.id); absent = idle CTA.
+  const [send, setSend] = useState<Record<string, SendState>>({});
+  const [botId, setBotId] = useState(""); // first non-disabled bot — connect link + inbox fallback
+  const [showMore, setShowMore] = useState(false);
 
-  // Prepare: approve + draft a message + resolve the audience, ready for review.
-  async function prepare(r: Recommendation) {
-    setDrafts((d) => ({ ...d, [r.id]: { message: "", count: 0, sample: [], busy: true } }));
-    try {
-      const res = await api.draftRecommendation(r.id);
-      setDrafts((d) => ({ ...d, [r.id]: { message: res.message, count: res.audience_count, sample: res.audience_sample } }));
-    } catch {
-      setDrafts((d) => { const n = { ...d }; delete n[r.id]; return n; });
-    }
-  }
+  // patch/clear one rec's send-flow state.
+  const setState = (id: string, s: SendState | null) =>
+    setSend((m) => { if (!s) { const n = { ...m }; delete n[id]; return n; } return { ...m, [id]: s }; });
 
   useEffect(() => {
-    api.getBrief().then(setBrief).catch(() => setBrief({ enabled: false })).finally(() => setLoading(false));
+    const slow = setTimeout(() => setSlowLoad(true), 1500);
+    api.getBrief().then(setBrief).catch(() => setBrief({ enabled: false })).finally(() => {
+      setLoading(false);
+      clearTimeout(slow);
+    });
+    // Roster for the ThinkingChain labels (§6); on failure chainSteps uses the seed names.
+    api.getIntelAgents().then(setAgents).catch(() => setAgents([]));
+    // Resolve the workspace's first active bot once — the "Connect WhatsApp to send" link
+    // target + the inbox-lane fallback when /send returns an empty bot_id.
+    api.listBots().then((bs) => setBotId(bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? "")).catch(() => {});
+    return () => clearTimeout(slow);
   }, []);
 
   async function refresh() {
     setRefreshing(true);
+    setShowMore(false);
+    setSend({}); // a fresh brief = fresh recs; drop any stale in-panel send state
     try {
       setBrief(await api.refreshBrief());
     } catch { /* keep the old brief */ } finally {
@@ -75,88 +136,218 @@ export default function DailyBrief() {
     }
   }
 
-  async function act(r: Recommendation, status: string) {
-    // optimistic: drop it from the list
-    setBrief((b) => b ? { ...b, recommendations: (b.recommendations ?? []).filter((x) => x.id !== r.id) } : b);
-    try { await api.updateRecommendation(r.id, status); } catch { /* best-effort */ }
+  // ── Send-flow handlers (BRAIN_V2 S3) ────────────────────────────────────────
+  // Campaign lane: Prepare drafts the message + audience (draftRecommendation).
+  async function prepare(r: Recommendation) {
+    const prev = send[r.id];
+    setState(r.id, { phase: "building", message: "", count: 0, sample: [] });
+    try {
+      const res = await api.draftRecommendation(r.id);
+      setState(r.id, { phase: "review", message: res.message, count: res.audience_count, sample: res.audience_sample ?? [] });
+    } catch {
+      // 429 (throttled) or error: fall back to any already-shown draft, else idle.
+      setState(r.id, prev && prev.phase === "review" ? prev : null);
+    }
   }
 
-  if (loading) {
-    return <div className="h-32 rounded-2xl animate-pulse" style={{ backgroundColor: "var(--bg-card)" }} />;
+  // Campaign lane: Continue to send → prepare the campaign (sendRecommendation with the
+  // owner-edited message). Branches to ready-to-send or the template-needed handoff.
+  async function continueToSend(r: Recommendation) {
+    const cur = send[r.id];
+    if (!cur) return;
+    setState(r.id, { ...cur, phase: "preparing", err: undefined });
+    try {
+      const res = await api.sendRecommendation(r.id, cur.message);
+      if (res.lane === "campaign" && res.handoff === "template_needed") {
+        setState(r.id, { phase: "template_needed", message: res.message ?? cur.message, count: res.audience_count ?? cur.count, sample: cur.sample });
+      } else if (res.lane === "campaign") {
+        setState(r.id, {
+          phase: "ready",
+          message: res.message ?? cur.message,
+          count: res.audience_count ?? cur.count,
+          sample: cur.sample,
+          campaignId: res.campaign_id,
+          optedIn: res.opted_in_count ?? 0,
+          connected: res.connected,
+          alreadyLinked: res.already_linked,
+        });
+      } else {
+        setState(r.id, { ...cur, phase: "review", err: "Something went wrong preparing this. Try again." });
+      }
+    } catch (e) {
+      // 409 (already dismissed/executed elsewhere) or network — back to review + retry.
+      setState(r.id, { ...cur, phase: "review", err: (e as Error).message });
+    }
   }
-  if (!brief || brief.enabled === false) return null;
 
-  const recs = brief.recommendations ?? [];
+  // Campaign lane: Send now → the actual broadcast (sendCampaign). 402 surfaces the global
+  // paywall in req(); other errors keep the panel with an inline note + retry.
+  async function sendNow(r: Recommendation) {
+    const cur = send[r.id];
+    if (!cur?.campaignId) return;
+    setState(r.id, { ...cur, phase: "sending", err: undefined });
+    try {
+      await api.sendCampaign(cur.campaignId);
+      setState(r.id, { ...cur, phase: "sent" }); // persists until the next brief regen
+    } catch (e) {
+      setState(r.id, { ...cur, phase: "ready", err: (e as Error).message });
+    }
+  }
+
+  // Inbox lane: one decisive navigate. sendRecommendation marks executed + returns where
+  // to go + the drafted reply, which rides as a starting reply/quick-reply (never sent).
+  async function openInbox(r: Recommendation) {
+    setState(r.id, { phase: "opening", message: "", count: 0, sample: [] });
+    try {
+      const res = await api.sendRecommendation(r.id);
+      if (res.lane !== "inbox") { setState(r.id, null); return; }
+      const q = res.message ? encodeURIComponent(res.message) : "";
+      if (res.nav === "reviews_feedback") {
+        router.push(`/reviews/feedback${q ? `?draft=${q}` : ""}`);
+        return;
+      }
+      let bid = res.bot_id || botId;
+      if (!bid) {
+        try { const bs = await api.listBots(); bid = bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? ""; } catch { /* ignore */ }
+      }
+      if (bid) router.push(`/bots/${bid}/chats?needs=1${q ? `&reply=${q}` : ""}`);
+      else setState(r.id, { phase: "opening", message: "", count: 0, sample: [], err: "Connect a WhatsApp number first to reply here." });
+    } catch (e) {
+      setState(r.id, { phase: "opening", message: "", count: 0, sample: [], err: (e as Error).message });
+    }
+  }
+
+  // Billing lane (S5 cross-sell): the simplest lane — mark executed, then navigate to
+  // /billing. It targets the owner, so there's no audience/draft/campaign, and it can't 402.
+  async function openBilling(r: Recommendation) {
+    try {
+      const res = await api.sendRecommendation(r.id);
+      if (res.lane === "billing") { router.push(res.url); return; }
+    } catch { /* already executed/dismissed (409) or network — still take them to billing */ }
+    // Fallback URL from the capability id (crosssell_<sku>) so the CTA never dead-ends.
+    router.push(`/billing?product=${r.capability_id.replace(/^crosssell_/, "")}`);
+  }
+
+  // None lane (restock_alert): informational — acknowledge (marks executed) + drop it.
+  async function acknowledge(r: Recommendation) {
+    setBrief((b) => (b ? { ...b, recommendations: (b.recommendations ?? []).filter((x) => x.id !== r.id) } : b));
+    try { await api.sendRecommendation(r.id); } catch { /* best-effort */ }
+  }
+
+  // Dismiss: optimistic remove + persist the dismissed status.
+  async function dismiss(r: Recommendation) {
+    setBrief((b) => (b ? { ...b, recommendations: (b.recommendations ?? []).filter((x) => x.id !== r.id) } : b));
+    try { await api.updateRecommendation(r.id, "dismissed"); } catch { /* best-effort */ }
+  }
+
+  // One approve-first action, hero or row — both share BriefAction (no duplication). The
+  // idle CTA + primary handler are resolved by lane here; BriefAction renders off state.phase.
+  const renderAction = (r: Recommendation, variant: "hero" | "row"): ReactNode => {
+    const lane = recLane(r.capability_id);
+    const ctaLabel =
+      lane === "inbox" ? (r.capability_id === "address_complaint" ? "Make it right →" : "Go reply →")
+      : lane === "none" ? "Mark done"
+      : lane === "billing" ? "See how it helps →"
+      : "Prepare";
+    const onCta =
+      lane === "inbox" ? () => openInbox(r)
+      : lane === "none" ? () => acknowledge(r)
+      : lane === "billing" ? () => openBilling(r)
+      : () => prepare(r);
+    return (
+      <BriefAction
+        key={r.id}
+        rec={r}
+        variant={variant}
+        lane={lane}
+        state={send[r.id]}
+        botId={botId}
+        ctaLabel={ctaLabel}
+        onCta={onCta}
+        onContinue={() => continueToSend(r)}
+        onSendNow={() => sendNow(r)}
+        onDismiss={() => dismiss(r)}
+        onCollapse={() => setState(r.id, null)}
+        onMessageChange={(message) =>
+          setSend((p) => (p[r.id] ? { ...p, [r.id]: { ...p[r.id], message } } : p))
+        }
+      />
+    );
+  };
+
+  // Silent-degrade once we know the engine is off (never flash null before we know).
+  if (!loading && (!brief || brief.enabled === false)) return null;
+
+  const recs = brief?.recommendations ?? [];
+  const { hero, secondary, more, healthy } = selectBrief(recs);
+  const thinking = refreshing || (loading && slowLoad); // >1.5s stale-regen reads "team working"
+  const showSkeleton = loading && !slowLoad;
+  const proof = brief?.proof;
+
   return (
-    <div className="rounded-2xl p-4 sm:p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+    <div className="rounded-2xl p-4 space-y-4 sm:p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      {/* (1) Header — keep */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="grid h-6 w-6 place-items-center rounded-lg text-xs" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>✨</span>
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>SmartSeller recommends</h2>
         </div>
-        <button onClick={refresh} disabled={refreshing} className="min-h-[44px] px-2 text-xs font-semibold disabled:opacity-50 sm:min-h-0 sm:px-0" style={{ color: "var(--text-muted)" }}>
+        <button onClick={refresh} disabled={refreshing || loading} className="min-h-[44px] px-2 text-xs font-semibold disabled:opacity-50 sm:min-h-0 sm:px-0" style={{ color: "var(--text-muted)" }}>
           {refreshing ? "Analysing…" : "↻ Refresh"}
         </button>
       </div>
 
-      {refreshing && (
+      {/* (2) Summary line — hidden during load/thinking */}
+      {!showSkeleton && !thinking && brief?.summary && (
+        <p className="text-sm leading-relaxed sm:text-[15px]" style={{ color: "var(--text-secondary)" }}>{brief.summary}</p>
+      )}
+
+      {/* (3) Body — one state */}
+      {showSkeleton ? (
+        <div className="space-y-3">
+          <div className="h-4 w-2/3 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+          <div className="h-28 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+          <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+          <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+        </div>
+      ) : thinking ? (
         <div className="rounded-xl p-4" style={{ backgroundColor: "var(--bg-hover)" }}>
-          <ThinkingChain />
+          <ThinkingChain steps={chainSteps(agents)} />
         </div>
-      )}
-
-      {!refreshing && brief.summary && (
-        <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>{brief.summary}</p>
-      )}
-
-      {!refreshing && recs.length === 0 ? (
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>Nothing needs action right now — you&apos;re on top of things.</p>
-      ) : refreshing ? null : (
-        <div className="space-y-2">
-          {recs.map((r) => {
-            const d = drafts[r.id];
-            return (
-              <div key={r.id} className="rounded-xl px-3 py-3" style={{ backgroundColor: "var(--bg-hover)" }}>
-                <div className="flex items-start justify-between gap-3">
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{r.title}</p>
-                    {r.rationale && <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{r.rationale}</p>}
-                  </div>
-                  {!d && (
-                    <div className="flex shrink-0 flex-col gap-1.5">
-                      {/* min-h-[44px] at base = comfortable thumb target; sm:min-h-0 keeps desktop compact */}
-                      <button onClick={() => prepare(r)} className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white sm:min-h-0" style={{ backgroundColor: "var(--brand)" }}>Prepare</button>
-                      <button onClick={() => act(r, "dismissed")} className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold sm:min-h-0" style={{ color: "var(--text-muted)" }}>Dismiss</button>
-                    </div>
-                  )}
-                </div>
-
-                {/* Drafted message + audience, ready to review & send */}
-                {d?.busy && <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>✍️ Drafting your message…</p>}
-                {d && !d.busy && (
-                  <div className="mt-3 space-y-2 rounded-lg p-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-                    <p className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Ready to send · {d.count} {d.count === 1 ? "customer" : "customers"}{d.sample.length > 0 ? ` (${d.sample.slice(0, 3).join(", ")}${d.count > 3 ? "…" : ""})` : ""}</p>
-                    <textarea value={d.message} onChange={(e) => setDrafts((p) => ({ ...p, [r.id]: { ...d, message: e.target.value } }))} rows={3}
-                      className="w-full rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
-                    <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>{"{name}"} is replaced with each customer&apos;s name.</p>
-                    {sent[r.id] ? (
-                      <p className="text-xs font-semibold" style={{ color: "#10b981" }}>✓ Ready — connect WhatsApp in Marketing to send to {d.count} customers.</p>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button onClick={() => setSent((s) => ({ ...s, [r.id]: true }))} disabled={d.count === 0}
-                          className="min-h-[44px] rounded-lg px-3 py-1.5 text-[11px] font-semibold text-white disabled:opacity-50 sm:min-h-0" style={{ backgroundColor: "#25D366" }}>
-                          Send to {d.count} {d.count === 1 ? "customer" : "customers"} →
-                        </button>
-                        <button onClick={() => act(r, "dismissed")} className="min-h-[44px] px-2 text-[11px] font-semibold sm:min-h-0 sm:px-0" style={{ color: "var(--text-muted)" }}>Dismiss</button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+      ) : recs.length === 0 ? (
+        // empty — warm, never a grey box
+        <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(35,180,134,0.08)", border: "1px solid rgba(35,180,134,0.18)" }}>
+          <span className="text-lg" aria-hidden>✅</span>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>You&apos;re on top of things — SmartSeller is watching for new opportunities.</p>
         </div>
+      ) : healthy ? (
+        // healthy — nothing urgent: calm lead-in + one idea, the rest folded away
+        <>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>All caught up — here&apos;s one idea when you have a minute:</p>
+          {hero && renderAction(hero, "hero")}
+          <MoreBlock overflow={[...secondary, ...more]} open={showMore} onToggle={() => setShowMore((v) => !v)} renderAction={renderAction} />
+        </>
+      ) : (
+        // active — hero + two quiet rows + overflow + proof
+        <>
+          {hero && renderAction(hero, "hero")}
+          {secondary.length > 0 && <div className="space-y-2">{secondary.map((r) => renderAction(r, "row"))}</div>}
+          <MoreBlock overflow={more} open={showMore} onToggle={() => setShowMore((v) => !v)} renderAction={renderAction} />
+          {/* (4) Proof strip (S3) — only when real data exists; no zero placeholder */}
+          {proof && proof.actions_7d > 0 && (
+            <div className="rounded-lg px-3 py-2 text-xs" style={{ backgroundColor: "var(--bg-hover)" }}>
+              <span style={{ color: "var(--text-muted)" }}>This week: </span>
+              <span className="font-semibold" style={{ color: "var(--emerald)" }}>{proof.actions_7d} {proof.actions_7d === 1 ? "action" : "actions"}</span>
+              <span style={{ color: "var(--text-muted)" }}> → </span>
+              <span className="font-semibold" style={{ color: "var(--emerald)" }}>{proof.customers_returned} {proof.customers_returned === 1 ? "customer" : "customers"} returned</span>
+              <span style={{ color: "var(--text-muted)" }}> · </span>
+              <span className="font-semibold" style={{ color: "var(--emerald)" }}>{formatINR(proof.revenue_paise)}</span>
+            </div>
+          )}
+        </>
       )}
+
+      {/* (5) Footer reassurance — keep, verbatim */}
       <p className="text-[10px]" style={{ color: "var(--text-muted)" }}>You&apos;re always in control — nothing sends until you review and approve it.</p>
     </div>
   );

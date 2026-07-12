@@ -26,6 +26,7 @@ import (
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/store"
+	"github.com/memaddev/wabot/internal/website"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
@@ -93,21 +94,31 @@ func main() {
 	}
 
 	var provider llm.Provider
-	// websiteProvider powers the low-volume website builder + chat-to-edit. For
-	// Gemini we use the stronger model (Pro) for better copy/design judgment; the
-	// high-volume WhatsApp bot stays on `provider` (flash) for cost. (V-3.)
+	// websiteProvider powers the low-volume website builder + chat-to-edit;
+	// intelSmartProvider powers the Brain's smart tier (INTEL_SMART_MODEL, default
+	// Pro — decoupled from the website builder's model choice, BRAIN_V2_PLAN §10
+	// flag 1). The high-volume WhatsApp bot stays on `provider` (flash) for cost.
 	// Each provider is wrapped by the logging decorator so AI calls + tokens land
 	// in ai_call_logs (no-op pass-through when obslog is nil).
-	var websiteProvider llm.Provider
+	var websiteProvider, intelSmartProvider llm.Provider
 	switch cfg.Provider {
 	case config.ProviderOpenAI:
 		provider = llm.NewLogging(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), obslog, "openai", cfg.OpenAIModel, bot.CostPerMillionTokens)
-		websiteProvider = provider // same vendor for the builder
+		websiteProvider = provider    // same vendor for the builder
+		intelSmartProvider = provider // and for the Brain (no Gemini key to use)
 		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
 	default: // gemini
 		provider = llm.NewLogging(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), obslog, "gemini", cfg.GeminiModel, bot.CostPerMillionTokens)
 		websiteProvider = llm.NewLogging(llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel), obslog, "gemini", cfg.WebsiteModel, bot.CostPerMillionTokens)
-		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel)
+		intelSmartProvider = llm.NewLogging(llm.NewGemini(cfg.GeminiKey, cfg.IntelSmartModel), obslog, "gemini", cfg.IntelSmartModel, bot.CostPerMillionTokens)
+		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel, "intel_smart_model", cfg.IntelSmartModel)
+	}
+
+	// AI-2 kill switch (WEBSITE_AI_V2 §4.2): the website generation self-critique
+	// pass, set once at boot. WEBSITE_CRITIQUE=off → one-shot AI-1 generation only.
+	website.CritiqueEnabled = cfg.WebsiteCritique
+	if !cfg.WebsiteCritique {
+		log.Info("website critique pass disabled (WEBSITE_CRITIQUE=off)")
 	}
 
 	sender := whatsapp.NewClient(cfg.GraphToken)
@@ -212,12 +223,12 @@ func main() {
 	}, instagram.NewClient(""))
 	log.Info("instagram pillar", "enabled", cfg.InstagramEnabled())
 	// The Brain (Growth Intelligence Engine): tiered models — fast (flash) for routine
-	// extraction, smart (the website/pro provider) for synthesis/judgment. Both Gemini
-	// today; swappable to Claude per task later. Postgres-only (it reads the spine).
+	// extraction, smart (INTEL_SMART_MODEL, default Pro) for synthesis/judgment. Both
+	// Gemini today; swappable to Claude per task later. Postgres-only (reads the spine).
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
-		engine := intel.New(pg, intel.Models{Fast: provider, Smart: websiteProvider})
+		engine := intel.New(pg, intel.Models{Fast: provider, Smart: intelSmartProvider})
 		srv.SetIntelEngine(engine)
-		log.Info("intelligence engine", "enabled", true)
+		log.Info("intelligence engine", "enabled", true, "smart_model", cfg.IntelSmartModel)
 	}
 	// Dev-flow / agent-ticketing read API (DEV-001 T2) — admin-only. Its own pool
 	// from the same DATABASE_URL; read-only over the API (writes via cmd/ticket).

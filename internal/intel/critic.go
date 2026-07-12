@@ -25,8 +25,10 @@ func capabilityGrounded(capabilityID string, s Snapshot) bool {
 		return s.OrdersPaid > 0 // need a happy buyer to ask
 	case "recommend_upsell":
 		return s.OrdersPaid > 0 // need buyers to upsell
+	case "restock_alert":
+		return len(s.RestockAlerts) > 0 // no low/out-of-stock sellers ⇒ nothing to restock
 	default:
-		return true // e.g. restock_alert — no snapshot signal yet, can't disprove
+		return true // no hard data precondition
 	}
 }
 

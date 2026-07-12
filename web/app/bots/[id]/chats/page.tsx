@@ -41,13 +41,17 @@ export default function Conversations() {
 
   // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
   // here with ?needs=1 so the list opens already filtered to who needs a reply; the
-  // Instagram pillar links here with ?source=instagram to pre-select that channel.
+  // Instagram pillar links here with ?source=instagram to pre-select that channel. The
+  // Daily Brief inbox lane (BRAIN_V2 S3) adds ?reply=<drafted text> → seed the reply box
+  // (editable, never auto-sent; shows once a conversation is open).
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get("needs") === "1") setNeedsOnly(true);
       const s = params.get("source");
       if (s === "whatsapp" || s === "web" || s === "instagram") setSource(s);
+      const rep = params.get("reply");
+      if (rep) setReply(rep);
     } catch {}
   }, []);
 

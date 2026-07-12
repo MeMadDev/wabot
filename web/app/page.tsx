@@ -337,7 +337,12 @@ export default function Dashboard() {
   const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
   todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
 
-  const actionTodos = todos.filter((t) => t.tone !== "setup");
+  // §11 (BRAIN_V2 S2): the Brain (DailyBrief) is now the single home for customer/
+  // revenue actions, so drop `reply` and `winback` here — they duplicated the Brain's
+  // do_now "Reply to N waiting customers" and this_week "Win back N quiet regulars" on
+  // the same screen. "Needs you now" keeps only the operational/setup nudges the Brain
+  // doesn't cover (set up assistant, connect WhatsApp, add products, publish site).
+  const actionTodos = todos.filter((t) => t.key !== "reply" && t.key !== "winback");
   const visibleTodos = showAllTodos ? actionTodos : actionTodos.slice(0, 5);
 
   const pendingOrders = orders.filter((o) => o.status === "pending").length;

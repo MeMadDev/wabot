@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -21,8 +22,33 @@ type intelStore interface {
 	SetRecommendationStatus(wsID, id, status string) error
 	GetRecommendation(wsID, id string) (intel.Recommendation, error)
 	ResolveAudience(wsID, capabilityID string) ([]intel.CustomerBrief, error)
-	SaveRecommendationDraft(wsID, id, message string, audienceCount int) error
+	SaveRecommendationDraft(wsID, id, message string) error
 	WorkspaceMeta(wsID string) (string, string)
+	// CountOptedInAmong counts how many of phones are opted-in marketing contacts —
+	// the send-eligible slice of a resolved audience, surfaced on the draft response
+	// (read-only; the send path re-derives the same count via TagAudienceContacts).
+	CountOptedInAmong(wsID string, phones []string) (int, error)
+
+	// Execution + outcome attribution (BRAIN_V2_PLAN §5.2/§5.3), used by intel_exec.go.
+	GetRecommendationExecution(wsID, id string) (intel.RecExecution, error)
+	// LinkRecommendationCampaign atomically links a draft campaign and returns the
+	// EFFECTIVE campaign_id the rec points at (the concurrent winner's on a lost race).
+	LinkRecommendationCampaign(wsID, id string, aud intel.RecAudience) (string, error)
+	MarkRecommendationExecuted(wsID, id string) error
+	TagAudienceContacts(wsID string, phones []string, tag string) (matched, optedIn int, err error)
+	OutcomeProof(wsID string) (intel.Proof, error)
+}
+
+// attachProof adds the 7-day outcome proof strip to a brief for the API response
+// (BRAIN_V2_PLAN §5.3). Best-effort — a proof error never fails the brief; a nil
+// brief is a no-op. The S2 dashboard hides the strip when actions_7d == 0.
+func attachProof(st intelStore, wsID string, brief *intel.Brief) {
+	if brief == nil {
+		return
+	}
+	if proof, err := st.OutcomeProof(wsID); err == nil {
+		brief.Proof = &proof
+	}
 }
 
 func (s *Server) intelStore() (intelStore, bool) {
@@ -30,8 +56,10 @@ func (s *Server) intelStore() (intelStore, bool) {
 	return st, ok
 }
 
-// GET /api/brief — the Daily Business Brief. Returns the latest persisted brief; if
-// none exists yet, generates one on-demand (and persists it).
+// GET /api/brief — the Daily Business Brief. Returns the latest persisted brief;
+// generates one when none exists OR when the latest is from a previous Asia/Kolkata
+// calendar day (BRAIN_V2_PLAN §3.4 — owners never see yesterday's brief). Generation
+// is singleflighted + throttled per workspace in the engine (shared with refresh).
 func (s *Server) getBrief(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok || s.intel == nil {
@@ -48,17 +76,33 @@ func (s *Server) getBrief(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if brief == nil {
-		brief, err = s.intel.GenerateBrief(r.Context(), wsID)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+	if brief == nil || s.intel.BriefStale(brief.GeneratedAt) {
+		fresh, gerr := s.intel.GenerateBriefGuarded(r.Context(), wsID)
+		switch {
+		case gerr == nil:
+			brief = fresh
+		case errors.Is(gerr, intel.ErrThrottled):
+			// Another tab generated moments ago — re-read so we serve ITS brief,
+			// not the one from before it started.
+			if b, lerr := st.LatestBrief(wsID); lerr == nil && b != nil {
+				brief = b
+			}
+		case brief != nil:
+			// Regen failed but we still have yesterday's brief: serve it rather than
+			// blank the dashboard; the owner can retry via refresh.
+			s.log.Warn("stale brief regeneration failed", "workspace", wsID, "error", gerr)
+		default:
+			writeErr(w, http.StatusInternalServerError, gerr)
 			return
 		}
 	}
+	attachProof(st, wsID, brief)
 	writeJSON(w, http.StatusOK, brief)
 }
 
-// POST /api/brief/refresh — regenerate the brief now.
+// POST /api/brief/refresh — regenerate the brief now. Throttled per workspace
+// (≥60s between generations, shared with the GET-stale path): a throttled call
+// returns the latest persisted brief instead of burning tokens.
 func (s *Server) refreshBrief(w http.ResponseWriter, r *http.Request) {
 	if s.intel == nil {
 		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
@@ -69,10 +113,24 @@ func (s *Server) refreshBrief(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("missing workspace"))
 		return
 	}
-	brief, err := s.intel.GenerateBrief(r.Context(), wsID)
+	brief, err := s.intel.GenerateBriefGuarded(r.Context(), wsID)
+	if errors.Is(err, intel.ErrThrottled) {
+		if st, ok := s.intelStore(); ok {
+			if b, lerr := st.LatestBrief(wsID); lerr == nil && b != nil {
+				attachProof(st, wsID, b)
+				writeJSON(w, http.StatusOK, b)
+				return
+			}
+		}
+		writeErr(w, http.StatusTooManyRequests, err)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	if st, ok := s.intelStore(); ok {
+		attachProof(st, wsID, brief)
 	}
 	writeJSON(w, http.StatusOK, brief)
 }
@@ -209,28 +267,33 @@ func (s *Server) draftRecommendation(w http.ResponseWriter, r *http.Request) {
 	}
 	audience, _ := st.ResolveAudience(wsID, rec.CapabilityID)
 	bizName, goal := st.WorkspaceMeta(wsID)
-	msg, err := s.intel.DraftMessage(r.Context(), rec.CapabilityID, bizName, goal)
-	if err != nil {
+	// Throttled per workspace: a rapid re-draft reuses the last saved draft instead of
+	// burning tokens on another fast-model call.
+	msg, err := s.intel.DraftMessageGuarded(r.Context(), wsID, rec.CapabilityID, bizName, goal)
+	if errors.Is(err, intel.ErrThrottled) {
+		if ex, gerr := st.GetRecommendationExecution(wsID, id); gerr == nil && ex.DraftMessage != "" {
+			msg = ex.DraftMessage
+		} else {
+			writeErr(w, http.StatusTooManyRequests, fmt.Errorf("please wait a moment before drafting again"))
+			return
+		}
+	} else if err != nil {
 		writeErr(w, http.StatusInternalServerError, fmt.Errorf("could not draft a message: %w", err))
 		return
 	}
-	_ = st.SaveRecommendationDraft(wsID, id, msg, len(audience))
+	_ = st.SaveRecommendationDraft(wsID, id, msg)
 
-	sample := make([]string, 0, 5)
-	for _, c := range audience {
-		if len(sample) >= 5 {
-			break
-		}
-		name := c.Name
-		if name == "" {
-			name = c.Phone
-		}
-		sample = append(sample, name)
-	}
+	// A ≤5-NAME sample (never a phone — §7.2) + the server-side phones for the opted-in count.
+	sample := audienceNames(audience)
+	phones := audiencePhones(audience)
+	// opted_in_count: the send-eligible slice of the audience (same count the /send
+	// campaign lane surfaces), so the frontend can show it before the owner sends.
+	optedIn, _ := st.CountOptedInAmong(wsID, phones)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"capability_id":   rec.CapabilityID,
 		"message":         msg,
 		"audience_count":  len(audience),
+		"opted_in_count":  optedIn,
 		"audience_sample": sample,
 	})
 }

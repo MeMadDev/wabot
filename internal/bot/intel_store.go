@@ -4,112 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/memaddev/wabot/internal/importer"
 	"github.com/memaddev/wabot/internal/intel"
 )
 
 // bot.PostgresStore implements intel.Store (the Brain reads the spine; intel stays a
-// leaf package). Snapshot metrics are computed live from orders (always current) +
-// the spine (customer_profiles) — token-free aggregates.
+// leaf package). The Business Snapshot SQL lives in intel_snapshot.go (R2); this file
+// holds the roster, brief and recommendation stores.
 
 var _ intel.Store = (*PostgresStore)(nil)
-
-// BusinessSnapshot assembles the token-frugal Business Context for one workspace.
-func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
-	ctx := context.Background()
-	var snap intel.Snapshot
-
-	_ = s.pool.QueryRow(ctx, `select coalesce(growth_goals,'') from workspaces where id=$1`, wsID).Scan(&snap.GrowthGoals)
-
-	// Orders-derived numbers (always current).
-	_ = s.pool.QueryRow(ctx, `
-		select
-		  coalesce(sum(amount) filter (where payment_status='paid' and created_at >= now()-interval '7 days'),0),
-		  coalesce(sum(amount) filter (where payment_status='paid' and created_at >= now()-interval '30 days'),0),
-		  count(*),
-		  count(*) filter (where payment_status='paid'),
-		  count(*) filter (where payment_status not in ('paid','refunded'))
-		from orders where workspace_id=$1`, wsID).
-		Scan(&snap.Revenue7dPaise, &snap.Revenue30dPaise, &snap.OrdersTotal, &snap.OrdersPaid, &snap.AbandonedCount)
-
-	_ = s.pool.QueryRow(ctx, `select count(*) from customer_profiles where workspace_id=$1`, wsID).Scan(&snap.CustomersTotal)
-
-	// Win-back / dormant from actual paid-order recency (no rollup-staleness).
-	_ = s.pool.QueryRow(ctx, `
-		select count(*) from (
-		  select customer_profile_id
-		  from orders
-		  where workspace_id=$1 and customer_profile_id is not null and payment_status='paid'
-		  group by customer_profile_id
-		  having max(created_at) < now()-interval '30 days'
-		) t`, wsID).Scan(&snap.WinBackCount)
-	_ = s.pool.QueryRow(ctx, `
-		select count(*) from (
-		  select customer_profile_id
-		  from orders
-		  where workspace_id=$1 and customer_profile_id is not null and payment_status='paid'
-		  group by customer_profile_id
-		  having max(created_at) < now()-interval '60 days'
-		) t`, wsID).Scan(&snap.DormantCount)
-
-	// Needs-reply (open events across the workspace's bots) + opted-in audience.
-	_ = s.pool.QueryRow(ctx, `
-		select count(*) from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1 and e.status='new'`, wsID).Scan(&snap.NeedsReplyCount)
-	_ = s.pool.QueryRow(ctx, `
-		select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
-		Scan(&snap.OptedInAudience)
-
-	// Unhappy customers awaiting a response: low-star ratings or private feedback that
-	// hasn't been handled yet (the Reviews pillar routes ≤3★ to private feedback).
-	_ = s.pool.QueryRow(ctx, `
-		select count(*) from reputation_responses
-		 where workspace_id=$1 and not handled and (rating <= 3 or route='feedback')`, wsID).
-		Scan(&snap.ComplaintsCount)
-
-	snap.TopCustomers = s.topCustomers(ctx, wsID, false)
-	snap.AtRiskCustomers = s.topCustomers(ctx, wsID, true)
-	return snap, nil
-}
-
-// topCustomers returns up to 5 customers by paid spend; atRisk=true filters to those
-// whose last paid order is >30 days ago (win-back candidates).
-func (s *PostgresStore) topCustomers(ctx context.Context, wsID string, atRisk bool) []intel.CustomerBrief {
-	having := ""
-	if atRisk {
-		having = `having max(o.created_at) < now()-interval '30 days' and count(o.*) > 0`
-	}
-	rows, err := s.pool.Query(ctx, `
-		select cp.phone_normalized, cp.name,
-		       coalesce(sum(o.amount) filter (where o.payment_status='paid'),0) as spent,
-		       count(o.*) as orders, max(o.created_at) as last
-		  from customer_profiles cp
-		  join orders o on o.customer_profile_id = cp.id
-		 where cp.workspace_id=$1
-		 group by cp.id, cp.phone_normalized, cp.name
-		 `+having+`
-		 order by spent desc nulls last limit 5`, wsID)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	var out []intel.CustomerBrief
-	for rows.Next() {
-		var c intel.CustomerBrief
-		var last *time.Time
-		if err := rows.Scan(&c.Phone, &c.Name, &c.SpentPaise, &c.Orders, &last); err != nil {
-			return out
-		}
-		if last != nil {
-			c.LastActivity = last.Format(time.RFC3339)
-		}
-		out = append(out, c)
-	}
-	return out
-}
 
 // ListAgents returns the global agent templates (admin-managed), ordered.
 func (s *PostgresStore) ListAgents() ([]intel.Agent, error) {
@@ -210,7 +118,7 @@ func (s *PostgresStore) LatestBrief(wsID string) (*intel.Brief, error) {
 func (s *PostgresStore) ListRecommendations(wsID, status string) ([]intel.Recommendation, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select id::text, workspace_id::text, agent_slug, capability_id, title, rationale,
-		        coalesce(target->>'target',''), impact_score, status, created_at
+		        coalesce(target->>'target',''), impact_score, urgency, status, created_at
 		   from recommendations
 		  where workspace_id=$1 and ($2='' or status=$2)
 		  order by impact_score desc, created_at desc limit 50`, wsID, status)
@@ -222,7 +130,7 @@ func (s *PostgresStore) ListRecommendations(wsID, status string) ([]intel.Recomm
 	for rows.Next() {
 		var r intel.Recommendation
 		if err := rows.Scan(&r.ID, &r.WorkspaceID, &r.AgentSlug, &r.CapabilityID, &r.Title,
-			&r.Rationale, &r.Target, &r.ImpactScore, &r.Status, &r.CreatedAt); err != nil {
+			&r.Rationale, &r.Target, &r.ImpactScore, &r.Urgency, &r.Status, &r.CreatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, r)
@@ -231,12 +139,18 @@ func (s *PostgresStore) ListRecommendations(wsID, status string) ([]intel.Recomm
 }
 
 // CapabilityFeedback returns the workspace's approve/dismiss history per capability
-// (the learning signal). approved+executed count as approved; dismissed as dismissed.
+// PLUS the proven conversion of past sends (the learning signal). approved+executed
+// count as approved; dismissed as dismissed. `sent`/`returned` sum the outcome blobs
+// (BRAIN_V2_PLAN §5.3) — the ::int casts are NULL-tolerant: legacy outcome blobs and
+// recs with no outcome lack these keys, so ->>'…' is NULL, ::int is NULL, and sum()
+// skips it (→ 0). We never write a non-numeric value to these keys, so no cast error.
 func (s *PostgresStore) CapabilityFeedback(wsID string) (map[string]intel.Feedback, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select capability_id,
 		        count(*) filter (where status in ('approved','executed')) as approved,
-		        count(*) filter (where status = 'dismissed') as dismissed
+		        count(*) filter (where status = 'dismissed') as dismissed,
+		        coalesce(sum((outcome->>'sent')::int),0) as sent,
+		        coalesce(sum((outcome->>'returned')::int),0) as returned
 		   from recommendations where workspace_id=$1 group by capability_id`, wsID)
 	if err != nil {
 		return nil, err
@@ -246,13 +160,96 @@ func (s *PostgresStore) CapabilityFeedback(wsID string) (map[string]intel.Feedba
 	for rows.Next() {
 		var cap string
 		var f intel.Feedback
-		if err := rows.Scan(&cap, &f.Approved, &f.Dismissed); err != nil {
+		if err := rows.Scan(&cap, &f.Approved, &f.Dismissed, &f.Sent, &f.Returned); err != nil {
 			return nil, err
 		}
 		out[cap] = f
 	}
 	return out, rows.Err()
 }
+
+// RecentRecommendationHistory returns the workspace's last `limit` recommendations (any
+// status), newest first — the agent-memory block (BRAIN_V2_PLAN §6). Outcome is
+// pre-formatted to a compact rupees STRING here (never raw paise into a prompt): a sent
+// action reads "sent, 3 came back · ₹2,400"; anything not sent yet reads "" (the agent
+// renderer then falls back to the status word). NULL-tolerant like CapabilityFeedback —
+// recs with no outcome blob yield zeroes → "".
+func (s *PostgresStore) RecentRecommendationHistory(wsID string, limit int) ([]intel.RecHistory, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select title, capability_id, status,
+		        coalesce((outcome->>'sent')::int,0),
+		        coalesce((outcome->>'returned')::int,0),
+		        coalesce((outcome->>'revenue_paise')::bigint,0)
+		   from recommendations where workspace_id=$1
+		  order by created_at desc limit $2`, wsID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []intel.RecHistory
+	for rows.Next() {
+		var h intel.RecHistory
+		var sent, returned int
+		var revenuePaise int64
+		if err := rows.Scan(&h.Title, &h.CapabilityID, &h.Status, &sent, &returned, &revenuePaise); err != nil {
+			return nil, err
+		}
+		h.Outcome = outcomeSummary(sent, returned, revenuePaise)
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// outcomeSummary renders a sent action's measured result as a compact line fragment,
+// money as a rupees string via importer.FormatINR (R3 — the one paise→display formatter,
+// so no ÷100 lives here). Empty when nothing was sent (no measurable outcome yet).
+func outcomeSummary(sent, returned int, revenuePaise int64) string {
+	if sent <= 0 {
+		return ""
+	}
+	out := "sent"
+	if returned > 0 {
+		out += fmt.Sprintf(", %d came back", returned)
+	}
+	if revenuePaise > 0 {
+		out += " · " + importer.FormatINR(revenuePaise)
+	}
+	return out
+}
+
+// RecentDismissals counts this workspace's dismissed recommendations per capability with
+// acted_at at or after `since` — the deterministic anti-nag backstop feed (BRAIN_V2_PLAN
+// §6). acted_at is set when the owner dismisses (SetRecommendationStatus), so it is the
+// dismissal time; the window is applied by the caller (now − dismissalWindow).
+func (s *PostgresStore) RecentDismissals(wsID string, since time.Time) (map[string]int, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select capability_id, count(*) from recommendations
+		  where workspace_id=$1 and status='dismissed' and acted_at >= $2
+		  group by capability_id`, wsID, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var capability string
+		var n int
+		if err := rows.Scan(&capability, &n); err != nil {
+			return nil, err
+		}
+		out[capability] = n
+	}
+	return out, rows.Err()
+}
+
+// unhandledComplaintPredicate is the shared SQL test for an open low-rating /
+// feedback response — the single source (R1) for the complaint threshold that the
+// address-complaint lane selects on and every promo lane excludes on. Only the
+// rating/route test is shared; the correlation to customer_profiles differs per
+// lane (rr.customer_profile_id=cp.id vs the phone-matched launch lane), so each
+// site supplies its own join/exists and concatenates this. Mirrors orderItemKeySQL
+// (intel_snapshot.go). Change the threshold here and all six lanes move together.
+const unhandledComplaintPredicate = "(rr.rating<=3 or rr.route='feedback')"
 
 // audienceSQL returns the spine query that resolves the exact recipients for a
 // capability (name + normalized phone). Empty ⇒ no audience concept for it.
@@ -266,25 +263,35 @@ func audienceSQL(capabilityID string) string {
 	case "address_complaint":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
-		         where rr.workspace_id=$1 and not rr.handled and (rr.rating<=3 or rr.route='feedback')`
+		         where rr.workspace_id=$1 and not rr.handled and ` + unhandledComplaintPredicate
+	// Every PROMO lane below carries the same complaint-suppression exclusion that
+	// request_review already has (BRAIN_V2_PLAN §5.2, hard version of the S1 synthesis
+	// rule): never pitch a customer who has an open low-rating/feedback row. The
+	// clause mirrors request_review's exactly for consistency.
 	case "winback_whatsapp":
 		return `select cp.name, cp.phone_normalized from customer_profiles cp
 		         where cp.workspace_id=$1
 		           and exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid')
-		           and not exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid' and o.created_at >= now()-interval '30 days')`
+		           and not exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid' and o.created_at >= now()-interval '30 days')
+		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "abandoned_cart_nudge":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp
 		          join orders o on o.customer_profile_id=cp.id
-		         where o.workspace_id=$1 and o.payment_status not in ('paid','refunded')`
+		         where o.workspace_id=$1 and o.payment_status not in ('paid','refunded')
+		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "launch_campaign":
-		return `select coalesce(name,''), phone from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`
+		return `select coalesce(mc.name,''), mc.phone from marketing_contacts mc
+		         where mc.workspace_id=$1 and mc.opt_in_status='opted_in'
+		           and not exists(select 1 from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
+		                           where cp.workspace_id=$1 and cp.phone_normalized=mc.phone and ` + unhandledComplaintPredicate + `)`
 	case "recommend_upsell":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
-		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '14 days'`
+		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '14 days'
+		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "request_review":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
 		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '30 days'
-		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and (rr.rating<=3 or rr.route='feedback'))`
+		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	default:
 		return ""
 	}
@@ -326,19 +333,21 @@ func (s *PostgresStore) GetRecommendation(wsID, id string) (intel.Recommendation
 	var r intel.Recommendation
 	err := s.pool.QueryRow(context.Background(),
 		`select id::text, workspace_id::text, agent_slug, capability_id, title, rationale,
-		        coalesce(target->>'target',''), impact_score, status, created_at
+		        coalesce(target->>'target',''), impact_score, urgency, status, created_at
 		   from recommendations where workspace_id=$1 and id=$2`, wsID, id).
 		Scan(&r.ID, &r.WorkspaceID, &r.AgentSlug, &r.CapabilityID, &r.Title, &r.Rationale,
-			&r.Target, &r.ImpactScore, &r.Status, &r.CreatedAt)
+			&r.Target, &r.ImpactScore, &r.Urgency, &r.Status, &r.CreatedAt)
 	return r, err
 }
 
-// SaveRecommendationDraft stores the drafted message + audience count on the
-// recommendation and marks it approved (ready for the owner to review & send).
-func (s *PostgresStore) SaveRecommendationDraft(wsID, id, message string, audienceCount int) error {
-	draft, _ := json.Marshal(map[string]any{"draft_message": message, "audience_count": audienceCount})
+// SaveRecommendationDraft stores the drafted message on the recommendation and marks
+// it approved (ready for the owner to review & send). Migration 0022 split the old
+// overloaded `outcome` column: the draft now lives in the dedicated `draft` jsonb
+// ({message, created_at}); `outcome` holds measured results ONLY (ComputeOutcomes).
+func (s *PostgresStore) SaveRecommendationDraft(wsID, id, message string) error {
+	draft, _ := json.Marshal(map[string]any{"message": message, "created_at": time.Now().UTC()})
 	_, err := s.pool.Exec(context.Background(),
-		`update recommendations set status='approved', outcome=$3, acted_at=now() where workspace_id=$1 and id=$2`,
+		`update recommendations set status='approved', draft=$3, acted_at=now() where workspace_id=$1 and id=$2`,
 		wsID, id, draft)
 	return err
 }
@@ -377,11 +386,14 @@ func (s *PostgresStore) SaveBrief(b *intel.Brief) error {
 	}
 	for i := range b.Recommendations {
 		r := &b.Recommendations[i]
+		if r.Urgency == "" {
+			r.Urgency = intel.UrgencyThisWeek // matches the column default
+		}
 		target, _ := json.Marshal(map[string]string{"target": r.Target})
 		if err := tx.QueryRow(ctx,
-			`insert into recommendations (workspace_id, agent_slug, capability_id, title, rationale, target, impact_score, status)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8) returning id, created_at`,
-			r.WorkspaceID, r.AgentSlug, r.CapabilityID, r.Title, r.Rationale, target, r.ImpactScore, r.Status).
+			`insert into recommendations (workspace_id, agent_slug, capability_id, title, rationale, target, impact_score, urgency, status)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id, created_at`,
+			r.WorkspaceID, r.AgentSlug, r.CapabilityID, r.Title, r.Rationale, target, r.ImpactScore, r.Urgency, r.Status).
 			Scan(&r.ID, &r.CreatedAt); err != nil {
 			return err
 		}
