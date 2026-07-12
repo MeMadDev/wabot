@@ -8,6 +8,8 @@
 .claude/*
 !.claude/agents/
 
-# Stray QA build artifact (~15MB Mach-O binary) — must never be committed
+# Stray QA/build artifacts (~15MB Mach-O binaries) — must never be committed
 /scenariotest
+/maxtest
+/seedtest
 /ticket
