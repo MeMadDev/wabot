@@ -6,6 +6,7 @@ import { api, type BotConfig } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import EmbeddedSignup from "@/components/EmbeddedSignup";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -106,7 +107,10 @@ export default function EditBot() {
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-white">Connect WhatsApp</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-white">Connect WhatsApp</h2>
+            <WatchHowChip step="connect" />
+          </div>
           <span
             className="rounded-full text-xs font-semibold px-2.5 py-0.5"
             style={{

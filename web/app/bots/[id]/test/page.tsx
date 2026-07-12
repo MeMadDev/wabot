@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type TestMessage, type TestTurn } from "@/lib/api";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 type Turn =
   | { role: "user"; text: string }
@@ -53,6 +54,7 @@ export default function TestChat() {
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
             Try your bot here — it runs the real AI engine. Nothing is sent to WhatsApp and nothing is saved.
           </p>
+          <WatchHowChip step="test" className="mt-2" />
         </div>
         {turns.length > 0 && (
           <button

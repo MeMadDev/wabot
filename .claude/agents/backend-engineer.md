@@ -24,10 +24,15 @@ provider interfaces, and integrations.
   `/admin/*`, public under the rate-limited `/public` router with its own CORS.
 - The processor stays **decoupled from HTTP** (it must be able to move behind a queue later).
 - Stores live **with their aggregate** — `internal/bot` is NOT a dumping ground (R2). A distinct new
-  concern earns its own package (copy `internal/website`, `internal/payment`, `internal/reputation`).
+  concern earns its own package — the pattern is well established: `internal/website`,
+  `internal/payment`, `internal/reputation`, `internal/instagram`, `internal/intel` (the Brain),
+  `internal/marketing`, `internal/customer` (the spine), `internal/activation`. Copy it.
 - All `os.Getenv` reads go through `internal/config` (R1). Outbound limits stay in
   `internal/outbound/message.go`.
 - After any bot-config write, call `Registry.Reload()` so the live webhook picks up changes.
+- **Money is paise (integer) everywhere in code and the DB — and NEVER raw paise inside an LLM
+  prompt.** Format to a rupees string before prompting (the Brain shipped a 100× "₹45,000 day"
+  bug exactly this way). Every citable number an LLM will repeat must be pre-formatted by code.
 
 ## Project-specific musts
 - New outbound message type → add validation in `outbound.Validate` AND parsing in `outbound/schema.go`.
@@ -52,6 +57,10 @@ provider interfaces, and integrations.
 3. Gate: `export PATH="/opt/homebrew/bin:$PATH"; go build ./... && go vet ./... && go test ./...` — all green.
 4. Add/extend unit tests for new logic and the regressions it risks (R7).
 5. Re-read your own diff as a reviewer: file over ~400 lines? duplication? dead code left beside new? Fix now (R4).
+6. Your diff then goes to **code-reviewer** (the TEAM §6 gate). Write for that reviewer the first
+   time: no narration comments (a comment only states a constraint the code can't show), no
+   copy-paste of an existing helper, no new dependency without justification, delete what you
+   supersede in the same change.
 
 ## Hand back (always end with this)
 - **Done:** what you built (endpoints + behaviour).

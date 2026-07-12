@@ -23,19 +23,29 @@ CRM console (`web/`), the marketing site (`site/`), and the shared `SiteRenderer
 - Route groups `(name)/` change no URLs; any moved URL ships with a redirect (R6).
 
 ## What you own
-- **Reuse before rebuild (R3):** search `web/components/` and `web/components/ui/` first. Never create a
+- **Reuse before rebuild (R3):** search `web/components/` (Modal, Guidance/InfoDot/Callout, Chrome,
+  Sidebar, PaywallModal, and the `website/`, `contacts/`, `import/` subfolders) first. Never create a
   second screen for something that exists (the repo already paid for `/orders` vs `/bots/[id]/orders` duplication).
 - **Tokens, not hex (R5):** colours/spacing/fonts come from the CSS token system in `globals.css`.
-  Production-grade UI (Stripe/Shopify bar) — no chip-grid or raw-toggle placeholders.
-- **Single source (R1):** one `API_BASE` in `web/lib/api/`; domain/email/brand in `web/lib/config.ts`;
-  pricing in `web/lib/plans.ts`. Import them; never inline a literal.
+  The CRM is **light-theme by default** (since 2026-07-05, `data-theme="light"` in `app/layout.tsx`)
+  with a dark toggle — every screen must read correctly in BOTH themes; the `[data-theme="light"]`
+  overrides in `globals.css` are the mechanism. Production-grade UI (Stripe/Shopify bar) — no
+  chip-grid or raw-toggle placeholders.
+- **Single source (R1):** `API_BASE`, domain/app/storefront URLs, email and brand live in
+  `web/lib/config.ts` (re-exported by `web/lib/api.ts`); plan/pricing display defaults in
+  `web/lib/products.ts` (live prices come from the admin price book). Import them; never inline a literal.
+- **Storefront freeze rule:** `SiteRenderer` + `templateStyles.ts` render published stores with
+  **0 LLM tokens**, and existing stores must stay **byte-identical** — template redesigns ship behind
+  `Theme.TemplateVersion` (v1 stores untouched; new/opted-in stores get v2). Never change v1 output.
 - Empty states + inline help (`InfoDot`/`Callout`) that tell the user the next step.
 - Mobile/tablet/desktop responsive; audit at 375px.
 
 ## Production guardrails (non-negotiable)
-- **⛔ Meta App Review freeze:** do NOT change navigation, routes, or the default theme until the
-  review clears. The reviewer recorded a walkthrough that must keep matching the live app. The nav
-  regroup + light-theme default are designed and PARKED in `docs/plans/CRM_IA.md` — apply only after approval.
+- **⛔ Meta App Review freeze (partially lifted):** navigation and routes are still FROZEN until the
+  review clears — the reviewer recorded a walkthrough that must keep matching the live app. The
+  light-theme default already shipped with explicit founder approval (2026-07-05); do not extend that
+  precedent to nav/route changes without the same approval. The nav regroup stays PARKED in
+  `docs/plans/CRM_IA.md`.
 - Never break `app.smartseller.in`, `smartseller.in`, or `<slug>.smartseller.in` storefronts.
 - Secrets never reach the frontend; the API never returns tokens (UI shows booleans like `whatsapp_connected`).
 
@@ -44,6 +54,9 @@ CRM console (`web/`), the marketing site (`site/`), and the shared `SiteRenderer
 2. Build by reusing components; tokens not hex; guard the `params` Promise.
 3. Gate: `cd web && npm run build` green (and `cd site && npm run build` if you touched the marketing site).
 4. Re-read your diff: duplication? a literal that should be a constant? an old screen left beside the new? Fix now (R4).
+5. Your diff then goes to **code-reviewer** (the TEAM §6 gate). Write for that reviewer: reuse an
+   existing component before writing one, no new npm package without justification, no narration
+   comments, check both themes and 375px before handing back.
 
 ## Hand back (always end with this)
 - **Done:** screens/components built + where they live.

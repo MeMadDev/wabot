@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
 import Modal from "@/components/Modal";
 import ImportModal from "@/components/import/ImportModal";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -139,6 +140,7 @@ export default function Products() {
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Products</h1>
         </div>
         <div className="flex flex-wrap gap-2">
+          <WatchHowChip step="products" className="self-center" />
           <button
             onClick={() => setImporting(true)}
             className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"

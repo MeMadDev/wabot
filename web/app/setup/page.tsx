@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { api, type BotConfig } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -96,9 +97,12 @@ export default function SetupWizard() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up a new bot</h1>
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up a new bot</h1>
+        </div>
+        <WatchHowChip step="assistant" className="mt-1" />
       </div>
 
       {/* Step pills */}
@@ -245,6 +249,7 @@ export default function SetupWizard() {
 
         {step === 2 && (
           <div className="space-y-4">
+            <WatchHowChip step="templates" />
             <TemplateTips />
             <TemplateEditor
               templates={draft.templates}

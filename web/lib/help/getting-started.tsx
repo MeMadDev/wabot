@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BRAND } from "@/lib/config";
 import type { HelpArticle, HelpCategory } from "./types";
 import { H, OL, P, Step, Steps, Tip, UL } from "./primitives";
+import VideoGuideList from "@/components/onboarding/VideoGuideList";
 
 export const category: HelpCategory = {
   slug: "getting-started",
@@ -60,6 +61,20 @@ export const articles: HelpArticle[] = [
         ),
       },
     ],
+  },
+  {
+    slug: "video-guides",
+    category: "getting-started",
+    title: "Video guides",
+    summary: "Short walkthrough videos for every setup step — watch, copy, and you're live in minutes.",
+    keywords: "video guides watch tutorial walkthrough demo onboarding setup guide learn how to",
+    updated: "2026-07-12",
+    body: (
+      <>
+        <P>Every step of setting up {BRAND} has a short video — around a minute each. Watch one, do the step, move to the next. You can also open these anywhere in the app from the <strong>Setup guide</strong> button or the <strong>▶ Watch how</strong> chips.</P>
+        <VideoGuideList />
+      </>
+    ),
   },
   {
     slug: "your-first-week",

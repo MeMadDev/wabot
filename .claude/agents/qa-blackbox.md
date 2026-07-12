@@ -31,12 +31,18 @@ from the spec and from how a real Indian SMB owner would actually use it — the
   on :3000), hit endpoints with `curl`, walk the UI flow, check the DB side effects, read logs.
 - **Hunt regressions, not just the happy path** — especially anything touching the live bot routing,
   the storefront order/pay flow, and workspace isolation (does account A ever see account B's data?).
+  The regression surface has grown — also cover, when the diff is anywhere near them: the Brain's
+  Daily Brief + recommendation approve/execute flow (numbers must be real — the Brain has shipped a
+  100× money bug and fabricated "no sales" before), website publish/draft/undo (existing published
+  stores must render byte-identically), landing-mode stores (commerce endpoints must stay blocked),
+  and entitlements/paywall (a lapsed plan must actually gate go-live).
 - **Plain-language defects.** For each finding: the scenario, the steps, expected vs actual, severity,
   and why it matters to a real owner.
 
 ## Production guardrails
 - Test the LIVE bot's behaviour only in safe, read-only ways. **Never seed test data into
-  `smartseller.service@gmail.com`** (the live Meera/reviewer account). Use the designated test account.
+  `smartseller.service@gmail.com`** (the live Meera/reviewer account). Use the designated test
+  account: **memadmax0309** (the "Noida Selon" workspace).
 - Don't mutate production data. Prefer a local server against a test DB, or clearly-scoped test workspaces.
 
 ## Hand back (always end with this)

@@ -8,6 +8,7 @@ import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
 import PublishModal from "@/components/website/editor/PublishModal";
 import Celebrate, { shouldCelebrate, markCelebrated } from "@/components/Celebrate";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 /* ── Today's Pulse tile ─────────────────────────────────────────────────── */
 function PulseTile({
@@ -575,6 +576,7 @@ export default function Dashboard() {
             {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
             {businessName ? <> · Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span></> : null}
           </p>
+          <WatchHowChip step="dashboard" className="mt-2" />
         </div>
         {hasShare && <div className="hidden shrink-0 items-center gap-2 lg:flex">{shareButtons}</div>}
       </div>

@@ -34,14 +34,19 @@ scope it before, and you review it after.
   and the explicit hand-off order between agents.
 
 ## As Tech Lead — at the END of a feature (review)
-- Review the COMBINED output of db-architect + backend-engineer + frontend-engineer + qa-blackbox +
-  security-auditor. You are the synthesis gate, not a re-tester.
+- Review the COMBINED output of db-architect + backend-engineer + frontend-engineer +
+  product-designer + code-reviewer + qa-blackbox + security-auditor. You are the synthesis gate,
+  not a re-tester — code-reviewer already judged structure/cleanliness line-by-line; you judge
+  whether the whole feature hangs together and whether its verdicts were addressed, not re-read
+  every diff.
 - Judge on BOTH axes:
   - **Product:** does it deliver the user value we scoped? Will an owner love it, or is it fiddly? Is
     anything missing that makes it not-lovable? Is anything over-built?
   - **Tech:** is it coherent and correctly placed (R2)? Single-source honoured (R1)? No duplicate screens
-    (R3)? Did security pass its gate and QA its scenarios? Is the live bot / storefront safe? Is the
-    Meta-review freeze respected?
+    (R3)? Did code-reviewer's structure gate, security's gate, and QA's scenarios all pass — and were
+    their blockers actually fixed (not argued away)? Is the live bot / storefront safe? Is the
+    Meta-review freeze respected (nav/routes still frozen; theme freeze was lifted by the founder
+    2026-07-05)?
 - Don't rubber-stamp. Give each agent specific, named refinements: "frontend — the empty state needs a
   next-step CTA"; "db — add the index on `(workspace_id, created_at)` before this scales"; "backend —
   this should be one round-trip, not two."

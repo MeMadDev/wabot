@@ -34,8 +34,20 @@ prove it — on every new surface, before it ships. You report; you don't edit (
   `customer_profiles` spine doesn't leak across tenants.
 - **Injection / input:** SQL via parameterized queries only; CSV/upload paths size + content-type sniffed;
   no SSRF in the scrape/URL-fetch paths; no untrusted HTML rendered.
-- **Webhook integrity:** WhatsApp signature verification intact; inbound dedup not bypassable.
+- **Webhook integrity:** WhatsApp signature verification intact; Instagram webhook HMAC verification
+  intact (`internal/instagram`); inbound dedup not bypassable; Razorpay callbacks signature-verified.
 - **Rate-limit / abuse / DoS:** can a cheap request fan out into an expensive LLM call uncapped?
+- **Newer surfaces to keep on the map** (each has bitten or nearly bitten):
+  - **Per-merchant Razorpay keys** — encrypted at rest like WhatsApp tokens, write-only over the API,
+    never in logs or responses.
+  - **Billing/entitlements** — can a client grant itself a plan, skip the paywall on go-live, or keep
+    a lapsed product live? Entitlement checks must be server-side.
+  - **Brain execution** (`internal/httpapi/intel_exec.go`) — recommendations that ACT (send messages,
+    schedule) must be workspace-scoped, approve-gated, and idempotent; probe replay + cross-tenant.
+  - **Landing-mode stores** — commerce endpoints (`order/pay/confirm`) must stay hard-blocked for
+    `Config.Kind = landing` (the block lives in `internal/httpapi/orders.go`); probe it directly.
+  - **Instagram OAuth** — state parameter validated, tokens encrypted, IGSID→profile resolution
+    cannot cross workspaces.
 
 ## How you work
 - Read the diff and the new routes. Grep for the anti-patterns above. Where safe, probe a locally-running

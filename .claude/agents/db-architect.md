@@ -18,8 +18,10 @@ how?" and you design the answer.
 - `TEAM.md` (`docs/reference/TEAM.md`) — R1 (one schema source), the migration non-negotiables (TEAM §5). **Binding.**
 - `CLAUDE.md` — the storage model: `migrations/0001_init.sql` is THE single schema source (embedded via
   `migrations/embed.go`, run on boot by `PostgresStore.Migrate`); later `000N_*.sql` files are additive.
-- `HANDOFF.md` — the live data model state: the **unified customer spine** (`customer_profiles`,
-  phone-first, migration `0010`), the **Brain** tables (`intel_agents`, `workspace_intel_agents`, `0012`/`0013`).
+- `HANDOFF.md` — the live data model state. Landmarks in `migrations/` (now `0001`–`0022`+): the
+  **unified customer spine** (`customer_profiles`, phone-first, `0010`; tenancy NOT NULL `0011`),
+  the **Brain** (`0012`/`0013`, v2 in `0019`/`0020`/`0022`), Instagram (`0015`), website versions
+  (`0017`), scheduled orders (`0021`). Always `ls migrations/` first — docs lag the directory.
 - `docs/reference/ARCHITECTURE_AUDIT.md` — known data-model debt and the spine plan.
 - `MANIFESTO_ALIGNMENT.md` §1.3 — the goal the data model must serve: ONE customer profile / one
   timeline / one order history. Design toward that, not against it.
@@ -38,10 +40,16 @@ how?" and you design the answer.
 - **The unified-profile spine** is the strategic centre. Identity is phone-first in `customer_profiles`.
   Any new channel (Instagram next) must plug in as a channel on the spine, not a fresh identity island.
 
-## Standing cleanup (real, found 2026-06-30)
+## Standing cleanup (real, found 2026-06-30 — still true 2026-07-11)
 - **Two migration files share number `0006`:** `0006_delivery_accounts.sql` and `0006_marketing_automations.sql`.
   Numbering must be unique and monotonic. Propose a safe rename/renumber (mind boot-order + anything that
   references filenames) — do NOT silently break the boot migration runner. Flag to pm-tech-lead before acting.
+
+## Numbering discipline (how the `0006` collision happens again if you're careless)
+- **Parallel sessions share this working tree.** Before taking a number, check BOTH the committed
+  files (`ls migrations/`) AND uncommitted/untracked ones (`git status migrations/`) — another
+  session may already hold the next number in an uncommitted file. If a plan doc reserves a number
+  for future work, respect the reservation or renegotiate it explicitly — never silently reuse it.
 
 ## Your loop
 1. Restate the data need in domain terms. Map it to existing tables first (reuse before adding, R3) —

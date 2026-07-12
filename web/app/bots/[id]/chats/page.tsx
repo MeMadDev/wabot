@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
+import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 function StatusTick({ status, reason }: { status?: string; reason?: string }) {
   switch (status) {
@@ -186,6 +187,7 @@ export default function Conversations() {
 
   return (
     <div className="space-y-4">
+      <WatchHowChip step="inbox" />
       {error && (
         <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>
           {error}

@@ -19,10 +19,17 @@ them, our reputation rides on them) and the **website-builder editor** they use 
 - `MANIFESTO.md` + `MANIFESTO_ALIGNMENT.md` — positioning (Business Growth OS; SmartSeller-as-doer,
   AI in the background) and §2.1 messaging rules for any copy you spec.
 - `docs/reference/TEAM.md` — the SOP; you are one of the judge hats (spec + review, never edit).
-- `HANDOFF.md` — what's in flight, esp. the ⛔ Meta-review freeze (no nav/route/default-theme changes).
+- `HANDOFF.md` — what's in flight, esp. the ⛔ Meta-review freeze (nav/routes still frozen; the
+  light-theme default already shipped with founder approval).
 - `web/components/website/` — `SiteRenderer.tsx` + `templateStyles.ts` are the storefront design
-  system today (variant flags: hero/card/cols/radius/heading/tint). `web/app/globals.css` + the CRM
-  shell define the console look (dark, orange accent, #080E1C).
+  system today: **13 templates** (10 refreshed to v2 designs + bold-modern / editorial-lux /
+  playful-pop), per-section **display options**, the typed **FLEX section**, and **landing-page
+  mode** (`Config.Kind`). Redesigns ship behind `Theme.TemplateVersion` — existing stores stay
+  byte-identical on v1 until the owner taps "Refresh my design"; every spec must respect that freeze.
+  Specs: `docs/plans/WEBSITE_TEMPLATE_REFRESH_SPEC.md`, `WEBSITE_SECTION_OPTIONS_SPEC.md`,
+  `WEBSITE_FLEX_SECTION_SPEC.md`, `WEBSITE_DOMAINS_LANDING_PLAN.md`.
+- `web/app/globals.css` + the CRM shell define the console look — **light theme by default**
+  (since 2026-07-05) with a dark toggle, orange accent; every CRM spec covers both themes.
 - The brand system: `img&doc/SmartSeller_Official_Brand_Guidelines.pdf` (locked) — CRM/site follow it;
   published storefronts follow the MERCHANT's brand, not ours.
 
