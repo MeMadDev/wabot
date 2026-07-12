@@ -51,8 +51,15 @@ type Order struct {
 	PaymentStatus   string `json:"payment_status"` // unpaid|paid|failed|refunded
 	PaymentProvider string `json:"payment_provider"`
 	PaymentRef      string `json:"payment_ref"`
-	CreatedAt       string `json:"created_at"`
-	UpdatedAt       string `json:"updated_at"`
+	// ScheduledAt is the appointment instant for a booking (kind=="booking"),
+	// stored as a UTC timestamptz. Nil for every product order and for any untimed
+	// booking — nil means "untimed", never "now", which preserves all pre-column
+	// behaviour. Set only by the storefront date/time picker at order-create. The
+	// Brain and reminders read it; IST wall-clock bucketing ("weekday afternoon")
+	// must derive from `at time zone 'Asia/Kolkata'`, never the raw UTC value.
+	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
+	CreatedAt   string     `json:"created_at"`
+	UpdatedAt   string     `json:"updated_at"`
 }
 
 // OrderStore is the order persistence surface the API depends on (Postgres only).
@@ -200,12 +207,12 @@ func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	var at time.Time
 	err = s.pool.QueryRow(context.Background(),
 		`insert into orders
-		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,customer_id,note,items,amount,currency,status,payment_status,payment_provider,subtotal,discount,delivery_fee,tax,tax_label,coupon_code)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending','unpaid',$12,$13,$14,$15,$16,$17,$18)
+		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,customer_id,note,items,amount,currency,status,payment_status,payment_provider,subtotal,discount,delivery_fee,tax,tax_label,coupon_code,scheduled_at)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending','unpaid',$12,$13,$14,$15,$16,$17,$18,$19)
 		 returning id, created_at`,
 		o.WorkspaceID, nz(o.Source, "web"), nz(o.Kind, "order"), o.CustomerName, o.CustomerPhone, o.CustomerAddr,
 		nullUUID(o.CustomerID), o.Note, items, o.Amount, o.Currency, nz(o.PaymentProvider, "dummy"),
-		o.Subtotal, o.Discount, o.DeliveryFee, o.Tax, o.TaxLabel, o.CouponCode).Scan(&o.ID, &at)
+		o.Subtotal, o.Discount, o.DeliveryFee, o.Tax, o.TaxLabel, o.CouponCode, o.ScheduledAt).Scan(&o.ID, &at)
 	if err != nil {
 		return Order{}, err
 	}
@@ -292,17 +299,19 @@ func (s *PostgresStore) UpdateOrderStatus(wsID, id, status string) (Order, error
 
 const orderSelect = `select id::text, workspace_id::text, source, kind, customer_name, customer_phone,
 	customer_addr, coalesce(customer_id::text,''), note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
-	subtotal, discount, delivery_fee, tax, tax_label, coupon_code,
+	subtotal, discount, delivery_fee, tax, tax_label, coupon_code, scheduled_at,
 	created_at, updated_at from orders`
 
 func scanOrder(row pgx.Row) (Order, error) {
 	var o Order
 	var items []byte
 	var created, updated time.Time
+	// scheduled_at is nullable: pgx sets o.ScheduledAt to nil on SQL NULL (untimed
+	// order/booking) and allocates it otherwise — NULL round-trips as nil.
 	if err := row.Scan(&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
 		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &o.Subtotal, &o.Discount, &o.DeliveryFee, &o.Tax, &o.TaxLabel, &o.CouponCode,
-		&created, &updated); err != nil {
+		&o.ScheduledAt, &created, &updated); err != nil {
 		return Order{}, err
 	}
 	if len(items) > 0 {

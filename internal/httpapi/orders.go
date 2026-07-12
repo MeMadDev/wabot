@@ -60,6 +60,35 @@ type createOrderReq struct {
 	} `json:"customer"`
 	Note   string `json:"note"`
 	Coupon string `json:"coupon"`
+	// ScheduledAt is the requested appointment time for a booking, as a full
+	// ISO-8601 timestamp WITH a timezone offset (RFC3339, e.g.
+	// "2026-07-15T14:30:00+05:30"). Applies only when the cart resolves to a
+	// booking (a service is present); it is ignored for a product order. Empty =
+	// an untimed booking. Parsed and stored as a UTC instant (see parseScheduledAt).
+	ScheduledAt string `json:"scheduled_at,omitempty"`
+}
+
+// parseScheduledAt resolves the optional storefront-supplied booking time. It
+// applies ONLY to bookings (kind=="booking") — a product order never carries a
+// time, so it returns nil there even if a value was sent. An empty string is a
+// valid untimed booking (nil, preserving the pre-column behaviour). A non-empty
+// value must be a full ISO-8601 timestamp WITH an offset (RFC3339) and must be in
+// the future; it is returned as a UTC instant. A malformed or past value is an
+// error the caller surfaces as a 400.
+func parseScheduledAt(raw, kind string) (*time.Time, error) {
+	raw = strings.TrimSpace(raw)
+	if kind != "booking" || raw == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return nil, errors.New("scheduled_at must be an ISO-8601 date-time with a timezone offset")
+	}
+	if !t.After(time.Now()) {
+		return nil, errors.New("scheduled_at must be a future date and time")
+	}
+	utc := t.UTC()
+	return &utc, nil
 }
 
 // quoteReq is the body for the (read-only) total-preview endpoints: a cart + an
@@ -186,6 +215,11 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
 		return
 	}
+	scheduledAt, err := parseScheduledAt(body.ScheduledAt, kind)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	// Compute the authoritative total (delivery/tax/coupon) from the store's
 	// commerce settings — never trust a client-sent amount. Block below-minimum.
 	bd := site.Config.Commerce.Quote(subtotal, kind, body.Coupon)
@@ -209,6 +243,7 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		CustomerID:      customerID,
 		Note:            strings.TrimSpace(body.Note),
 		Items:           items,
+		ScheduledAt:     scheduledAt,
 		Currency:        "INR",
 		PaymentProvider: s.paymentFor(site.WorkspaceID).Name(),
 	}
@@ -384,6 +419,7 @@ func (s *Server) publicOrderStatus(w http.ResponseWriter, r *http.Request) {
 		"customer_name": order.CustomerName, "items": order.Items,
 		"subtotal": order.Subtotal, "discount": order.Discount, "delivery_fee": order.DeliveryFee,
 		"tax": order.Tax, "tax_label": order.TaxLabel, "coupon_code": order.CouponCode,
+		"scheduled_at": order.ScheduledAt,
 	})
 }
 
@@ -436,6 +472,11 @@ func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
 		return
 	}
+	scheduledAt, err := parseScheduledAt(body.ScheduledAt, kind)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	bd := s.commerceForWorkspace(wsID).Quote(subtotal, kind, body.Coupon)
 	if bd.BelowMin {
 		writeErr(w, http.StatusBadRequest, errors.New("below the store minimum order"))
@@ -449,7 +490,7 @@ func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID: wsID, Source: "web", Kind: kind,
 		CustomerName: strings.TrimSpace(body.Customer.Name), CustomerPhone: strings.TrimSpace(body.Customer.Phone),
 		CustomerAddr: strings.TrimSpace(body.Customer.Address), Note: note,
-		Items: items, Currency: "INR", PaymentProvider: "preview",
+		Items: items, ScheduledAt: scheduledAt, Currency: "INR", PaymentProvider: "preview",
 	}
 	applyBreakdown(&order, bd)
 	saved, err := os.CreateOrder(order)

@@ -1,0 +1,54 @@
+-- 0021_order_scheduled_at.sql — brain-data (ticket 5845fdee): booking time on orders.
+--
+-- Service bookings had no time dimension: the Brain couldn't reason about slot
+-- occupancy ("weekday afternoons are quiet — run a promo") and we couldn't send
+-- appointment reminders. This adds ONE nullable instant to the existing orders
+-- aggregate — the booking already lives on the order (kind='booking', customer,
+-- items, status, customer_profile spine link); only the WHEN was missing (R3:
+-- extend the order that already carries the booking, don't split off a new island).
+--
+-- NULL = an untimed order (every existing product order, and any booking where no
+-- time was captured). The column has NO default and NO backfill: all existing rows
+-- stay NULL, so behaviour is 100% preserved and no live order is touched. It is
+-- written by the storefront "Book now" date/time picker at order-create (follow-on
+-- backend ticket). A bare column with no writer is inert and harmless, so this file
+-- is deploy-order independent from its backend — though it should ride WITH that
+-- backend so the feature lands whole.
+--
+-- Timezone: timestamptz stores an INSTANT (Postgres normalises to UTC). "Weekday
+-- afternoon" is IST WALL-CLOCK and MUST be derived with `... at time zone
+-- 'Asia/Kolkata'` — isodow in (1,2,3,4,5) for Mon–Fri and hour in [12,17] for the
+-- afternoon window — NEVER from the raw UTC value (a 2 PM IST booking is 08:30 UTC;
+-- a naive UTC extract would mis-bucket it as morning and the Brain's slot reasoning
+-- would be wrong). This matches the Brain's existing IST day-boundary logic
+-- (internal/intel istZone = FixedZone +05:30; IST has no DST, so the fixed offset
+-- and the 'Asia/Kolkata' tzdata name agree for every relevant date).
+--
+-- Additive + idempotent (add column / index IF NOT EXISTS): safe to re-run on the
+-- populated live DB, safe on the live bot. 0021 is the next free number
+-- (0019/0020 are the brain-v2 migrations already on disk in this shared tree).
+--
+-- Why one column and not more:
+--   * No scheduled_end / duration_minutes — none of the three consumers needs an
+--     interval. The Brain counts bookings landing in an afternoon window (soft
+--     occupancy, not interval-overlap); a reminder fires off the START instant; the
+--     CRM shows the START time. Adding an end/duration now would also be an inert
+--     column with no writer (there is no per-service duration metadata to fill it).
+--   * No separate bookings table — a distinct aggregate implies its own lifecycle
+--     (reschedule audit, staff/resource assignment, double-booking prevention). That
+--     is a real future CALENDAR product; it would earn its own table THEN, with real
+--     requirements, referencing orders. Splitting now would fracture the order
+--     aggregate and duplicate customer/workspace/status for zero present benefit.
+
+alter table orders add column if not exists scheduled_at timestamptz;
+
+-- Upcoming-bookings-by-workspace: the CRM "upcoming bookings" list and the Brain's
+-- per-workspace slot aggregate both filter workspace_id + range/order on
+-- scheduled_at (`where workspace_id=$1 and scheduled_at >= now() order by
+-- scheduled_at`). Partial on `is not null` so it indexes ONLY timed bookings (a
+-- small fraction of rows) and stays tiny as untimed product orders dominate the
+-- table. (A cross-workspace reminder-sweep index leading with scheduled_at, if that
+-- feature ever sweeps globally rather than per active workspace, is that ticket's
+-- to add.)
+create index if not exists orders_scheduled_idx
+    on orders (workspace_id, scheduled_at) where scheduled_at is not null;
