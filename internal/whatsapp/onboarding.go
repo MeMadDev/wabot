@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,7 +47,9 @@ func ExchangeEmbeddedSignupCode(ctx context.Context, appID, appSecret, code stri
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	res, err := onboardingClient().Do(req)
 	if err != nil {
-		return "", err
+		// NEVER return/wrap the raw *url.Error: its string contains the request URL,
+		// which carries client_secret + code in the query. Return a fixed message.
+		return "", errors.New("token exchange request failed")
 	}
 	defer res.Body.Close()
 	body, _ := io.ReadAll(res.Body)
@@ -81,6 +84,41 @@ func SubscribeApp(ctx context.Context, wabaID, token string) error {
 		return graphError(res.StatusCode, body)
 	}
 	return nil
+}
+
+// PhoneNumberBelongsToWABA reports whether phoneNumberID is one of the numbers on
+// wabaID, per Graph's GET /{waba_id}/phone_numbers. Called with the caller's freshly
+// exchanged token (which proves they control the WABA) — this is the authoritative
+// ownership gate before we attach a number to a workspace and let it send on the
+// shared global System-User token. A false result means the caller does not own the
+// number and must be rejected.
+func PhoneNumberBelongsToWABA(ctx context.Context, wabaID, phoneNumberID, token string) (bool, error) {
+	u := fmt.Sprintf("https://graph.facebook.com/%s/%s/phone_numbers", graphAPIVersion, wabaID)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := onboardingClient().Do(req)
+	if err != nil {
+		return false, errors.New("phone-number ownership check failed")
+	}
+	defer res.Body.Close()
+	body, _ := io.ReadAll(res.Body)
+	if res.StatusCode/100 != 2 {
+		return false, graphError(res.StatusCode, body)
+	}
+	var out struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		return false, err
+	}
+	for _, p := range out.Data {
+		if p.ID == phoneNumberID {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // RegisterPhone registers a phone number for the Cloud API with a 6-digit 2-step

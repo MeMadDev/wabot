@@ -16,10 +16,11 @@ import (
 // WhatsApp Embedded Signup — the one-click "Connect WhatsApp" flow. The frontend
 // runs the Meta popup (using app_id + config_id) and posts back the code + the
 // waba_id/phone_number_id; this handler does the server-side steps (exchange code →
-// token, subscribe our app to the WABA, register the number) and stores the token
-// (encrypted) on the workspace's bot — reusing the exact send/receive engine the
-// manual connect uses. Gated on config: hidden unless META_APP_ID + WHATSAPP_APP_SECRET
-// + META_CONFIG_ID are set.
+// token, verify the number belongs to that WABA, subscribe our app, register the
+// number) and saves the NUMBER (not the token) on the workspace's bot. The exchanged
+// token is used only for this one-time handshake and is never persisted; ongoing
+// send/receive runs on the permanent global System-User token. Gated on config: hidden
+// unless META_APP_ID + WHATSAPP_APP_SECRET + META_CONFIG_ID are set.
 
 func (s *Server) embeddedSignupEnabled() bool {
 	return s.metaAppID != "" && s.appSecret != "" && s.metaConfigID != ""
@@ -70,18 +71,35 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 
-	// 1. code → access token (server-to-server, app secret).
+	// 1. code → access token (server-to-server, app secret). The error is sanitized
+	//    at the source (never carries the secret-bearing URL).
 	token, err := whatsapp.ExchangeEmbeddedSignupCode(ctx, s.metaAppID, s.appSecret, body.Code)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, fmt.Errorf("token exchange failed: %w", err))
+		writeErr(w, http.StatusBadGateway, errors.New("token exchange failed"))
+		return
+	}
+
+	// 1b. Ownership gate: the number MUST belong to the WABA the caller just proved
+	//     control of (via the exchanged token). Without this, a workspace could claim
+	//     an arbitrary phone_number_id and send on the shared global System-User token.
+	//     This — not RegisterPhone success — is the authoritative ownership check.
+	if body.WabaID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("missing waba_id"))
+		return
+	}
+	owns, err := whatsapp.PhoneNumberBelongsToWABA(ctx, body.WabaID, body.PhoneNumberID, token)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, errors.New("could not verify number ownership"))
+		return
+	}
+	if !owns {
+		writeErr(w, http.StatusBadRequest, errors.New("phone_number_id does not belong to the provided waba_id"))
 		return
 	}
 
 	// 2. subscribe our app to the WABA so inbound messages reach our webhook.
-	if body.WabaID != "" {
-		if err := whatsapp.SubscribeApp(ctx, body.WabaID, token); err != nil {
-			s.log.Warn("embedded signup: subscribe_apps failed", "err", err, "waba", body.WabaID)
-		}
+	if err := whatsapp.SubscribeApp(ctx, body.WabaID, token); err != nil {
+		s.log.Warn("embedded signup: subscribe_apps failed", "err", err, "waba", body.WabaID)
 	}
 
 	// 3. register the number for the Cloud API (best-effort — may already be registered).
@@ -89,15 +107,18 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("embedded signup: register failed (continuing)", "err", err, "phone_number_id", body.PhoneNumberID)
 	}
 
-	// 4. store the token (encrypted) + number on the workspace's bot, reusing the
-	//    existing save path. Update an existing bot or create one.
+	// 4. save the NUMBER (not the token) on the workspace's bot, reusing the existing
+	//    save path. Update an existing bot or create one.
 	cfg, err := s.resolveBotForConnect(wsID, body.BotID, body.PhoneNumberID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	cfg.PhoneNumberID = body.PhoneNumberID
-	cfg.AccessToken = token // SaveInWorkspace encrypts it at rest
+	// The exchanged ES token is one-time — used above for SubscribeApp + RegisterPhone
+	// only. Ongoing send/receive uses the permanent global System-User token via the
+	// botToken()=="" fallback, so we do NOT persist the 60-day ES token as a send
+	// credential (persisting it would silently expire and kill the bot at day 60).
 	cfg.WorkspaceID = wsID
 	cfg.Disabled = false
 	if _, err := s.store.SaveInWorkspace(cfg, wsID); err != nil {
@@ -107,11 +128,10 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	// Store the WABA id on the connected bot too, so Marketing → Templates resolves it
 	// automatically (the seller never has to paste a WABA id). Runs after the save so
 	// the bot already has a phone_number_id for the update's WHERE clause to match.
-	if body.WabaID != "" {
-		if conn, ok := s.store.(interface{ SetMarketingWABA(string, string) error }); ok {
-			if err := conn.SetMarketingWABA(wsID, body.WabaID); err != nil {
-				s.log.Warn("embedded signup: store waba_id failed", "err", err, "waba", body.WabaID)
-			}
+	// body.WabaID is guaranteed non-empty by the ownership gate above.
+	if conn, ok := s.store.(interface{ SetMarketingWABA(string, string) error }); ok {
+		if err := conn.SetMarketingWABA(wsID, body.WabaID); err != nil {
+			s.log.Warn("embedded signup: store waba_id failed", "err", err, "waba", body.WabaID)
 		}
 	}
 	if s.registry != nil {

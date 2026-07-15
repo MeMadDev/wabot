@@ -90,7 +90,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots order by id`)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +112,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots where id=$1`, id)
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -194,7 +194,7 @@ func (s *PostgresStore) Delete(id string) error {
 func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots where workspace_id=$1 order by id`, wsID)
 	if err != nil {
 		return nil, err
@@ -217,7 +217,7 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots where id=$1 and workspace_id=$2`, id, wsID)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -401,7 +401,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 	// 2. All bots (workspace_id included via scanBot).
 	botRows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
 		 from bots order by id`)
 	if err != nil {
 		return nil, fmt.Errorf("list bots for workspaces: %w", err)

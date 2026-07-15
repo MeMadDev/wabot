@@ -214,6 +214,21 @@ func (s *Server) requireBotInWorkspace(w http.ResponseWriter, r *http.Request) (
 	return cfg, true
 }
 
+// botHasStoredToken reports whether a per-bot WhatsApp token is already persisted for
+// this bot. Used by the number-change ownership guard: the read-only WhatsAppConnected
+// flag can't answer this (it's true on a phone number alone), so we consult the token
+// store directly. In file/dev mode (no token store) this is always false.
+func (s *Server) botHasStoredToken(botID string) bool {
+	ts, ok := s.store.(interface {
+		BotAccessToken(string) (string, error)
+	})
+	if !ok {
+		return false
+	}
+	tok, err := ts.BotAccessToken(botID)
+	return err == nil && tok != ""
+}
+
 // Products are the shared, workspace-owned catalogue (Phase F.5). Handlers
 // prefer the workspace-scoped store methods; they fall back to the legacy
 // bot-scoped query only when no workspace is resolved (file/dev mode), using the
@@ -639,17 +654,33 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	}
 	// On PUT the id comes from the path. Verify the target bot already belongs to
 	// the caller's workspace so one workspace can't overwrite another's bot by id.
+	var storedPhoneNumberID string
 	if id := chi.URLParam(r, "id"); id != "" {
 		cfg.ID = id
-		if _, ok := s.requireBotInWorkspace(w, r); !ok {
+		existing, ok := s.requireBotInWorkspace(w, r)
+		if !ok {
 			return
 		}
+		storedPhoneNumberID = existing.PhoneNumberID
 	} else {
 		// CREATE: assign a GLOBALLY-unique id. Bot ids are derived from the name
 		// (a slug), so without this two workspaces that pick the same business name
 		// would collide on the same id — the upsert would overwrite the other
 		// workspace's bot and the creator would end up with no bot ("bot not found").
 		cfg.ID = s.uniqueBotID(cfg.Name)
+	}
+
+	// Ownership guard: binding a NEW/changed WhatsApp number with no ownership proof
+	// would ride the shared global System-User token — a cross-tenant hijack shape.
+	// Legit manual connect always pastes a token alongside the number, and one-click
+	// Connect proves WABA ownership; so reject a number change carrying neither a
+	// per-bot token in this request nor an already-stored one. Leaves untouched: normal
+	// edits (same number), ES-onboarded bots (same number, no token), and manual
+	// connect (number + pasted token).
+	if cfg.PhoneNumberID != "" && !strings.HasPrefix(cfg.PhoneNumberID, "REPLACE_") &&
+		cfg.PhoneNumberID != storedPhoneNumberID && cfg.AccessToken == "" && !s.botHasStoredToken(cfg.ID) {
+		writeErr(w, http.StatusBadRequest, errors.New("to change your WhatsApp number, use one-click Connect WhatsApp"))
+		return
 	}
 
 	workspaceID := workspaceFromCtx(r.Context())
