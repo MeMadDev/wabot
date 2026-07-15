@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, type BotConfig } from "@/lib/api";
+import { deriveOwned } from "@/lib/entitlements";
 import { useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
 
@@ -342,15 +343,9 @@ export default function Sidebar() {
   // Re-runnable so a freshly-seeded entitlement (signup ProductBootstrap) or a
   // go-live purchase unlocks the sidebar WITHOUT a manual refresh.
   const loadOwned = useCallback(() => {
-    api.myProducts().then((r) => {
-      const set = new Set<string>();
-      const hasAll = r.entitlements.some((e) => e.sku === "all_access" && (e.state === "active" || e.state === "past_due"));
-      r.entitlements.forEach((e) => {
-        if (e.state === "active" || e.state === "past_due" || e.state === "test") set.add(e.sku);
-      });
-      if (hasAll) ["website", "whatsapp", "reviews"].forEach((s) => set.add(s));
-      setOwned(set);
-    }).catch(() => setOwned(new Set()));
+    api.myProducts()
+      .then((r) => setOwned(deriveOwned(r.entitlements)))
+      .catch(() => setOwned(new Set()));
   }, []);
 
   // Load the workspace's bot (prefer the active one). Extracted so it can re-run when

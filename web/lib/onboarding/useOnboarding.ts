@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { api, type BotConfig, type Product } from "@/lib/api";
+import { deriveOwned } from "@/lib/entitlements";
 import { supabase } from "@/lib/supabase";
 import { ONBOARDING_STEPS, stepById, type OnboardingStep, type OnboardingStepId } from "@/lib/onboarding/videos";
 
@@ -41,6 +42,11 @@ export function useOnboarding() {
   const [uid, setUid] = useState("");
   const [bots, setBots] = useState<BotConfig[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
+  // The Setup Guide is a WhatsApp-onboarding flow (set up assistant → connect → inbox),
+  // so it only applies to workspaces that own WhatsApp. Default false: the pill is gated
+  // on `loaded` anyway, so a WhatsApp user never flashes, and a website/reviews-only user
+  // is never pushed through it.
+  const [waOwned, setWaOwned] = useState(false);
   const [loaded, setLoaded] = useState(false); // true only after a successful fetch
   const [flags, setFlags] = useState<Record<Flag, boolean>>({
     "welcome-seen": true, // pessimistic until the uid is known — avoids a modal flash
@@ -80,10 +86,11 @@ export function useOnboarding() {
 
   const refresh = useCallback(() => {
     lastFetch.current = Date.now();
-    Promise.all([api.listBots(), api.listCatalogue()])
-      .then(([b, p]) => {
+    Promise.all([api.listBots(), api.listCatalogue(), api.myProducts()])
+      .then(([b, p, ent]) => {
         setBots(b ?? []);
         setProducts(p ?? []);
+        setWaOwned(deriveOwned(ent.entitlements).has("whatsapp"));
         setLoaded(true);
       })
       .catch(() => {
@@ -109,6 +116,7 @@ export function useOnboarding() {
   // and only once the welcome video actually exists.
   useEffect(() => {
     if (!loaded || !uid) return;
+    if (!waOwned) return; // WhatsApp-only flow — don't greet website/reviews-only users
     if (flags["welcome-seen"]) return;
     if (bots.length > 0 || products.length > 0) {
       setFlag("welcome-seen"); // existing account — never nag later either
@@ -118,7 +126,7 @@ export function useOnboarding() {
     // stay permanently incomplete: count it as seen until the video exists.
     if (stepById("dashboard").youtubeId) setWelcomeOpen(true);
     else setFlag("welcome-seen");
-  }, [loaded, uid, flags, bots.length, products.length, setFlag]);
+  }, [loaded, uid, waOwned, flags, bots.length, products.length, setFlag]);
 
   const closeWelcome = useCallback(() => {
     setWelcomeOpen(false);
@@ -158,8 +166,9 @@ export function useOnboarding() {
     closeWelcome,
     refresh,
     // "Hide this guide" — an existing user who doesn't want the pill can turn
-    // it off for good; the videos stay available in the Help center.
-    hidden: flags["pill-hidden"],
+    // it off for good; the videos stay available in the Help center. Also hidden
+    // for workspaces that don't own WhatsApp (the guide is a WhatsApp flow).
+    hidden: flags["pill-hidden"] || !waOwned,
     hideGuide: () => setFlag("pill-hidden"),
   };
 }

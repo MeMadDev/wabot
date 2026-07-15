@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { QRCodeCanvas } from "qrcode.react";
 import { api, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
+import { deriveOwned } from "@/lib/entitlements";
 import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
 import PublishModal from "@/components/website/editor/PublishModal";
@@ -83,15 +84,6 @@ function Check({ done }: { done: boolean }) {
   );
 }
 
-function Dot({ on, label }: { on: boolean; label: string }) {
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      <span className="h-2 w-2 rounded-full" style={{ backgroundColor: on ? "var(--emerald)" : "var(--text-muted)", opacity: on ? 1 : 0.5 }} />
-      <span style={{ color: on ? "var(--emerald)" : "var(--text-muted)" }}>{label}{on ? " ✓" : ""}</span>
-    </span>
-  );
-}
-
 function StepRow({ step }: { step: ActStep }) {
   const inner = (
     <div className="flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 transition-all hover:opacity-95" style={{ backgroundColor: "var(--bg-hover)" }}>
@@ -111,14 +103,17 @@ function StepRow({ step }: { step: ActStep }) {
 function ActivationChecklist({
   steps,
   deferred,
+  title,
+  subtitle,
   className = "",
 }: {
   steps: ActStep[];
   deferred: { label: string; href: string }[];
+  title: string;
+  subtitle: string;
   className?: string;
 }) {
   const done = steps.filter((s) => s.done).length;
-  const complete = done >= steps.length;
   const [openDeferred, setOpenDeferred] = useState(false);
   return (
     <div className={`rounded-2xl p-4 sm:p-5 ${className}`} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -126,10 +121,10 @@ function ActivationChecklist({
         <ProgressRing done={done} total={steps.length} />
         <div className="min-w-0">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-            {complete ? "You're all set" : "Get your first order"}
+            {title}
           </h2>
           <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
-            {complete ? "Nicely done — SmartSeller is running your store." : "A few quick steps to your first sale."}
+            {subtitle}
           </p>
         </div>
       </div>
@@ -161,13 +156,13 @@ function ActivationChecklist({
   );
 }
 
-/* ── Share kit for the "go live" step once the store is published ─────────── */
-function ShareRow({ websiteLink }: { websiteLink: string }) {
+/* ── Share kit for the "go live" step — store link by default, any link on demand ─ */
+function ShareRow({ link, shareText = "Shop with us:" }: { link: string; shareText?: string }) {
   const [copied, setCopied] = useState(false);
   const [showQr, setShowQr] = useState(false);
-  const copy = () => { navigator.clipboard?.writeText(websiteLink); setCopied(true); setTimeout(() => setCopied(false), 2000); };
-  const waShare = websiteLink ? `https://wa.me/?text=${encodeURIComponent(`Shop with us: ${websiteLink}`)}` : "";
-  const btn = "rounded-lg px-3 py-1.5 text-xs font-semibold";
+  const copy = () => { navigator.clipboard?.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); };
+  const waShare = link ? `https://wa.me/?text=${encodeURIComponent(`${shareText} ${link}`)}` : "";
+  const btn = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold sm:min-h-0";
   return (
     <div className="mt-2 space-y-2" onClick={(e) => e.stopPropagation()}>
       <div className="flex flex-wrap items-center gap-2">
@@ -175,8 +170,8 @@ function ShareRow({ websiteLink }: { websiteLink: string }) {
         {waShare && <a href={waShare} target="_blank" rel="noreferrer" className={btn} style={{ backgroundColor: "#25D366", color: "#fff" }}>WhatsApp</a>}
         <button onClick={() => setShowQr((v) => !v)} className={btn} style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{showQr ? "Hide QR" : "QR"}</button>
       </div>
-      {showQr && websiteLink && (
-        <div className="rounded-xl bg-white p-2.5 w-fit"><QRCodeCanvas value={websiteLink} size={132} marginSize={2} level="M" /></div>
+      {showQr && link && (
+        <div className="rounded-xl bg-white p-2.5 w-fit"><QRCodeCanvas value={link} size={132} marginSize={2} level="M" /></div>
       )}
     </div>
   );
@@ -239,6 +234,13 @@ export default function Dashboard() {
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [showAllTodos, setShowAllTodos] = useState(false);
 
+  // Which channels this workspace subscribed to — drives WHICH activation journey
+  // we show (a WhatsApp-only user must never see "build your online store"). Same
+  // rule as the Sidebar (R1). null = still loading (anti-flash gate below).
+  const [owned, setOwned] = useState<Set<string> | null>(null);
+  const [repConnected, setRepConnected] = useState(false); // reviews: Google link set
+  const [repHasReview, setRepHasReview] = useState(false); // reviews: at least one response
+
   // Celebrations (§2.3). Once-only is SERVER-authoritative: the activation ladder's
   // `celebrate[]` drives the confetti, we ack each so it never replays. localStorage is
   // only the fallback when GET /api/activation errors.
@@ -257,6 +259,28 @@ export default function Dashboard() {
     setTimeout(() => setCopiedKey(null), 2000);
   };
 
+  // Derive the owned channels (test/active/past_due; all_access unlocks the trio) and,
+  // only when reviews is owned, the two reputation signals. Fallback on error/empty =
+  // {whatsapp, website} so we never paint an empty checklist. Re-runnable so a seeded
+  // entitlement or a go-live purchase re-derives the journey without a manual refresh.
+  const loadOwned = useCallback(() => {
+    api.myProducts()
+      .then((r) => {
+        const derived = deriveOwned(r.entitlements);
+        // Fall back when the workspace owns no JOURNEY-bearing channel (not merely
+        // when the set is empty) — a bundle/coming-soon SKU alone (e.g. an admin
+        // all_access test grant) would otherwise paint an empty checklist.
+        const hasJourney = derived.has("website") || derived.has("whatsapp") || derived.has("reviews");
+        const set = hasJourney ? derived : new Set(["whatsapp", "website"]);
+        setOwned(set);
+        if (set.has("reviews")) {
+          api.getReputation().then((c) => setRepConnected(c.connected)).catch(() => {});
+          api.listReputation().then((rr) => setRepHasReview((rr.stats?.responses ?? 0) > 0)).catch(() => {});
+        }
+      })
+      .catch(() => setOwned(new Set(["whatsapp", "website"])));
+  }, []);
+
   useEffect(() => {
     api.listBots().then(setBots).catch(() => {});
     api.dashboardStats().then(setStats).catch(() => {});
@@ -264,6 +288,8 @@ export default function Dashboard() {
     api.listOrders().then(setOrders).catch(() => {});
     api.listCustomers().then(setCustomers).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
+    loadOwned();
+    window.addEventListener("entitlements:updated", loadOwned);
     supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
       if (user?.email) setUserName(user.email.split("@")[0]);
@@ -283,7 +309,8 @@ export default function Dashboard() {
     api.getActivation()
       .then((l) => { setCelebrate(l.celebrate); setActivationLoaded(true); })
       .catch(() => { setActivationErr(true); setActivationLoaded(true); });
-  }, []);
+    return () => window.removeEventListener("entitlements:updated", loadOwned);
+  }, [loadOwned]);
 
   const bot = bots
     ? (bots.find((b) => !b.disabled) ?? bots[0] ?? null)
@@ -300,23 +327,34 @@ export default function Dashboard() {
   const ordersLoading = ordersData === null;
   const orders = ordersData ?? [];
 
-  const loaded = bots !== null && stats !== null;
+  // Anti-flash: the checklist/todos only paint once entitlements are known, so the
+  // wrong journey never appears.
+  const loaded = bots !== null && stats !== null && owned !== null;
+  const ownedSet = owned ?? new Set<string>();
+  const ownsWebsite = ownedSet.has("website");
+  const ownsWhatsapp = ownedSet.has("whatsapp");
+  const ownsReviews = ownedSet.has("reviews");
+  const commerceOwned = ownsWebsite || ownsWhatsapp;
+
   const needsReply = stats?.needs_reply ?? 0;
   type Todo = { key: string; text: string; href: string; cta: string; tone: "urgent" | "golive" | "setup" };
   const todos: Todo[] = [];
   if (loaded) {
-    if (!bot) {
+    if (ownsWhatsapp && !bot) {
       todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: "/setup", cta: "Set up", tone: "setup" });
-    } else {
+    }
+    if (bot) {
       if (needsReply > 0)
         todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: `/bots/${botId}/chats?needs=1`, cta: "Open", tone: "urgent" });
-      if (notConnected)
+      if (ownsWhatsapp && notConnected)
         todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: `/bots/${botId}/settings`, cta: "Connect", tone: "golive" });
     }
-    if ((stats?.products ?? 0) === 0)
+    if (commerceOwned && (stats?.products ?? 0) === 0)
       todos.push({ key: "products", text: "Add your products so SmartSeller can sell them for you.", href: "/products", cta: "Add", tone: "setup" });
-    if (site && !site.published)
+    if (ownsWebsite && site && !site.published)
       todos.push({ key: "site", text: site.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website", cta: site.exists ? "Publish" : "Build", tone: "golive" });
+    if (ownsReviews && !repConnected)
+      todos.push({ key: "reviews", text: "Connect your Google review link so happy customers boost your rating.", href: "/reviews/settings", cta: "Connect", tone: "golive" });
   }
 
   const startToday = new Date();
@@ -408,17 +446,47 @@ export default function Dashboard() {
   const feed = activities.slice(0, 6);
   const feedLoading = ordersLoading && stats === null;
 
-  // ── Activation checklist steps (aimed at the first order). ──────────────────
+  // ── Activation checklist steps — composed from OWNED channels, aimed at the
+  //    first order (or first review, when reviews is the only channel). ──────────
   const productsDone = (stats?.products ?? 0) > 0;
   const waDone = !!bot && !notConnected;
   const hasOrders = orders.length > 0;
   const siteExists = !!site?.exists;
   const sitePublished = !!site?.published;
+  const terminalDone = commerceOwned ? hasOrders : repHasReview;
 
-  const liveStep: ActStep = hasOrders
+  const connectHref = botId ? `/bots/${botId}/settings` : "/setup";
+
+  const storeStep: ActStep = {
+    key: "store",
+    title: siteExists ? "Your store is ready" : "Create your online store",
+    done: siteExists,
+    cta: siteExists ? { label: "Preview & edit", href: "/website" } : { label: "Build it", href: "/website/new" },
+  };
+  const assistantStep: ActStep = {
+    key: "assistant",
+    title: bot ? "Your AI assistant is ready" : "Set up your AI assistant",
+    done: !!bot,
+    cta: !bot ? { label: "Set up", href: "/setup" } : undefined,
+  };
+  const productsStep: ActStep = {
+    key: "products",
+    title: productsDone ? "Products added" : "Add your products",
+    done: productsDone,
+    cta: !productsDone ? { label: "Add products", href: "/products" } : undefined,
+  };
+  const connectWaStep: ActStep = {
+    key: "connect_wa",
+    title: waDone ? "WhatsApp connected" : "Connect your WhatsApp number",
+    done: waDone,
+    cta: !waDone ? { label: "Connect", href: connectHref } : undefined,
+  };
+
+  // Terminal step — website flavour (build → publish → share → first order).
+  const websiteLiveStep: ActStep = hasOrders
     ? { key: "live", title: "You got your first order 🎉", done: true, cta: { label: "View orders", href: "/orders" } }
     : sitePublished
-      ? { key: "live", title: "Share your store & get your first order", done: false, node: <ShareRow websiteLink={websiteLink} /> }
+      ? { key: "live", title: "Share your store & get your first order", done: false, node: <ShareRow link={websiteLink} /> }
       : siteExists
         ? {
             key: "live",
@@ -429,38 +497,67 @@ export default function Dashboard() {
           }
         : { key: "live", title: "Go live & get your first order", done: false, cta: { label: "Build your store", href: "/website/new" } };
 
-  const actSteps: ActStep[] = [
+  // Terminal step — WhatsApp flavour (folds connect in, so WhatsApp-only stays 3 steps).
+  const whatsappLiveStep: ActStep = hasOrders
+    ? { key: "live", title: "You got your first order 🎉", done: true, cta: { label: "View orders", href: "/orders" } }
+    : waDone
+      ? { key: "live", title: "Share your WhatsApp & get your first order", done: false, node: <ShareRow link={waLink} shareText="Chat with us on WhatsApp:" /> }
+      : bot
+        ? { key: "live", title: "Connect WhatsApp & get your first order", done: false, cta: { label: "Connect", href: connectHref } }
+        : { key: "live", title: "Set up your assistant & get your first order", done: false, cta: { label: "Set up assistant", href: "/setup" } };
+
+  // Reviews steps — only surface as the checklist when reviews is the sole channel.
+  const reviewsSteps: ActStep[] = [
     {
-      key: "store",
-      title: siteExists ? "Your store is ready" : "Create your online store",
-      done: siteExists,
-      cta: siteExists ? { label: "Preview & edit", href: "/website" } : { label: "Build it", href: "/website/new" },
+      key: "reviews_connect",
+      title: repConnected ? "Google review link connected" : "Connect your Google review link",
+      done: repConnected,
+      cta: !repConnected ? { label: "Connect", href: "/reviews/settings" } : undefined,
     },
     {
-      key: "mine",
-      title: "Make it yours — add products & connect WhatsApp",
-      done: productsDone, // products drive the tick; WhatsApp is the encouraged sub-nudge (never blocks)
-      cta: !productsDone
-        ? { label: "Add products", href: "/products" }
-        : !waDone
-          ? { label: "Connect WhatsApp", href: botId ? `/bots/${botId}/settings` : "/setup" }
-          : undefined,
-      node: (
-        <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <Dot on={productsDone} label="Products" />
-          <Dot on={waDone} label="WhatsApp" />
-        </div>
-      ),
+      key: "reviews_qr",
+      title: repHasReview ? "Your first review is in 🎉" : "Put your review QR to work",
+      done: repHasReview,
+      cta: !repHasReview ? { label: "Get the QR", href: "/reviews" } : undefined,
     },
-    liveStep,
   ];
+
+  const actSteps: ActStep[] = [];
+  if (commerceOwned) {
+    if (ownsWebsite) actSteps.push(storeStep);
+    if (ownsWhatsapp) actSteps.push(assistantStep);
+    actSteps.push(productsStep); // shared by both commerce channels — appears once
+    if (ownsWebsite && ownsWhatsapp) actSteps.push(connectWaStep);
+    actSteps.push(ownsWebsite ? websiteLiveStep : whatsappLiveStep);
+  } else if (ownsReviews) {
+    actSteps.push(...reviewsSteps);
+  }
+
   const actDone = actSteps.filter((s) => s.done).length;
   const showChecklist = loaded && actDone < actSteps.length;
-  const deferred = [
-    { label: "Add a custom domain", href: "/website" },
-    { label: "Improve your Google SEO", href: "/website/editor" },
-    { label: "Set up delivery & shipping", href: "/website/editor" },
-  ];
+
+  const checklistTitle = terminalDone
+    ? "You're all set"
+    : commerceOwned
+      ? "Get your first order"
+      : "Get your first review";
+  const checklistSubtitle = terminalDone
+    ? (commerceOwned ? "Nicely done — SmartSeller is running your store." : "Nicely done — happy customers are boosting your rating.")
+    : (commerceOwned ? "A few quick steps to your first sale." : "A few quick steps to your first review.");
+
+  // "After your first order" — composed by entitlement (website polish + a reviews
+  // nudge for commerce workspaces that also own reviews).
+  const deferred: { label: string; href: string }[] = [];
+  if (ownsWebsite) {
+    deferred.push(
+      { label: "Add a custom domain", href: "/website" },
+      { label: "Improve your Google SEO", href: "/website/editor" },
+      { label: "Set up delivery & shipping", href: "/website/editor" },
+    );
+  }
+  if (ownsReviews && commerceOwned) {
+    deferred.push({ label: "Set up Google reviews — QR + Google link", href: "/reviews/settings" });
+  }
 
   // Brand-new workspace (no bot, no products, no site): the checklist IS the dashboard.
   const isNewWorkspace = loaded && !bot && (stats?.products ?? 0) === 0 && !site?.exists;
@@ -601,7 +698,7 @@ export default function Dashboard() {
       {isNewWorkspace ? (
         /* Brand-new workspace: the checklist IS the dashboard */
         <>
-          <ActivationChecklist steps={actSteps} deferred={deferred} />
+          <ActivationChecklist steps={actSteps} deferred={deferred} title={checklistTitle} subtitle={checklistSubtitle} />
           <DailyBrief />
         </>
       ) : (
@@ -733,7 +830,7 @@ export default function Dashboard() {
                 detects that via :has() and expands to the full width (no dead gutter). */}
             <div className="contents lg:block lg:col-span-5 lg:space-y-6 lg:empty:hidden [&>*]:order-2">
               <DailyBrief />
-              {showChecklist && <ActivationChecklist steps={actSteps} deferred={deferred} className="order-4!" />}
+              {showChecklist && <ActivationChecklist steps={actSteps} deferred={deferred} title={checklistTitle} subtitle={checklistSubtitle} className="order-4!" />}
             </div>
           </div>
 
