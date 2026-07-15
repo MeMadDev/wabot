@@ -11,6 +11,36 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 **Dev is now run by a sub-agent team (`.claude/agents/`) via the admin `/admin/dev-flow` ticket board +
 `cmd/ticket` CLI — see HANDOFF "Session status — 2026-07-01".**
 
+## Development workflow — MANDATORY
+
+**Every change goes through the dev-flow ticket board and the sub-agent team. The main session
+ORCHESTRATES — it does not code features inline.** When any development lands (a feature, fix, or
+customer-visible change), run it through this flow:
+
+1. **Open a development + tickets** (write path = `cmd/ticket` CLI; the HTTP board is read-only):
+   ```bash
+   set -a; source .env; set +a                                   # DATABASE_URL → PROD board
+   go run ./cmd/ticket dev new --slug <slug> --title <title>     # prints dev id + /admin/dev-flow URL
+   go run ./cmd/ticket new --dev <slug> --from <agent> --to <agent> \
+     --stage scope|build|review --title <title> --detail <text>  # prints ticket id
+   ```
+2. **Run the agents in the flow** (spawn via the Agent tool): **scope** (`pm-tech-lead` +
+   `product-designer`, parallel, read-only) → **build** (`frontend-engineer` / `backend-engineer` /
+   `db-architect`) → **review** (`code-reviewer` + `qa-blackbox`, parallel; add `security-auditor`
+   when auth/secrets/payments/PII/new public routes are touched). Skip agents with no surface
+   (e.g. backend/db/security for a frontend-only change) — orchestrator's call; say who you skipped and why.
+3. **Record + move:** capture each agent's outcome as a ticket `comment --from <agent>`; advance status
+   with `move --id <t> --status open|in_progress|in_review|done|blocked`.
+4. **The main session does the final commit + push** itself — stage explicit paths (shared-tree
+   discipline), never a co-author footer.
+
+Valid **ticket** agents (`internal/devflow` roster): `pm-tech-lead`, `product-designer`, `db-architect`,
+`backend-engineer`, `frontend-engineer`, `security-auditor`, `qa-blackbox`. `code-reviewer` runs as a
+review **agent** (Agent tool) but is **not** a ticket `--from/--to`. Stages: scope | build | review.
+Statuses: open | in_progress | in_review | done | blocked. `ticket list --dev <slug>` to inspect;
+`comment` / `move` / `reassign` to update. (Trivial one-line doc/config edits the user asks for directly
+don't need a ticket — this flow is for actual development.)
+
 ## What this is
 
 **SmartSeller — the Business Growth OS** (positioning per [MANIFESTO.md](MANIFESTO.md), 2026-06-26).
