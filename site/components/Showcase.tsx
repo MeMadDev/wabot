@@ -5,7 +5,7 @@ import { motion, useInView } from "framer-motion";
 import Reveal from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 import { SCENARIOS, type Scenario } from "@/components/demo/scenarios";
-import { DEFAULT_PRICES, fetchLivePrices, type LivePrices, type ProductSku } from "@/lib/products";
+import { DEFAULT_PRICES, fetchLivePrices, LAUNCH_FLAGSHIP, type LivePrices, type ProductSku } from "@/lib/products";
 import useDemoTimeline from "@/components/demo/useDemoTimeline";
 import WhatsAppDemo from "@/components/demo/WhatsAppDemo";
 import InstagramDemo from "@/components/demo/InstagramDemo";
@@ -141,7 +141,13 @@ function humanList(items: string[]): string {
 export default function Showcase() {
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { amount: 0.2 });
-  const [scenarioId, setScenarioId] = useState<Scenario["id"]>(SCENARIOS[0].id);
+  // Open on the launch flagship (WhatsApp) — resolved by SKU via SCENARIO_SKU so it
+  // survives scenario reordering. Synchronous useState seed → SSR renders this tab
+  // active (no hydration mismatch); prices only feed the "Soon" chips, so the live
+  // fetch never jumps the tab.
+  const [scenarioId, setScenarioId] = useState<Scenario["id"]>(
+    () => SCENARIOS.find((s) => SCENARIO_SKU[s.id] === LAUNCH_FLAGSHIP)?.id ?? SCENARIOS[0].id,
+  );
   // Live/soon per tab from the admin price book — seeded with the code defaults
   // (so SSR is correct, no flash), then corrected. "hidden" also reads as soon.
   const [prices, setPrices] = useState<LivePrices>(DEFAULT_PRICES);

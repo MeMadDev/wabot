@@ -8,6 +8,7 @@ import {
   tryHref,
   fetchLivePrices,
   DEFAULT_PRICES,
+  LAUNCH_FLAGSHIP,
   type LivePrices,
   type Money,
   type ProductSku,
@@ -386,13 +387,16 @@ export default function Pricing() {
 
   const allAccessHref = tryHref(...liveProducts.map((p) => p.sku));
 
-  // ── Mobile carousel — card order puts All-Access in the middle, featured:
-  // [Website, WhatsApp, ALL-ACCESS, Reviews, Instagram, Marketing].
+  // ── Mobile carousel — live channels first, coming-soon next, All-Access LAST
+  // (it's coming-soon at go-live, so it must not be the hero). The deck opens
+  // centered on the flagship LIVE card (WhatsApp), falling back to the first live
+  // card, else the bundle.
   const mobileOrder: (SiteProduct | "bundle")[] = useMemo(
-    () => [...liveProducts.slice(0, 2), "bundle", ...liveProducts.slice(2), ...soonProducts],
+    () => [...liveProducts, ...soonProducts, "bundle"],
     [liveProducts, soonProducts],
   );
-  const featuredIndex = mobileOrder.indexOf("bundle");
+  const featuredEntry = liveProducts.find((p) => p.sku === LAUNCH_FLAGSHIP) ?? liveProducts[0];
+  const featuredIndex = featuredEntry ? mobileOrder.indexOf(featuredEntry) : mobileOrder.indexOf("bundle");
 
   const trackRef = useRef<HTMLDivElement>(null);
   const scrollRaf = useRef<number | null>(null);
@@ -407,10 +411,13 @@ export default function Pricing() {
     track.scrollTo({ left, behavior: smooth ? "smooth" : "auto" });
   }, []);
 
-  // On mount, start the deck centered on the featured All-Access card. This is an
-  // instant scroll position (never animated), so it's reduced-motion-safe.
+  // On mount, start the deck centered on the featured (flagship) card. This is an
+  // instant scroll position (never animated), so it's reduced-motion-safe. Also seed
+  // the active index so the dot indicator starts on the featured card (no stale frame
+  // before the scroll listener fires).
   useEffect(() => {
     centerCard(featuredIndex, false);
+    setActive(featuredIndex);
   }, [centerCard, featuredIndex]);
 
   // Scroll-driven slide indicator — passive listener, work throttled to one rAF.
@@ -495,13 +502,14 @@ export default function Pricing() {
         </Reveal>
       </Container>
 
-      {/* ── Mobile / tablet: swipeable snap deck, All-Access centered & featured.
-          Full-bleed on purpose; the track is the ONE intentional horizontal
-          scroller on the page and is self-contained (overscroll-x-contain). */}
+      {/* ── Mobile / tablet: swipeable snap deck, opening centered on the flagship
+          live channel; All-Access is the last card. Full-bleed on purpose; the track
+          is the ONE intentional horizontal scroller on the page and is self-contained
+          (overscroll-x-contain). */}
       <Reveal className="lg:hidden">
         <p className="mb-4 text-center text-sm text-slate-500">
-          Swipe to compare — <span className="font-semibold text-slate-700">All-Access</span> unlocks
-          every channel
+          Swipe to compare — start with{" "}
+          <span className="font-semibold text-slate-700">WhatsApp</span>, add channels anytime
         </p>
         {/* Geometry (at 375px): card = 78vw ≈ 293px (cap 340px); track padding =
             (100vw − card)/2 ≈ 41px, so the centered card is exactly centered and

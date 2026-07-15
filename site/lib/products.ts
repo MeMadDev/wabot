@@ -12,6 +12,11 @@ export type ProductSku =
   | "instagram"
   | "marketing";
 
+/** The channel the site leads with at launch — a positioning choice (WhatsApp-first
+ *  go-live), not inferable from any product's status. Consumed by Showcase (opens on
+ *  this scenario) and Pricing (features this card in the mobile deck). */
+export const LAUNCH_FLAGSHIP: ProductSku = "whatsapp";
+
 export type SiteProduct = {
   sku: ProductSku;
   name: string;
@@ -94,7 +99,7 @@ export const DEFAULT_PRICES: LivePrices = {
   },
   allAccessMonthly: 1999,
   allAccessYearly: 1499,
-  allAccessStatus: "live",
+  allAccessStatus: "coming_soon",
 };
 
 type PlanRow = {
