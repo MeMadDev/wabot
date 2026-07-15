@@ -120,7 +120,7 @@ export const articles: HelpArticle[] = [
     updated: "2026-07-04",
     body: (
       <>
-        <P>In <strong>WhatsApp → AI Prompt &amp; Templates</strong> you control how your bot behaves:</P>
+        <P>In <strong>WhatsApp → Configuration</strong> you control how your bot behaves:</P>
         <UL>
           <li><strong>Behaviour prompt</strong> — describe how the bot should talk and what it should do (tone, language, taking orders, when to hand over to a human). Think of it like training a new staff member.</li>
           <li><strong>Templates</strong> — instant, fixed replies matched <em>before</em> the bot writes anything, perfect for greetings, menus and pricing. Each template has a short description SmartSeller uses to pick the right one.</li>

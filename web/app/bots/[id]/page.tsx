@@ -324,7 +324,7 @@ export default function Overview() {
           />
           <ActionCard
             href={`/bots/${id}/settings`}
-            title="AI Prompt & Templates"
+            title="Configuration"
             desc="Bot name, WhatsApp number, behaviour prompt & canned replies."
             accent="#5448d9"
             icon={

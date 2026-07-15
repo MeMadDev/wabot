@@ -94,6 +94,8 @@ export default function Templates() {
   const [busy, setBusy] = useState(false);
   const [editing, setEditing] = useState<MarketingTemplate | null>(null);
   const [creating, setCreating] = useState(false);
+  // The WhatsApp bot to send the "connect" prompt to (first non-disabled, else first).
+  const [botId, setBotId] = useState<string | null>(null);
   // Prefill (BRAIN_V2 S3): the Daily Brief's "template_needed" handoff lands here with
   // ?prefill=<message> (+ optional ?suggest_name) → open the builder seeded with the text.
   const [prefill, setPrefill] = useState<{ body?: string; name?: string } | null>(null);
@@ -104,6 +106,9 @@ export default function Templates() {
   };
   useEffect(() => {
     load();
+    api.listBots()
+      .then((bots) => setBotId((bots.find((b) => !b.disabled) ?? bots[0])?.id ?? null))
+      .catch(() => {});
     try {
       const p = new URLSearchParams(window.location.search);
       const body = p.get("prefill");
@@ -149,8 +154,8 @@ export default function Templates() {
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
       {conn && !conn.connected && (
-        <Alert variant="warning" action={{ label: "Open WhatsApp settings →", href: "/setup" }}>
-          Connect a WhatsApp number first (WhatsApp → Settings) to submit templates for approval. You can still draft them here.
+        <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: botId ? `/bots/${botId}/settings` : "/setup" }}>
+          Connect a WhatsApp number first (WhatsApp → Configuration) to submit templates for approval. You can still draft them here.
         </Alert>
       )}
       {needsWaba && <WabaConnect onSaved={setConn} />}

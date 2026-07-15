@@ -55,18 +55,26 @@ export default function EditBot() {
 
   return (
     <div className="space-y-6">
-      {/* Save bar */}
-      <div className="flex items-center justify-end gap-3">
-        {saved && <span className="text-sm text-emerald-400">Saved ✓</span>}
-        {error && <span className="text-sm text-red-400">{error}</span>}
-        <button
-          onClick={save}
-          disabled={saving}
-          className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-          style={{ backgroundColor: "var(--brand)" }}
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </button>
+      {/* Configuration header + save bar */}
+      <div className="flex items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-bold text-white">Bot Configuration</h2>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+            Everything your assistant says and does is set here — its name, AI behaviour, and message templates.
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-3">
+          {saved && <span className="text-sm text-emerald-400">Saved ✓</span>}
+          {error && <span className="text-sm text-red-400">{error}</span>}
+          <button
+            onClick={save}
+            disabled={saving}
+            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+            style={{ backgroundColor: "var(--brand)" }}
+          >
+            {saving ? "Saving…" : "Save changes"}
+          </button>
+        </div>
       </div>
 
       {/* Bot name + enable */}
