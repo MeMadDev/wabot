@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { api, type ProductPrice, type BotConfig, type Entitlement } from "@/lib/api";
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
+import Alert from "@/components/Alert";
 
 type Period = "monthly" | "yearly";
 
@@ -775,13 +776,11 @@ export default function Billing() {
         </div>
       </div>
 
-      {msg && (
-        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)", color: "var(--brand)" }}>{msg}</div>
-      )}
+      {msg && <Alert variant="info" dismissible onDismiss={() => setMsg(null)}>{msg}</Alert>}
       {loadErr && (
-        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
-          Couldn&apos;t load your subscriptions: {loadErr}. <button onClick={() => location.reload()} className="underline font-semibold">Retry</button>
-        </div>
+        <Alert variant="error" dismissible onDismiss={() => setLoadErr(null)} action={{ label: "Retry", onClick: () => location.reload() }}>
+          Couldn&apos;t load your subscriptions: {loadErr}.
+        </Alert>
       )}
 
       {loading ? (

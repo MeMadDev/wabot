@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import Alert from "@/components/Alert";
 import { api, type Workspace, type ProductPrice } from "@/lib/api";
 import { PRODUCTS } from "@/lib/products";
 
@@ -118,16 +119,9 @@ export default function Settings() {
             autoComplete="organization"
           />
           {wsMsg && (
-            <p
-              className="text-sm rounded-xl px-3 py-2"
-              style={{
-                color: wsMsg.type === "ok" ? "#10b981" : "#f87171",
-                backgroundColor: wsMsg.type === "ok" ? "rgba(16,185,129,0.08)" : "rgba(248,113,113,0.08)",
-                border: `1px solid ${wsMsg.type === "ok" ? "rgba(16,185,129,0.2)" : "rgba(248,113,113,0.2)"}`,
-              }}
-            >
+            <Alert variant={wsMsg.type === "ok" ? "success" : "error"} size="sm">
               {wsMsg.text}
-            </p>
+            </Alert>
           )}
           <button
             type="submit"
@@ -178,16 +172,9 @@ export default function Settings() {
           </div>
 
           {msg && (
-            <p
-              className="text-sm rounded-xl px-3 py-2"
-              style={{
-                color: msg.type === "ok" ? "#10b981" : "#f87171",
-                backgroundColor: msg.type === "ok" ? "rgba(16,185,129,0.08)" : "rgba(248,113,113,0.08)",
-                border: `1px solid ${msg.type === "ok" ? "rgba(16,185,129,0.2)" : "rgba(248,113,113,0.2)"}`,
-              }}
-            >
+            <Alert variant={msg.type === "ok" ? "success" : "error"} size="sm">
               {msg.text}
-            </p>
+            </Alert>
           )}
 
           <button

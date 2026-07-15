@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Alert from "@/components/Alert";
 import { api, type MarketingContact } from "@/lib/api";
 
 // Marketing Overview — the contact-audience snapshot + what the pillar does.
@@ -34,9 +35,7 @@ export default function MarketingOverview() {
         </p>
       </div>
 
-      {error && (
-        <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>{error}</div>
-      )}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
 
       {/* Audience stats */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

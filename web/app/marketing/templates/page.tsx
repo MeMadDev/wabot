@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
+import Alert from "@/components/Alert";
 import {
   api,
   type MarketingTemplate,
@@ -146,8 +147,12 @@ export default function Templates() {
         </div>
       </div>
 
-      {error && <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>{error}</div>}
-      {conn && !conn.connected && <Banner>Connect a WhatsApp number first (WhatsApp → Settings) to submit templates for approval. You can still draft them here.</Banner>}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
+      {conn && !conn.connected && (
+        <Alert variant="warning" action={{ label: "Open WhatsApp settings →", href: "/setup" }}>
+          Connect a WhatsApp number first (WhatsApp → Settings) to submit templates for approval. You can still draft them here.
+        </Alert>
+      )}
       {needsWaba && <WabaConnect onSaved={setConn} />}
 
       {templates && all.length === 0 && (
@@ -193,10 +198,6 @@ export default function Templates() {
   );
 }
 
-function Banner({ children }: { children: React.ReactNode }) {
-  return <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(245,158,11,0.1)", border: "1px solid rgba(245,158,11,0.25)", color: "#fbbf24" }}>{children}</div>;
-}
-
 function WabaConnect({ onSaved }: { onSaved: (c: MarketingConnection) => void }) {
   const [waba, setWaba] = useState("");
   const [busy, setBusy] = useState(false);
@@ -206,10 +207,14 @@ function WabaConnect({ onSaved }: { onSaved: (c: MarketingConnection) => void })
     try { onSaved(await api.setMarketingConnection(waba.trim())); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
   };
   return (
-    <div className="rounded-2xl p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Connect your WhatsApp Business Account</h2>
-      <p className="text-xs mt-1 mb-3" style={{ color: "var(--text-muted)" }}>Enter your WABA ID (Meta Business Manager → WhatsApp Accounts) so we can submit templates for approval.</p>
-      {err && <div className="mb-2 rounded-lg px-3 py-2 text-xs text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
+    <div className="rounded-2xl p-5 space-y-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      <div>
+        <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Connect your WhatsApp Business Account</h2>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+          Enter your WABA ID (Meta Business Manager → WhatsApp Accounts) so we can submit templates for approval.
+        </p>
+      </div>
+      {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
       <div className="flex gap-2">
         <input value={waba} onChange={(e) => setWaba(e.target.value)} placeholder="WhatsApp Business Account ID" className="flex-1 rounded-xl px-3 py-2 text-sm outline-none" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
         <button onClick={save} disabled={busy || !waba.trim()} className="rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Saving…" : "Save"}</button>
@@ -291,7 +296,7 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
       <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_360px]">
         {/* Form */}
         <div className="space-y-5 overflow-y-auto p-6">
-          {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
+          {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Name" hint="lowercase, _ only">
