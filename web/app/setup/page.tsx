@@ -201,24 +201,6 @@ export default function SetupWizard() {
                 placeholder="My Coffee Shop Bot"
               />
             </div>
-            <div>
-              <label className={labelCls} style={labelStyle}>
-                WhatsApp phone number ID{" "}
-                <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>(optional)</span>
-              </label>
-              <input
-                className={inputCls}
-                style={inputStyle}
-                value={draft.phone_number_id}
-                onChange={(e) => set({ phone_number_id: e.target.value })}
-                placeholder="Leave blank — connect WhatsApp later"
-              />
-              <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                You don&apos;t need this yet. Create the bot, <strong style={{ color: "var(--text-secondary)" }}>try it in the test
-                chat</strong>, then connect WhatsApp from <strong style={{ color: "var(--text-secondary)" }}>Settings</strong> when you&apos;re
-                happy.
-              </p>
-            </div>
           </div>
         )}
 
@@ -263,8 +245,7 @@ export default function SetupWizard() {
             <Row label="Name" value={draft.name} />
             <Row
               label="WhatsApp"
-              value={draft.phone_number_id || "Not connected yet — try it in the test chat first"}
-              mono={!!draft.phone_number_id}
+              value="Not connected yet — try it in the test chat first"
             />
             <Row
               label="Prompt"
@@ -313,11 +294,9 @@ export default function SetupWizard() {
 function Row({
   label,
   value,
-  mono,
 }: {
   label: string;
   value: string;
-  mono?: boolean;
 }) {
   return (
     <div
@@ -326,7 +305,7 @@ function Row({
     >
       <span className="w-28 shrink-0 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{label}</span>
       <span
-        className={mono ? "font-mono text-xs" : "whitespace-pre-wrap text-sm"}
+        className="whitespace-pre-wrap text-sm"
         style={{ color: "var(--text-secondary)" }}
       >
         {value || "—"}
