@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type BotConfig } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
+import ImproveWithAI from "@/components/ImproveWithAI";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import EmbeddedSignup from "@/components/EmbeddedSignup";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
@@ -22,6 +23,7 @@ export default function EditBot() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const promptRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     api.getBot(id).then(setBot).catch((e) => setError(e.message));
@@ -170,11 +172,22 @@ export default function EditBot() {
         <h2 className="text-sm font-semibold text-white">Behaviour prompt</h2>
         <PromptTips />
         <textarea
+          ref={promptRef}
           className={`${inputCls} font-mono`}
           style={inputStyle}
           rows={14}
           value={bot.system_prompt}
           onChange={(e) => set({ system_prompt: e.target.value })}
+        />
+        <ImproveWithAI
+          mode="config"
+          businessName={bot.name}
+          draftPrompt={bot.system_prompt}
+          onApplyPrompt={(prompt) => set({ system_prompt: prompt })}
+          onApplied={() => {
+            promptRef.current?.focus();
+            promptRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+          }}
         />
       </section>
 

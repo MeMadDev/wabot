@@ -1,9 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type BotConfig } from "@/lib/api";
+import { api, type BotConfig, type Template } from "@/lib/api";
+import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
+import ImproveWithAI, { OWNER_CHARS_MAX } from "@/components/ImproveWithAI";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
@@ -48,6 +50,38 @@ export default function SetupWizard() {
 
   const set = (patch: Partial<BotConfig>) => setDraft({ ...draft, ...patch });
 
+  const [showExample, setShowExample] = useState(false);
+  const [improveBusy, setImproveBusy] = useState(false);
+  const [pendingTemplates, setPendingTemplates] = useState<Template[]>([]);
+
+  // Business-name prefill: the workspace name is authoritative, but it isn't auto-
+  // synced from signup, so fall back to the Supabase session's business_name metadata.
+  // Only fills an empty name so a generated/edited name is never clobbered.
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      let name = "";
+      try {
+        name = (await api.getWorkspace()).name?.trim() ?? "";
+      } catch {
+        /* ignore — fall through to metadata */
+      }
+      if (!name) {
+        try {
+          const { data } = await supabase.auth.getUser();
+          const meta = data.user?.user_metadata as { business_name?: string } | undefined;
+          name = meta?.business_name?.trim() ?? "";
+        } catch {
+          /* ignore */
+        }
+      }
+      if (!cancelled && name) setDraft((d) => (d.name ? d : { ...d, name }));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const [genUrl, setGenUrl] = useState("");
   const [generating, setGenerating] = useState(false);
   const generate = async () => {
@@ -77,6 +111,26 @@ export default function SetupWizard() {
     if (step === 0) return draft.name.trim().length > 0;
     if (step === 1) return draft.system_prompt.trim().length > 0;
     return true;
+  };
+
+  // Advancing from Step 1 merges the CHECKED, non-duplicate suggested templates into
+  // the draft (Step 2's TemplateEditor owns editing from there). Dedup by name.
+  const goNext = () => {
+    if (step === 1 && pendingTemplates.length > 0) {
+      setDraft((d) => {
+        const have = new Set((d.templates ?? []).map((t) => t.name));
+        const merged = [...(d.templates ?? [])];
+        for (const t of pendingTemplates) {
+          if (!have.has(t.name)) {
+            merged.push(t);
+            have.add(t.name);
+          }
+        }
+        return { ...d, templates: merged };
+      });
+      setPendingTemplates([]);
+    }
+    setStep((s) => s + 1);
   };
 
   const create = async () => {
@@ -207,24 +261,65 @@ export default function SetupWizard() {
         {step === 1 && (
           <div className="space-y-4">
             <PromptTips />
-            <div className="flex items-center justify-between">
-              <label className={labelCls} style={labelStyle}>Behaviour prompt</label>
+
+            {/* Collapsed "strong example" disclosure — fills the textarea on request. */}
+            <div className="rounded-xl" style={{ border: "1px solid var(--border-soft)" }}>
               <button
                 type="button"
-                className="text-xs font-medium transition-colors"
-                style={{ color: "var(--brand)" }}
-                onClick={() => set({ system_prompt: SAMPLE_PROMPT })}
+                onClick={() => setShowExample((v) => !v)}
+                aria-expanded={showExample}
+                className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium"
+                style={{ color: "var(--text-secondary)" }}
               >
-                Use a starter example
+                <span>See a strong example</span>
+                <span aria-hidden style={{ color: "var(--text-muted)" }}>{showExample ? "▾" : "▸"}</span>
               </button>
+              {showExample && (
+                <div className="px-4 pb-4 space-y-3">
+                  <pre
+                    className="whitespace-pre-wrap rounded-lg p-3 text-xs font-mono max-h-64 overflow-auto"
+                    style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)", color: "var(--text-secondary)" }}
+                  >
+                    {SAMPLE_PROMPT}
+                  </pre>
+                  <button
+                    type="button"
+                    onClick={() => set({ system_prompt: SAMPLE_PROMPT })}
+                    className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-medium transition-all"
+                    style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+                  >
+                    Use this as my starting point
+                  </button>
+                </div>
+              )}
             </div>
-            <textarea
-              className={`${inputCls} font-mono`}
-              style={inputStyle}
-              rows={16}
-              value={draft.system_prompt}
-              onChange={(e) => set({ system_prompt: e.target.value })}
-              placeholder="Describe how your bot should behave…"
+
+            <div>
+              <label htmlFor="system_prompt" className={labelCls} style={labelStyle}>In your own words</label>
+              <textarea
+                id="system_prompt"
+                className={`${inputCls} focus-visible:ring-2 focus-visible:ring-[color:var(--brand)]`}
+                style={inputStyle}
+                rows={10}
+                maxLength={OWNER_CHARS_MAX}
+                disabled={improveBusy}
+                value={draft.system_prompt}
+                onChange={(e) => set({ system_prompt: e.target.value })}
+                placeholder="e.g. We're a home bakery in Pune making eggless cakes, cupcakes and brownies to order. Customers ask about flavours, prices and delivery. Be warm and friendly, help them pick a cake and collect their name, address and delivery date. Don't promise same-day delivery."
+              />
+              <p className="mt-1 text-right text-[11px]" style={{ color: "var(--text-muted)" }}>
+                {draft.system_prompt.length}/{OWNER_CHARS_MAX}
+              </p>
+            </div>
+
+            <ImproveWithAI
+              mode="setup"
+              businessName={draft.name}
+              draftPrompt={draft.system_prompt}
+              onApplyPrompt={(prompt) => setDraft((d) => ({ ...d, system_prompt: prompt }))}
+              existingTemplateNames={(draft.templates ?? []).map((t) => t.name)}
+              onTemplatesChange={setPendingTemplates}
+              onBusyChange={setImproveBusy}
             />
           </div>
         )}
@@ -269,8 +364,8 @@ export default function SetupWizard() {
 
         {step < STEPS.length - 1 ? (
           <button
-            onClick={() => setStep((s) => s + 1)}
-            disabled={!canNext()}
+            onClick={goNext}
+            disabled={!canNext() || improveBusy}
             className="min-h-11 rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >

@@ -58,6 +58,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots", s.listBots)
 		r.Post("/bots", s.saveBot)
 		r.Post("/bots/generate", s.generateBot)
+		r.Post("/bots/improve-prompt", s.improvePrompt)
 		r.Get("/bots/{id}", s.getBot)
 		r.Put("/bots/{id}", s.saveBot)
 		r.Delete("/bots/{id}", s.deleteBot)

@@ -151,6 +151,27 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 .animate-pulse-dot { animation: pulse-dot 2s ease-in-out infinite; }
 
+/* Skeleton shimmer — a token-based loading placeholder (reads in both themes:
+   --bg-hover base, --border sweep). Used by the "Improve with AI" panel. */
+@keyframes shimmer { 100% { transform: translateX(100%); } }
+.skeleton-line {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg-hover);
+  border-radius: 6px;
+}
+.skeleton-line::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, var(--border), transparent);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line::after { animation: none; }
+}
+
 /* ── Light mode: text-white on content surfaces becomes dark text ── */
 /* Scoped to <main> so sidebar (always dark) is unaffected */
 [data-theme="light"] main .text-white {

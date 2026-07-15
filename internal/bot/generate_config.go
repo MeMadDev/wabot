@@ -11,45 +11,11 @@ import (
 	"github.com/memaddev/wabot/internal/scrape"
 )
 
-// configMetaPrompt teaches the LLM to turn a business's website content into a
-// bot config that plugs directly into this system. It is the single source of
-// the conventions a generated bot must follow.
-const configMetaPrompt = `You are an expert configuring a WhatsApp AI customer-service bot for a business,
-from its website content. Output ONLY a JSON object (no prose, no code fences):
-
-{
-  "name": "<short business/bot name>",
-  "system_prompt": "<the bot's behaviour instructions>",
-  "templates": [ <template objects: greeting, offers, hours, contact — NOT the catalogue> ],
-  "products": [ <every product/service with its real price/image> ]
-}
-
-STEP 1 — infer the business TYPE from the content and pick the right primary flow +
-templates. Use this playbook (pick the closest; combine sensibly):
-- Shop / e-commerce / brand: catalogue (list with prices) + ORDER flow
-  (item -> qty -> name -> address+pincode -> phone -> payment -> confirm); image templates
-  for hero products.
-- Restaurant / cafe / cloud kitchen: MENU (list grouped by category with prices) + an ORDER
-  or TABLE-RESERVATION flow (date -> time -> party size -> name -> phone); hours & location;
-  today's specials.
-- Salon / barber / spa: SERVICES (list with price, mention duration if known) + APPOINTMENT
-  flow (service -> date -> time -> stylist/therapist preference -> name -> phone -> confirm);
-  hours & location.
-- Clinic / dentist / doctor: TREATMENTS/services list + APPOINTMENT flow
-  (reason -> date -> time -> name -> phone); hours, location, contact. Be reassuring and
-  professional; NEVER give medical advice/diagnosis — book the visit or escalate to staff.
-- Services / agency / freelancer / portfolio: services overview (buttons/list) + ENQUIRY /
-  lead-capture flow (need -> name -> budget/timeline -> contact); link to work; then notify.
-- Hotel / hospitality / travel: rooms or packages (list with rates) + BOOKING enquiry
-  (dates -> guests -> name -> contact); amenities; location.
-- Gym / coaching / education: programs/plans (list with prices) + enrol/trial-booking flow;
-  schedule; contact.
-Name the flow section accordingly (ORDER FLOW / BOOKING FLOW / APPOINTMENT FLOW / ENQUIRY
-FLOW). Every business gets: a "greeting" (buttons with its top 2-3 intents), its
-products/services in "products" (these ARE the catalogue), a contact/hours template, and
-its primary flow.
-
-THE SYSTEM PROMPT — write it in EXACTLY this structure, using these section headers,
+// systemPromptSpec is the SHARED quality bar for a bot's system prompt: the exact
+// structure, section headers and ground rules a generated OR improved prompt must
+// follow. Both configMetaPrompt (URL → new bot) and the improve-prompt meta compose
+// it, so the benchmark can't drift between the two surfaces.
+const systemPromptSpec = `THE SYSTEM PROMPT — write it in EXACTLY this structure, using these section headers,
 warm and human, fully tailored to THIS business (its real name, voice, products). Keep each
 section tight. Reference the template names you actually create. Template:
 
@@ -105,9 +71,11 @@ booking summary.)
 
 Adapt the sections to the business type (a shop has an order flow; a clinic/salon has a
 booking flow; a portfolio/agency has an enquiry flow). Drop sections that don't apply, but
-keep GROUND RULES and the structure.
+keep GROUND RULES and the structure.`
 
-EACH TEMPLATE is fixed, pre-written content the bot can send. Shape:
+// templateSpec is the SHARED shape + rules for the starter templates. Composed by
+// both meta-prompts so the two surfaces produce the same, valid template objects.
+const templateSpec = `EACH TEMPLATE is fixed, pre-written content the bot can send. Shape:
 {
   "name": "snake_case_id",
   "description": "WHEN to use this (the AI picks templates by this) — REQUIRED",
@@ -122,13 +90,56 @@ EACH TEMPLATE is fixed, pre-written content the bot can send. Shape:
 }
 
 RULES for templates:
-- The catalogue/prices live in "products" (below), NOT in templates — do NOT create a
+- The catalogue/prices live in the products list, NOT in templates — do NOT create a
   catalogue/menu/prices "list" template, and never put prices in templates or the prompt.
 - Create a "greeting" (buttons with the top 2-3 intents), and templates for offers,
   info/hours/shipping, and contact — when the content supports them.
 - Every template needs a clear "description". Keep within the size limits above.
 - ALWAYS include a "greeting" template. In the system prompt, only reference template
-  names that you actually create in this list (no dangling references).
+  names that you actually create in this list (no dangling references).`
+
+// configMetaPrompt teaches the LLM to turn a business's website content into a
+// bot config that plugs directly into this system. It is the single source of
+// the conventions a generated bot must follow. The system-prompt structure and
+// the template shape are the shared systemPromptSpec / templateSpec blocks.
+const configMetaPrompt = `You are an expert configuring a WhatsApp AI customer-service bot for a business,
+from its website content. Output ONLY a JSON object (no prose, no code fences):
+
+{
+  "name": "<short business/bot name>",
+  "system_prompt": "<the bot's behaviour instructions>",
+  "templates": [ <template objects: greeting, offers, hours, contact — NOT the catalogue> ],
+  "products": [ <every product/service with its real price/image> ]
+}
+
+STEP 1 — infer the business TYPE from the content and pick the right primary flow +
+templates. Use this playbook (pick the closest; combine sensibly):
+- Shop / e-commerce / brand: catalogue (list with prices) + ORDER flow
+  (item -> qty -> name -> address+pincode -> phone -> payment -> confirm); image templates
+  for hero products.
+- Restaurant / cafe / cloud kitchen: MENU (list grouped by category with prices) + an ORDER
+  or TABLE-RESERVATION flow (date -> time -> party size -> name -> phone); hours & location;
+  today's specials.
+- Salon / barber / spa: SERVICES (list with price, mention duration if known) + APPOINTMENT
+  flow (service -> date -> time -> stylist/therapist preference -> name -> phone -> confirm);
+  hours & location.
+- Clinic / dentist / doctor: TREATMENTS/services list + APPOINTMENT flow
+  (reason -> date -> time -> name -> phone); hours, location, contact. Be reassuring and
+  professional; NEVER give medical advice/diagnosis — book the visit or escalate to staff.
+- Services / agency / freelancer / portfolio: services overview (buttons/list) + ENQUIRY /
+  lead-capture flow (need -> name -> budget/timeline -> contact); link to work; then notify.
+- Hotel / hospitality / travel: rooms or packages (list with rates) + BOOKING enquiry
+  (dates -> guests -> name -> contact); amenities; location.
+- Gym / coaching / education: programs/plans (list with prices) + enrol/trial-booking flow;
+  schedule; contact.
+Name the flow section accordingly (ORDER FLOW / BOOKING FLOW / APPOINTMENT FLOW / ENQUIRY
+FLOW). Every business gets: a "greeting" (buttons with its top 2-3 intents), its
+products/services in "products" (these ARE the catalogue), a contact/hours template, and
+its primary flow.
+
+` + systemPromptSpec + `
+
+` + templateSpec + `
 
 PRODUCTS — extract the real products/services into "products". Each:
 {"name":"...","description":"<short>","price":"<as shown, e.g. ₹1,799 or From ₹500>",
@@ -148,22 +159,35 @@ func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.
 	userMsg := fmt.Sprintf("BUSINESS WEBSITE: %s\nTITLE: %s\n\nCONTENT:\n%s%s",
 		site.URL, site.Title, site.Text, imgs)
 
+	cfg, _, err := generateConfigJSON(ctx, provider, configMetaPrompt, userMsg)
+	if err != nil {
+		return BotConfig{}, err
+	}
+	if strings.TrimSpace(cfg.Name) == "" {
+		cfg.Name = strings.TrimSpace(site.Title)
+	}
+	if cfg.Name == "" {
+		cfg.Name = "New bot"
+	}
+	ensureGreeting(&cfg)
+	return cfg, nil
+}
+
+// generateConfigJSON runs the shared 2-attempt generate→parse→re-ask loop: it calls
+// the LLM with meta+userMsg, parses via parseGeneratedConfig (invalid templates
+// dropped), and re-asks once on unusable output. It returns the parsed config AND
+// the raw JSON so callers can read extra fields (e.g. the improve "summary"). Both
+// GenerateBotConfig and ImprovePrompt build on it so the loop can't drift.
+func generateConfigJSON(ctx context.Context, provider llm.Provider, meta, userMsg string) (BotConfig, string, error) {
 	var lastErr error
 	for attempt := 1; attempt <= 2; attempt++ {
-		raw, _, err := provider.GenerateJSON(ctx, configMetaPrompt, nil, userMsg)
+		raw, _, err := provider.GenerateJSON(ctx, meta, nil, userMsg)
 		if err != nil {
-			return BotConfig{}, fmt.Errorf("generate config: %w", err)
+			return BotConfig{}, "", fmt.Errorf("generate config: %w", err)
 		}
 		cfg, perr := parseGeneratedConfig(raw)
 		if perr == nil && (strings.TrimSpace(cfg.SystemPrompt) != "" || len(cfg.Templates) > 0) {
-			if strings.TrimSpace(cfg.Name) == "" {
-				cfg.Name = strings.TrimSpace(site.Title)
-			}
-			if cfg.Name == "" {
-				cfg.Name = "New bot"
-			}
-			ensureGreeting(&cfg)
-			return cfg, nil
+			return cfg, raw, nil
 		}
 		if perr != nil {
 			lastErr = perr
@@ -172,7 +196,7 @@ func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.
 		}
 		userMsg = fmt.Sprintf("Your previous output was unusable (%v). Re-output ONLY the JSON object with a non-empty system_prompt and templates.", lastErr)
 	}
-	return BotConfig{}, fmt.Errorf("could not parse generated config: %w", lastErr)
+	return BotConfig{}, "", fmt.Errorf("could not parse generated config: %w", lastErr)
 }
 
 // ensureGreeting guarantees a "greeting" template exists, so the generated
@@ -202,9 +226,10 @@ type generatedConfig struct {
 	Products     []Product  `json:"products"`
 }
 
-func parseGeneratedConfig(raw string) (BotConfig, error) {
+// stripJSONFences removes a leading ```json / ``` code fence (and the closing
+// fence) some models wrap JSON in, returning the bare JSON payload.
+func stripJSONFences(raw string) string {
 	s := strings.TrimSpace(raw)
-	// strip ```json fences if present
 	if strings.HasPrefix(s, "```") {
 		s = strings.TrimPrefix(s, "```")
 		s = strings.TrimPrefix(s, "json")
@@ -214,9 +239,12 @@ func parseGeneratedConfig(raw string) (BotConfig, error) {
 		}
 		s = strings.TrimSpace(s)
 	}
+	return s
+}
 
+func parseGeneratedConfig(raw string) (BotConfig, error) {
 	var g generatedConfig
-	if err := json.Unmarshal([]byte(s), &g); err != nil {
+	if err := json.Unmarshal([]byte(stripJSONFences(raw)), &g); err != nil {
 		return BotConfig{}, err
 	}
 

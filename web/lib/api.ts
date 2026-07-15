@@ -1264,6 +1264,18 @@ export const api = {
       body: JSON.stringify({ url }),
     }),
 
+  // Improve / reframe a bot's system prompt with AI (writes nothing). Two modes,
+  // branched on change_request:
+  //   - change_request empty   → setup reframe: draft_prompt is the owner's raw
+  //     words; suggested_templates is populated.
+  //   - change_request present → config edit: draft_prompt is the CURRENT prompt;
+  //     suggested_templates is always [] (the config surface is prompt-only).
+  improvePrompt: (body: { business_name?: string; draft_prompt: string; change_request?: string }) =>
+    req<{ improved_prompt: string; suggested_templates: Template[]; summary: string[] }>(
+      "/api/bots/improve-prompt",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
   // ── Workspace ─────────────────────────────────────────────────────────────
   // Returns the current user's workspace (auto-created on first call).
   getWorkspace: () => req<Workspace>("/api/workspace"),
