@@ -56,16 +56,25 @@ export const PRICE_RANGE = { low: "399", high: "1999" } as const;
 
 export type Money = { monthly: number; yearly: number };
 
+/** Whether a product is buyable today. Mirror of the backend price-book status
+ *  (products.Status) — "hidden" means don't show it at all. */
+export type ProductStatus = "live" | "coming_soon" | "hidden";
+
 export type LivePrices = {
   /** Per-pillar ₹ price, keyed by SKU. */
   bySku: Record<ProductSku, Money>;
+  /** Per-pillar live status, keyed by SKU — the admin price book wins over the
+   *  hard-coded SiteProduct.status so the site never disagrees with the CRM. */
+  statusBySku: Record<ProductSku, ProductStatus>;
   /** The All-Access bundle ₹ price. */
   allAccessMonthly: number;
   allAccessYearly: number;
+  /** The All-Access bundle live status (shown "coming soon" when not live). */
+  allAccessStatus: ProductStatus;
 };
 
 /** Fallback used only until the live fetch resolves (or if the backend is down) —
- *  so the page never flashes a bare ₹0. Mirrors the code defaults. */
+ *  so the page never flashes a bare ₹0. Mirrors the code defaults (PRODUCTS below). */
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
     website: { monthly: 499, yearly: 4999 },
@@ -74,8 +83,16 @@ export const DEFAULT_PRICES: LivePrices = {
     instagram: { monthly: 699, yearly: 6999 },
     marketing: { monthly: 699, yearly: 6999 },
   },
+  statusBySku: {
+    website: "live",
+    whatsapp: "live",
+    reviews: "live",
+    instagram: "coming_soon",
+    marketing: "coming_soon",
+  },
   allAccessMonthly: 1999,
   allAccessYearly: 19999,
+  allAccessStatus: "live",
 };
 
 type PlanRow = {
@@ -87,8 +104,13 @@ type PlanRow = {
 
 const toRupees = (paise: number) => Math.round(paise / 100);
 
+/** Coerce a raw backend status string into a known ProductStatus. */
+function toStatus(raw: string | undefined, fallback: ProductStatus): ProductStatus {
+  return raw === "live" || raw === "coming_soon" || raw === "hidden" ? raw : fallback;
+}
+
 /** Fetch the live, admin-editable price book (GET /public/plans) and keep EACH
- *  product's own price. Falls back to DEFAULT_PRICES on any error. */
+ *  product's own price AND status. Falls back to DEFAULT_PRICES on any error. */
 export async function fetchLivePrices(): Promise<LivePrices> {
   try {
     const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
@@ -98,16 +120,20 @@ export async function fetchLivePrices(): Promise<LivePrices> {
 
     // Start from defaults, then overlay every SKU the backend returns.
     const bySku: Record<ProductSku, Money> = { ...DEFAULT_PRICES.bySku };
+    const statusBySku: Record<ProductSku, ProductStatus> = { ...DEFAULT_PRICES.statusBySku };
     for (const r of rows) {
       if (r.sku in bySku) {
         bySku[r.sku as ProductSku] = { monthly: toRupees(r.monthly_paise), yearly: toRupees(r.yearly_paise) };
+        statusBySku[r.sku as ProductSku] = toStatus(r.status, statusBySku[r.sku as ProductSku]);
       }
     }
     const bundle = rows.find((p) => p.sku === "all_access");
     return {
       bySku,
+      statusBySku,
       allAccessMonthly: bundle ? toRupees(bundle.monthly_paise) : DEFAULT_PRICES.allAccessMonthly,
       allAccessYearly: bundle ? toRupees(bundle.yearly_paise) : DEFAULT_PRICES.allAccessYearly,
+      allAccessStatus: toStatus(bundle?.status, DEFAULT_PRICES.allAccessStatus),
     };
   } catch {
     return DEFAULT_PRICES;

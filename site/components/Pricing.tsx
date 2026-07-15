@@ -10,6 +10,7 @@ import {
   DEFAULT_PRICES,
   type LivePrices,
   type Money,
+  type ProductSku,
   type SiteProduct,
 } from "@/lib/products";
 import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
@@ -42,6 +43,41 @@ function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" | "muted" 
 function yearlySavePct(monthly: number, yearly: number): number {
   if (monthly <= 0 || yearly <= 0 || yearly >= monthly * 12) return 0;
   return Math.round((1 - yearly / (monthly * 12)) * 100);
+}
+
+/** The big price shown on every card — ALWAYS a per-month figure. Yearly shows
+ *  the effective monthly rate (yearly ÷ 12); the "billed yearly · ₹X/yr" line
+ *  underneath keeps the full commitment honest. */
+function perMonth(m: Money, yearly: boolean): number {
+  return yearly ? Math.round(m.yearly / 12) : m.monthly;
+}
+
+const inr = (n: number) => n.toLocaleString("en-IN");
+
+// One chip per channel on the All-Access surfaces, with a live/soon marker.
+type Chip = { sku: ProductSku; name: string; soon: boolean };
+
+function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean }) {
+  return (
+    <div className={`flex flex-wrap ${small ? "mt-4 gap-1" : "mt-5 gap-2"}`}>
+      {chips.map((c) => (
+        <span
+          key={c.sku}
+          className={`inline-flex items-center bg-white text-slate-800 shadow-sm ${
+            small ? "gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-medium" : "gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium"
+          }`}
+        >
+          <BrandIcon name={c.sku} className={small ? "h-3.5 w-3.5" : "h-4 w-4"} />
+          {c.name}
+          {c.soon && (
+            <span className="rounded-full bg-orange-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-orange-600">
+              Soon
+            </span>
+          )}
+        </span>
+      ))}
+    </div>
+  );
 }
 
 // ── Checklist (shared card internals) ─────────────────────────────────────────
@@ -125,16 +161,21 @@ function LiveCard({
 
       <div className="mt-4 flex items-baseline gap-1.5">
         <CountUp
-          value={yearly ? price.yearly : price.monthly}
+          value={perMonth(price, yearly)}
           className="text-3xl font-bold tracking-tight text-slate-900"
         />
-        <span className="text-sm font-medium text-slate-400">{yearly ? "/yr" : "/mo"}</span>
+        <span className="text-sm font-medium text-slate-400">/mo</span>
         {yearly && savePct > 0 && (
           <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
             save {savePct}%
           </span>
         )}
       </div>
+      {/* Yearly shows the effective per-month rate above; this keeps the real
+          yearly commitment honest right underneath. */}
+      <p className="mt-1 min-h-4 text-xs text-slate-400">
+        {yearly ? `billed yearly · ₹${inr(price.yearly)}/yr` : "billed monthly"}
+      </p>
 
       {/* Equal-height rows: any leftover height splits 50/50 across these two
           spacers instead of pooling into one visible void above the CTA. */}
@@ -192,18 +233,23 @@ function SoonCard({ p, collapsible = false }: { p: SiteProduct; collapsible?: bo
 }
 
 /** All-Access as a carousel card — the same gradient-hero elevation as the
- *  desktop banner, condensed to card format for the mobile swipe deck. */
+ *  desktop banner, condensed to card format for the mobile swipe deck. When the
+ *  bundle isn't live (price-book status) it shows "Coming soon", not a CTA. */
 function AllAccessCard({
-  bundle,
-  bundleSavePct,
+  monthly,
   yearly,
-  allAccessYearly,
+  bundleSavePct,
+  isYearly,
+  soon,
+  chips,
   href,
 }: {
-  bundle: number;
+  monthly: number;
+  yearly: number;
   bundleSavePct: number;
-  yearly: boolean;
-  allAccessYearly: number;
+  isYearly: boolean;
+  soon: boolean;
+  chips: Chip[];
   href: string;
 }) {
   return (
@@ -232,7 +278,7 @@ function AllAccessCard({
             </span>
           </span>
           <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
-            EVERYTHING INCLUDED
+            {soon ? "COMING SOON" : "EVERYTHING INCLUDED"}
           </span>
         </div>
 
@@ -240,19 +286,13 @@ function AllAccessCard({
         <p className="mt-0.5 min-h-10 text-sm text-orange-100">{ALL_ACCESS.tagline}</p>
 
         <div className="mt-4 flex items-baseline gap-1.5">
-          <CountUp value={bundle} className="text-3xl font-bold tracking-tight text-white" />
-          <span className="text-sm font-medium text-orange-200">{yearly ? "/yr" : "/mo"}</span>
+          <CountUp value={perMonth({ monthly, yearly }, isYearly)} className="text-3xl font-bold tracking-tight text-white" />
+          <span className="text-sm font-medium text-orange-200">/mo</span>
         </div>
         <p className="mt-1 text-xs text-orange-200">
-          {yearly ? (
-            <>≈ ₹{Math.round(allAccessYearly / 12).toLocaleString("en-IN")}/mo, billed yearly</>
-          ) : (
-            <>
-              or <CountUp value={allAccessYearly} />/year
-            </>
-          )}
+          {isYearly ? `billed yearly · ₹${inr(yearly)}/yr` : `or ₹${inr(yearly)}/year`}
         </p>
-        {bundleSavePct > 0 && (
+        {!soon && bundleSavePct > 0 && (
           <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
             Save {bundleSavePct}% vs channels bought separately
           </p>
@@ -261,22 +301,7 @@ function AllAccessCard({
         {/* The 5 channels as chips — instantly scannable on a phone. Kept compact:
             this card is the deck's tallest and sets the stretch height for every
             other card, so every saved chip row shrinks the whole deck's voids. */}
-        <div className="mt-4 flex flex-wrap gap-1">
-          {PRODUCTS.map((p) => (
-            <span
-              key={p.sku}
-              className="inline-flex items-center gap-1 rounded-lg bg-white px-1.5 py-0.5 text-[11px] font-medium text-slate-800 shadow-sm"
-            >
-              <BrandIcon name={p.sku} className="h-3.5 w-3.5" />
-              {SHORT[p.sku] ?? p.name}
-              {p.status === "coming_soon" && (
-                <span className="rounded-full bg-orange-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-orange-600">
-                  Soon
-                </span>
-              )}
-            </span>
-          ))}
-        </div>
+        <ChannelChips chips={chips} small />
 
         <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-orange-200">
           What you get
@@ -284,13 +309,21 @@ function AllAccessCard({
         <IncludedList items={ALL_ACCESS.included} tone="light" collapsible />
 
         <div className="mt-auto pt-6">
-          <a
-            href={href}
-            className="block w-full rounded-xl bg-white px-6 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
-          >
-            Try Free
-          </a>
-          <p className="mt-2 text-center text-xs text-orange-200">No card needed · pay only to go live</p>
+          {soon ? (
+            <p className="rounded-xl border border-dashed border-white/40 px-4 py-3 text-center text-xs font-medium text-orange-100">
+              Coming soon — every channel in one plan
+            </p>
+          ) : (
+            <>
+              <a
+                href={href}
+                className="block w-full rounded-xl bg-white px-6 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
+              >
+                Try Free
+              </a>
+              <p className="mt-2 text-center text-xs text-orange-200">No card needed · pay only to go live</p>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -317,8 +350,20 @@ export default function Pricing() {
     };
   }, []);
 
-  const liveProducts = PRODUCTS.filter((p) => p.status === "live");
-  const soonProducts = PRODUCTS.filter((p) => p.status === "coming_soon");
+  // Effective status = the LIVE price book (admin-editable), never the hard-coded
+  // SiteProduct.status — so the site can never disagree with the CRM. "hidden" drops out.
+  const statusOf = (sku: ProductSku) => prices.statusBySku[sku];
+  const visibleProducts = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden");
+  const liveProducts = visibleProducts.filter((p) => statusOf(p.sku) === "live");
+  const soonProducts = visibleProducts.filter((p) => statusOf(p.sku) === "coming_soon");
+  const allAccessSoon = prices.allAccessStatus !== "live";
+
+  // The 5 channels as chips (with a live/soon marker) for the All-Access surfaces.
+  const chips: Chip[] = visibleProducts.map((p) => ({
+    sku: p.sku,
+    name: SHORT[p.sku] ?? p.name,
+    soon: statusOf(p.sku) === "coming_soon",
+  }));
 
   // Everything computed from the LIVE price book — never hard-coded numbers.
   const derived = useMemo(() => {
@@ -480,10 +525,12 @@ export default function Pricing() {
               <div key="all-access" className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
                 <div className={fx}>
                   <AllAccessCard
-                    bundle={derived.bundle}
+                    monthly={prices.allAccessMonthly}
+                    yearly={prices.allAccessYearly}
                     bundleSavePct={derived.bundleSavePct}
-                    yearly={yearly}
-                    allAccessYearly={prices.allAccessYearly}
+                    isYearly={yearly}
+                    soon={allAccessSoon}
+                    chips={chips}
                     href={allAccessHref}
                   />
                 </div>
@@ -491,7 +538,7 @@ export default function Pricing() {
             ) : (
               <div key={entry.sku} className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
                 <div className={fx}>
-                  {entry.status === "live" ? (
+                  {statusOf(entry.sku) === "live" ? (
                     <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} collapsible />
                   ) : (
                     <SoonCard p={entry} collapsible />
@@ -556,24 +603,12 @@ export default function Pricing() {
             <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
               <div className="max-w-2xl">
                 <div className="mb-3 inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">
-                  EVERYTHING INCLUDED
+                  {allAccessSoon ? "COMING SOON" : "EVERYTHING INCLUDED"}
                 </div>
                 <h3 className="text-2xl font-bold text-white">{ALL_ACCESS.name}</h3>
                 <p className="mt-1 text-orange-100">{ALL_ACCESS.tagline}</p>
                 {/* The 5 channels as visual chips — instantly scannable on a phone. */}
-                <div className="mt-5 flex flex-wrap gap-2">
-                  {PRODUCTS.map((p) => (
-                    <span key={p.sku} className="inline-flex items-center gap-1.5 rounded-xl bg-white px-3 py-1.5 text-sm font-medium text-slate-800 shadow-sm">
-                      <BrandIcon name={p.sku} className="h-4 w-4" />
-                      {SHORT[p.sku] ?? p.name}
-                      {p.status === "coming_soon" && (
-                        <span className="rounded-full bg-orange-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-orange-600">
-                          Soon
-                        </span>
-                      )}
-                    </span>
-                  ))}
-                </div>
+                <ChannelChips chips={chips} />
                 {/* Exactly what the bundle adds — spelled out, not implied. */}
                 <ul className="mt-6 grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
                   {ALL_ACCESS.included.map((f) => (
@@ -586,33 +621,35 @@ export default function Pricing() {
               </div>
 
               <div className="shrink-0 text-center lg:min-w-[220px]">
-                {derived.bundleSavePct > 0 && (
+                {!allAccessSoon && derived.bundleSavePct > 0 && (
                   <div className="mb-2 inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">
                     Save {derived.bundleSavePct}% vs channels bought separately
                   </div>
                 )}
                 <div className="flex items-baseline justify-center gap-1">
-                  <CountUp value={derived.bundle} className="text-5xl font-bold tracking-tight text-white" />
-                  <span className="text-orange-200">{yearly ? "/yr" : "/mo"}</span>
+                  <CountUp value={perMonth({ monthly: prices.allAccessMonthly, yearly: prices.allAccessYearly }, yearly)} className="text-5xl font-bold tracking-tight text-white" />
+                  <span className="text-orange-200">/mo</span>
                 </div>
                 <p className="mt-1 text-sm text-orange-100">
-                  {yearly ? (
-                    <>
-                      ≈ ₹{Math.round(prices.allAccessYearly / 12).toLocaleString("en-IN")}/mo, billed yearly
-                    </>
-                  ) : (
-                    <>
-                      or <CountUp value={prices.allAccessYearly} />/year
-                    </>
-                  )}
+                  {yearly
+                    ? `billed yearly · ₹${inr(prices.allAccessYearly)}/yr`
+                    : `or ₹${inr(prices.allAccessYearly)}/year`}
                 </p>
-                <a
-                  href={allAccessHref}
-                  className="mt-5 block rounded-xl bg-white px-8 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
-                >
-                  Try Free
-                </a>
-                <p className="mt-2 text-xs text-orange-200">No card needed · pay only to go live</p>
+                {allAccessSoon ? (
+                  <p className="mt-5 rounded-xl border border-dashed border-white/40 px-6 py-3.5 text-center text-sm font-medium text-orange-100">
+                    Coming soon — every channel in one plan
+                  </p>
+                ) : (
+                  <>
+                    <a
+                      href={allAccessHref}
+                      className="mt-5 block rounded-xl bg-white px-8 py-3.5 text-center font-semibold text-orange-600 transition-all hover:bg-orange-50"
+                    >
+                      Try Free
+                    </a>
+                    <p className="mt-2 text-xs text-orange-200">No card needed · pay only to go live</p>
+                  </>
+                )}
               </div>
             </div>
           </div>

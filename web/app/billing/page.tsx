@@ -126,7 +126,7 @@ function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean
 // ── All-Access CTA — the SAME actions as before, per bundle state ──────────────
 // active → static "Active ✓"; past_due → Renew now (same confirm→Razorpay flow);
 // none → "Go live with everything" (openConfirm("all_access")).
-function AllAccessCta({ state, endDate, billed, busy, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; onGo: () => void }) {
+function AllAccessCta({ state, endDate, billed, busy, soon, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; soon?: boolean; onGo: () => void }) {
   if (state === "active") {
     return (
       <>
@@ -137,6 +137,14 @@ function AllAccessCta({ state, endDate, billed, busy, onGo }: { state: string; e
           </p>
         )}
       </>
+    );
+  }
+  // Not live yet (price-book status) and not already owned → announce, don't sell.
+  if (soon) {
+    return (
+      <p className="rounded-xl border border-dashed border-white/40 px-6 py-3 text-center text-sm font-medium text-white/90">
+        Coming soon — every channel in one plan
+      </p>
     );
   }
   if (state === "past_due") {
@@ -185,6 +193,7 @@ type AaProps = {
   per: string;
   hint: string;
   savePct: number;
+  soon: boolean;
   state: string;
   endDate?: string;
   billed?: string;
@@ -199,7 +208,7 @@ function AllAccessBanner(a: AaProps) {
       <GradientDepth />
       <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
         <div className="max-w-2xl">
-          <div className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">EVERYTHING INCLUDED</div>
+          <div className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">{a.soon ? "COMING SOON" : "EVERYTHING INCLUDED"}</div>
           <h2 className="mt-3 text-2xl font-bold text-white">{ALL_ACCESS.name}</h2>
           <p className="mt-1 text-sm text-white/80">{ALL_ACCESS.tagline}</p>
           <ChannelChips chips={a.chips} />
@@ -220,7 +229,7 @@ function AllAccessBanner(a: AaProps) {
           </div>
           {a.hint && <p className="mt-1 text-sm text-white/80">{a.hint}</p>}
           <div className="mt-5">
-            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} onGo={a.onGo} />
+            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} onGo={a.onGo} />
           </div>
         </div>
       </div>
@@ -238,7 +247,7 @@ function AllAccessCard(a: AaProps) {
           <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 text-xl" aria-hidden>
             ✨
           </span>
-          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">EVERYTHING INCLUDED</span>
+          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">{a.soon ? "COMING SOON" : "EVERYTHING INCLUDED"}</span>
         </div>
 
         <h3 className="mt-4 text-lg font-bold text-white">{ALL_ACCESS.name}</h3>
@@ -257,7 +266,7 @@ function AllAccessCard(a: AaProps) {
         <IncludedList items={ALL_ACCESS.included} tone="light" collapsible />
 
         <div className="mt-auto pt-6">
-          <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} onGo={a.onGo} />
+          <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} onGo={a.onGo} />
         </div>
       </div>
     </div>
@@ -273,6 +282,7 @@ function ProductCard({
   state,
   priceText,
   per,
+  sub,
   savePct,
   endDate,
   billed,
@@ -288,6 +298,7 @@ function ProductCard({
   state: string;
   priceText: string;
   per: string;
+  sub: string;
   savePct: number;
   endDate?: string;
   billed?: string;
@@ -328,19 +339,24 @@ function ProductCard({
       </p>
 
       {!soon && (
-        <div className="mt-3 flex items-baseline gap-1.5">
-          <span className="text-3xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
-            {priceText}
-          </span>
-          <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }}>
-            /{per}
-          </span>
-          {savePct > 0 && (
-            <span className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}>
-              save {savePct}%
+        <>
+          <div className="mt-3 flex items-baseline gap-1.5">
+            <span className="text-3xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
+              {priceText}
             </span>
-          )}
-        </div>
+            <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }}>
+              /{per}
+            </span>
+            {savePct > 0 && (
+              <span className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}>
+                save {savePct}%
+              </span>
+            )}
+          </div>
+          {/* Yearly shows the effective per-month rate above; this keeps the real
+              yearly commitment honest right underneath. */}
+          <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{sub}</p>
+        </>
       )}
 
       {/* Equal-height rows: leftover height splits across these two spacers
@@ -554,10 +570,23 @@ export default function Billing() {
   }, [autoGo, loading]);
 
   const priceFor = (sku: string) => (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise);
-  const per = period === "monthly" ? "mo" : "yr";
+  // The big price is ALWAYS shown per month; yearly shows the effective monthly
+  // rate (yearly ÷ 12) with the full "billed yearly · ₹X/yr" commitment beneath.
+  const per = "mo";
+  const bigPaise = (sku: string) => {
+    if (period === "yearly") {
+      const y = prices[sku]?.yearly_paise;
+      return y == null ? undefined : Math.round(y / 12);
+    }
+    return prices[sku]?.monthly_paise;
+  };
+  const subFor = (sku: string) => {
+    const y = prices[sku]?.yearly_paise;
+    return period === "yearly" && y != null ? `billed yearly · ${rupees(y)}/yr` : "billed monthly";
+  };
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   const aaState = ents["all_access"]?.state ?? "none";
-  const aaPaise = period === "monthly" ? prices["all_access"]?.monthly_paise : prices["all_access"]?.yearly_paise;
+  const aaPeriodPaise = period === "monthly" ? prices["all_access"]?.monthly_paise : prices["all_access"]?.yearly_paise;
   const aaYearlyPaise = prices["all_access"]?.yearly_paise;
 
   // Config status for a live product (what the owner still needs to do to actually use it).
@@ -570,10 +599,16 @@ export default function Billing() {
     return null;
   };
 
-  // Live vs coming-soon partition — the price book's status wins over the code default.
-  const isSoon = (sku: string) => (prices[sku]?.status ?? PRODUCT_MAP[sku as ProductSku]?.status) === "coming_soon";
-  const liveList = PRODUCTS.filter((p) => !isSoon(p.sku));
-  const soonList = PRODUCTS.filter((p) => isSoon(p.sku));
+  // Live vs coming-soon partition — the price book's status wins over the code
+  // default; "hidden" products drop out of the page entirely.
+  const statusOf = (sku: string) => prices[sku]?.status ?? PRODUCT_MAP[sku as ProductSku]?.status ?? "live";
+  const isSoon = (sku: string) => statusOf(sku) === "coming_soon";
+  const visible = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden");
+  const liveList = visible.filter((p) => !isSoon(p.sku));
+  const soonList = visible.filter((p) => isSoon(p.sku));
+  // All-Access respects its own status too — shown "Coming soon", not buyable, when set so.
+  const aaStatus = prices["all_access"]?.status ?? "live";
+  const aaSoon = aaStatus === "coming_soon" || aaStatus === "hidden";
 
   // Everything computed from the LIVE price book — never hard-coded numbers.
   const maxYearlyPct = Math.max(
@@ -581,21 +616,22 @@ export default function Billing() {
     ...liveList.map((p) => yearlySavePct(prices[p.sku]?.monthly_paise, prices[p.sku]?.yearly_paise)),
   );
   const alaCartePaise = liveList.reduce((s, p) => s + (priceFor(p.sku) ?? 0), 0);
-  const aaSavePct = aaPaise && alaCartePaise > aaPaise ? Math.round((1 - aaPaise / alaCartePaise) * 100) : 0;
+  const aaSavePct = !aaSoon && aaPeriodPaise && alaCartePaise > aaPeriodPaise ? Math.round((1 - aaPeriodPaise / alaCartePaise) * 100) : 0;
   const aaHint = aaYearlyPaise
     ? period === "yearly"
-      ? `≈ ₹${Math.round(aaYearlyPaise / 100 / 12).toLocaleString("en-IN")}/mo, billed yearly`
+      ? `billed yearly · ${rupees(aaYearlyPaise)}/yr`
       : `or ${rupees(aaYearlyPaise)}/year`
     : "";
 
-  const chips: Chip[] = PRODUCTS.map((p) => ({ sku: p.sku, name: SHORT[p.sku] ?? p.name, icon: p.icon, soon: isSoon(p.sku) }));
+  const chips: Chip[] = visible.map((p) => ({ sku: p.sku, name: SHORT[p.sku] ?? p.name, icon: p.icon, soon: isSoon(p.sku) }));
 
   const aaProps: AaProps = {
     chips,
-    priceText: rupees(aaPaise),
+    priceText: rupees(bigPaise("all_access")),
     per,
     hint: aaHint,
     savePct: aaSavePct,
+    soon: aaSoon,
     state: aaState,
     endDate: ents["all_access"]?.current_period_end,
     billed: ents["all_access"]?.period,
@@ -612,8 +648,9 @@ export default function Billing() {
         p={p}
         soon={soon}
         state={state}
-        priceText={rupees(priceFor(p.sku))}
+        priceText={rupees(bigPaise(p.sku))}
         per={per}
+        sub={subFor(p.sku)}
         savePct={period === "yearly" ? yearlySavePct(prices[p.sku]?.monthly_paise, prices[p.sku]?.yearly_paise) : 0}
         endDate={allAccessActive ? ents["all_access"]?.current_period_end : ents[p.sku]?.current_period_end}
         billed={(allAccessActive ? ents["all_access"]?.period : ents[p.sku]?.period) || "monthly"}

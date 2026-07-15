@@ -1,10 +1,11 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion, useInView } from "framer-motion";
 import Reveal from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 import { SCENARIOS, type Scenario } from "@/components/demo/scenarios";
+import { DEFAULT_PRICES, fetchLivePrices, type LivePrices, type ProductSku } from "@/lib/products";
 import useDemoTimeline from "@/components/demo/useDemoTimeline";
 import WhatsAppDemo from "@/components/demo/WhatsAppDemo";
 import InstagramDemo from "@/components/demo/InstagramDemo";
@@ -22,10 +23,10 @@ import DashboardMock from "@/components/demo/DashboardMock";
 // share one viewport (split view: shortened phone + slim dashboard strip
 // directly beneath) so the cause→effect sync stays visible. Self-playing, loops
 // with a pause, only runs while in view, and renders its final state statically
-// under prefers-reduced-motion. Instagram + Marketing are coming-soon pillars —
-// their tabs carry a visible "Soon" chip and the caption says so. All five
-// stages stay mounted (inactive ones display:none) so every scenario's copy
-// ships in the SSR markup.
+// under prefers-reduced-motion. Each tab's "Soon" chip + the honesty caption
+// follow the SAME admin price book as Pricing/Deliverables (coming-soon pillars
+// are tagged automatically). All five stages stay mounted (inactive ones
+// display:none) so every scenario's copy ships in the SSR markup.
 
 function DemoStage({
   scenario,
@@ -121,10 +122,40 @@ function DemoStage({
   );
 }
 
+// Each demo scenario maps to a sellable pillar — so its "Soon" chip follows the
+// SAME admin price book as Pricing/Deliverables (only "store" differs from its sku).
+const SCENARIO_SKU: Record<Scenario["id"], ProductSku> = {
+  store: "website",
+  whatsapp: "whatsapp",
+  instagram: "instagram",
+  reviews: "reviews",
+  marketing: "marketing",
+};
+
+/** "A", "A & B", "A, B & C" — for the honesty caption's coming-soon list. */
+function humanList(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  return `${items.slice(0, -1).join(", ")} & ${items[items.length - 1]}`;
+}
+
 export default function Showcase() {
   const stageRef = useRef<HTMLDivElement>(null);
   const inView = useInView(stageRef, { amount: 0.2 });
   const [scenarioId, setScenarioId] = useState<Scenario["id"]>(SCENARIOS[0].id);
+  // Live/soon per tab from the admin price book — seeded with the code defaults
+  // (so SSR is correct, no flash), then corrected. "hidden" also reads as soon.
+  const [prices, setPrices] = useState<LivePrices>(DEFAULT_PRICES);
+  useEffect(() => {
+    let alive = true;
+    fetchLivePrices().then((p) => {
+      if (alive) setPrices(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const soonOf = (s: Scenario) => prices.statusBySku[SCENARIO_SKU[s.id]] !== "live";
+  const soonLabels = SCENARIOS.filter(soonOf).map((s) => s.label);
 
   return (
     // Neutral paper band: the phones + dark dashboard card carry the color, so the
@@ -186,7 +217,7 @@ export default function Showcase() {
                       )}
                       <span className="relative flex items-center gap-1.5">
                         {s.label}
-                        {s.soon && (
+                        {soonOf(s) && (
                           <span
                             className={`rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wide ${
                               activeTab ? "bg-white/20 text-white" : "bg-orange-50 text-orange-700"
@@ -203,8 +234,8 @@ export default function Showcase() {
             </div>
           </div>
           <p className="mb-10 text-center text-[11px] text-slate-500">
-            Plays on its own · illustrative demo businesses, real product behaviour · Instagram
-            &amp; Marketing coming soon
+            Plays on its own · illustrative demo businesses, real product behaviour
+            {soonLabels.length > 0 && ` · ${humanList(soonLabels)} coming soon`}
           </p>
         </Reveal>
 

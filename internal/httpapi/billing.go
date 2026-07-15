@@ -59,6 +59,20 @@ func (s *Server) productAmount(sku products.SKU, period string) int64 {
 	return 0
 }
 
+// buyable reports whether sku can be purchased right now, honouring the LIVE,
+// admin-editable price book (not the compile-time defaults). This makes a
+// "coming soon" / "hidden" status a real purchase block, not just a UI label —
+// so the marketing site and CRM can hide the buttons AND the checkout endpoint
+// agrees. Falls back to products.Buyable when the sku is absent from the book.
+func (s *Server) buyable(sku products.SKU) bool {
+	for _, p := range s.priceBook() {
+		if p.SKU == sku {
+			return p.Status == products.StatusLive
+		}
+	}
+	return products.Buyable(sku)
+}
+
 // POST /api/billing/checkout {sku, period} -> a platform Razorpay order.
 func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 	if s.billing == nil {
@@ -79,7 +93,7 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sku := products.SKU(body.Sku)
-	if !products.Valid(sku) || !products.Buyable(sku) {
+	if !products.Valid(sku) || !s.buyable(sku) {
 		writeErr(w, http.StatusBadRequest, errorString("this product is not purchasable yet"))
 		return
 	}

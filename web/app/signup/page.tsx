@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
-import { PRODUCTS, parseProductSkus, type ProductSku } from "@/lib/products";
+import { PRODUCTS, PRODUCT_MAP, parseProductSkus, fetchLiveStatuses, type ProductSku, type ProductStatus } from "@/lib/products";
 import { BrandMark } from "@/components/Logo";
 
 // Auth pages render outside the CRM theme provider, so we use an explicit dark
@@ -21,17 +21,33 @@ export default function Signup() {
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [selected, setSelected] = useState<Set<ProductSku>>(new Set());
+  // Live status from the admin price book (seeded with code defaults so the list
+  // renders instantly, then corrected). Keeps signup consistent with Pricing/CRM.
+  const [statuses, setStatuses] = useState<Record<string, ProductStatus>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
 
+  const statusOf = (sku: ProductSku): ProductStatus => statuses[sku] ?? PRODUCT_MAP[sku].status;
+
+  useEffect(() => {
+    let alive = true;
+    fetchLiveStatuses().then((s) => {
+      if (alive) setStatuses(s);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  // Preselect only genuinely-live products from the deep link; re-run once the
+  // live statuses arrive so a product that's since gone coming-soon is dropped.
   useEffect(() => {
     const raw = new URLSearchParams(window.location.search).get("products");
-    const skus = parseProductSkus(raw).filter(
-      (sku) => PRODUCTS.find((p) => p.sku === sku)?.status === "live",
-    );
-    if (skus.length) setSelected(new Set(skus));
-  }, []);
+    const skus = parseProductSkus(raw).filter((sku) => statusOf(sku) === "live");
+    setSelected(new Set(skus));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statuses]);
 
   const toggle = (sku: ProductSku) =>
     setSelected((prev) => {
@@ -126,8 +142,8 @@ export default function Signup() {
               </p>
 
               <div className="mt-5 space-y-2.5">
-                {PRODUCTS.map((p) => {
-                  const soon = p.status === "coming_soon";
+                {PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden").map((p) => {
+                  const soon = statusOf(p.sku) === "coming_soon";
                   const on = selected.has(p.sku);
                   return (
                     <button

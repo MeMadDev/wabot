@@ -1,13 +1,17 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import { Container, SectionHeading } from "@/components/ui";
 import { BrandIcon } from "@/components/BrandIcons";
-import { PRODUCTS } from "@/lib/products";
+import { PRODUCTS, DEFAULT_PRICES, fetchLivePrices, type LivePrices } from "@/lib/products";
 
 // The concise recap right after the live demo (v2.1): the visitor has just SEEN
 // SmartSeller work, so this section only names the five channels it runs — small
 // icon + name + one outcome line each, scannable in seconds on a phone. Sourced
 // from the single product list (lib/products.ts) so the site, pricing, and CRM
-// never disagree (TEAM R1). Honest about live vs coming soon.
+// never disagree (TEAM R1). Live vs coming-soon comes from the SAME admin price
+// book the Pricing section reads — so the badges can never contradict the prices.
 
 function StatusPill({ live }: { live: boolean }) {
   return live ? (
@@ -22,6 +26,20 @@ function StatusPill({ live }: { live: boolean }) {
 }
 
 export default function Deliverables() {
+  // Seed with the code defaults (SSR-correct, no flash), then swap in the live
+  // admin status. "hidden" products drop out of the grid entirely.
+  const [prices, setPrices] = useState<LivePrices>(DEFAULT_PRICES);
+  useEffect(() => {
+    let alive = true;
+    fetchLivePrices().then((p) => {
+      if (alive) setPrices(p);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const visible = PRODUCTS.filter((p) => prices.statusBySku[p.sku] !== "hidden");
+
   // Softly brand-tinted band (bg-orange-50): between the demo's paper-warm and
   // DailyBrief's white so no two neighbouring bands share a colour.
   return (
@@ -52,8 +70,8 @@ export default function Deliverables() {
           stagger={0.05}
           className="mx-auto grid max-w-4xl grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-3"
         >
-          {PRODUCTS.map((p) => {
-            const live = p.status === "live";
+          {visible.map((p) => {
+            const live = prices.statusBySku[p.sku] === "live";
             return (
               <RevealItem key={p.sku} className="h-full">
                 <div

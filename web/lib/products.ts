@@ -7,6 +7,8 @@
 // come from GET /api/products (product_pricing). Mirror of site/lib/products.ts
 // (separate Next app — keep in sync). See MANIFESTO_ALIGNMENT.md §4, PRODUCTS_PLAN.md, TEAM.md R1.
 
+import { API_BASE } from "./config";
+
 export type ProductSku =
   | "website"
   | "whatsapp"
@@ -16,6 +18,9 @@ export type ProductSku =
 
 /** Entitlement state of a product for the current workspace. */
 export type ProductState = "none" | "test" | "active" | "past_due" | "canceled";
+
+/** Buyability of a product — mirror of the backend price-book status. */
+export type ProductStatus = "live" | "coming_soon" | "hidden";
 
 export type Product = {
   sku: ProductSku;
@@ -46,14 +51,15 @@ export const ALL_ACCESS = {
   yearly: "₹19,999",
   features: [
     "Every channel SmartSeller can run, unlocked",
-    "Website + WhatsApp + Reviews + Instagram live today",
-    "Marketing the moment it launches",
+    "Website + WhatsApp + Reviews live today",
+    "Instagram + Marketing the moment they launch",
     "One simple renewal",
   ],
   /** "What you get" checklist for the Subscriptions cards (mirror of site/lib/products.ts). */
   included: [
-    "Every channel, unlocked — Website, WhatsApp, Reviews and Instagram live today",
-    "Marketing included the moment it launches",
+    "Every channel, unlocked — Website, WhatsApp and Reviews live today",
+    "Instagram and Marketing included the moment they launch",
+    "The Daily Business Brief in your dashboard every morning",
     "One customer view — every chat, order and review in one place",
     "One simple renewal — nothing charged automatically",
   ],
@@ -126,9 +132,9 @@ export const PRODUCTS: Product[] = [
     outcome: "Turn followers into buyers",
     tagline: "Turn followers into WhatsApp chats",
     icon: "📸",
-    status: "live",
-    test: "Set up your comment-to-DM funnels and auto-replies free.",
-    live: "Connect your Instagram and turn followers into chats.",
+    status: "coming_soon",
+    test: "Coming soon.",
+    live: "Coming soon.",
     features: ["Comment-to-DM funnels", "Auto-reply to DMs", "Instagram → WhatsApp"],
     included: [
       "Auto-replies to DMs, powered by the same AI as your WhatsApp",
@@ -167,4 +173,24 @@ export function parseProductSkus(raw: string | null | undefined): ProductSku[] {
     .split(",")
     .map((s) => s.trim())
     .filter((s): s is ProductSku => known.has(s as ProductSku));
+}
+
+const KNOWN_STATUS = new Set<ProductStatus>(["live", "coming_soon", "hidden"]);
+
+/** Fetch the live per-product status from the PUBLIC price book. Pre-auth safe
+ *  (signup calls it), so it hits /public/plans, not /api/plans. Returns a partial
+ *  map keyed by SKU (incl. "all_access"); callers fall back to the code default. */
+export async function fetchLiveStatuses(): Promise<Record<string, ProductStatus>> {
+  try {
+    const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
+    if (!res.ok) return {};
+    const data = (await res.json()) as { products?: { sku: string; status: string }[] };
+    const out: Record<string, ProductStatus> = {};
+    for (const r of data.products ?? []) {
+      if (r?.sku && KNOWN_STATUS.has(r.status as ProductStatus)) out[r.sku] = r.status as ProductStatus;
+    }
+    return out;
+  } catch {
+    return {};
+  }
 }
