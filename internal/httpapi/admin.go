@@ -372,6 +372,14 @@ func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	// Broadcasts are a workspace-scoped campaign concern, not a bot-scoped one, so
+	// they come from the marketing store (Postgres only). Absent in file/dev mode or
+	// on a query error → the field stays 0; never fail the stats call over it.
+	if cs, ok := s.marketingCampaignStore(); ok && cfg.WorkspaceID != "" {
+		if n, err := cs.CountBroadcastsSent(cfg.WorkspaceID); err == nil {
+			st.Broadcasts = n
+		}
+	}
 	writeJSON(w, http.StatusOK, st)
 }
 

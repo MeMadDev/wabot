@@ -199,6 +199,16 @@ func (s *PostgresStore) recomputeCampaignCounters(campaignID string) error {
 	return err
 }
 
+// CountBroadcastsSent counts the workspace's campaign messages that reached 'sent'
+// or beyond (same statuses as Campaign.SentCount), across all campaigns.
+func (s *PostgresStore) CountBroadcastsSent(wsID string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(context.Background(),
+		`select count(*) from marketing_campaign_sends where workspace_id=$1 and status = any($2)`,
+		wsID, []string{marketing.SendSent, marketing.SendDelivered, marketing.SendRead}).Scan(&n)
+	return n, err
+}
+
 func (s *PostgresStore) ListCampaignSends(wsID, campaignID string) ([]marketing.CampaignSend, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select id::text, campaign_id::text, workspace_id::text, coalesce(contact_id::text,''), phone,

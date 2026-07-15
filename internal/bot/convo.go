@@ -78,8 +78,9 @@ type BotStats struct {
 	Enquiries     int     `json:"enquiries"`
 	NeedsReply    int     `json:"needs_reply"`
 	Tokens        int     `json:"tokens"`
-	Calls         int     `json:"calls"` // number of LLM calls
-	Cost          float64 `json:"cost"`  // estimated ₹ (tokens × CostPerMillionTokens)
+	Calls         int     `json:"calls"`           // number of LLM calls
+	Cost          float64 `json:"cost"`            // estimated ₹ (tokens × CostPerMillionTokens)
+	Broadcasts    int     `json:"broadcasts_sent"` // WhatsApp campaign messages sent (workspace-scoped)
 }
 
 // ConversationReader exposes stored conversations + events + stats for the

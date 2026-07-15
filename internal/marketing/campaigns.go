@@ -133,4 +133,9 @@ type CampaignStore interface {
 	// (no downgrade) and refreshes counters. ok=false when no send matches.
 	UpdateCampaignSendByWAMID(wamid, status, reason string) (ok bool)
 	ListCampaignSends(wsID, campaignID string) ([]CampaignSend, error)
+
+	// CountBroadcastsSent returns how many campaign messages have actually been sent
+	// for the workspace — a send counts once it reaches 'sent' or beyond (delivered,
+	// read), matching Campaign.SentCount roll-up semantics.
+	CountBroadcastsSent(wsID string) (int, error)
 }

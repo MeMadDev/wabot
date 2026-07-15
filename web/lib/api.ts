@@ -277,6 +277,7 @@ export interface BotStats {
   tokens: number;
   calls: number;
   cost: number; // estimated ₹
+  broadcasts_sent: number;
 }
 
 export interface RecentConversation {
