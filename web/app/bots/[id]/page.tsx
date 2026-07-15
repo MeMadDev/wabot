@@ -271,7 +271,7 @@ export default function Overview() {
         <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>At a glance</p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} />
-          <StatCard label="Orders" value={stats?.orders} href={`/bots/${id}/orders`} />
+          <StatCard label="Broadcasts sent" value={stats?.broadcasts_sent} href="/broadcasts" />
           <StatCard label="Enquiries" value={stats?.enquiries} href={`/bots/${id}/orders`} />
           <StatCard
             label="Needs reply"
@@ -299,14 +299,14 @@ export default function Overview() {
             }
           />
           <ActionCard
-            href={`/bots/${id}/orders`}
-            title="Orders & Enquiries"
-            desc="Everything the bot captured — mark items handled."
-            badge={(stats?.orders || stats?.enquiries) ? `${(stats?.orders ?? 0) + (stats?.enquiries ?? 0)} total` : undefined}
+            href="/broadcasts"
+            title="Broadcasts"
+            desc="Send template campaigns to your customers on WhatsApp."
+            badge={stats?.broadcasts_sent ? `${stats.broadcasts_sent} sent` : undefined}
             accent="#10b981"
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
               </svg>
             }
           />
