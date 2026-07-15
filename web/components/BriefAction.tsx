@@ -133,8 +133,8 @@ function SendPanel({
     return (
       <div className={wrap} style={wrapStyle}>
         <p className="text-sm font-semibold" style={{ color: "var(--emerald)" }}>✓ On its way to {m} {noun(m)}.</p>
-        <Link href="/marketing/campaigns" className="inline-block text-xs font-semibold hover:underline" style={{ color: "var(--emerald)" }}>
-          Track delivery in Marketing →
+        <Link href="/broadcasts/campaigns" className="inline-block text-xs font-semibold hover:underline" style={{ color: "var(--emerald)" }}>
+          Track delivery in Broadcasts →
         </Link>
       </div>
     );
@@ -178,7 +178,7 @@ function SendPanel({
           sent — a one-time review. After that, SmartSeller reuses it instantly.
         </p>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Link href={`/marketing/templates?prefill=${prefill}&suggest_name=${suggest}`} className={`${BTN_PRIMARY} inline-flex items-center justify-center text-center`}>
+          <Link href={`/broadcasts/templates?prefill=${prefill}&suggest_name=${suggest}`} className={`${BTN_PRIMARY} inline-flex items-center justify-center text-center`}>
             Save the message as a template →
           </Link>
           <button onClick={onCollapse} className={BTN_GHOST}>Not now</button>
@@ -213,7 +213,7 @@ function SendPanel({
 
       {m === 0 ? (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <Link href="/marketing/contacts" className={`${BTN_PRIMARY} inline-flex items-center justify-center text-center`}>Manage contacts →</Link>
+          <Link href="/customers" className={`${BTN_PRIMARY} inline-flex items-center justify-center text-center`}>Manage contacts →</Link>
           <button onClick={onCollapse} className={BTN_GHOST}>Not now</button>
         </div>
       ) : !connected ? (
@@ -229,8 +229,8 @@ function SendPanel({
       ) : (
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <button onClick={onSendNow} className={BTN_WA}>{state.err ? "Try again" : "Send now"}</button>
-          <Link href="/marketing/campaigns" className="min-h-[44px] px-2 text-sm font-semibold hover:underline sm:px-0" style={{ color: "var(--text-secondary)", display: "inline-flex", alignItems: "center" }}>
-            View in Marketing →
+          <Link href="/broadcasts/campaigns" className="min-h-[44px] px-2 text-sm font-semibold hover:underline sm:px-0" style={{ color: "var(--text-secondary)", display: "inline-flex", alignItems: "center" }}>
+            View in Broadcasts →
           </Link>
           <button onClick={onCollapse} className={BTN_GHOST}>Not now</button>
         </div>

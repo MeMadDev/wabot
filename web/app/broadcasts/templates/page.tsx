@@ -137,11 +137,11 @@ export default function Templates() {
   const needsWaba = conn && conn.connected && !conn.waba_id;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            <Link href="/marketing" className="hover:underline">Marketing</Link> · Templates
+            <Link href="/broadcasts" className="hover:underline">Broadcasts</Link> · Templates
           </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Message templates</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>WhatsApp requires an approved template to message customers outside a live chat.</p>

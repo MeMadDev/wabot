@@ -271,15 +271,18 @@ function NavSection({
   icon: React.ReactNode;
   label: string;
   defaultOpen?: boolean;
-  activePrefix?: string;
+  activePrefix?: string | string[];
   locked?: boolean;
   lockedHref?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
   const { collapsed, isDesktop, expand } = useSidebar();
-  const isActivePath = activePrefix ? pathname.startsWith(activePrefix) : false;
+  // A section can own more than one route root (e.g. WhatsApp owns /bots AND the
+  // workspace-scoped /broadcasts area) — light up on any of them.
+  const prefixes = activePrefix ? (Array.isArray(activePrefix) ? activePrefix : [activePrefix]) : [];
+  const isActivePath = prefixes.some((p) => pathname.startsWith(p));
   const [open, setOpen] = useState(defaultOpen || isActivePath);
 
   const onClick = () => {
@@ -486,8 +489,8 @@ export default function Sidebar() {
           <SubNavItem href="/reviews/settings" label="Connect Google" />
         </NavSection>
 
-        {/* WhatsApp */}
-        <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen={!locked("whatsapp")} activePrefix="/bots" locked={locked("whatsapp")} lockedHref="/billing">
+        {/* WhatsApp — owns the bot-scoped tabs AND the workspace-scoped /broadcasts area. */}
+        <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen={!locked("whatsapp")} activePrefix={["/bots", "/broadcasts"]} locked={locked("whatsapp")} lockedHref="/billing">
           {botId ? (
             <>
               <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
@@ -497,6 +500,7 @@ export default function Sidebar() {
                 badge={needsReply > 0 ? String(needsReply) : undefined}
               />
               <SubNavItem href={`/bots/${botId}/orders`} label="Enquiries" />
+              <SubNavItem href="/broadcasts" label="Broadcasts" />
               <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
@@ -510,14 +514,10 @@ export default function Sidebar() {
           <SubNavItem href="/instagram" label="Overview" />
         </NavSection>
 
-        {/* Marketing — WhatsApp template broadcasts. Rides the WhatsApp entitlement. */}
-        <NavSection icon={<IconMarketing />} label="Marketing" activePrefix="/marketing" locked={locked("whatsapp")} lockedHref="/billing">
-          <SubNavItem href="/marketing" label="Overview" />
-          <SubNavItem href="/marketing/contacts" label="Contacts" />
-          <SubNavItem href="/marketing/templates" label="Templates" />
-          <SubNavItem href="/marketing/campaigns" label="Campaigns" />
-          <SubNavItem href="/marketing/automations" label="Automations" />
-        </NavSection>
+        {/* Marketing — the paid-ads pillar (Meta/Google Ads + Analytics). Coming soon:
+            the lock reads as "not available yet" and the click opens the teaser page
+            (not an entitlement upsell, so lockedHref points at /marketing, not billing). */}
+        <NavSection icon={<IconMarketing />} label="Marketing" activePrefix="/marketing" locked lockedHref="/marketing" />
 
         {/* Divider */}
         <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />

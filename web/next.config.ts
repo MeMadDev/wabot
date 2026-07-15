@@ -58,6 +58,18 @@ const storefrontCSP = [
   .trim();
 
 const nextConfig: NextConfig = {
+  // IA move (2026-07): WhatsApp broadcasts split out to /broadcasts; the old Marketing
+  // sub-pages retired. Safety net for bookmarks/notification deep-links — all internal
+  // links already point at the new routes. Temporary (307) to stay reversible; query
+  // params (e.g. the Daily Brief's ?prefill=) pass through automatically.
+  async redirects() {
+    return [
+      { source: "/marketing/campaigns", destination: "/broadcasts/campaigns", permanent: false },
+      { source: "/marketing/templates", destination: "/broadcasts/templates", permanent: false },
+      { source: "/marketing/contacts", destination: "/customers", permanent: false },
+      { source: "/marketing/automations", destination: "/broadcasts", permanent: false },
+    ];
+  },
   async headers() {
     return [
       {

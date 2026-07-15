@@ -51,11 +51,11 @@ export default function Campaigns() {
   const all = campaigns ?? [];
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            <Link href="/marketing" className="hover:underline">Marketing</Link> · Campaigns
+            <Link href="/broadcasts" className="hover:underline">Broadcasts</Link> · Campaigns
           </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Campaigns</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Send an approved template to your opted-in contacts and track delivery.</p>
@@ -183,7 +183,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
 
         {templates.length === 0 ? (
           <div className="rounded-xl p-4 text-sm" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
-            You need an <span className="font-semibold">approved</span> template first. <Link href="/marketing/templates" className="underline" style={{ color: "var(--brand)" }}>Go to Templates →</Link>
+            You need an <span className="font-semibold">approved</span> template first. <Link href="/broadcasts/templates" className="underline" style={{ color: "var(--brand)" }}>Go to Templates →</Link>
           </div>
         ) : (
           <>
