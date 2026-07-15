@@ -5,11 +5,6 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { api, type BotConfig, type BotStats, type Product } from "@/lib/api";
 
-function formatTokens(n: number): string {
-  if (n >= 1000) return `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k`;
-  return String(n);
-}
-
 function StatCard({
   label,
   value,
@@ -274,7 +269,7 @@ export default function Overview() {
       {/* Stats */}
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>At a glance</p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} />
           <StatCard label="Orders" value={stats?.orders} href={`/bots/${id}/orders`} />
           <StatCard label="Enquiries" value={stats?.enquiries} href={`/bots/${id}/orders`} />
@@ -283,10 +278,6 @@ export default function Overview() {
             value={stats?.needs_reply}
             accent={!!stats?.needs_reply}
             href={`/bots/${id}/orders`}
-          />
-          <StatCard
-            label="Tokens"
-            value={stats ? formatTokens(stats.tokens) : undefined}
           />
         </div>
       </div>
