@@ -52,6 +52,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// Subscription go-live billing (platform Razorpay) — PRODUCTS_PLAN S4.
 		r.Post("/billing/checkout", s.billingCheckout)
 		r.Post("/billing/verify", s.billingVerify)
+		r.Post("/billing/cancel", s.billingCancel)
 
 		r.Get("/stats", s.dashboardStats)
 		r.Get("/bots", s.listBots)

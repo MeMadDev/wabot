@@ -22,6 +22,21 @@ type Order struct {
 	Notes    map[string]string // provider "notes" echoed back in webhooks (e.g. workspace_id/sku/period)
 }
 
+// Subscription is the minimal view a provider needs to start a recurring
+// (autopay) plan. AmountPaise is the charge PER cycle (monthly); TotalCount is
+// how many cycles to bill before the mandate ends (a large number ≈ "ongoing,
+// cancel anytime"). Used by the SmartSeller monthly plan; the yearly plan stays
+// a one-time Order.
+type Subscription struct {
+	Ref         string            // our ref (idempotency key)
+	AmountPaise int64             // minor units charged each cycle — server-set, never client-posted
+	Currency    string            // e.g. "INR"
+	Customer    string            // display name
+	PlanName    string            // human label for the gateway's plan/item
+	TotalCount  int               // number of monthly billing cycles
+	Notes       map[string]string // echoed back in subscription webhooks (workspace_id/sku/period)
+}
+
 // Intent is what the storefront needs to render the pay screen. Params carries
 // provider-specific fields (e.g. a Razorpay order id + public key); for the
 // dummy provider it is empty and the storefront renders a mock pay screen.
@@ -50,6 +65,18 @@ type Provider interface {
 	// returns the outcome. NEVER trust a client-reported "paid" — this is the
 	// authoritative check.
 	Verify(ctx context.Context, ref string, payload map[string]any) (Result, error)
+	// CreateSubscription starts a recurring autopay plan and returns the pay-screen
+	// data (a subscription id + public key). The per-cycle AMOUNT is server-set,
+	// never client-posted, exactly like CreateIntent.
+	CreateSubscription(ctx context.Context, sub Subscription) (Intent, error)
+	// VerifySubscription confirms the first subscription payment from the Checkout
+	// callback. Like Verify it trusts only the cryptographic signature — for
+	// subscriptions that is HMAC(razorpay_payment_id|razorpay_subscription_id).
+	VerifySubscription(ctx context.Context, payload map[string]any) (Result, error)
+	// CancelSubscription cancels a recurring subscription at the END of the current
+	// paid cycle (the customer keeps the period they've already paid for). The
+	// subscription.cancelled/completed webhook fires when it actually ends.
+	CancelSubscription(ctx context.Context, subscriptionID string) error
 }
 
 // New returns the provider for the given id. Unknown ids fall back to the dummy

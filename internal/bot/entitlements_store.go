@@ -79,7 +79,7 @@ func (s *PostgresStore) SeedTestEntitlements(workspaceID string, skus []products
 // Entitlements returns every entitlement row for a workspace.
 func (s *PostgresStore) Entitlements(workspaceID string) ([]products.Entitlement, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select sku, state, period, current_period_end, razorpay_subscription_id, razorpay_order_id
+		`select sku, state, period, current_period_end, razorpay_subscription_id, razorpay_order_id, cancel_at_period_end
 		   from workspace_products where workspace_id=$1 order by sku`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -90,7 +90,7 @@ func (s *PostgresStore) Entitlements(workspaceID string) ([]products.Entitlement
 		var e products.Entitlement
 		var sku, state string
 		var end *time.Time
-		if err := rows.Scan(&sku, &state, &e.Period, &end, &e.RazorpaySubscriptionID, &e.RazorpayOrderID); err != nil {
+		if err := rows.Scan(&sku, &state, &e.Period, &end, &e.RazorpaySubscriptionID, &e.RazorpayOrderID, &e.CancelAtPeriodEnd); err != nil {
 			return nil, err
 		}
 		e.SKU = products.SKU(sku)
@@ -115,15 +115,16 @@ func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlemen
 	_, err := s.pool.Exec(context.Background(),
 		`insert into workspace_products
 		   (workspace_id, sku, state, period, current_period_end,
-		    razorpay_subscription_id, razorpay_order_id, updated_at)
-		 values ($1,$2,$3,$4,$5,$6,$7,now())
+		    razorpay_subscription_id, razorpay_order_id, cancel_at_period_end, updated_at)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,now())
 		 on conflict (workspace_id, sku) do update set
 		   state=excluded.state, period=excluded.period,
 		   current_period_end=excluded.current_period_end,
 		   razorpay_subscription_id=excluded.razorpay_subscription_id,
-		   razorpay_order_id=excluded.razorpay_order_id, updated_at=now()`,
+		   razorpay_order_id=excluded.razorpay_order_id,
+		   cancel_at_period_end=excluded.cancel_at_period_end, updated_at=now()`,
 		workspaceID, string(e.SKU), string(e.State), e.Period, end,
-		e.RazorpaySubscriptionID, e.RazorpayOrderID)
+		e.RazorpaySubscriptionID, e.RazorpayOrderID, e.CancelAtPeriodEnd)
 	return err
 }
 

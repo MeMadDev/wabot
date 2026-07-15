@@ -40,19 +40,75 @@ func (s *Server) activateBilling(es products.Store, wsID string, sku products.SK
 	return true, nil
 }
 
+// activateSubscription marks a monthly-autopay product active after the first
+// subscription payment. Idempotent on the subscription id (re-verifying just
+// re-asserts active). Period end = +1 month (the next charge); the webhook
+// extends it on each subscription.charged.
+func (s *Server) activateSubscription(es products.Store, wsID string, sku products.SKU, subID string, amountPaise int64) error {
+	if subID != "" {
+		ents, _ := es.Entitlements(wsID)
+		for _, e := range ents {
+			if e.SKU == sku && e.State == products.StateActive && e.RazorpaySubscriptionID == subID {
+				return nil // already active on this subscription
+			}
+		}
+	}
+	end := time.Now().AddDate(0, 1, 0)
+	if err := es.SetEntitlement(wsID, products.Entitlement{
+		SKU: sku, State: products.StateActive, Period: "monthly",
+		CurrentPeriodEnd: end.Format(time.RFC3339), RazorpaySubscriptionID: subID,
+	}); err != nil {
+		return err
+	}
+	_ = es.LogBilling(wsID, products.BillingEvent{
+		SKU: sku, Kind: "purchase", AmountPaise: amountPaise, Period: "monthly", RazorpayRef: subID,
+	})
+	return nil
+}
+
+// setEntitlementState flips a product's state while preserving its other fields
+// (period/end/subscription id). Used by the webhook for halted/cancelled events.
+func (s *Server) setEntitlementState(es products.Store, wsID string, sku products.SKU, state products.State) error {
+	ents, err := es.Entitlements(wsID)
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		if e.SKU == sku {
+			e.State = state
+			return es.SetEntitlement(wsID, e)
+		}
+	}
+	return es.SetEntitlement(wsID, products.Entitlement{SKU: sku, State: state, Period: "monthly"})
+}
+
 // Subscription go-live billing (PRODUCTS_PLAN S4). The user pays SmartSeller via
 // the PLATFORM Razorpay account (env keys) to flip a product test -> active.
 // Server-authoritative throughout: the amount is read from the price book (never
 // the client) and the payment is confirmed by Razorpay signature, never a client
 // flag. One-time period purchase MVP (manual renew); auto-renew is an S5 add-on.
 
-// productAmount returns the price (paise) for sku/period from the live price book.
+// productAmount returns the charge (paise) for sku/period from the live price book.
+// Both stored prices are PER-MONTH rates. The monthly plan charges MonthlyPaise
+// each month (autopay); the yearly plan is a ONE-TIME charge of the discounted
+// per-month rate × 12 (no autopay).
 func (s *Server) productAmount(sku products.SKU, period string) int64 {
 	for _, p := range s.priceBook() {
 		if p.SKU == sku {
 			if period == "yearly" {
-				return p.YearlyPaise
+				return p.YearlyPaise * 12
 			}
+			return p.MonthlyPaise
+		}
+	}
+	return 0
+}
+
+// monthlyRate returns the per-month subscription charge (paise) for a sku — used
+// by the monthly autopay plan (never ×12).
+func (s *Server) monthlyRate(sku products.SKU) int64 {
+	for _, p := range s.priceBook() {
+		if p.SKU == sku {
 			return p.MonthlyPaise
 		}
 	}
@@ -97,16 +153,45 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("this product is not purchasable yet"))
 		return
 	}
-	amount := s.productAmount(sku, body.Period) // server-side price, never the client's
+	notes := map[string]string{"workspace_id": wsID, "sku": string(sku), "period": body.Period}
+	email := emailFromCtx(r.Context())
+
+	// Monthly = autopay (a recurring Razorpay subscription). Yearly = a one-time
+	// order for the discounted per-month rate × 12 (no autopay).
+	if body.Period == "monthly" {
+		amount := s.monthlyRate(sku) // per-cycle charge, server-set
+		if amount < 100 {
+			writeErr(w, http.StatusBadRequest, errorString("invalid amount"))
+			return
+		}
+		ref := fmt.Sprintf("sub_%s_monthly_%d", sku, time.Now().UnixNano())
+		intent, err := s.billing.CreateSubscription(r.Context(), payment.Subscription{
+			Ref: ref, AmountPaise: amount, Currency: "INR", Customer: email,
+			PlanName: "SmartSeller " + string(sku), TotalCount: 120, Notes: notes,
+		})
+		if err != nil {
+			s.log.Error("billing checkout: create subscription failed", "sku", sku, "error", err)
+			writeErr(w, http.StatusBadGateway, errorString("Payment is temporarily unavailable. Please try again in a moment."))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"mode": "subscription", "ref": ref, "amount": amount, "currency": "INR",
+			"key_id":                   intent.Params["key_id"],
+			"razorpay_subscription_id": intent.Params["razorpay_subscription_id"],
+		})
+		return
+	}
+
+	amount := s.productAmount(sku, "yearly") // per-month × 12, charged once
 	if amount < 100 {
 		writeErr(w, http.StatusBadRequest, errorString("invalid amount"))
 		return
 	}
-	ref := fmt.Sprintf("sub_%s_%s_%d", sku, body.Period, time.Now().UnixNano())
+	ref := fmt.Sprintf("sub_%s_yearly_%d", sku, time.Now().UnixNano())
 	intent, err := s.billing.CreateIntent(r.Context(), payment.Order{
-		Ref: ref, Amount: amount, Currency: "INR", Customer: emailFromCtx(r.Context()),
+		Ref: ref, Amount: amount, Currency: "INR", Customer: email,
 		// Echoed back in the order.paid webhook so it can map the payment to us.
-		Notes: map[string]string{"workspace_id": wsID, "sku": string(sku), "period": body.Period},
+		Notes: notes,
 	})
 	if err != nil {
 		// Most often a misconfigured platform key (Razorpay 401). Log the real cause
@@ -116,9 +201,7 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ref":               ref,
-		"amount":            amount,
-		"currency":          "INR",
+		"mode": "order", "ref": ref, "amount": amount, "currency": "INR",
 		"key_id":            intent.Params["key_id"],
 		"razorpay_order_id": intent.Params["razorpay_order_id"],
 	})
@@ -139,11 +222,12 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Sku               string `json:"sku"`
-		Period            string `json:"period"`
-		RazorpayOrderID   string `json:"razorpay_order_id"`
-		RazorpayPaymentID string `json:"razorpay_payment_id"`
-		RazorpaySignature string `json:"razorpay_signature"`
+		Sku                    string `json:"sku"`
+		Period                 string `json:"period"`
+		RazorpayOrderID        string `json:"razorpay_order_id"`
+		RazorpayPaymentID      string `json:"razorpay_payment_id"`
+		RazorpaySubscriptionID string `json:"razorpay_subscription_id"`
+		RazorpaySignature      string `json:"razorpay_signature"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -154,6 +238,31 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
 		return
 	}
+
+	// Monthly = autopay subscription; its first payment is signed
+	// payment_id|subscription_id. Yearly = a one-time order.
+	if body.Period == "monthly" {
+		res, err := s.billing.VerifySubscription(r.Context(), map[string]any{
+			"razorpay_payment_id":      body.RazorpayPaymentID,
+			"razorpay_subscription_id": body.RazorpaySubscriptionID,
+			"razorpay_signature":       body.RazorpaySignature,
+		})
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err)
+			return
+		}
+		if !res.Paid {
+			writeErr(w, http.StatusBadRequest, errorString("payment could not be verified"))
+			return
+		}
+		if err := s.activateSubscription(es, wsID, sku, body.RazorpaySubscriptionID, s.monthlyRate(sku)); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sku": string(sku), "state": "active"})
+		return
+	}
+
 	res, err := s.billing.Verify(r.Context(), body.RazorpayOrderID, map[string]any{
 		"razorpay_order_id":   body.RazorpayOrderID,
 		"razorpay_payment_id": body.RazorpayPaymentID,
@@ -168,11 +277,69 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("payment could not be verified"))
 		return
 	}
-	if _, err := s.activateBilling(es, wsID, sku, body.Period, body.RazorpayOrderID, body.RazorpayPaymentID, s.productAmount(sku, body.Period)); err != nil {
+	if _, err := s.activateBilling(es, wsID, sku, "yearly", body.RazorpayOrderID, body.RazorpayPaymentID, s.productAmount(sku, "yearly")); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sku": string(sku), "state": "active"})
+}
+
+// POST /api/billing/cancel {sku} — cancel a monthly autopay subscription at the
+// end of the current paid cycle. The product stays live until current_period_end
+// (the customer keeps the month they paid for); the subscription.cancelled/
+// completed webhook then flips it to canceled. Yearly one-time plans have no
+// subscription to cancel — they simply expire at their period end.
+func (s *Server) billingCancel(w http.ResponseWriter, r *http.Request) {
+	if s.billing == nil {
+		writeErr(w, http.StatusServiceUnavailable, errorString("billing is not configured"))
+		return
+	}
+	es, ok := s.entitlementStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errorString("requires Postgres"))
+		return
+	}
+	var body struct {
+		Sku string `json:"sku"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	sku := products.SKU(body.Sku)
+	ents, err := es.Entitlements(wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	var ent *products.Entitlement
+	for i := range ents {
+		if ents[i].SKU == sku {
+			ent = &ents[i]
+			break
+		}
+	}
+	if ent == nil || ent.RazorpaySubscriptionID == "" {
+		writeErr(w, http.StatusBadRequest, errorString("this plan doesn't auto-renew — there's nothing to cancel"))
+		return
+	}
+	if ent.State != products.StateActive && ent.State != products.StatePastDue {
+		writeErr(w, http.StatusBadRequest, errorString("this plan isn't active"))
+		return
+	}
+	if err := s.billing.CancelSubscription(r.Context(), ent.RazorpaySubscriptionID); err != nil {
+		s.log.Error("billing cancel: razorpay cancel failed", "sku", sku, "sub", ent.RazorpaySubscriptionID, "error", err)
+		writeErr(w, http.StatusBadGateway, errorString("Couldn't cancel right now. Please try again in a moment."))
+		return
+	}
+	ent.CancelAtPeriodEnd = true
+	if err := es.SetEntitlement(wsID, *ent); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.log.Info("billing cancel: subscription set to cancel at cycle end", "ws", wsID, "sku", sku, "sub", ent.RazorpaySubscriptionID)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "sku": string(sku), "cancel_at_period_end": true})
 }
 
 // POST /public/billing/webhook — Razorpay server-to-server confirmation for PLATFORM
@@ -206,31 +373,87 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			} `json:"order"`
 			Payment struct {
 				Entity struct {
-					ID string `json:"id"`
+					ID     string `json:"id"`
+					Amount int64  `json:"amount"`
 				} `json:"entity"`
 			} `json:"payment"`
+			Subscription struct {
+				Entity struct {
+					ID         string            `json:"id"`
+					Notes      map[string]string `json:"notes"`
+					CurrentEnd int64             `json:"current_end"`
+					PaidCount  int               `json:"paid_count"`
+				} `json:"entity"`
+			} `json:"subscription"`
 		} `json:"payload"`
 	}
 	_ = json.Unmarshal(body, &evt)
-	if evt.Event != "order.paid" {
-		w.WriteHeader(http.StatusOK) // ack all other events (Razorpay stops retrying)
-		return
+
+	switch evt.Event {
+	case "order.paid":
+		// Yearly one-time confirmation — browser-independent (fires even if the tab closed).
+		n := evt.Payload.Order.Entity.Notes
+		wsID, sku, period := n["workspace_id"], products.SKU(n["sku"]), n["period"]
+		if wsID == "" || !products.Valid(sku) {
+			w.WriteHeader(http.StatusOK) // not one of ours / can't map — ack to stop retries
+			return
+		}
+		activated, err := s.activateBilling(es, wsID, sku, period, evt.Payload.Order.Entity.ID, evt.Payload.Payment.Entity.ID, evt.Payload.Order.Entity.Amount)
+		if err != nil {
+			// Return 500 so Razorpay retries the webhook later.
+			s.log.Error("billing webhook: activation failed", "ws", wsID, "sku", sku, "error", err)
+			writeErr(w, http.StatusInternalServerError, errorString("activation failed"))
+			return
+		}
+		if activated {
+			s.log.Info("billing webhook: product activated", "ws", wsID, "sku", sku, "order", evt.Payload.Order.Entity.ID)
+		}
+
+	case "subscription.charged", "subscription.activated", "subscription.authenticated":
+		// Each successful monthly autopay charge — activate + extend to the cycle end.
+		sub := evt.Payload.Subscription.Entity
+		wsID, sku := sub.Notes["workspace_id"], products.SKU(sub.Notes["sku"])
+		if wsID == "" || !products.Valid(sku) {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		end := time.Now().AddDate(0, 1, 0)
+		if sub.CurrentEnd > 0 {
+			end = time.Unix(sub.CurrentEnd, 0)
+		}
+		// SET (not increment) the end, so a retried webhook is idempotent.
+		if err := es.SetEntitlement(wsID, products.Entitlement{
+			SKU: sku, State: products.StateActive, Period: "monthly",
+			CurrentPeriodEnd: end.Format(time.RFC3339), RazorpaySubscriptionID: sub.ID,
+		}); err != nil {
+			s.log.Error("billing webhook: subscription activation failed", "ws", wsID, "sku", sku, "error", err)
+			writeErr(w, http.StatusInternalServerError, errorString("activation failed"))
+			return
+		}
+		// Log renewals only — the FIRST charge is logged as a purchase by /billing/verify.
+		if evt.Event == "subscription.charged" && sub.PaidCount > 1 && evt.Payload.Payment.Entity.ID != "" {
+			_ = es.LogBilling(wsID, products.BillingEvent{
+				SKU: sku, Kind: "renewal", AmountPaise: evt.Payload.Payment.Entity.Amount, Period: "monthly", RazorpayRef: evt.Payload.Payment.Entity.ID,
+			})
+		}
+		s.log.Info("billing webhook: subscription charged", "ws", wsID, "sku", sku, "sub", sub.ID, "paid_count", sub.PaidCount)
+
+	case "subscription.halted", "subscription.pending":
+		// Autopay failed / mandate issue → past_due (grace; nothing is deleted).
+		sub := evt.Payload.Subscription.Entity
+		if wsID, sku := sub.Notes["workspace_id"], products.SKU(sub.Notes["sku"]); wsID != "" && products.Valid(sku) {
+			if err := s.setEntitlementState(es, wsID, sku, products.StatePastDue); err != nil {
+				s.log.Error("billing webhook: past_due failed", "sub", sub.ID, "error", err)
+			}
+		}
+
+	case "subscription.cancelled", "subscription.completed":
+		sub := evt.Payload.Subscription.Entity
+		if wsID, sku := sub.Notes["workspace_id"], products.SKU(sub.Notes["sku"]); wsID != "" && products.Valid(sku) {
+			if err := s.setEntitlementState(es, wsID, sku, products.StateCanceled); err != nil {
+				s.log.Error("billing webhook: cancel failed", "sub", sub.ID, "error", err)
+			}
+		}
 	}
-	n := evt.Payload.Order.Entity.Notes
-	wsID, sku, period := n["workspace_id"], products.SKU(n["sku"]), n["period"]
-	if wsID == "" || !products.Valid(sku) {
-		w.WriteHeader(http.StatusOK) // not one of ours / can't map — ack to stop retries
-		return
-	}
-	activated, err := s.activateBilling(es, wsID, sku, period, evt.Payload.Order.Entity.ID, evt.Payload.Payment.Entity.ID, evt.Payload.Order.Entity.Amount)
-	if err != nil {
-		// Return 500 so Razorpay retries the webhook later.
-		s.log.Error("billing webhook: activation failed", "ws", wsID, "sku", sku, "error", err)
-		writeErr(w, http.StatusInternalServerError, errorString("activation failed"))
-		return
-	}
-	if activated {
-		s.log.Info("billing webhook: product activated", "ws", wsID, "sku", sku, "order", evt.Payload.Order.Entity.ID)
-	}
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(http.StatusOK) // ack everything else so Razorpay stops retrying
 }

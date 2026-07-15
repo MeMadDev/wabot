@@ -54,6 +54,8 @@ export const PRICE_RANGE = { low: "399", high: "1999" } as const;
 // website and the admin can never disagree. Prices are stored per product (each
 // pillar has its own ₹ price), so we keep a per-SKU map — never one shared number.
 
+/** Both figures are PER-MONTH ₹. `monthly` = the monthly-plan (autopay) rate;
+ *  `yearly` = the discounted monthly rate on the ANNUAL plan (charged once as ×12). */
 export type Money = { monthly: number; yearly: number };
 
 /** Whether a product is buyable today. Mirror of the backend price-book status
@@ -77,11 +79,11 @@ export type LivePrices = {
  *  so the page never flashes a bare ₹0. Mirrors the code defaults (PRODUCTS below). */
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
-    website: { monthly: 499, yearly: 4999 },
-    whatsapp: { monthly: 699, yearly: 6999 },
-    reviews: { monthly: 399, yearly: 3999 },
-    instagram: { monthly: 699, yearly: 6999 },
-    marketing: { monthly: 699, yearly: 6999 },
+    website: { monthly: 499, yearly: 399 },
+    whatsapp: { monthly: 699, yearly: 583 },
+    reviews: { monthly: 399, yearly: 333 },
+    instagram: { monthly: 699, yearly: 583 },
+    marketing: { monthly: 699, yearly: 583 },
   },
   statusBySku: {
     website: "live",
@@ -91,7 +93,7 @@ export const DEFAULT_PRICES: LivePrices = {
     marketing: "coming_soon",
   },
   allAccessMonthly: 1999,
-  allAccessYearly: 19999,
+  allAccessYearly: 1499,
   allAccessStatus: "live",
 };
 

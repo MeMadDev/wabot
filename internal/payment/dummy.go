@@ -32,3 +32,26 @@ func (Dummy) Verify(_ context.Context, ref string, payload map[string]any) (Resu
 	}
 	return Result{Paid: true, Ref: ref}, nil
 }
+
+// CreateSubscription mirrors CreateIntent for the recurring (autopay) path — no
+// gateway params, so the caller renders a mock screen. No real mandate is set up.
+func (Dummy) CreateSubscription(_ context.Context, sub Subscription) (Intent, error) {
+	return Intent{
+		Provider: "dummy",
+		Ref:      sub.Ref,
+		Amount:   sub.AmountPaise,
+		Currency: sub.Currency,
+	}, nil
+}
+
+// VerifySubscription mirrors Verify for the subscription callback — the sandbox
+// outcome stands in for the gateway signature check.
+func (Dummy) VerifySubscription(_ context.Context, payload map[string]any) (Result, error) {
+	if outcome, _ := payload["outcome"].(string); outcome == "fail" {
+		return Result{Paid: false, Message: "payment failed"}, nil
+	}
+	return Result{Paid: true}, nil
+}
+
+// CancelSubscription is a no-op for the sandbox (no real mandate to cancel).
+func (Dummy) CancelSubscription(_ context.Context, _ string) error { return nil }

@@ -35,20 +35,22 @@ const (
 type Product struct {
 	SKU          SKU    `json:"sku"`
 	Name         string `json:"name"`
-	MonthlyPaise int64  `json:"monthly_paise"` // ₹ × 100
-	YearlyPaise  int64  `json:"yearly_paise"`
+	MonthlyPaise int64  `json:"monthly_paise"` // ₹ × 100, per-month — the monthly-plan autopay charge
+	YearlyPaise  int64  `json:"yearly_paise"`  // ₹ × 100, per-month on the ANNUAL plan — charged once as ×12
 	Status       Status `json:"status"`
 }
 
-// Defaults seeds product_pricing on first boot. ₹99/mo · ₹1,200/yr per pillar;
-// All-Access ₹299/mo · ₹2,999/yr. Admin edits these live afterwards.
+// Defaults seeds product_pricing on first boot. BOTH prices are PER-MONTH: the
+// monthly-plan rate (autopay) and the discounted annual-plan monthly rate — the
+// yearly plan is a one-time charge of that rate × 12. ₹99/mo · ₹79/mo-on-annual
+// per pillar; All-Access ₹299/mo · ₹249/mo-on-annual. Admin edits these live.
 var Defaults = []Product{
-	{Website, "Website Builder", 9900, 120000, StatusLive},
-	{WhatsApp, "WhatsApp AI", 9900, 120000, StatusLive},
-	{Reviews, "Reviews", 9900, 120000, StatusLive},
-	{Instagram, "Instagram Automation", 9900, 120000, StatusLive},
-	{Marketing, "Digital Marketing", 9900, 120000, StatusComingSoon},
-	{AllAccess, "All-Access", 29900, 299900, StatusLive},
+	{Website, "Website Builder", 9900, 7900, StatusLive},
+	{WhatsApp, "WhatsApp AI", 9900, 7900, StatusLive},
+	{Reviews, "Reviews", 9900, 7900, StatusLive},
+	{Instagram, "Instagram Automation", 9900, 7900, StatusLive},
+	{Marketing, "Digital Marketing", 9900, 7900, StatusComingSoon},
+	{AllAccess, "All-Access", 29900, 24900, StatusLive},
 }
 
 // Pillars are the five product SKUs a workspace can be entitled to (excludes the
@@ -107,8 +109,12 @@ const (
 type Entitlement struct {
 	SKU                    SKU    `json:"sku"`
 	State                  State  `json:"state"`
-	Period                 string `json:"period,omitempty"`              // ""|monthly|yearly
-	CurrentPeriodEnd       string `json:"current_period_end,omitempty"`  // RFC3339, "" = no expiry
+	Period                 string `json:"period,omitempty"`             // ""|monthly|yearly
+	CurrentPeriodEnd       string `json:"current_period_end,omitempty"` // RFC3339, "" = no expiry
+	// CancelAtPeriodEnd is true when a monthly autopay subscription has been
+	// cancelled but is still inside the paid cycle (stays live until the period
+	// end, then the subscription webhook flips it to canceled).
+	CancelAtPeriodEnd      bool   `json:"cancel_at_period_end,omitempty"`
 	RazorpaySubscriptionID string `json:"-"`
 	RazorpayOrderID        string `json:"-"`
 }

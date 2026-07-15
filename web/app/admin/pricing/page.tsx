@@ -85,7 +85,9 @@ export default function AdminPricing() {
           Product pricing
         </h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Set the per-product and All-Access prices. Changes apply everywhere instantly.
+          Both fields are the <strong>monthly</strong> price. <strong>Monthly plan</strong> = billed
+          every month (autopay). <strong>Yearly plan</strong> = the discounted monthly rate, charged{" "}
+          <strong>once a year</strong> as ×12. Changes apply everywhere instantly.
         </p>
       </div>
 
@@ -134,12 +136,17 @@ export default function AdminPricing() {
 
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                   <PriceField
-                    label="Monthly (₹)"
+                    label="Monthly plan · ₹/mo"
                     value={row.monthly}
                     onChange={(v) => patch(row.sku, { monthly: v })}
                   />
                   <PriceField
-                    label="Yearly (₹)"
+                    label="Yearly plan · ₹/mo"
+                    hint={
+                      Number(row.yearly) > 0
+                        ? `Charged once: ₹${(Math.round(Number(row.yearly)) * 12).toLocaleString("en-IN")}/yr`
+                        : "Discounted monthly rate; billed once as ×12"
+                    }
                     value={row.yearly}
                     onChange={(v) => patch(row.sku, { yearly: v })}
                   />
@@ -169,10 +176,12 @@ export default function AdminPricing() {
 
 function PriceField({
   label,
+  hint,
   value,
   onChange,
 }: {
   label: string;
+  hint?: string;
   value: string;
   onChange: (v: string) => void;
 }) {
@@ -190,6 +199,11 @@ function PriceField({
         className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none"
         style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
       />
+      {hint && (
+        <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>
+          {hint}
+        </p>
+      )}
     </div>
   );
 }

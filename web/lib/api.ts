@@ -318,6 +318,7 @@ export interface Entitlement {
   state: "test" | "active" | "past_due" | "canceled";
   period?: string; // "" | monthly | yearly
   current_period_end?: string; // RFC3339, "" = no expiry
+  cancel_at_period_end?: boolean; // monthly plan cancelled; live until the period end
 }
 
 // BillingRecord is one ledger entry (admin view).
@@ -1302,22 +1303,35 @@ export const api = {
   // Add products to the caller's workspace in test mode (idempotent).
   seedMyProducts: (skus: string[]) =>
     req<void>("/api/workspace/products", { method: "POST", body: JSON.stringify({ skus }) }),
-  // Go-live billing: create a platform Razorpay order, then verify the signature.
+  // Go-live billing. Monthly = a Razorpay subscription (autopay, mode "subscription");
+  // yearly = a one-time order (mode "order"). Then verify the signature.
   billingCheckout: (sku: string, period: string) =>
-    req<{ ref: string; amount: number; currency: string; key_id: string; razorpay_order_id: string }>(
-      "/api/billing/checkout",
-      { method: "POST", body: JSON.stringify({ sku, period }) },
-    ),
+    req<{
+      mode: "subscription" | "order";
+      ref: string;
+      amount: number;
+      currency: string;
+      key_id: string;
+      razorpay_order_id?: string;
+      razorpay_subscription_id?: string;
+    }>("/api/billing/checkout", { method: "POST", body: JSON.stringify({ sku, period }) }),
   billingVerify: (body: {
     sku: string;
     period: string;
-    razorpay_order_id: string;
+    razorpay_order_id?: string;
+    razorpay_subscription_id?: string;
     razorpay_payment_id: string;
     razorpay_signature: string;
   }) =>
     req<{ ok: boolean; sku: string; state: string }>("/api/billing/verify", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  // Cancel a monthly autopay plan at the end of the current paid cycle.
+  billingCancel: (sku: string) =>
+    req<{ ok: boolean; sku: string; cancel_at_period_end: boolean }>("/api/billing/cancel", {
+      method: "POST",
+      body: JSON.stringify({ sku }),
     }),
   // Admin: read + edit the price book.
   // ── The Brain (Growth Intelligence Engine) ─────────────────────────────────

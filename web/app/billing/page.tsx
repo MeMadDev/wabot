@@ -37,10 +37,11 @@ function rupees(paise?: number) {
   return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 }
 
-/** % saved by paying yearly instead of 12× monthly (0 when there's no real saving). */
+/** % saved on the annual plan vs the monthly plan. Both figures are per-month
+ *  rates, so it's simply how much lower the annual monthly rate is (0 if none). */
 function yearlySavePct(monthlyPaise?: number, yearlyPaise?: number): number {
-  if (!monthlyPaise || !yearlyPaise || yearlyPaise >= monthlyPaise * 12) return 0;
-  return Math.round((1 - yearlyPaise / (monthlyPaise * 12)) * 100);
+  if (!monthlyPaise || !yearlyPaise || yearlyPaise >= monthlyPaise) return 0;
+  return Math.round((1 - yearlyPaise / monthlyPaise) * 100);
 }
 
 function fmtDate(iso?: string) {
@@ -126,15 +127,28 @@ function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean
 // ── All-Access CTA — the SAME actions as before, per bundle state ──────────────
 // active → static "Active ✓"; past_due → Renew now (same confirm→Razorpay flow);
 // none → "Go live with everything" (openConfirm("all_access")).
-function AllAccessCta({ state, endDate, billed, busy, soon, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; soon?: boolean; onGo: () => void }) {
+function AllAccessCta({ state, endDate, billed, busy, soon, canCancel, cancelScheduled, onCancel, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; soon?: boolean; canCancel?: boolean; cancelScheduled?: boolean; onCancel?: () => void; onGo: () => void }) {
   if (state === "active") {
     return (
       <>
         <span className="block w-full rounded-xl bg-white/20 px-6 py-3 text-center text-sm font-semibold text-white">Active ✓</span>
-        {endDate && (
+        {cancelScheduled ? (
           <p className="mt-2 text-center text-xs text-white/80">
-            Renews {fmtDate(endDate)} · billed {billed || "monthly"}
+            Cancels {fmtDate(endDate)} — you keep access until then
           </p>
+        ) : (
+          <>
+            {endDate && (
+              <p className="mt-2 text-center text-xs text-white/80">
+                Renews {fmtDate(endDate)} · billed {billed || "monthly"}
+              </p>
+            )}
+            {canCancel && (
+              <button onClick={onCancel} disabled={busy} className="mt-1 w-full text-center text-xs text-white/70 underline transition-opacity hover:opacity-80 disabled:opacity-50">
+                {busy ? "…" : "Cancel plan"}
+              </button>
+            )}
+          </>
         )}
       </>
     );
@@ -198,6 +212,9 @@ type AaProps = {
   endDate?: string;
   billed?: string;
   busy: boolean;
+  canCancel: boolean;
+  cancelScheduled: boolean;
+  onCancel: () => void;
   onGo: () => void;
 };
 
@@ -229,7 +246,7 @@ function AllAccessBanner(a: AaProps) {
           </div>
           {a.hint && <p className="mt-1 text-sm text-white/80">{a.hint}</p>}
           <div className="mt-5">
-            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} onGo={a.onGo} />
+            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} canCancel={a.canCancel} cancelScheduled={a.cancelScheduled} onCancel={a.onCancel} onGo={a.onGo} />
           </div>
         </div>
       </div>
@@ -266,7 +283,7 @@ function AllAccessCard(a: AaProps) {
         <IncludedList items={ALL_ACCESS.included} tone="light" collapsible />
 
         <div className="mt-auto pt-6">
-          <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} onGo={a.onGo} />
+          <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} canCancel={a.canCancel} cancelScheduled={a.cancelScheduled} onCancel={a.onCancel} onGo={a.onGo} />
         </div>
       </div>
     </div>
@@ -289,9 +306,12 @@ function ProductCard({
   cfg,
   busy,
   collapsible = false,
+  canCancel,
+  cancelScheduled,
   onTryFree,
   onGoLive,
   onRenew,
+  onCancel,
 }: {
   p: Product;
   soon: boolean;
@@ -305,9 +325,12 @@ function ProductCard({
   cfg: Cfg;
   busy: boolean;
   collapsible?: boolean;
+  canCancel: boolean;
+  cancelScheduled: boolean;
   onTryFree: () => void;
   onGoLive: () => void;
   onRenew: () => void;
+  onCancel: () => void;
 }) {
   const badge = STATE_BADGE[state] ?? STATE_BADGE.none;
   return (
@@ -371,10 +394,9 @@ function ProductCard({
       {/* Tenure / renewal date for a paid product */}
       {(state === "active" || state === "past_due") && endDate && (
         <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-          {state === "past_due" ? "⚠ Renewal was due " : "Active until "}
+          {cancelScheduled ? "Access until " : state === "past_due" ? "⚠ Renewal was due " : "Active until "}
           <strong style={{ color: "var(--text-secondary)" }}>{fmtDate(endDate)}</strong>
-          {" · billed "}
-          {billed || "monthly"}
+          {cancelScheduled ? " · won't renew" : ` · billed ${billed || "monthly"}`}
         </p>
       )}
 
@@ -401,9 +423,21 @@ function ProductCard({
             Included in All-Access the moment it launches
           </p>
         ) : state === "active" ? (
-          <div className="w-full rounded-xl py-3 text-center text-sm font-semibold" style={{ color: "#10b981", backgroundColor: "rgba(16,185,129,0.10)" }}>
-            Live ✓
-          </div>
+          <>
+            <div className="w-full rounded-xl py-3 text-center text-sm font-semibold" style={{ color: "#10b981", backgroundColor: "rgba(16,185,129,0.10)" }}>
+              Live ✓
+            </div>
+            {canCancel && !cancelScheduled && (
+              <button
+                onClick={onCancel}
+                disabled={busy}
+                className="mt-2 w-full text-center text-xs underline transition-opacity hover:opacity-80 disabled:opacity-50"
+                style={{ color: "var(--text-muted)" }}
+              >
+                {busy ? "…" : "Cancel plan"}
+              </button>
+            )}
+          </>
         ) : state === "past_due" ? (
           <>
             <button
@@ -476,8 +510,13 @@ export default function Billing() {
   }, []);
 
   // Build the checkout summary for a product and open the branded confirm modal.
+  // The ACTUAL charge: monthly = the per-month autopay rate; yearly = the
+  // discounted per-month rate × 12, charged once.
   const openConfirm = (sku: string) => {
-    const paise = (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise) ?? 0;
+    const paise =
+      period === "monthly"
+        ? (prices[sku]?.monthly_paise ?? 0)
+        : (prices[sku]?.yearly_paise ?? 0) * 12;
     const isBundle = sku === "all_access";
     setMsg(null);
     setConfirm({
@@ -525,32 +564,61 @@ export default function Billing() {
     } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
   };
 
+  // Cancel a monthly autopay plan at the end of the current paid cycle — access
+  // stays until then, nothing is deleted.
+  const cancelPlan = async (sku: string) => {
+    const ent = ents[sku];
+    const until = ent?.current_period_end ? fmtDate(ent.current_period_end) : "the end of your paid period";
+    const label = sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "this plan");
+    if (!window.confirm(`Cancel ${label}? It won't renew, but you keep full access until ${until}. Nothing is deleted.`)) return;
+    setBusy(sku); setMsg(null);
+    try {
+      await api.billingCancel(sku);
+      setEnts((p) => ({ ...p, [sku]: { ...(p[sku] ?? { sku, state: "active" }), cancel_at_period_end: true } }));
+      setMsg(`${label} will cancel on ${until}. You keep access until then.`);
+    } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
+  };
+
   const startCheckout = async (sku: string) => {
     setMsg(null); setBusy(sku);
     try {
       if (!window.Razorpay) throw new Error("Payment is still loading — try again in a moment.");
       const co = await api.billingCheckout(sku, period);
-      const rzp = new window.Razorpay({
+      const name = sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "Your product");
+      // Monthly opens Razorpay as a subscription (autopay mandate); yearly as a
+      // one-time order. The two modes differ only in these id fields.
+      const opts: Record<string, unknown> = {
         key: co.key_id,
-        order_id: co.razorpay_order_id,
-        amount: co.amount,
         currency: co.currency,
         name: "SmartSeller",
-        description: `${sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku)} · ${period === "monthly" ? "Monthly" : "Yearly"} plan`,
+        description: `${name} · ${period === "monthly" ? "Monthly (auto-renews)" : "Yearly"} plan`,
         prefill: { name: buyer.name, email: buyer.email },
         theme: { color: "#5448d9", backdrop_color: "#110E1C" },
         handler: async (resp: unknown) => {
-          const r = resp as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
+          const r = resp as { razorpay_order_id?: string; razorpay_subscription_id?: string; razorpay_payment_id: string; razorpay_signature: string };
           try {
-            await api.billingVerify({ sku, period, razorpay_order_id: r.razorpay_order_id, razorpay_payment_id: r.razorpay_payment_id, razorpay_signature: r.razorpay_signature });
+            await api.billingVerify({
+              sku, period,
+              razorpay_order_id: r.razorpay_order_id,
+              razorpay_subscription_id: r.razorpay_subscription_id,
+              razorpay_payment_id: r.razorpay_payment_id,
+              razorpay_signature: r.razorpay_signature,
+            });
             const end = new Date();
-            if (period === "yearly") end.setFullYear(end.getFullYear() + 1); else end.setDate(end.getDate() + 30);
+            if (period === "monthly") end.setMonth(end.getMonth() + 1); else end.setFullYear(end.getFullYear() + 1);
             setEnts((p) => ({ ...p, [sku]: { sku, state: "active", period, current_period_end: end.toISOString() } }));
-            setMsg(`You're live! 🎉 ${PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "Your product"} is active until ${end.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`);
+            setMsg(
+              period === "monthly"
+                ? `You're live! 🎉 ${name} is active — billed monthly, auto-renews.`
+                : `You're live! 🎉 ${name} is active until ${end.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`,
+            );
           } catch (e) { setMsg((e as Error).message); } finally { setBusy(null); }
         },
         modal: { ondismiss: () => { setMsg("Payment cancelled."); setBusy(null); } },
-      });
+      };
+      if (co.mode === "subscription") opts.subscription_id = co.razorpay_subscription_id;
+      else { opts.order_id = co.razorpay_order_id; opts.amount = co.amount; }
+      const rzp = new window.Razorpay(opts);
       rzp.on("payment.failed", (resp: unknown) => {
         const r = resp as { error?: { description?: string } };
         setMsg("Payment failed. " + (r.error?.description ?? "Please try again."));
@@ -573,16 +641,13 @@ export default function Billing() {
   // The big price is ALWAYS shown per month; yearly shows the effective monthly
   // rate (yearly ÷ 12) with the full "billed yearly · ₹X/yr" commitment beneath.
   const per = "mo";
-  const bigPaise = (sku: string) => {
-    if (period === "yearly") {
-      const y = prices[sku]?.yearly_paise;
-      return y == null ? undefined : Math.round(y / 12);
-    }
-    return prices[sku]?.monthly_paise;
-  };
+  const bigPaise = (sku: string) =>
+    period === "yearly" ? prices[sku]?.yearly_paise : prices[sku]?.monthly_paise;
   const subFor = (sku: string) => {
     const y = prices[sku]?.yearly_paise;
-    return period === "yearly" && y != null ? `billed yearly · ${rupees(y)}/yr` : "billed monthly";
+    return period === "yearly" && y != null
+      ? `billed annually · ${rupees(y * 12)}/yr`
+      : "billed monthly · auto-renews";
   };
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   const aaState = ents["all_access"]?.state ?? "none";
@@ -619,11 +684,20 @@ export default function Billing() {
   const aaSavePct = !aaSoon && aaPeriodPaise && alaCartePaise > aaPeriodPaise ? Math.round((1 - aaPeriodPaise / alaCartePaise) * 100) : 0;
   const aaHint = aaYearlyPaise
     ? period === "yearly"
-      ? `billed yearly · ${rupees(aaYearlyPaise)}/yr`
-      : `or ${rupees(aaYearlyPaise)}/year`
+      ? `billed annually · ${rupees(aaYearlyPaise * 12)}/yr`
+      : "billed monthly · auto-renews"
     : "";
 
   const chips: Chip[] = visible.map((p) => ({ sku: p.sku, name: SHORT[p.sku] ?? p.name, icon: p.icon, soon: isSoon(p.sku) }));
+
+  // A plan is cancellable only if it's the workspace's OWN monthly autopay
+  // subscription (yearly one-time plans, and products granted via All-Access,
+  // have no subscription to cancel).
+  const cancelScheduledFor = (sku: string) => !!ents[sku]?.cancel_at_period_end;
+  const canCancelPlan = (sku: string) => {
+    const e = ents[sku];
+    return !!e && (e.state === "active" || e.state === "past_due") && e.period === "monthly" && !e.cancel_at_period_end;
+  };
 
   const aaProps: AaProps = {
     chips,
@@ -636,6 +710,9 @@ export default function Billing() {
     endDate: ents["all_access"]?.current_period_end,
     billed: ents["all_access"]?.period,
     busy: busy === "all_access",
+    canCancel: canCancelPlan("all_access"),
+    cancelScheduled: cancelScheduledFor("all_access"),
+    onCancel: () => cancelPlan("all_access"),
     onGo: () => openConfirm("all_access"),
   };
 
@@ -657,9 +734,12 @@ export default function Billing() {
         cfg={configStatus(p.sku, state)}
         busy={busy === p.sku}
         collapsible={collapsible}
+        canCancel={canCancelPlan(p.sku)}
+        cancelScheduled={cancelScheduledFor(p.sku)}
         onTryFree={() => addProduct(p.sku)}
         onGoLive={() => openConfirm(p.sku)}
         onRenew={() => openConfirm(p.sku)}
+        onCancel={() => cancelPlan(p.sku)}
       />
     );
   };

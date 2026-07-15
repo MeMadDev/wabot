@@ -23,8 +23,9 @@ export default function CheckoutModal({
   onClose: () => void;
 }) {
   if (!item) return null;
-  const per = item.period === "monthly" ? "month" : "year";
+  const isMonthly = item.period === "monthly";
   const amount = `₹${Math.round(item.pricePaise / 100).toLocaleString("en-IN")}`;
+  const billedLabel = isMonthly ? "billed monthly · auto-renews" : "one payment · 1 year";
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -59,12 +60,15 @@ export default function CheckoutModal({
           {/* Order summary */}
           <div className="rounded-xl p-4 space-y-2" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
             <div className="flex items-center justify-between text-sm">
-              <span style={{ color: "var(--text-muted)" }}>{item.name} · billed {per}ly</span>
+              <span style={{ color: "var(--text-muted)" }}>{item.name} · {billedLabel}</span>
               <span style={{ color: "var(--text-secondary)" }}>{amount}</span>
             </div>
             <div className="flex items-center justify-between pt-2" style={{ borderTop: "1px solid var(--border-soft)" }}>
               <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Total today</span>
-              <span className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{amount}<span className="text-xs font-normal" style={{ color: "var(--text-muted)" }}>/{per === "month" ? "mo" : "yr"}</span></span>
+              <span className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
+                {amount}
+                {isMonthly && <span className="text-xs font-normal" style={{ color: "var(--text-muted)" }}>/mo</span>}
+              </span>
             </div>
           </div>
 
@@ -85,7 +89,7 @@ export default function CheckoutModal({
             <span>256-bit secure payment by <strong style={{ color: "var(--text-secondary)" }}>Razorpay</strong></span>
           </div>
           <p className="text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
-            UPI · Cards · Net Banking · Wallets · Cancel anytime
+            UPI · Cards · Net Banking · Wallets{isMonthly ? " · Cancel anytime" : " · One year, no auto-renew"}
           </p>
         </div>
       </div>

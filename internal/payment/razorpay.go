@@ -49,26 +49,9 @@ func (r Razorpay) CreateIntent(ctx context.Context, o Order) (Intent, error) {
 		payload["notes"] = o.Notes // echoed back in order.paid webhooks → maps the payment to us
 	}
 	body, _ := json.Marshal(payload)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "https://api.razorpay.com/v1/orders", bytes.NewReader(body))
+	orderID, err := r.postID(ctx, "https://api.razorpay.com/v1/orders", body, "create order")
 	if err != nil {
 		return Intent{}, err
-	}
-	req.SetBasicAuth(r.keyID, r.keySecret)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := r.httpc.Do(req)
-	if err != nil {
-		return Intent{}, err
-	}
-	defer resp.Body.Close()
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		return Intent{}, fmt.Errorf("razorpay create order failed (%d): %s", resp.StatusCode, snippet(raw))
-	}
-	var out struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(raw, &out); err != nil || out.ID == "" {
-		return Intent{}, fmt.Errorf("razorpay: unexpected create-order response")
 	}
 	return Intent{
 		Provider: "razorpay",
@@ -77,9 +60,129 @@ func (r Razorpay) CreateIntent(ctx context.Context, o Order) (Intent, error) {
 		Currency: cur,
 		Params: map[string]any{
 			"key_id":            r.keyID,
-			"razorpay_order_id": out.ID,
+			"razorpay_order_id": orderID,
 		},
 	}, nil
+}
+
+// CreateSubscription sets up recurring autopay: it creates a monthly Plan (the
+// per-cycle price) then a Subscription against it, and returns the params Checkout
+// needs (the public key id + the subscription id). The per-cycle AMOUNT is ours,
+// never the client's. `Notes` are echoed back in subscription.* webhooks so they
+// map to (workspace, sku). Requires Subscriptions enabled on the Razorpay account.
+func (r Razorpay) CreateSubscription(ctx context.Context, sub Subscription) (Intent, error) {
+	cur := sub.Currency
+	if cur == "" {
+		cur = "INR"
+	}
+	planName := sub.PlanName
+	if planName == "" {
+		planName = "SmartSeller"
+	}
+	planBody, _ := json.Marshal(map[string]any{
+		"period":   "monthly",
+		"interval": 1,
+		"item": map[string]any{
+			"name":     planName,
+			"amount":   sub.AmountPaise,
+			"currency": cur,
+		},
+	})
+	planID, err := r.postID(ctx, "https://api.razorpay.com/v1/plans", planBody, "create plan")
+	if err != nil {
+		return Intent{}, err
+	}
+	total := sub.TotalCount
+	if total <= 0 {
+		total = 120 // ~10 years of monthly cycles ≈ ongoing; customer can cancel anytime
+	}
+	subBody, _ := json.Marshal(map[string]any{
+		"plan_id":         planID,
+		"total_count":     total,
+		"customer_notify": 1,
+		"notes":           sub.Notes,
+	})
+	subID, err := r.postID(ctx, "https://api.razorpay.com/v1/subscriptions", subBody, "create subscription")
+	if err != nil {
+		return Intent{}, err
+	}
+	return Intent{
+		Provider: "razorpay",
+		Ref:      sub.Ref,
+		Amount:   sub.AmountPaise,
+		Currency: cur,
+		Params: map[string]any{
+			"key_id":                   r.keyID,
+			"razorpay_subscription_id": subID,
+		},
+	}, nil
+}
+
+// VerifySubscription confirms the first subscription payment from the Checkout
+// callback. For subscriptions Razorpay signs HMAC(razorpay_payment_id|razorpay_
+// subscription_id) — note the field order differs from one-time orders.
+func (r Razorpay) VerifySubscription(_ context.Context, payload map[string]any) (Result, error) {
+	paymentID, _ := payload["razorpay_payment_id"].(string)
+	subID, _ := payload["razorpay_subscription_id"].(string)
+	sig, _ := payload["razorpay_signature"].(string)
+	if paymentID == "" || subID == "" || sig == "" {
+		return Result{Paid: false, Ref: subID, Message: "missing payment details"}, nil
+	}
+	if !validSignature(paymentID+"|"+subID, sig, r.keySecret) {
+		return Result{Paid: false, Ref: subID, Message: "payment could not be verified"}, nil
+	}
+	return Result{Paid: true, Ref: subID}, nil
+}
+
+// CancelSubscription cancels the subscription at the end of its current paid
+// cycle (cancel_at_cycle_end: 1), so the customer keeps the period they've paid
+// for. Razorpay fires subscription.cancelled/completed when it actually ends.
+func (r Razorpay) CancelSubscription(ctx context.Context, subscriptionID string) error {
+	body, _ := json.Marshal(map[string]any{"cancel_at_cycle_end": 1})
+	url := "https://api.razorpay.com/v1/subscriptions/" + subscriptionID + "/cancel"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.SetBasicAuth(r.keyID, r.keySecret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.httpc.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		return fmt.Errorf("razorpay cancel subscription failed (%d): %s", resp.StatusCode, snippet(raw))
+	}
+	return nil
+}
+
+// postID POSTs a JSON body to a Razorpay endpoint (basic auth) and returns the
+// created entity's id. Shared by order/plan/subscription creation.
+func (r Razorpay) postID(ctx context.Context, url string, body []byte, what string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		return "", err
+	}
+	req.SetBasicAuth(r.keyID, r.keySecret)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := r.httpc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("razorpay %s failed (%d): %s", what, resp.StatusCode, snippet(raw))
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.ID == "" {
+		return "", fmt.Errorf("razorpay: unexpected %s response", what)
+	}
+	return out.ID, nil
 }
 
 // Verify confirms a payment from the Checkout success callback by checking the

@@ -39,17 +39,23 @@ function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" | "muted" 
   );
 }
 
-/** % saved by paying yearly instead of 12× monthly (0 when there's no real saving). */
+/** % saved on the annual plan vs the monthly plan. Both inputs are per-month
+ *  rates, so it's simply how much lower the annual monthly rate is (0 if none). */
 function yearlySavePct(monthly: number, yearly: number): number {
-  if (monthly <= 0 || yearly <= 0 || yearly >= monthly * 12) return 0;
-  return Math.round((1 - yearly / (monthly * 12)) * 100);
+  if (monthly <= 0 || yearly <= 0 || yearly >= monthly) return 0;
+  return Math.round((1 - yearly / monthly) * 100);
 }
 
-/** The big price shown on every card — ALWAYS a per-month figure. Yearly shows
- *  the effective monthly rate (yearly ÷ 12); the "billed yearly · ₹X/yr" line
- *  underneath keeps the full commitment honest. */
+/** The big price shown on every card is ALWAYS per-month. Both stored figures are
+ *  per-month already — monthly-plan rate vs the discounted annual-plan rate. */
 function perMonth(m: Money, yearly: boolean): number {
-  return yearly ? Math.round(m.yearly / 12) : m.monthly;
+  return yearly ? m.yearly : m.monthly;
+}
+
+/** The subline under the price: monthly autopays; yearly is charged once a year
+ *  as the per-month rate × 12. */
+function priceSub(m: Money, yearly: boolean): string {
+  return yearly ? `billed annually · ₹${inr(m.yearly * 12)}/yr` : "billed monthly · auto-renews";
 }
 
 const inr = (n: number) => n.toLocaleString("en-IN");
@@ -171,11 +177,8 @@ function LiveCard({
           </span>
         )}
       </div>
-      {/* Yearly shows the effective per-month rate above; this keeps the real
-          yearly commitment honest right underneath. */}
-      <p className="mt-1 min-h-4 text-xs text-slate-400">
-        {yearly ? `billed yearly · ₹${inr(price.yearly)}/yr` : "billed monthly"}
-      </p>
+      {/* Monthly autopays; yearly is one payment of the per-month rate × 12. */}
+      <p className="mt-1 min-h-4 text-xs text-slate-400">{priceSub(price, yearly)}</p>
 
       {/* Equal-height rows: any leftover height splits 50/50 across these two
           spacers instead of pooling into one visible void above the CTA. */}
@@ -290,7 +293,7 @@ function AllAccessCard({
           <span className="text-sm font-medium text-orange-200">/mo</span>
         </div>
         <p className="mt-1 text-xs text-orange-200">
-          {isYearly ? `billed yearly · ₹${inr(yearly)}/yr` : `or ₹${inr(yearly)}/year`}
+          {isYearly ? `billed annually · ₹${inr(yearly * 12)}/yr` : "billed monthly · auto-renews"}
         </p>
         {!soon && bundleSavePct > 0 && (
           <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
@@ -632,8 +635,8 @@ export default function Pricing() {
                 </div>
                 <p className="mt-1 text-sm text-orange-100">
                   {yearly
-                    ? `billed yearly · ₹${inr(prices.allAccessYearly)}/yr`
-                    : `or ₹${inr(prices.allAccessYearly)}/year`}
+                    ? `billed annually · ₹${inr(prices.allAccessYearly * 12)}/yr`
+                    : "billed monthly · auto-renews"}
                 </p>
                 {allAccessSoon ? (
                   <p className="mt-5 rounded-xl border border-dashed border-white/40 px-6 py-3.5 text-center text-sm font-medium text-orange-100">
