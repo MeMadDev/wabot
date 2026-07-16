@@ -1112,14 +1112,6 @@ export interface ScanCandidate {
   duplicate: boolean; // name matches the catalogue or an earlier row (case-insensitive)
 }
 
-// BulkAddError carries the per-row validation errors from a 400 on
-// /api/products/bulk (all-or-nothing: nothing was written). `rows[].index`
-// refers to the submitted products array, so the caller can map each error
-// back onto the offending review card.
-export class BulkAddError extends Error {
-  rows?: { index: number; error: string }[];
-}
-
 export interface ImportJob {
   id: string;
   source: ImportPlatform;

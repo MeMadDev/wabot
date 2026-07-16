@@ -4,49 +4,14 @@ import { useEffect, useMemo, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
 import Modal from "@/components/Modal";
 import ImportModal from "@/components/import/ImportModal";
+import ScanModal from "@/components/scan/ScanModal";
+import { CategoryField, inputCls, inputStyle } from "@/components/products/CategoryField";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 const UNCATEGORIZED = "Uncategorized";
 
-const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
-const inputStyle = {
-  backgroundColor: "var(--bg-app)",
-  color: "var(--text-primary)",
-  border: "1px solid var(--border)",
-};
-
 function blank(): Product {
   return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true, kind: "product", images: [] };
-}
-
-// CategoryField picks a category from the existing ones (the organizing layer) or
-// creates a new one — a CRM-style dropdown so categories stay consistent (no
-// free-text typos). "+ New category…" reveals an input.
-function CategoryField({ value, categories, onChange }: { value: string; categories: string[]; onChange: (v: string) => void }) {
-  // Start in "create" mode if the current value is a brand-new category.
-  const [creating, setCreating] = useState(!!value && !categories.includes(value));
-  if (creating) {
-    return (
-      <div className="flex gap-2">
-        <input className={inputCls} style={inputStyle} placeholder="New category (e.g. Men's)" value={value} autoFocus onChange={(e) => onChange(e.target.value)} />
-        {categories.length > 0 && (
-          <button type="button" onClick={() => { setCreating(false); onChange(""); }} className="shrink-0 text-xs font-medium" style={{ color: "var(--text-muted)" }}>Pick existing</button>
-        )}
-      </div>
-    );
-  }
-  return (
-    <select
-      className={inputCls}
-      style={inputStyle}
-      value={value}
-      onChange={(e) => { if (e.target.value === "__new__") { setCreating(true); onChange(""); } else onChange(e.target.value); }}
-    >
-      <option value="">No category</option>
-      {categories.map((c) => <option key={c} value={c}>{c}</option>)}
-      <option value="__new__">+ New category…</option>
-    </select>
-  );
 }
 
 export default function Products() {
@@ -55,6 +20,7 @@ export default function Products() {
   const [editing, setEditing] = useState<Product | null>(null);
   const [managing, setManaging] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
@@ -149,6 +115,13 @@ export default function Products() {
             Import products
           </button>
           <button
+            onClick={() => setScanning(true)}
+            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+          >
+            Scan a price list
+          </button>
+          <button
             onClick={() => setManaging(true)}
             className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
@@ -203,6 +176,13 @@ export default function Products() {
               style={{ backgroundColor: "var(--brand)" }}
             >
               Import your store
+            </button>
+            <button
+              onClick={() => setScanning(true)}
+              className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            >
+              Scan a price list
             </button>
             <button
               onClick={() => setEditing(blank())}
@@ -433,6 +413,14 @@ export default function Products() {
           context="products"
           onClose={() => setImporting(false)}
           onImported={() => { load(); loadCats(); }}
+        />
+      )}
+
+      {/* Scan a price list — photo/PDF → extracted products (wa-launch #4) */}
+      {scanning && (
+        <ScanModal
+          onClose={() => setScanning(false)}
+          onAdded={() => { load(); loadCats(); }}
         />
       )}
     </div>
