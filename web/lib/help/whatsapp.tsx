@@ -65,7 +65,7 @@ export const articles: HelpArticle[] = [
         title: "Before you start",
         body: (
           <>
-            <P>Each bot answers exactly <strong>one</strong> WhatsApp number. You connect it from <strong>WhatsApp → AI Prompt &amp; Templates</strong>, in the <strong>Connect WhatsApp</strong> section. Until it&apos;s connected you&apos;ll see a <strong>No token</strong> badge — that&apos;s fine, keep using Test Chat freely.</P>
+            <P>Each bot answers exactly <strong>one</strong> WhatsApp number. You connect it from <strong>WhatsApp → Configuration</strong>, in the <strong>Connect WhatsApp</strong> section. Until it&apos;s connected you&apos;ll see a <strong>No token</strong> badge — that&apos;s fine, keep using Test Chat freely.</P>
             <Tip>You don&apos;t need to connect anything to test your bot. Only connect when you&apos;re ready for real customers.</Tip>
           </>
         ),
@@ -150,6 +150,49 @@ export const articles: HelpArticle[] = [
     ),
   },
   {
+    slug: "whatsapp-broadcasts",
+    category: "whatsapp",
+    title: "Send a WhatsApp broadcast",
+    summary: "Reach past customers with an approved template — build an audience, get it approved, and send.",
+    keywords: "broadcast broadcasts campaign template approval audience opt in contacts customers offers reach send bulk marketing",
+    updated: "2026-07-17",
+    sections: [
+      {
+        id: "what-broadcasts-do",
+        title: "What broadcasts do",
+        body: (
+          <>
+            <P>Broadcasts let you reach past customers on WhatsApp with approved template messages — an offer, a new arrival, or a nudge to come back. You&apos;ll find them under <strong>WhatsApp → Broadcasts</strong>, with two tabs: <strong>Campaigns</strong> and <strong>Templates</strong>.</P>
+          </>
+        ),
+      },
+      {
+        id: "how-it-works",
+        title: "How it works",
+        body: (
+          <>
+            <Steps>
+              <Step title="Build your audience">Your opted-in <strong>Customers</strong> are your audience. Import contacts from a CSV or add them by hand, each with opt-in consent.</Step>
+              <Step title="Create a template">On the <strong>Templates</strong> tab, design a message and submit it to WhatsApp for approval.</Step>
+              <Step title="Send a campaign">On the <strong>Campaigns</strong> tab, pick an approved template and audience, and send — with delivery tracking.</Step>
+            </Steps>
+          </>
+        ),
+      },
+      {
+        id: "opt-in",
+        title: "Why opt-in matters",
+        body: (
+          <>
+            <P>Only opted-in contacts receive broadcasts. That keeps your customers happy and your WhatsApp number healthy — so your messages keep getting delivered. Manage who&apos;s opted in from the <strong>Customers</strong> tab.</P>
+            <Tip>Broadcasts roll out with WhatsApp AI. Check <strong>Subscriptions</strong> to see what&apos;s included for you.</Tip>
+          </>
+        ),
+      },
+    ],
+    related: ["the-smart-inbox", "share-link-and-widget", "create-your-whatsapp-bot"],
+  },
+  {
     slug: "share-link-and-widget",
     category: "whatsapp",
     title: "Share link & website widget",
@@ -158,7 +201,7 @@ export const articles: HelpArticle[] = [
     updated: "2026-07-04",
     body: (
       <>
-        <P>Open <strong>WhatsApp → AI Prompt &amp; Templates</strong> and find the <strong>Share &amp; embed</strong> section. Turn on public chat to get:</P>
+        <P>Open <strong>WhatsApp → Configuration</strong> and find the <strong>Share &amp; embed</strong> section. Turn on public chat to get:</P>
         <UL>
           <li>A <strong>shareable link</strong> customers can open in any browser to chat with your bot — no WhatsApp needed.</li>
           <li>An <strong>embeddable widget</strong> you can drop onto your own website.</li>

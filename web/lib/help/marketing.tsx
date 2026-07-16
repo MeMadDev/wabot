@@ -1,4 +1,8 @@
-// Marketing — help category + articles (DC-S2 overview v1; how-tos in Wave 2).
+// Marketing — help category + articles. Marketing is now the paid-ads pillar
+// (Meta Ads · Google Ads · Analytics), coming soon — it is NO LONGER where
+// WhatsApp broadcasts live (those moved to WhatsApp → Broadcasts; see the
+// "whatsapp-broadcasts" article in whatsapp.tsx). The article slug is kept
+// stable (whatsapp-marketing-overview) so existing links don't 404.
 // The category + article pages automatically render
 // <AvailabilityNote pillar="marketing" /> (app/help/ui.tsx), so this overview
 // describes what Marketing does without connect steps. Verified against
@@ -12,50 +16,51 @@ export const category: HelpCategory = {
   slug: "marketing",
   title: "Marketing",
   icon: "📣",
-  description: "Broadcasts to bring more customers in.",
+  description: "Paid ads on Meta and Google to bring more customers in.",
 };
 
 export const articles: HelpArticle[] = [
   {
     slug: "whatsapp-marketing-overview",
     category: "marketing",
-    title: "What WhatsApp Marketing does",
-    summary: "Reach customers on WhatsApp with approved messages — offers, new arrivals and nudges.",
-    keywords: "marketing whatsapp broadcast campaign template contacts opt in audience offers overview",
-    updated: "2026-07-04",
+    title: "What Marketing does",
+    summary: "Paid ads on Meta and Google, with one place to see what's working across your channels.",
+    keywords: "marketing ads advertising meta facebook instagram google ads analytics campaigns paid reach coming soon overview",
+    updated: "2026-07-17",
     sections: [
       {
         id: "what-it-does",
         title: "What it does",
         body: (
           <>
-            <P>Marketing lets you reach past customers on WhatsApp with approved template messages — an offer, a new arrival, or a gentle nudge to come back. It&apos;s the difference between waiting for customers and bringing them in.</P>
+            <P>Marketing brings more customers in with paid advertising. SmartSeller sets up and runs ads across Meta (Facebook &amp; Instagram) and Google, and shows the results in one place — so you can see what&apos;s working without piecing it together yourself. It&apos;s coming soon.</P>
           </>
         ),
       },
       {
-        id: "how-it-works",
-        title: "How it works",
+        id: "whats-coming",
+        title: "What's coming",
         body: (
           <>
             <UL>
-              <li><strong>Build your audience</strong> — import contacts from a CSV or add them by hand, with opt-in consent.</li>
-              <li><strong>Create a template</strong> — design a message and submit it to WhatsApp for approval.</li>
-              <li><strong>Send a campaign</strong> — pick a template and audience, and send with delivery tracking.</li>
+              <li><strong>Meta Ads</strong> — Facebook &amp; Instagram campaigns that turn scrollers into customers.</li>
+              <li><strong>Google Ads</strong> — show up the moment someone searches for what you sell.</li>
+              <li><strong>Analytics</strong> — one dashboard for spend, leads and sales across every channel.</li>
             </UL>
           </>
         ),
       },
       {
-        id: "opt-in",
-        title: "Why opt-in matters",
+        id: "reach-customers-today",
+        title: "Reach customers today, for free",
         body: (
           <>
-            <P>Only opted-in contacts receive marketing messages. That keeps your customers happy and your WhatsApp number healthy — so your messages keep getting delivered.</P>
-            <Tip>Marketing rolls out with your plan. Check <strong>Subscriptions</strong> to see what&apos;s included for you.</Tip>
+            <P>While Ads is on the way, you can already reach your existing customers for free with <strong>WhatsApp broadcasts</strong> — send an approved template to your opted-in contacts and track delivery. Find it under <strong>WhatsApp → Broadcasts</strong>.</P>
+            <Tip>Marketing is rolling out. Check <strong>Subscriptions</strong> to see what&apos;s included for you.</Tip>
           </>
         ),
       },
     ],
+    related: ["whatsapp-broadcasts"],
   },
 ];

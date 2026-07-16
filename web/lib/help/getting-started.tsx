@@ -35,7 +35,7 @@ export const articles: HelpArticle[] = [
               <li><strong>WhatsApp AI</strong> (live) — a 24/7 assistant that answers questions, shares your catalogue, takes orders and books appointments.</li>
               <li><strong>Reviews</strong> (live) — a QR code that turns happy customers into Google reviews, and keeps unhappy feedback private.</li>
               <li><strong>Instagram</strong> (rolling out) — auto-replies to DMs and comment-to-DM funnels that flow into your inbox.</li>
-              <li><strong>Marketing</strong> (rolling out) — WhatsApp broadcasts to bring customers back.</li>
+              <li><strong>Marketing</strong> (coming soon) — paid ads on Meta and Google, with one place to see what&apos;s working.</li>
             </UL>
           </>
         ),
@@ -143,9 +143,9 @@ export const articles: HelpArticle[] = [
           <li><strong>Customers</strong> — every customer across your channels, in one place.</li>
           <li><strong>Website</strong> — Overview, Design / Editor and Discounts.</li>
           <li><strong>Reviews</strong> — Overview, Feedback and Connect Google.</li>
-          <li><strong>WhatsApp</strong> — Overview, Conversations, Enquiries, AI Prompt &amp; Templates and Test Chat.</li>
+          <li><strong>WhatsApp</strong> — Overview, Conversations, Enquiries, Broadcasts, Configuration and Test Chat.</li>
           <li><strong>Instagram</strong> — auto-replies and comment-to-DM funnels (rolling out).</li>
-          <li><strong>Marketing</strong> — WhatsApp broadcasts to your contacts (rolling out).</li>
+          <li><strong>Marketing</strong> — paid ads on Meta and Google, plus analytics (coming soon).</li>
           <li><strong>Subscriptions</strong> — try any channel free, and pay to go live.</li>
           <li><strong>Settings</strong> and <strong>Help</strong> — your account, business name, and this help center.</li>
         </UL>

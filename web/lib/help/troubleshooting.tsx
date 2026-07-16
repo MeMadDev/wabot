@@ -91,7 +91,7 @@ export const articles: HelpArticle[] = [
           <li>The <strong>behaviour prompt</strong> — how it talks and what it does.</li>
           <li>Your <strong>templates</strong> — the fixed replies matched before the bot writes anything.</li>
         </UL>
-        <P>Refine both in <strong>WhatsApp → AI Prompt &amp; Templates</strong>, press <strong>Save changes</strong>, then confirm the new behaviour in <strong>Test Chat</strong> before customers see it. If the bot quoted a wrong price, fix it in <strong>Products</strong> — the bot always uses the catalogue.</P>
+        <P>Refine both in <strong>WhatsApp → Configuration</strong>, press <strong>Save changes</strong>, then confirm the new behaviour in <strong>Test Chat</strong> before customers see it. If the bot quoted a wrong price, fix it in <strong>Products</strong> — the bot always uses the catalogue.</P>
       </>
     ),
   },

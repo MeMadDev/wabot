@@ -34,7 +34,7 @@ export const articles: HelpArticle[] = [
               <li><strong>WhatsApp AI</strong> — a 24/7 assistant on your number.</li>
               <li><strong>Reviews</strong> — collect Google reviews with a QR.</li>
               <li><strong>Instagram</strong> — auto-reply DMs and comment funnels.</li>
-              <li><strong>Marketing</strong> — WhatsApp broadcasts (rolling out).</li>
+              <li><strong>Marketing</strong> — paid ads on Meta &amp; Google (coming soon).</li>
             </UL>
           </>
         ),

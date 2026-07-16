@@ -1601,7 +1601,6 @@ export const api = {
     return out.url;
   },
   // ── Marketing — contacts (M0) ───────────────────────────────────────────────
-  listContacts: () => req<MarketingContact[]>("/api/marketing/contacts"),
   saveContact: (c: {
     phone: string;
     name?: string;
@@ -1609,7 +1608,6 @@ export const api = {
     tags?: string[];
     attributes?: Record<string, string>;
   }) => req<MarketingContact>("/api/marketing/contacts", { method: "POST", body: JSON.stringify(c) }),
-  deleteContact: (id: string) => req<void>(`/api/marketing/contacts/${id}`, { method: "DELETE" }),
 
   // ── Marketing — connection (WABA id) ────────────────────────────────────────
   getMarketingConnection: () => req<MarketingConnection>("/api/marketing/connection"),
