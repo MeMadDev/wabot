@@ -3,21 +3,39 @@ package llm
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/obs"
 )
+
+// defaultGeminiBase is the Generative Language API base (overridable in tests via
+// the unexported baseURL field so the wire format can be asserted offline).
+const defaultGeminiBase = "https://generativelanguage.googleapis.com/v1beta/models"
+
+// visionMaxOutputTokens bounds a media-extraction response so a malformed model
+// can't stream unbounded prose (founder token-frugality directive). Generous
+// enough for the ~200-item catalogue cap of strict-JSON rows; a truncation just
+// fails the JSON parse, which the scan caller retries once then fails cleanly
+// (internal/importer extractScanItems). FLASH-ONLY constraint: on Pro models,
+// THINKING tokens count against maxOutputTokens, so this bound would silently
+// truncate output after paying for the media upload — do not call
+// GenerateJSONFromMedia on a Pro instance without revisiting it.
+const visionMaxOutputTokens = 16384
 
 // Gemini implements Provider against Google's Generative Language API
 // (generateContent). It uses the free-tier-eligible models such as
 // gemini-2.5-flash. We call REST directly to keep dependencies minimal.
 type Gemini struct {
-	apiKey string
-	model  string
-	http   *http.Client
+	apiKey  string
+	model   string
+	baseURL string // "" => defaultGeminiBase; overridden in tests
+	http    *http.Client
 }
 
 // NewGemini builds a Gemini provider. model defaults to gemini-2.5-flash.
@@ -46,7 +64,14 @@ func thinkingConfigFor(model string) *geminiThinking {
 }
 
 type geminiPart struct {
-	Text string `json:"text"`
+	Text       string        `json:"text,omitempty"`
+	InlineData *geminiInline `json:"inline_data,omitempty"`
+}
+
+// geminiInline carries one base64 media attachment (image or PDF).
+type geminiInline struct {
+	MimeType string `json:"mime_type"`
+	Data     string `json:"data"` // standard base64 of the raw bytes
 }
 
 type geminiContent struct {
@@ -62,6 +87,7 @@ type geminiGenConfig struct {
 	ResponseMIMEType string          `json:"responseMimeType,omitempty"`
 	Temperature      *float64        `json:"temperature,omitempty"`
 	ThinkingConfig   *geminiThinking `json:"thinkingConfig,omitempty"`
+	MaxOutputTokens  int             `json:"maxOutputTokens,omitempty"`
 }
 
 // low temperature keeps replies factual/consistent (anti-hallucination).
@@ -118,14 +144,56 @@ func (g *Gemini) generate(ctx context.Context, systemPrompt string, history []Me
 	if jsonMode {
 		reqBody.GenerationConfig.ResponseMIMEType = "application/json"
 	}
+	return g.do(ctx, reqBody)
+}
 
+// GenerateJSONFromMedia implements VisionProvider: ONE request carrying the
+// instruction plus every inline blob (batched — never one call per file), in
+// JSON mode, with a bounded output. Media is base64-encoded on the wire. The
+// request/response bodies (base64 photos + extracted prices) are EXEMPTED from
+// the obs body-capture RoundTripper via WithoutBodyCapture, so the raw upload
+// is never persisted to outbound_logs.
+func (g *Gemini) GenerateJSONFromMedia(ctx context.Context, systemPrompt string, media []Blob, userMessage string) (string, int, error) {
+	ctx = obs.WithoutBodyCapture(ctx)
+	parts := make([]geminiPart, 0, len(media)+1)
+	if userMessage != "" {
+		parts = append(parts, geminiPart{Text: userMessage})
+	}
+	for _, m := range media {
+		parts = append(parts, geminiPart{InlineData: &geminiInline{
+			MimeType: m.MIME,
+			Data:     base64.StdEncoding.EncodeToString(m.Bytes),
+		}})
+	}
+	reqBody := geminiRequest{Contents: []geminiContent{{Role: "user", Parts: parts}}}
+	if systemPrompt != "" {
+		reqBody.SystemInstruction = &geminiContent{Parts: []geminiPart{{Text: systemPrompt}}}
+	}
+	reqBody.GenerationConfig = &geminiGenConfig{
+		ResponseMIMEType: "application/json",
+		Temperature:      lowTemp(),
+		ThinkingConfig:   thinkingConfigFor(g.model),
+		MaxOutputTokens:  visionMaxOutputTokens,
+	}
+	return g.do(ctx, reqBody)
+}
+
+func (g *Gemini) endpoint() string {
+	base := g.baseURL
+	if base == "" {
+		base = defaultGeminiBase
+	}
+	return fmt.Sprintf("%s/%s:generateContent", base, g.model)
+}
+
+// do marshals, POSTs, and decodes one generateContent request — the shared wire
+// plumbing + token accounting for both the text and media entry points.
+func (g *Gemini) do(ctx context.Context, reqBody geminiRequest) (string, int, error) {
 	buf, err := json.Marshal(reqBody)
 	if err != nil {
 		return "", 0, err
 	}
-
-	url := fmt.Sprintf("https://generativelanguage.googleapis.com/v1beta/models/%s:generateContent", g.model)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint(), bytes.NewReader(buf))
 	if err != nil {
 		return "", 0, err
 	}

@@ -90,6 +90,7 @@ type ctxKey int
 const (
 	ctxRequestID ctxKey = iota
 	ctxAIMeta
+	ctxNoBodyCapture
 )
 
 // AIMeta carries per-call AI metadata through the context so the logging
@@ -124,6 +125,20 @@ func AIMetaFrom(ctx context.Context) AIMeta {
 		return v
 	}
 	return AIMeta{}
+}
+
+// WithoutBodyCapture marks an outbound request so the RoundTripper stores
+// NEITHER its request nor response body (and skips the re-buffering read
+// entirely). Used for calls whose bodies carry data we must never persist —
+// e.g. the catalogue-scan vision request (base64 photos + extracted prices).
+func WithoutBodyCapture(ctx context.Context) context.Context {
+	return context.WithValue(ctx, ctxNoBodyCapture, true)
+}
+
+// bodyCaptureSuppressed reports whether WithoutBodyCapture tagged this context.
+func bodyCaptureSuppressed(ctx context.Context) bool {
+	v, _ := ctx.Value(ctxNoBodyCapture).(bool)
+	return v
 }
 
 // ── Async writer ────────────────────────────────────────────────────────────────
@@ -346,8 +361,13 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 		Path:      req.URL.Path,
 	}
 
+	// Some calls forbid body capture entirely (WithoutBodyCapture) — skip even the
+	// re-buffering read so a large body (e.g. base64 scan photos) isn't slurped
+	// into memory just to be discarded.
+	capture := rt.captureBodies && !bodyCaptureSuppressed(req.Context())
+
 	// Capture the request body (read fully so we can forward it, store a capped copy).
-	if rt.captureBodies && req.Body != nil && CaptureContentType(req.Header.Get("Content-Type")) {
+	if capture && req.Body != nil && CaptureContentType(req.Header.Get("Content-Type")) {
 		if raw, err := io.ReadAll(req.Body); err == nil {
 			_ = req.Body.Close()
 			req.Body = io.NopCloser(bytes.NewReader(raw))
@@ -364,7 +384,7 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	} else {
 		rec.Status = resp.StatusCode
 		// Capture the response body — read fully + restore so the caller still parses it.
-		if rt.captureBodies && resp.Body != nil && CaptureContentType(resp.Header.Get("Content-Type")) {
+		if capture && resp.Body != nil && CaptureContentType(resp.Header.Get("Content-Type")) {
 			if raw, rerr := io.ReadAll(resp.Body); rerr == nil {
 				_ = resp.Body.Close()
 				resp.Body = io.NopCloser(bytes.NewReader(raw))

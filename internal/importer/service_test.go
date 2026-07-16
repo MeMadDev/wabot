@@ -28,10 +28,17 @@ type memStore struct {
 	upserts int
 	byKey   map[string]ImportedProduct
 	unkeyed []ImportedProduct
+	names   []string // existing catalogue names (CatalogueNames — the scan dupe flag)
 }
 
 func newMemStore() *memStore {
 	return &memStore{jobs: map[string]Job{}, byKey: map[string]ImportedProduct{}}
+}
+
+func (m *memStore) CatalogueNames(string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.names, nil
 }
 
 func (m *memStore) CreateImportJob(ws string, j Job) (Job, error) {

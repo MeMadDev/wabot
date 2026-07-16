@@ -81,6 +81,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// the caller's workspace catalogue.
 		r.Get("/products", s.listProducts)
 		r.Post("/products", s.saveProduct)
+		r.Post("/products/bulk", s.bulkSaveProducts) // scan-review commit (products_bulk.go)
 		r.Put("/products/{pid}", s.saveProduct)
 		r.Delete("/products/{pid}", s.deleteProduct)
 		r.Get("/bots/{id}/products", s.listProducts)
@@ -92,6 +93,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// paste a Shopify URL / upload an export CSV → preview → confirm →
 		// idempotent catalogue upsert. Handlers in imports.go.
 		r.Post("/import", s.createImport)
+		r.Post("/import/scan", s.createImportScan) // photo/PDF price-list scan (wa-launch #4)
 		r.Get("/import/{id}", s.getImport)
 		r.Post("/import/{id}/confirm", s.confirmImport)
 

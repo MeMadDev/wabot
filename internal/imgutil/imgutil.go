@@ -41,11 +41,20 @@ const (
 // Used for product photos (import re-host), where lossy JPEG is the right size
 // trade-off and transparency is irrelevant.
 func ToJPEG(data []byte) ([]byte, string, error) {
+	return ToJPEGBounded(data, MaxDim)
+}
+
+// ToJPEGBounded is ToJPEG with a caller-chosen longest-edge cap. The catalogue
+// photo scan (internal/importer) uses a larger cap (~1600px) than a storefront
+// thumbnail so the vision model can read a printed price list, while still
+// cutting a multi-MB phone photo to a fraction of its size before it is sent to
+// Gemini (token/payload frugality). Same decode + decompression-bomb guard.
+func ToJPEGBounded(data []byte, maxDim int) ([]byte, string, error) {
 	img, _, err := decode(data)
 	if err != nil {
 		return nil, "", err
 	}
-	return encodeJPEG(ScaleDown(img, MaxDim))
+	return encodeJPEG(ScaleDown(img, maxDim))
 }
 
 // Normalize decodes, guards, downscales to ≤MaxDim, and re-encodes — preserving

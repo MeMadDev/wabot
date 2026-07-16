@@ -43,6 +43,40 @@ func TestNormalize_Downscale(t *testing.T) {
 	}
 }
 
+// TestToJPEGBounded: a caller-chosen larger cap (the catalogue scan uses ~1600px)
+// downscales to that edge and always yields JPEG; the default ToJPEG still caps at
+// MaxDim; an already-small image is left at its size.
+func TestToJPEGBounded(t *testing.T) {
+	src := encodeTestJPEG(t, 3200, 2400)
+	out, ct, err := ToJPEGBounded(src, 1600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ct != "image/jpeg" {
+		t.Errorf("scan downscale must emit JPEG, got %q", ct)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Width != 1600 || cfg.Height != 1200 { // 3200x2400 → 1600x1200
+		t.Errorf("bounded downscale wrong: %dx%d, want 1600x1200", cfg.Width, cfg.Height)
+	}
+	if len(out) >= len(src) {
+		t.Error("downscaled payload should be smaller than the source")
+	}
+
+	// ToJPEG keeps the MaxDim default.
+	def, _, err := ToJPEG(encodeTestJPEG(t, 2048, 2048))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dc, _, _ := image.DecodeConfig(bytes.NewReader(def))
+	if dc.Width != MaxDim || dc.Height != MaxDim {
+		t.Errorf("ToJPEG default cap wrong: %dx%d, want %dx%d", dc.Width, dc.Height, MaxDim, MaxDim)
+	}
+}
+
 // TestNormalize_SmallUnchangedDims: an already-small image keeps its dimensions.
 func TestNormalize_SmallUnchangedDims(t *testing.T) {
 	out, _, err := Normalize(encodeTestJPEG(t, 400, 300))

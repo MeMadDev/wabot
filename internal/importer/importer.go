@@ -24,6 +24,7 @@ const (
 	PlatformDukaan      Platform = "dukaan"  // no product API — fetched via the generic cascade
 	PlatformGeneric     Platform = "generic" // any site: JSON-LD → OG → Gemini cascade
 	PlatformCSV         Platform = "csv"
+	PlatformScan        Platform = "scan" // photo/screenshot/PDF price-list extract (scan.go)
 	PlatformUnknown     Platform = ""
 )
 
@@ -65,6 +66,7 @@ const (
 	WarnExtraction  = "extraction"   // a generic page yielded no product (no JSON-LD/OG/AI result) — skipped
 	WarnPartial     = "partial"      // fetch stopped early (page budget/timeout) — imported what was reached
 	WarnAIExtracted = "ai_extracted" // a page's fields came from AI extraction (no structured data) — verify
+	WarnScanFile    = "scan_file"    // an uploaded scan file could not be read (skipped; others continue)
 )
 
 // CurrencyKeep is the explicit user decision to import non-INR numerals as-is
@@ -127,9 +129,13 @@ type Job struct {
 	Warnings    []Warning         `json:"warnings"`
 	Checkpoint  int               `json:"-"` // last fully-fetched source page (diagnostics/resume)
 	Preview     []ImportedProduct `json:"preview,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	CreatedAt   string            `json:"created_at,omitempty"`
-	UpdatedAt   string            `json:"updated_at,omitempty"`
+	// Candidates is the scan pipeline's preview (source == PlatformScan): rows the
+	// owner reviews/edits in the UI before committing via POST /api/products/bulk.
+	// Like Preview, only populated on reads while status == preview_ready.
+	Candidates []ScanCandidate `json:"candidates,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	CreatedAt  string          `json:"created_at,omitempty"`
+	UpdatedAt  string          `json:"updated_at,omitempty"`
 }
 
 // HasWarning reports whether the job carries a warning with the given code.
@@ -158,6 +164,9 @@ type Store interface {
 	// instead of duplicating. It must write source_platform+source_id together
 	// or neither, and must never delete rows.
 	UpsertImportedProduct(workspaceID string, source Platform, p ImportedProduct) error
+	// CatalogueNames returns the workspace's existing product names — the scan
+	// preview folds them case-insensitively to flag duplicate candidates.
+	CatalogueNames(workspaceID string) ([]string, error)
 }
 
 // Sentinel errors the API layer maps to HTTP statuses.
@@ -170,4 +179,11 @@ var (
 	ErrNotPreviewReady     = errors.New("job is not awaiting confirmation")
 	ErrCurrencyDecision    = errors.New("prices at the source are not in INR — confirm the currency decision to proceed")
 	ErrNothingSelected     = errors.New("no products selected to import")
+	// ErrScanUnsupported → HTTP 501: the active LLM provider cannot read
+	// images/PDFs (no llm.VisionProvider).
+	ErrScanUnsupported = errors.New("reading photos and PDFs is not available on this deployment")
+	ErrInvalidScan     = errors.New("invalid scan upload")
+	// ErrScanBusy → HTTP 503: the process-wide scan memory budget is full; the
+	// caller should retry shortly (bounds RAM on the shared instance).
+	ErrScanBusy = errors.New("too many scans in progress right now — try again in a moment")
 )

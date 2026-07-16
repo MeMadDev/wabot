@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,16 +58,32 @@ func (s *PostgresStore) GetImportJob(workspaceID, id string) (importer.Job, erro
 	return j, nil
 }
 
-// UpdateImportJob persists the job's mutable fields. A nil Preview clears the
-// stored preview (it's only needed between preview_ready and confirm).
-// updated_at advances via the table trigger.
+// scanPreview wraps scan candidates for the preview jsonb column. The column
+// carries EITHER shape, disambiguated by the top-level JSON token: a plain
+// ARRAY = the URL/CSV preview ([]ImportedProduct, the original format — old
+// rows keep reading), an OBJECT {"candidates":[...]} = the scan pipeline's
+// candidates. No migration needed (0016's preview is untyped jsonb).
+type scanPreview struct {
+	Candidates []importer.ScanCandidate `json:"candidates"`
+}
+
+// UpdateImportJob persists the job's mutable fields. A nil Preview/Candidates
+// clears the stored preview (it's only needed between preview_ready and the
+// commit). updated_at advances via the table trigger.
 func (s *PostgresStore) UpdateImportJob(j importer.Job) error {
 	warnings, err := json.Marshal(warningsOrEmpty(j.Warnings))
 	if err != nil {
 		return err
 	}
 	var preview any
-	if j.Preview != nil {
+	switch {
+	case j.Candidates != nil:
+		b, err := json.Marshal(scanPreview{Candidates: j.Candidates})
+		if err != nil {
+			return err
+		}
+		preview = b
+	case j.Preview != nil:
 		b, err := json.Marshal(j.Preview)
 		if err != nil {
 			return err
@@ -126,8 +143,14 @@ func scanImportJob(row pgx.Row) (importer.Job, error) {
 	if j.Warnings == nil {
 		j.Warnings = []importer.Warning{}
 	}
-	if len(preview) > 0 {
-		_ = json.Unmarshal(preview, &j.Preview)
+	if p := bytes.TrimSpace(preview); len(p) > 0 {
+		if p[0] == '{' { // scan candidates wrapper (see scanPreview)
+			var wrap scanPreview
+			_ = json.Unmarshal(p, &wrap)
+			j.Candidates = wrap.Candidates
+		} else {
+			_ = json.Unmarshal(p, &j.Preview)
+		}
 	}
 	j.CreatedAt = created.Format(time.RFC3339)
 	j.UpdatedAt = updated.Format(time.RFC3339)
@@ -217,4 +240,24 @@ func firstOrEmpty(urls []string) string {
 		return ""
 	}
 	return urls[0]
+}
+
+// CatalogueNames returns the workspace's product names — the scan preview folds
+// them case-insensitively to flag duplicate candidates before the owner commits.
+func (s *PostgresStore) CatalogueNames(workspaceID string) ([]string, error) {
+	rows, err := s.pool.Query(context.Background(),
+		`select name from products where workspace_id=$1`, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var names []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		names = append(names, n)
+	}
+	return names, rows.Err()
 }

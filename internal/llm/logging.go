@@ -25,12 +25,36 @@ type LoggingProvider struct {
 }
 
 // NewLogging wraps inner so its calls are logged. If sink is nil, returns inner
-// unchanged (no overhead).
+// unchanged (no overhead). When inner is a VisionProvider the returned wrapper
+// ALSO satisfies VisionProvider (forwarding + logging the media call) — so a
+// caller's `provider.(VisionProvider)` type-assert keeps working through the
+// wrapper and vision cost is never silently dropped. When inner is NOT a
+// VisionProvider the plain wrapper is returned, the assert fails, and callers
+// treat vision as unsupported (the scan endpoint responds 501).
 func NewLogging(inner Provider, sink AISink, provider, model string, costPerMTok float64) Provider {
 	if sink == nil {
 		return inner
 	}
-	return &LoggingProvider{inner: inner, sink: sink, provider: provider, model: model, costPerMTok: costPerMTok}
+	base := &LoggingProvider{inner: inner, sink: sink, provider: provider, model: model, costPerMTok: costPerMTok}
+	if v, ok := inner.(VisionProvider); ok {
+		return &loggingVisionProvider{LoggingProvider: base, vision: v}
+	}
+	return base
+}
+
+// loggingVisionProvider is the logging wrapper for a vision-capable inner
+// provider. It embeds *LoggingProvider (so it satisfies Provider) and adds the
+// forwarded, cost-logged media call.
+type loggingVisionProvider struct {
+	*LoggingProvider
+	vision VisionProvider // inner, asserted once at construction
+}
+
+func (p *loggingVisionProvider) GenerateJSONFromMedia(ctx context.Context, systemPrompt string, media []Blob, userMessage string) (string, int, error) {
+	start := time.Now()
+	text, tokens, err := p.vision.GenerateJSONFromMedia(ctx, systemPrompt, media, userMessage)
+	p.record(ctx, tokens, start, err)
+	return text, tokens, err
 }
 
 func (p *LoggingProvider) Generate(ctx context.Context, systemPrompt string, history []Message, userMessage string) (string, int, error) {

@@ -135,6 +135,31 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+// multipartReq POSTs a multipart FormData body (file uploads) with the Supabase
+// bearer token. It exists because req() forces Content-Type: application/json,
+// which would break the multipart boundary — the browser must set it. Error
+// bodies are surfaced the same way as req().
+async function multipartReq<T>(path: string, fd: FormData): Promise<T> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${API_BASE}${path}`, {
+    method: "POST",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: fd,
+  });
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      const b = await res.json();
+      if (b?.error) msg = b.error;
+    } catch {
+      /* ignore */
+    }
+    throw new Error(msg);
+  }
+  return res.json() as Promise<T>;
+}
+
 // ── Marketing pillar (M0: contacts) ──────────────────────────────────────────
 export type OptInStatus = "unknown" | "opted_in" | "opted_out";
 
@@ -1032,14 +1057,14 @@ export type Brief = {
 // Mirrors internal/importer (the Go single source of truth). Money is integer
 // paise everywhere (render ₹ with formatINR). The preview is only populated by
 // the backend while status === "preview_ready".
-export type ImportPlatform = "shopify" | "csv" | "";
+export type ImportPlatform = "shopify" | "csv" | "scan" | "";
 export type ImportStatus =
   | "pending" | "fetching" | "preview_ready" | "importing" | "done" | "failed";
 
 // ImportWarning is one human-readable issue (job-level or per-row). `value`
 // carries context (e.g. the detected currency code on a "currency" warning).
 export interface ImportWarning {
-  code: string; // currency | variants | truncated | product_cap | images | price | row_failed | row_status | unkeyed_row | image_budget
+  code: string; // currency | variants | truncated | product_cap | images | price | row_failed | row_status | unkeyed_row | image_budget | scan_file
   message: string;
   value?: string;
   count?: number;
@@ -1070,6 +1095,31 @@ export interface ImportPreviewRow {
   source_url?: string;
   warnings?: ImportWarning[];
 }
+// ScanCandidate is ONE extracted row from a catalogue scan (photo/PDF price
+// list), awaiting the owner's review. Price is a display STRING exactly as
+// printed — "" when the price was unreadable (price_unreadable flags it; the
+// owner fills it in; the backend NEVER guesses a price). Commit the owner's
+// final edited rows with addScannedProducts.
+export interface ScanCandidate {
+  id: string; // job-unique row key ("scan-1", …) for select/edit state
+  name: string;
+  price: string; // as printed; "" when missing/unreadable
+  section: string; // menu/list heading as printed; "" if none
+  description: string;
+  kind: string; // "product" | "service"
+  price_unreadable: boolean;
+  low_confidence: boolean; // double-check this row (no readable price / fragment name)
+  duplicate: boolean; // name matches the catalogue or an earlier row (case-insensitive)
+}
+
+// BulkAddError carries the per-row validation errors from a 400 on
+// /api/products/bulk (all-or-nothing: nothing was written). `rows[].index`
+// refers to the submitted products array, so the caller can map each error
+// back onto the offending review card.
+export class BulkAddError extends Error {
+  rows?: { index: number; error: string }[];
+}
+
 export interface ImportJob {
   id: string;
   source: ImportPlatform;
@@ -1080,6 +1130,7 @@ export interface ImportJob {
   failed: number;
   warnings: ImportWarning[];
   preview?: ImportPreviewRow[]; // present ONLY while status === "preview_ready"
+  candidates?: ScanCandidate[]; // scan jobs only; present ONLY at "preview_ready"
   error?: string;
   created_at?: string;
   updated_at?: string;
@@ -1153,29 +1204,37 @@ export const api = {
   startImport: (url: string) =>
     req<ImportJob>("/api/import", { method: "POST", body: JSON.stringify({ url }) }),
   // Start from an uploaded export CSV (Shopify product export, ≤5MB). Multipart,
-  // so it bypasses req() (which forces JSON). Lands directly in preview_ready.
-  startImportCSV: async (file: File): Promise<ImportJob> => {
-    const { data } = await supabase.auth.getSession();
-    const token = data.session?.access_token;
+  // so it uses multipartReq (req() forces JSON). Lands directly in preview_ready.
+  startImportCSV: (file: File): Promise<ImportJob> => {
     const fd = new FormData();
     fd.append("file", file);
-    const res = await fetch(`${API_BASE}/api/import`, {
-      method: "POST",
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-      body: fd,
-    });
-    if (!res.ok) {
-      let msg = `HTTP ${res.status}`;
-      try { const b = await res.json(); if (b?.error) msg = b.error; } catch {}
-      throw new Error(msg);
-    }
-    return (await res.json()) as ImportJob;
+    return multipartReq<ImportJob>("/api/import", fd);
   },
   // Poll job status/progress. The preview array is present only at preview_ready.
   getImport: (id: string) => req<ImportJob>(`/api/import/${id}`),
   // Apply the preview decision and start the import phase → 202 job (poll again).
   confirmImport: (id: string, body: ImportConfirm) =>
     req<ImportJob>(`/api/import/${id}/confirm`, { method: "POST", body: JSON.stringify(body) }),
+
+  // ── Catalogue scan (photo/PDF price-list extract, wa-launch #4) ─────────────
+  // Upload ≤5 files (JPG/PNG/WEBP ≤5MB each, PDF ≤10MB, ≤15MB total) → 202 job.
+  // Poll getImport(id); at preview_ready the job carries `candidates` for the
+  // review step. Errors: 400 bad upload, 409 already running, 429 rate limited,
+  // 501 scanning unavailable, 503 busy (retry). Multipart, via multipartReq.
+  startImportScan: (files: File[]): Promise<ImportJob> => {
+    const fd = new FormData();
+    for (const f of files) fd.append("files", f);
+    return multipartReq<ImportJob>("/api/import/scan", fd);
+  },
+  // Commit the owner's FINAL edited rows from the scan review (≤200/batch).
+  // Writes through the same path as a manual add — price stays the owner's
+  // string. All-or-nothing: a 400 carries `rows: [{index, error}]` for the
+  // invalid entries and nothing is written.
+  addScannedProducts: (products: Product[]) =>
+    req<{ products: Product[]; count: number }>("/api/products/bulk", {
+      method: "POST",
+      body: JSON.stringify({ products }),
+    }),
 
   // Payments — per-merchant gateway connection (Razorpay).
   getPaymentAccount: () => req<PaymentAccount>(`/api/payments`),

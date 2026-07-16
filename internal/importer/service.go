@@ -34,6 +34,13 @@ type Service struct {
 	jobSem    chan struct{}
 	decodeSem chan struct{}
 
+	// scanInFlight is the total bytes held by live scan-upload jobs, capped at
+	// maxScanInFlightBytes. Unlike jobSem (running-job count) this bounds MEMORY:
+	// a scan goroutine holds its ~15MB blobs until it completes, so without this
+	// enough concurrent uploads across workspaces could OOM the shared instance.
+	scanMu       sync.Mutex
+	scanInFlight int64
+
 	// test hooks (same-package tests only)
 	politeness time.Duration
 	allowHosts map[string]bool
@@ -186,6 +193,7 @@ func (s *Service) Get(workspaceID, id string) (Job, error) {
 	}
 	if job.Status != StatusPreviewReady {
 		job.Preview = nil
+		job.Candidates = nil
 	}
 	return job, nil
 }
@@ -210,6 +218,12 @@ func (s *Service) Confirm(workspaceID, id string, req ConfirmRequest) (Job, erro
 	job, err := s.store.GetImportJob(workspaceID, id)
 	if err != nil {
 		return Job{}, err
+	}
+	// Scan jobs don't use this URL/CSV confirm path — the owner commits reviewed
+	// candidates through POST /api/products/bulk. Fail honestly rather than treat
+	// a scan job's (empty) Preview as "nothing selected".
+	if job.Source == PlatformScan {
+		return Job{}, ErrNotPreviewReady
 	}
 	if job.Status != StatusPreviewReady {
 		return Job{}, ErrNotPreviewReady
