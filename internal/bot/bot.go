@@ -266,19 +266,15 @@ func buildRegistry(store Store) (byPhoneID, byBotID map[string]*Bot, err error) 
 	byPhoneID = make(map[string]*Bot)
 	byBotID = make(map[string]*Bot)
 	for _, c := range configs {
-		// Validate static (non-text) templates up front so config errors surface
-		// at boot, not mid-conversation.
-		for _, t := range c.Templates {
-			if t.Type == "" || t.Type == string(outbound.TypeText) {
-				continue
-			}
-			m, err := t.ToMessage()
-			if err != nil {
-				return nil, nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
-			}
-			if err := m.Validate(); err != nil {
-				return nil, nil, fmt.Errorf("bot %q template %q: %w", c.ID, t.Name, err)
-			}
+		// Validate templates up front (single source: the same ValidateTemplates
+		// that Save and Publish run) so config errors surface at boot, not
+		// mid-conversation. A bad row is SKIPPED and logged at Error — NEVER fatal:
+		// one misconfigured bot must not abort LoadRegistry and take the whole
+		// multi-tenant fleet offline. The offending bot is simply absent (offline)
+		// until fixed; every valid bot still loads.
+		if err := ValidateTemplates(c.Templates); err != nil {
+			slog.Error("skipping bot with invalid template config", "bot", c.ID, "error", err)
+			continue
 		}
 		b := c.toBot()
 		byBotID[c.ID] = b

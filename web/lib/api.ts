@@ -90,6 +90,12 @@ export interface BotConfig {
   public_enabled?: boolean; // expose the bot via the public link/widget
   whatsapp_number?: string; // dialable WhatsApp number (digits, country code first) for wa.me links
   workspace_id?: string; // set on admin reads so bots can be grouped by workspace
+  // Draft/publish (#7). getBot returns the LIVE (published) system_prompt/templates
+  // above PLUS these draft fields. has_draft is true when an unpublished draft
+  // exists; the editor autosaves to the draft (saveBotDraft) and publishes it.
+  has_draft?: boolean;
+  draft_system_prompt?: string;
+  draft_templates?: Template[];
 }
 
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
@@ -1106,6 +1112,20 @@ export const api = {
     }),
   deleteBot: (id: string) =>
     req<void>(`/api/bots/${id}`, { method: "DELETE" }),
+  // Draft/publish (#7). Autosave edits to the DRAFT (the live bot keeps running the
+  // published prompt/templates); publish promotes draft→live; discard drops it.
+  // keepalive lets a tab-close / page-unload autosave still land (the editor sets it on
+  // its visibilitychange/pagehide flush, where an awaited fetch would be cancelled).
+  saveBotDraft: (id: string, systemPrompt: string, templates: Template[], keepalive = false) =>
+    req<{ has_draft: boolean }>(`/api/bots/${id}/draft`, {
+      method: "PUT",
+      body: JSON.stringify({ system_prompt: systemPrompt, templates }),
+      ...(keepalive ? { keepalive: true } : {}),
+    }),
+  publishBotDraft: (id: string) =>
+    req<BotConfig>(`/api/bots/${id}/publish`, { method: "POST" }),
+  discardBotDraft: (id: string) =>
+    req<void>(`/api/bots/${id}/discard`, { method: "POST" }),
   listConversations: (botId: string) =>
     req<ConversationSummary[]>(`/api/bots/${botId}/conversations`),
   conversationMessages: (botId: string, waId: string) =>
@@ -1204,15 +1224,23 @@ export const api = {
   dashboardStats: () => req<DashboardStats>("/api/stats"),
   // In-app test chat: runs the bot engine, no WhatsApp send, nothing persisted.
   // interactive=true mirrors a customer tapping a button/list option.
+  // use_draft (#7): omit/true → test the draft when one exists, false → test the
+  // published/live behaviour. Omitted from the body when undefined (default).
   testMessage: (
     botId: string,
     text: string,
     history: TestTurn[],
     interactive = false,
+    useDraft?: boolean,
   ) =>
     req<{ messages: TestMessage[] }>(`/api/bots/${botId}/message`, {
       method: "POST",
-      body: JSON.stringify({ text, history, interactive }),
+      body: JSON.stringify({
+        text,
+        history,
+        interactive,
+        ...(useDraft === undefined ? {} : { use_draft: useDraft }),
+      }),
     }),
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
   handleEvent: (botId: string, eventId: number) =>

@@ -47,6 +47,16 @@ type BotConfig struct {
 	// the admin panel can group bots by workspace/owner. Omitted for user-facing
 	// endpoints (the workspace is already known from the JWT context).
 	WorkspaceID string `json:"workspace_id,omitempty"`
+
+	// Draft (#7 draft/publish config). These are populated ONLY by GetBotWithDraft
+	// — never by scanBot / the registry / the live processor path — so the running
+	// bot never sees a draft. HasDraft is true when an unpublished draft exists;
+	// DraftSystemPrompt/DraftTemplates carry the pending (un-published) behaviour.
+	// Save/SaveInWorkspace never persist these (the draft is written only through
+	// SaveBotDraft), so an operational save can't leak a draft into the live pair.
+	HasDraft          bool       `json:"has_draft,omitempty"`
+	DraftSystemPrompt string     `json:"draft_system_prompt,omitempty"`
+	DraftTemplates    []Template `json:"draft_templates,omitempty"`
 }
 
 // Store is the persistence contract the management API depends on. FileStore
@@ -72,6 +82,16 @@ type Store interface {
 	Get(id string) (BotConfig, error)
 	Save(cfg BotConfig) (BotConfig, error)
 	Delete(id string) error
+
+	// Draft/publish (#7). All workspace-scoped. These touch ONLY the draft columns
+	// (SaveBotDraft/DiscardBotDraft) or promote draft→live in one statement
+	// (PublishBotDraft); the live processor/registry path never reads a draft.
+	// GetBotWithDraft is the ONLY reader of the draft columns — it returns the live
+	// config PLUS the draft fields + HasDraft. See draft_store.go.
+	SaveBotDraft(id, wsID, systemPrompt string, templates []Template) error
+	PublishBotDraft(id, wsID, prompt string, templates []Template) error
+	DiscardBotDraft(id, wsID string) error
+	GetBotWithDraft(id, wsID string) (BotConfig, error)
 }
 
 // FileStore persists bots as folders (bot.yaml + prompt.txt + templates.yaml)
@@ -174,8 +194,16 @@ func validateConfig(cfg *BotConfig) error {
 	if !validID.MatchString(cfg.ID) {
 		return fmt.Errorf("invalid bot id %q (use lowercase letters, digits, hyphens)", cfg.ID)
 	}
-	// Validate non-text templates against WhatsApp limits before persisting.
-	for _, t := range cfg.Templates {
+	return ValidateTemplates(cfg.Templates)
+}
+
+// ValidateTemplates checks a template set against the WhatsApp limits — text
+// responses must be non-empty; non-text templates must produce a valid outbound
+// message. It is the single source of truth shared by Save (validateConfig), the
+// registry boot check, and the draft Publish path (#7), so a malformed draft is
+// rejected before it can go live.
+func ValidateTemplates(templates []Template) error {
+	for _, t := range templates {
 		if t.Type == "" || t.Type == string(outbound.TypeText) {
 			if strings.TrimSpace(t.Response) == "" {
 				return fmt.Errorf("template %q: text response is empty", t.Name)
@@ -256,7 +284,7 @@ func (s *FileStore) Delete(id string) error {
 // Workspace-scoped methods — FileStore is for local dev only; no real
 // workspace isolation is applied (just delegates to the unscoped variants).
 
-func (s *FileStore) ListByWorkspace(_ string) ([]BotConfig, error) { return s.List() }
+func (s *FileStore) ListByWorkspace(_ string) ([]BotConfig, error)  { return s.List() }
 func (s *FileStore) GetInWorkspace(id, _ string) (BotConfig, error) { return s.Get(id) }
 func (s *FileStore) SaveInWorkspace(cfg BotConfig, _ string) (BotConfig, error) {
 	return s.Save(cfg)

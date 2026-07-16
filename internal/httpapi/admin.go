@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -63,6 +62,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/bots/{id}", s.saveBot)
 		r.Delete("/bots/{id}", s.deleteBot)
 		r.Post("/bots/{id}/message", s.testMessage)
+		// #7 draft/publish config: behaviour (system_prompt + templates) is drafted.
+		// Autosave never touches the live bot; publish validates then promotes +
+		// reloads the registry; discard clears the draft. Name/number/connection are
+		// NOT drafted (they save directly via PUT /bots/{id}).
+		r.Put("/bots/{id}/draft", s.saveBotDraft)
+		r.Post("/bots/{id}/publish", s.publishBotDraft)
+		r.Post("/bots/{id}/discard", s.discardBotDraft)
 		r.Get("/bots/{id}/conversations", s.listConversations)
 		r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 		r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
@@ -496,7 +502,11 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Text        string `json:"text"`
 		Interactive bool   `json:"interactive"` // true when the user tapped a button/list option
-		History     []struct {
+		// UseDraft (#7) selects which behaviour the test chat exercises: omitted or
+		// true → the draft when one exists (you test what you're editing), false →
+		// the published/live behaviour. Pointer so "unset" differs from explicit false.
+		UseDraft *bool `json:"use_draft"`
+		History  []struct {
 			Role string `json:"role"` // "user" | "assistant"
 			Text string `json:"text"`
 		} `json:"history"`
@@ -509,6 +519,16 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.requireBotInWorkspace(w, r)
 	if !ok {
 		return
+	}
+	// Overlay the draft onto the loaded config so the test chat runs the unpublished
+	// behaviour by default; use_draft=false forces the live/published version. This
+	// only mutates the in-memory cfg for this request — nothing is persisted and the
+	// running bot is never touched.
+	if body.UseDraft == nil || *body.UseDraft {
+		if d, err := s.store.GetBotWithDraft(cfg.ID, workspaceFromCtx(r.Context())); err == nil && d.HasDraft {
+			cfg.SystemPrompt = d.DraftSystemPrompt
+			cfg.Templates = d.DraftTemplates
+		}
 	}
 	botID := cfg.ID
 	prior := make([]llm.Message, 0, len(body.History))
@@ -531,6 +551,94 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": renderMessages(msgs)})
+}
+
+// maxBotDraftBody caps the #7 autosave request body (system prompt + templates),
+// matching the website config draft cap — comfortably above any real prompt set.
+const maxBotDraftBody = 64 << 10
+
+// saveBotDraft autosaves the working prompt+templates to the bot's DRAFT (#7). The
+// live/running bot is untouched and the registry is deliberately NOT reloaded — a
+// draft is invisible to the live webhook until Publish. No validation here
+// (autosave stores work-in-progress; Publish is the gate).
+func (s *Server) saveBotDraft(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		SystemPrompt string         `json:"system_prompt"`
+		Templates    []bot.Template `json:"templates"`
+	}
+	// Cap the autosave body (prompt + templates) like the other authed writers —
+	// 64 KiB matches the website config draft, well above a real prompt+template set.
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBotDraftBody)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.store.SaveBotDraft(cfg.ID, workspaceFromCtx(r.Context()), body.SystemPrompt, body.Templates); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"has_draft": true})
+}
+
+// publishBotDraft validates the draft's templates against the WhatsApp limits (the
+// exact check Save/buildRegistry run — a malformed draft is rejected 400, the live
+// bot untouched), promotes draft→live, then reloads the registry so the running
+// webhook picks up the new behaviour. NOT entitlement-gated.
+func (s *Server) publishBotDraft(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	draft, err := s.store.GetBotWithDraft(cfg.ID, wsID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	if !draft.HasDraft {
+		writeErr(w, http.StatusBadRequest, errors.New("no draft to publish"))
+		return
+	}
+	// Validate the draft's templates against the WhatsApp limits, then promote the
+	// EXACT validated value — not the draft column as it stands at UPDATE time — so a
+	// racing PUT /draft can't slip an unvalidated template into the live pair.
+	if err := bot.ValidateTemplates(draft.DraftTemplates); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.store.PublishBotDraft(cfg.ID, wsID, draft.DraftSystemPrompt, draft.DraftTemplates); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := s.registry.Reload(); err != nil {
+		s.log.Error("registry reload after publish failed", "error", err)
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	live, err := s.store.GetBotWithDraft(cfg.ID, wsID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	s.log.Info("bot draft published", "id", cfg.ID)
+	writeJSON(w, http.StatusOK, live)
+}
+
+// discardBotDraft clears the bot's draft (#7). Idempotent — no draft is a 204 no-op.
+// The live pair is untouched, so no registry reload is needed.
+func (s *Server) discardBotDraft(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	if err := s.store.DiscardBotDraft(cfg.ID, workspaceFromCtx(r.Context())); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // replyConversation sends a staff-written message to a customer from the panel.
@@ -618,20 +726,13 @@ func (s *Server) listBots(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getBot(w http.ResponseWriter, r *http.Request) {
-	workspaceID := workspaceFromCtx(r.Context())
-	var cfg bot.BotConfig
-	var err error
-	if workspaceID != "" {
-		cfg, err = s.store.GetInWorkspace(chi.URLParam(r, "id"), workspaceID)
-	} else {
-		cfg, err = s.store.Get(chi.URLParam(r, "id"))
-	}
+	// GetBotWithDraft returns the LIVE (published) system_prompt/templates PLUS the
+	// draft fields + has_draft (#7). It scopes to the caller's workspace; an empty
+	// wsID (dev / no-auth) is treated as unscoped at the store (draftScope), so this
+	// never fails a uuid cast. Unknown/cross-workspace id → 404.
+	cfg, err := s.store.GetBotWithDraft(chi.URLParam(r, "id"), workspaceFromCtx(r.Context()))
 	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			writeErr(w, http.StatusNotFound, err)
-			return
-		}
-		writeErr(w, http.StatusBadRequest, err)
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg)
@@ -671,6 +772,12 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		storedPhoneNumberID = existing.PhoneNumberID
+		// #7 draft/publish: behaviour (system_prompt + templates) is drafted, never
+		// changed by an operational save. Preserve the stored PUBLISHED values so an
+		// edit to name/number/flags can never alter the live bot's behaviour — that
+		// only happens through the draft → publish path.
+		cfg.SystemPrompt = existing.SystemPrompt
+		cfg.Templates = existing.Templates
 	} else {
 		// CREATE: assign a GLOBALLY-unique id. Bot ids are derived from the name
 		// (a slug), so without this two workspaces that pick the same business name

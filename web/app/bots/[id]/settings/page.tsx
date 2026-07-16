@@ -1,13 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
-import { api, type BotConfig } from "@/lib/api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { api, type BotConfig, type Template } from "@/lib/api";
 import TemplateEditor from "@/components/TemplateEditor";
 import ImproveWithAI from "@/components/ImproveWithAI";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import EmbeddedSignup from "@/components/EmbeddedSignup";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import Modal from "@/components/Modal";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -17,201 +18,654 @@ const inputStyle = {
 };
 const labelCls = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
 
+// Two save models live on this screen, kept apart by verb + zone:
+//   • Settings cards (name / WhatsApp / share) — each has its OWN card-scoped Save
+//     that hits api.updateBot with the LIVE prompt/templates (never publishes behaviour).
+//   • Bot behaviour (prompt + templates) — edits AUTOSAVE to a draft (api.saveBotDraft);
+//     the live bot keeps running the published values until the owner hits Publish.
+
+type DraftStatus = "idle" | "saving" | "saved" | "error" | "published";
+
+// canon serialises a value with object keys sorted recursively, so two templates that
+// differ only in key order (draft JSON from the server vs. an in-editor object) compare
+// equal. Array order is preserved (template + button order is meaningful).
+function canon(v: unknown): string {
+  return JSON.stringify(v, (_k, val) =>
+    val && typeof val === "object" && !Array.isArray(val)
+      ? Object.fromEntries(Object.keys(val as object).sort().map((k) => [k, (val as Record<string, unknown>)[k]]))
+      : val,
+  );
+}
+function templatesEqual(a: Template[], b: Template[]): boolean {
+  return canon(a) === canon(b);
+}
+
+type SettingsForm = { name: string; disabled: boolean; whatsapp_number: string; public_enabled: boolean };
+
 export default function EditBot() {
   const { id } = useParams<{ id: string }>();
-  const [bot, setBot] = useState<BotConfig | null>(null);
+  const router = useRouter();
+
+  // ── live config + the settings-card working copy ────────────────────────────
+  const [live, setLive] = useState<BotConfig | null>(null);
+  const [form, setForm] = useState<SettingsForm | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
+
+  // ── behaviour draft state ───────────────────────────────────────────────────
+  const [draftPrompt, setDraftPrompt] = useState("");
+  const [draftTemplates, setDraftTemplates] = useState<Template[]>([]);
+  const [draftStatus, setDraftStatus] = useState<DraftStatus>("idle");
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  // ── sticky-bar action state ─────────────────────────────────────────────────
+  const [publishing, setPublishing] = useState(false);
+  const [discarding, setDiscarding] = useState(false);
+  const [showDiscard, setShowDiscard] = useState(false);
+  const [barError, setBarError] = useState<string | null>(null);
+  const [discardError, setDiscardError] = useState<string | null>(null);
+
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
+  // Refs mirror the latest values so the tab-hide / unload / route-change flush
+  // handlers (registered once) never read stale state.
+  const liveRef = useRef<BotConfig | null>(null);
+  const draftPromptRef = useRef("");
+  const draftTemplatesRef = useRef<Template[]>([]);
+  const hasDraftRef = useRef(false); // a server draft exists
+  const lastSavedRef = useRef<string | null>(null); // canon of the last persisted draft
+  const inFlightRef = useRef<Promise<void>>(Promise.resolve()); // serialises saves (no overlap / reorder)
+  const timerRef = useRef<number | null>(null);
+  const firstRun = useRef(true); // skip the debounce fire caused by hydration/programmatic resets
+
+  useEffect(() => { liveRef.current = live; }, [live]);
+  useEffect(() => { draftPromptRef.current = draftPrompt; }, [draftPrompt]);
+  useEffect(() => { draftTemplatesRef.current = draftTemplates; }, [draftTemplates]);
+
   useEffect(() => {
-    api.getBot(id).then(setBot).catch((e) => setError(e.message));
+    api.getBot(id)
+      .then((b) => {
+        setLive(b);
+        setForm({
+          name: b.name,
+          disabled: !!b.disabled,
+          whatsapp_number: b.whatsapp_number ?? "",
+          public_enabled: !!b.public_enabled,
+        });
+        if (b.has_draft) {
+          const dp = b.draft_system_prompt ?? b.system_prompt;
+          const dt = b.draft_templates ?? b.templates ?? [];
+          setDraftPrompt(dp);
+          setDraftTemplates(dt);
+          hasDraftRef.current = true;
+          lastSavedRef.current = canon([dp, dt]); // the loaded draft is already persisted
+        } else {
+          setDraftPrompt(b.system_prompt);
+          setDraftTemplates(b.templates ?? []);
+          hasDraftRef.current = false;
+          lastSavedRef.current = null;
+        }
+        setHydrated(true);
+      })
+      .catch((e) => setError(e.message));
   }, [id]);
 
-  const save = async () => {
-    if (!bot) return;
-    setSaving(true);
-    setError(null);
-    setSaved(false);
+  const draftDiffersFromLive = useMemo(() => {
+    if (!live) return false;
+    return draftPrompt !== live.system_prompt || !templatesEqual(draftTemplates, live.templates ?? []);
+  }, [live, draftPrompt, draftTemplates]);
+
+  // needsPersist reports whether the in-memory draft is out of sync with the server
+  // (an unsaved edit, or a live-identical revert that must drop the orphan draft).
+  const needsPersist = useCallback(() => {
+    const lv = liveRef.current;
+    if (!lv) return false;
+    const dp = draftPromptRef.current;
+    const dt = draftTemplatesRef.current;
+    const differs = dp !== lv.system_prompt || !templatesEqual(dt, lv.templates ?? []);
+    if (!differs) return hasDraftRef.current; // reverted to live → drop the draft
+    return lastSavedRef.current !== canon([dp, dt]); // unsaved edit
+  }, []);
+
+  // persist writes the current draft (or removes it on revert-to-identical). Reads refs
+  // so the flush handlers can call it with the freshest values. Every call CHAINS onto
+  // the previous one (inFlightRef) so two saves can never overlap or land out of order —
+  // awaiting inFlightRef therefore guarantees the latest draft is on the server.
+  const persist = useCallback((keepalive = false): Promise<void> => {
+    const prev = inFlightRef.current;
+    const next = (async () => {
+      await prev.catch(() => {}); // serialise; a prior failure must not break the chain
+      const lv = liveRef.current;
+      if (!lv) return;
+      const dp = draftPromptRef.current;
+      const dt = draftTemplatesRef.current;
+      const differs = dp !== lv.system_prompt || !templatesEqual(dt, lv.templates ?? []);
+      if (!differs) {
+        // Reverted to the exact live values → drop the server draft so none lingers.
+        if (hasDraftRef.current) {
+          try {
+            await api.discardBotDraft(id);
+            hasDraftRef.current = false;
+            lastSavedRef.current = null;
+          } catch { /* keep the draft; a later flush retries */ }
+        }
+        setDraftStatus("idle");
+        return;
+      }
+      const snap = canon([dp, dt]);
+      if (hasDraftRef.current && lastSavedRef.current === snap) {
+        setDraftStatus("saved"); // these exact values are already persisted
+        return;
+      }
+      setDraftStatus("saving");
+      setDraftError(null);
+      try {
+        await api.saveBotDraft(id, dp, dt, keepalive);
+        hasDraftRef.current = true;
+        lastSavedRef.current = snap;
+        setDraftStatus("saved");
+      } catch (e) {
+        setDraftStatus("error");
+        setDraftError((e as Error).message);
+      }
+    })();
+    inFlightRef.current = next;
+    return next;
+  }, [id]);
+
+  // Debounced autosave (~800ms after the last behaviour edit).
+  useEffect(() => {
+    if (!hydrated) return;
+    if (firstRun.current) { firstRun.current = false; return; }
+    setBarError(null); // a fresh edit clears a stale publish error
+    setDraftStatus("saving");
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      void persist();
+    }, 800);
+    return () => { if (timerRef.current) clearTimeout(timerRef.current); };
+  }, [draftPrompt, draftTemplates, hydrated, persist]);
+
+  // Flush a pending save on tab-hide / page-unload / route-change (unmount). Can't await
+  // here (unload), so the save rides `keepalive` so a tab-close write still lands.
+  const flushNow = useCallback(() => {
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    if (needsPersist()) void persist(true);
+  }, [persist, needsPersist]);
+
+  useEffect(() => {
+    const onHide = () => { if (document.visibilityState === "hidden") flushNow(); };
+    const onUnload = () => flushNow();
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onUnload);
+    window.addEventListener("beforeunload", onUnload);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onUnload);
+      window.removeEventListener("beforeunload", onUnload);
+      flushNow();
+    };
+  }, [flushNow]);
+
+  // Auto-clear the transient draft-status labels.
+  useEffect(() => {
+    if (draftStatus === "saved" || draftStatus === "published") {
+      const t = setTimeout(() => setDraftStatus("idle"), draftStatus === "published" ? 3000 : 2000);
+      return () => clearTimeout(t);
+    }
+  }, [draftStatus]);
+
+  // ── settings-card save (never touches behaviour) ────────────────────────────
+  const mergeLive = (fresh: BotConfig) => setLive((prev) => (prev ? { ...prev, ...fresh } : fresh));
+  const saveCard = async (patch: Partial<BotConfig>) => {
+    if (!live) return;
+    // Strip the draft fields + carry the LIVE prompt/templates, so a settings save can
+    // never touch behaviour (the second save model is the behaviour zone's autosave).
+    const { has_draft: _h, draft_system_prompt: _dp, draft_templates: _dt, ...base } = live;
+    void _h; void _dp; void _dt;
+    const fresh = await api.updateBot(id, { ...base, ...patch });
+    mergeLive(fresh);
+  };
+
+  // ── behaviour actions (sticky bar) ──────────────────────────────────────────
+  // flushBeforeAction guarantees the latest draft is persisted before Publish/Test act:
+  // it schedules a save of the newest values, awaits the whole in-flight chain, then
+  // reports whether the server is now in sync. A false result means the save didn't land
+  // (e.g. Render cold-start / offline) → the caller aborts instead of promoting stale data.
+  const flushBeforeAction = async (): Promise<boolean> => {
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    if (needsPersist()) persist();
+    await inFlightRef.current.catch(() => {});
+    return !needsPersist();
+  };
+
+  const testDraft = async () => {
+    setBarError(null);
+    if (!(await flushBeforeAction())) {
+      setBarError("Couldn't save your latest changes — check your connection and try again.");
+      return;
+    }
+    router.push(`/bots/${id}/test?draft=1`);
+  };
+
+  const publish = async () => {
+    setBarError(null);
+    setPublishing(true);
     try {
-      const fresh = await api.updateBot(id, bot);
-      setBot(fresh);
+      if (!(await flushBeforeAction())) {
+        setBarError("Couldn't save your latest changes — check your connection and try again.");
+        return;
+      }
+      const fresh = await api.publishBotDraft(id);
+      firstRun.current = true; // the reset below shouldn't schedule an autosave
+      setLive(fresh);
+      setDraftPrompt(fresh.system_prompt);
+      setDraftTemplates(fresh.templates ?? []);
+      hasDraftRef.current = false;
+      lastSavedRef.current = null;
+      setDraftStatus("published");
+    } catch (e) {
+      // 400 = malformed draft template; live is untouched, keep the draft to fix it.
+      setBarError((e as Error).message);
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const discard = async () => {
+    if (!live) return;
+    setDiscardError(null);
+    if (timerRef.current) { clearTimeout(timerRef.current); timerRef.current = null; }
+    setDiscarding(true);
+    try {
+      await api.discardBotDraft(id);
+      firstRun.current = true;
+      setDraftPrompt(live.system_prompt);
+      setDraftTemplates(live.templates ?? []);
+      hasDraftRef.current = false;
+      lastSavedRef.current = null;
+      setDraftStatus("idle");
+      setShowDiscard(false);
+      setBarError(null);
+    } catch (e) {
+      setDiscardError((e as Error).message);
+    } finally {
+      setDiscarding(false);
+    }
+  };
+
+  if (error && !live)
+    return <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>;
+  if (!live || !form)
+    return <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>;
+
+  const detailsDirty = form.name !== live.name || form.disabled !== !!live.disabled;
+  const whatsappDirty = form.whatsapp_number !== (live.whatsapp_number ?? "");
+  const shareDirty = form.public_enabled !== !!live.public_enabled;
+
+  const microcopy: { text: string; color: string } | null = (() => {
+    switch (draftStatus) {
+      case "saving": return { text: "Saving…", color: "var(--text-muted)" };
+      case "saved": return { text: "Draft saved", color: "var(--text-muted)" };
+      case "published": return { text: "Changes are now live ✓", color: "var(--success)" };
+      case "error": return { text: draftError ?? "Couldn't save draft", color: "var(--danger)" };
+      default: return null;
+    }
+  })();
+
+  // Belt-and-braces with flushBeforeAction: never let an action fire mid-save.
+  const actionsBusy = publishing || discarding || draftStatus === "saving";
+
+  return (
+    <>
+      <div className="space-y-6 pb-28">
+        {/* Descriptive header — no global save (each zone owns its own verb). */}
+        <div>
+          <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Bot configuration</h2>
+          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
+            Set your bot&apos;s details and how it connects below. Its AI behaviour lives in its own zone —
+            edits there are saved as a draft and go live only when you Publish.
+          </p>
+        </div>
+
+        {/* ── Settings cards (card-scoped Save) ── */}
+
+        {/* Bot details */}
+        <section
+          className="rounded-2xl p-5 space-y-4"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Bot details</h2>
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-muted)" }}>Bot name</label>
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+            />
+          </div>
+          <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+            <input
+              type="checkbox"
+              className="h-4 w-4 rounded"
+              style={{ accentColor: "var(--brand)" }}
+              checked={!form.disabled}
+              onChange={(e) => setForm({ ...form, disabled: !e.target.checked })}
+            />
+            <span style={{ color: form.disabled ? "var(--text-muted)" : "var(--text-primary)" }}>
+              {form.disabled
+                ? "Disabled — this bot ignores incoming messages"
+                : "Active — this bot replies to incoming messages"}
+            </span>
+          </label>
+          <CardSaveRow dirty={detailsDirty} onSave={() => saveCard({ name: form.name, disabled: form.disabled })} />
+        </section>
+
+        {/* Connect WhatsApp */}
+        <section
+          className="rounded-2xl p-5 space-y-4"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+        >
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connect WhatsApp</h2>
+              <WatchHowChip step="connect" />
+            </div>
+            <span
+              className="rounded-full text-xs font-semibold px-2.5 py-0.5"
+              style={{
+                backgroundColor: live.whatsapp_connected ? "var(--success-soft)" : "var(--bg-hover)",
+                color: live.whatsapp_connected ? "var(--success)" : "var(--text-muted)",
+              }}
+            >
+              {live.whatsapp_connected ? "Connected ✓" : "Not connected"}
+            </span>
+          </div>
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            Connect this bot to a WhatsApp number. Try the bot in{" "}
+            <strong style={{ color: "var(--text-primary)" }}>Test Chat</strong> first — you don&apos;t need this to test.
+          </p>
+
+          {/* One-click Embedded Signup (renders only when configured). Connecting a token
+              never touches your behaviour draft — only the connection badge updates. */}
+          <EmbeddedSignup
+            botId={id}
+            onConnected={() =>
+              api.getBot(id)
+                .then((b) => mergeLive({ ...b, whatsapp_connected: b.whatsapp_connected, phone_number_id: b.phone_number_id } as BotConfig))
+                .catch(() => {})
+            }
+          />
+
+          <div>
+            <label className={labelCls} style={{ color: "var(--text-muted)" }}>WhatsApp number (for share links)</label>
+            <input
+              className={inputCls}
+              style={inputStyle}
+              value={form.whatsapp_number}
+              onChange={(e) => setForm({ ...form, whatsapp_number: e.target.value })}
+              placeholder="e.g. 919812345678 (country code first, no + or spaces)"
+              inputMode="tel"
+              name="wa_share_number"
+              autoComplete="off"
+            />
+            <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+              Your dialable WhatsApp number. Powers the{" "}
+              <strong style={{ color: "var(--text-primary)" }}>wa.me</strong> &ldquo;Chat on WhatsApp&rdquo; link below and on your dashboard.
+            </p>
+          </div>
+          <CardSaveRow dirty={whatsappDirty} onSave={() => saveCard({ whatsapp_number: form.whatsapp_number })} />
+        </section>
+
+        {/* Share & embed */}
+        <ShareEmbed
+          id={id}
+          enabled={form.public_enabled}
+          onToggle={(v) => setForm({ ...form, public_enabled: v })}
+          waNumber={form.whatsapp_number.replace(/\D/g, "")}
+          businessName={form.name}
+          dirty={shareDirty}
+          onSave={() => saveCard({ public_enabled: form.public_enabled })}
+        />
+
+        {/* ── Bot behaviour zone (autosaved draft) ── */}
+        <div className="space-y-4">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Bot behaviour</h2>
+              <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
+                Edits here save as a draft. Your live bot keeps running the published version until you Publish.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              {/* aria-live scoped to the status text only, so a save-status change never
+                  re-announces the (unchanged) Live/Draft pill beside it. */}
+              <span role="status" aria-live="polite" className="text-xs" style={{ color: microcopy?.color }}>
+                {microcopy?.text ?? ""}
+              </span>
+              <span
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold"
+                style={
+                  draftDiffersFromLive
+                    ? { backgroundColor: "var(--warn-soft)", color: "var(--warn)", border: "1px solid var(--warn-border)" }
+                    : { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
+                }
+              >
+                <span aria-hidden className="text-[8px] leading-none">●</span>
+                {draftDiffersFromLive ? "Draft — not live yet" : "Live"}
+              </span>
+            </div>
+          </div>
+
+          {/* Behaviour prompt */}
+          <section
+            className="rounded-2xl p-5 space-y-4"
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+          >
+            <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Behaviour prompt</h2>
+            <PromptTips />
+            <textarea
+              ref={promptRef}
+              className={`${inputCls} font-mono`}
+              style={inputStyle}
+              rows={14}
+              value={draftPrompt}
+              onChange={(e) => setDraftPrompt(e.target.value)}
+            />
+            <ImproveWithAI
+              mode="config"
+              businessName={live.name}
+              draftPrompt={draftPrompt}
+              onApplyPrompt={(prompt) => setDraftPrompt(prompt)}
+              onApplied={() => {
+                promptRef.current?.focus();
+                promptRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+              }}
+            />
+          </section>
+
+          {/* Templates */}
+          <section
+            className="rounded-2xl p-5 space-y-4"
+            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+          >
+            <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Templates</h2>
+            <TemplateTips />
+            <TemplateEditor templates={draftTemplates} onChange={(templates) => setDraftTemplates(templates)} />
+          </section>
+        </div>
+      </div>
+
+      {/* Sticky action bar — only while the draft differs from live. */}
+      {draftDiffersFromLive && (
+        <div
+          className="sticky bottom-0 z-30 rounded-2xl p-3 sm:px-4"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 -6px 20px rgba(0,0,0,0.16)" }}
+        >
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>You have unpublished changes.</p>
+              {barError ? (
+                <p className="text-xs" style={{ color: "var(--danger)" }}>{barError}</p>
+              ) : (
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>Publish to make them live for your customers.</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => { setDiscardError(null); setShowDiscard(true); }}
+                disabled={actionsBusy}
+                className="min-h-11 flex-1 rounded-xl px-4 text-sm font-semibold transition-all disabled:opacity-50 sm:flex-none"
+                style={{ color: "var(--danger)", border: "1px solid var(--danger-border)", backgroundColor: "transparent" }}
+              >
+                Discard
+              </button>
+              <button
+                onClick={testDraft}
+                disabled={actionsBusy}
+                className="min-h-11 flex-1 rounded-xl px-4 text-sm font-semibold transition-all disabled:opacity-50 sm:flex-none"
+                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+              >
+                Test draft
+              </button>
+              <button
+                onClick={publish}
+                disabled={actionsBusy}
+                className="min-h-11 flex-1 rounded-xl px-5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90 sm:flex-none"
+                style={{ backgroundColor: "var(--brand)" }}
+              >
+                {publishing ? "Publishing…" : draftStatus === "saving" ? "Saving…" : "Publish"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDiscard && (
+        <ConfirmDiscard
+          busy={discarding}
+          error={discardError}
+          onCancel={() => { setShowDiscard(false); setDiscardError(null); }}
+          onConfirm={discard}
+        />
+      )}
+    </>
+  );
+}
+
+// CardSaveRow — a secondary, card-scoped Save that appears only while its card is dirty,
+// with an inline Saved ✓ / error. Distinct from the brand-filled Publish (behaviour zone).
+function CardSaveRow({ dirty, onSave }: { dirty: boolean; onSave: () => Promise<void> }) {
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+
+  useEffect(() => { if (dirty) { setSaved(false); setErr(null); } }, [dirty]);
+  useEffect(() => {
+    if (!saved) return;
+    const t = setTimeout(() => setSaved(false), 2500);
+    return () => clearTimeout(t);
+  }, [saved]);
+
+  if (!dirty && !saved && !err) return null;
+
+  const run = async () => {
+    setSaving(true);
+    setErr(null);
+    try {
+      await onSave();
       setSaved(true);
     } catch (e) {
-      setError((e as Error).message);
+      setErr((e as Error).message);
     } finally {
       setSaving(false);
     }
   };
 
-  if (error && !bot)
-    return <p className="text-sm" style={{ color: "#f87171" }}>{error}</p>;
-  if (!bot)
-    return <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>;
-
-  const set = (patch: Partial<BotConfig>) => {
-    setBot({ ...bot, ...patch });
-    setSaved(false);
-  };
-
   return (
-    <div className="space-y-6">
-      {/* Configuration header + save bar */}
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-bold text-white">Bot Configuration</h2>
-          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-            Everything your assistant says and does is set here — its name, AI behaviour, and message templates.
-          </p>
-        </div>
-        <div className="flex shrink-0 items-center gap-3">
-          {saved && <span className="text-sm text-emerald-400">Saved ✓</span>}
-          {error && <span className="text-sm text-red-400">{error}</span>}
+    <div className="flex items-center gap-3 pt-1" aria-live="polite">
+      {dirty && (
+        <button
+          onClick={run}
+          disabled={saving}
+          className="min-h-11 rounded-xl px-4 text-sm font-semibold transition-all disabled:opacity-50"
+          style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      )}
+      {!dirty && saved && <span role="status" className="text-sm" style={{ color: "var(--success)" }}>Saved ✓</span>}
+      {err && <span role="status" className="text-sm" style={{ color: "var(--danger)" }}>{err}</span>}
+    </div>
+  );
+}
+
+// ConfirmDiscard — themed, focus-trapped confirm (reuses the Modal shell: portal +
+// Escape + click-outside + scroll-lock). Traps Tab within its two buttons.
+function ConfirmDiscard({
+  busy,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  busy: boolean;
+  error: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const panelRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panelRef.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+  }, []);
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key !== "Tab") return;
+    const nodes = panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])");
+    if (!nodes || nodes.length === 0) return;
+    const first = nodes[0];
+    const last = nodes[nodes.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  };
+  return (
+    <Modal
+      onClose={busy ? undefined : onCancel}
+      className="w-full max-w-md rounded-2xl p-6"
+      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+    >
+      <div ref={panelRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-labelledby="discard-title">
+        <h2 id="discard-title" className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
+          Discard your draft?
+        </h2>
+        <p className="mt-2 text-sm" style={{ color: "var(--text-muted)" }}>
+          This removes your unpublished behaviour changes and keeps your live bot exactly as it is.
+          This can&apos;t be undone.
+        </p>
+        {error && (
+          <p role="alert" className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{error}</p>
+        )}
+        <div className="mt-5 flex justify-end gap-2">
           <button
-            onClick={save}
-            disabled={saving}
-            className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            data-autofocus
+            onClick={onCancel}
+            disabled={busy}
+            className="min-h-11 rounded-xl px-4 text-sm font-medium transition-all disabled:opacity-50"
+            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
-            {saving ? "Saving…" : "Save changes"}
+            Keep editing
+          </button>
+          <button
+            onClick={onConfirm}
+            disabled={busy}
+            className="min-h-11 rounded-xl px-4 text-sm font-semibold text-white transition-all disabled:opacity-50"
+            style={{ backgroundColor: "var(--danger)" }}
+          >
+            {busy ? "Discarding…" : "Discard draft"}
           </button>
         </div>
       </div>
-
-      {/* Bot name + enable */}
-      <section
-        className="rounded-2xl p-5 space-y-4"
-        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-      >
-        <h2 className="text-sm font-semibold text-white">Bot details</h2>
-        <div>
-          <label className={labelCls} style={{ color: "var(--text-muted)" }}>Bot name</label>
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={bot.name}
-            onChange={(e) => set({ name: e.target.value })}
-          />
-        </div>
-        <label className="flex items-center gap-2.5 text-sm cursor-pointer">
-          <input
-            type="checkbox"
-            className="h-4 w-4 rounded"
-            style={{ accentColor: "var(--brand)" }}
-            checked={!bot.disabled}
-            onChange={(e) => set({ disabled: !e.target.checked })}
-          />
-          <span style={{ color: bot.disabled ? "var(--text-muted)" : "var(--text-primary)" }}>
-            {bot.disabled
-              ? "Disabled — this bot ignores incoming messages"
-              : "Active — this bot replies to incoming messages"}
-          </span>
-        </label>
-      </section>
-
-      {/* Connect WhatsApp */}
-      <section
-        className="rounded-2xl p-5 space-y-4"
-        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-sm font-semibold text-white">Connect WhatsApp</h2>
-            <WatchHowChip step="connect" />
-          </div>
-          <span
-            className="rounded-full text-xs font-semibold px-2.5 py-0.5"
-            style={{
-              backgroundColor: bot.whatsapp_connected ? "rgba(16,185,129,0.12)" : "rgba(100,116,139,0.12)",
-              color: bot.whatsapp_connected ? "#10b981" : "#94a3b8",
-            }}
-          >
-            {bot.whatsapp_connected ? "Connected ✓" : "Not connected"}
-          </span>
-        </div>
-        <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-          Connect this bot to a WhatsApp number. Try the bot in <strong className="text-white">Test Chat</strong> first — you don&apos;t need this to test.
-        </p>
-
-        {/* One-click Embedded Signup (renders only when configured) */}
-        <EmbeddedSignup botId={id} onConnected={() => api.getBot(id).then(setBot).catch(() => {})} />
-
-        <div>
-          <label className={labelCls} style={{ color: "var(--text-muted)" }}>WhatsApp number (for share links)</label>
-          <input
-            className={inputCls}
-            style={inputStyle}
-            value={bot.whatsapp_number ?? ""}
-            onChange={(e) => set({ whatsapp_number: e.target.value })}
-            placeholder="e.g. 919812345678 (country code first, no + or spaces)"
-            inputMode="tel"
-            name="wa_share_number"
-            autoComplete="off"
-          />
-          <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-            Your dialable WhatsApp number. Powers the <strong className="text-white">wa.me</strong> &ldquo;Chat on WhatsApp&rdquo; link below and on your dashboard.
-          </p>
-        </div>
-      </section>
-
-      {/* Share & embed */}
-      <ShareEmbed
-        id={id}
-        enabled={!!bot.public_enabled}
-        onToggle={(v) => set({ public_enabled: v })}
-        waNumber={(bot.whatsapp_number ?? "").replace(/\D/g, "")}
-        businessName={bot.name}
-      />
-
-      {/* Behaviour prompt */}
-      <section
-        className="rounded-2xl p-5 space-y-4"
-        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-      >
-        <h2 className="text-sm font-semibold text-white">Behaviour prompt</h2>
-        <PromptTips />
-        <textarea
-          ref={promptRef}
-          className={`${inputCls} font-mono`}
-          style={inputStyle}
-          rows={14}
-          value={bot.system_prompt}
-          onChange={(e) => set({ system_prompt: e.target.value })}
-        />
-        <ImproveWithAI
-          mode="config"
-          businessName={bot.name}
-          draftPrompt={bot.system_prompt}
-          onApplyPrompt={(prompt) => set({ system_prompt: prompt })}
-          onApplied={() => {
-            promptRef.current?.focus();
-            promptRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-          }}
-        />
-      </section>
-
-      {/* Templates */}
-      <section
-        className="rounded-2xl p-5 space-y-4"
-        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-      >
-        <h2 className="text-sm font-semibold text-white">Templates</h2>
-        <TemplateTips />
-        <TemplateEditor templates={bot.templates ?? []} onChange={(templates) => set({ templates })} />
-      </section>
-
-      <div className="flex justify-end">
-        <button
-          onClick={save}
-          disabled={saving}
-          className="rounded-xl px-5 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-          style={{ backgroundColor: "var(--brand)" }}
-        >
-          {saving ? "Saving…" : "Save changes"}
-        </button>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -221,12 +675,16 @@ function ShareEmbed({
   onToggle,
   waNumber,
   businessName,
+  dirty,
+  onSave,
 }: {
   id: string;
   enabled: boolean;
   onToggle: (v: boolean) => void;
   waNumber: string;
   businessName: string;
+  dirty: boolean;
+  onSave: () => Promise<void>;
 }) {
   const [origin, setOrigin] = useState("");
   const [copied, setCopied] = useState<string | null>(null);
@@ -252,12 +710,12 @@ function ShareEmbed({
       style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
     >
       <div className="flex items-center justify-between">
-        <h2 className="text-sm font-semibold text-white">Share &amp; embed</h2>
+        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Share &amp; embed</h2>
         <span
           className="rounded-full text-xs font-semibold px-2.5 py-0.5"
           style={{
-            backgroundColor: enabled ? "rgba(16,185,129,0.12)" : "rgba(100,116,139,0.12)",
-            color: enabled ? "#10b981" : "#94a3b8",
+            backgroundColor: enabled ? "var(--success-soft)" : "var(--bg-hover)",
+            color: enabled ? "var(--success)" : "var(--text-muted)",
           }}
         >
           {enabled ? "Public" : "Off"}
@@ -276,9 +734,9 @@ function ShareEmbed({
         </span>
       </label>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-        Off by default. When on, the bot answers a public link and an embeddable widget — rate-limited with a daily cap.{" "}
-        <strong className="text-white">Save changes</strong> to apply.
+        Off by default. When on, the bot answers a public link and an embeddable widget — rate-limited with a daily cap.
       </p>
+      <CardSaveRow dirty={dirty} onSave={onSave} />
 
       {/* Chat on WhatsApp — wa.me deep link (independent of the public web chat) */}
       <div className="space-y-3 pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
@@ -330,7 +788,7 @@ function ShareEmbed({
           </>
         ) : (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Add your <strong className="text-white">WhatsApp number</strong> in the Connect WhatsApp section above to generate a &ldquo;Chat on WhatsApp&rdquo; link.
+            Add your <strong style={{ color: "var(--text-primary)" }}>WhatsApp number</strong> in the Connect WhatsApp section above to generate a &ldquo;Chat on WhatsApp&rdquo; link.
           </p>
         )}
       </div>

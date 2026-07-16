@@ -48,6 +48,14 @@ func (f *fakeStore) Save(cfg bot.BotConfig) (bot.BotConfig, error) {
 }
 func (f *fakeStore) Delete(string) error { return nil }
 
+// bot.Store draft/publish (#7) — not exercised by these IDOR tests.
+func (f *fakeStore) SaveBotDraft(string, string, string, []bot.Template) error    { return nil }
+func (f *fakeStore) PublishBotDraft(string, string, string, []bot.Template) error { return nil }
+func (f *fakeStore) DiscardBotDraft(string, string) error                         { return nil }
+func (f *fakeStore) GetBotWithDraft(id, wsID string) (bot.BotConfig, error) {
+	return f.GetInWorkspace(id, wsID)
+}
+
 // bot.ConversationReader
 func (f *fakeStore) Conversations(string) ([]bot.ConversationSummary, error) {
 	f.convCalled = true

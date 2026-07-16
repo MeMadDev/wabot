@@ -89,11 +89,19 @@ func (s *igCommentStore) GetInWorkspace(string, string) (bot.BotConfig, error) {
 func (s *igCommentStore) SaveInWorkspace(c bot.BotConfig, _ string) (bot.BotConfig, error) {
 	return c, nil
 }
-func (s *igCommentStore) DeleteInWorkspace(string, string) error  { return nil }
-func (s *igCommentStore) List() ([]bot.BotConfig, error)          { return nil, nil }
-func (s *igCommentStore) Get(string) (bot.BotConfig, error)       { return bot.BotConfig{}, pgx.ErrNoRows }
+func (s *igCommentStore) DeleteInWorkspace(string, string) error      { return nil }
+func (s *igCommentStore) List() ([]bot.BotConfig, error)              { return nil, nil }
+func (s *igCommentStore) Get(string) (bot.BotConfig, error)           { return bot.BotConfig{}, pgx.ErrNoRows }
 func (s *igCommentStore) Save(c bot.BotConfig) (bot.BotConfig, error) { return c, nil }
-func (s *igCommentStore) Delete(string) error                     { return nil }
+func (s *igCommentStore) Delete(string) error                         { return nil }
+
+// bot.Store draft/publish (#7) — not exercised by the IG comment tests.
+func (s *igCommentStore) SaveBotDraft(string, string, string, []bot.Template) error    { return nil }
+func (s *igCommentStore) PublishBotDraft(string, string, string, []bot.Template) error { return nil }
+func (s *igCommentStore) DiscardBotDraft(string, string) error                         { return nil }
+func (s *igCommentStore) GetBotWithDraft(string, string) (bot.BotConfig, error) {
+	return bot.BotConfig{}, pgx.ErrNoRows
+}
 
 // igCommentTestServer builds a Server wired to the fake store + a real
 // instagram.Client pointed at an httptest server that records the private-reply

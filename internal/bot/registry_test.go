@@ -11,10 +11,16 @@ func (m *memStore) Save(c BotConfig) (BotConfig, error) { return c, nil }
 func (m *memStore) Delete(id string) error              { return nil }
 
 // Workspace-scoped variants — not needed in registry tests; delegate to unscoped.
-func (m *memStore) ListByWorkspace(_ string) ([]BotConfig, error)           { return m.List() }
-func (m *memStore) GetInWorkspace(id, _ string) (BotConfig, error)          { return m.Get(id) }
+func (m *memStore) ListByWorkspace(_ string) ([]BotConfig, error)            { return m.List() }
+func (m *memStore) GetInWorkspace(id, _ string) (BotConfig, error)           { return m.Get(id) }
 func (m *memStore) SaveInWorkspace(c BotConfig, _ string) (BotConfig, error) { return m.Save(c) }
-func (m *memStore) DeleteInWorkspace(id, _ string) error                    { return m.Delete(id) }
+func (m *memStore) DeleteInWorkspace(id, _ string) error                     { return m.Delete(id) }
+
+// Draft/publish (#7) — not exercised by registry tests; trivial no-ops.
+func (m *memStore) SaveBotDraft(_, _, _ string, _ []Template) error    { return nil }
+func (m *memStore) PublishBotDraft(_, _, _ string, _ []Template) error { return nil }
+func (m *memStore) DiscardBotDraft(_, _ string) error                  { return nil }
+func (m *memStore) GetBotWithDraft(id, _ string) (BotConfig, error)    { return m.Get(id) }
 
 // The core safety guarantee of the pivot: creating a bot WITHOUT a WhatsApp
 // number must not break WhatsApp routing for the bots that have one (the live
@@ -46,6 +52,34 @@ func TestRegistry_NumberlessBotDoesNotBreakWhatsAppRouting(t *testing.T) {
 	}
 	if got := len(reg.Bots()); got != 2 {
 		t.Errorf("Bots() = %d, want 2", got)
+	}
+}
+
+// A bot with an invalid template config must be SKIPPED and logged — never fatal.
+// One bad row can't abort LoadRegistry and take the whole multi-tenant fleet
+// offline; every valid bot still loads (and still routes over WhatsApp).
+func TestBuildRegistry_SkipsInvalidTemplateBotNotFatal(t *testing.T) {
+	store := &memStore{cfgs: []BotConfig{
+		{ID: "good", Name: "Good", PhoneNumberID: "111",
+			Templates: []Template{{Name: "greet", Response: "hi"}}},
+		{ID: "bad", Name: "Bad", PhoneNumberID: "222",
+			Templates: []Template{{Name: "broken", Response: ""}}}, // empty text → invalid
+	}}
+	reg, err := LoadRegistry(store)
+	if err != nil {
+		t.Fatalf("LoadRegistry must not fail on one bad bot, got: %v", err)
+	}
+	if reg.ByID("good") == nil {
+		t.Error("valid bot 'good' should still load")
+	}
+	if reg.Lookup("111") == nil {
+		t.Error("valid bot's WhatsApp routing should still work")
+	}
+	if reg.ByID("bad") != nil {
+		t.Error("bot 'bad' with an invalid template must be skipped, not loaded")
+	}
+	if reg.Lookup("222") != nil {
+		t.Error("skipped bot must not participate in WhatsApp routing")
 	}
 }
 

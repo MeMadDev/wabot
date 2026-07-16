@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "next/navigation";
 import { api, type TestMessage, type TestTurn } from "@/lib/api";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import Alert from "@/components/Alert";
 
 type Turn =
   | { role: "user"; text: string }
@@ -16,6 +17,32 @@ export default function TestChat() {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+
+  // Draft testing (#7): `?draft=1` from the behaviour editor's "Test draft" button
+  // asks to run the unpublished draft. We only show the banner + toggle when a draft
+  // actually exists; otherwise we silently test live.
+  const [wantDraft, setWantDraft] = useState(false);
+  const [hasDraft, setHasDraft] = useState(false);
+  const [segment, setSegment] = useState<"draft" | "live">("draft");
+
+  useEffect(() => {
+    let want = false;
+    try { want = new URLSearchParams(window.location.search).get("draft") === "1"; } catch { /* ignore */ }
+    setWantDraft(want);
+    api.getBot(id).then((b) => setHasDraft(!!b.has_draft)).catch(() => {});
+  }, [id]);
+
+  const showDraftUI = wantDraft && hasDraft;
+  // Omitted from the normal tab? No — the normal Test tab must always test LIVE even
+  // when a draft exists (else the backend default would silently run the draft).
+  const useDraft = showDraftUI ? segment === "draft" : false;
+
+  const switchSegment = (next: "draft" | "live") => {
+    if (next === segment) return;
+    setSegment(next);
+    setTurns([]);
+    setError(null);
+  };
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -38,7 +65,7 @@ export default function TestChat() {
     setTurns((cur) => [...cur, { role: "user", text }]);
     if (textArg === undefined) setInput("");
     try {
-      const { messages } = await api.testMessage(id, text, history, interactive);
+      const { messages } = await api.testMessage(id, text, history, interactive, useDraft);
       setTurns((cur) => [...cur, { role: "bot", messages }]);
     } catch (e) {
       setError((e as Error).message);
@@ -67,13 +94,42 @@ export default function TestChat() {
         )}
       </div>
 
+      {showDraftUI && (
+        <Alert variant="warning" role="status">
+          <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+            <span>You&apos;re testing your draft — these changes aren&apos;t live yet.</span>
+            <div
+              role="group"
+              aria-label="Test which version"
+              className="inline-flex shrink-0 rounded-lg p-0.5"
+              style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}
+            >
+              {(["draft", "live"] as const).map((seg) => {
+                const active = segment === seg;
+                return (
+                  <button
+                    key={seg}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => switchSegment(seg)}
+                    className={`min-h-11 rounded-md px-3 text-xs font-semibold capitalize transition-all ${active ? "text-white" : ""}`}
+                    style={
+                      active
+                        ? { backgroundColor: "var(--brand)" }
+                        : { backgroundColor: "transparent", color: "var(--text-secondary)" }
+                    }
+                  >
+                    {seg}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </Alert>
+      )}
+
       {error && (
-        <div
-          className="rounded-xl px-4 py-3 text-sm text-red-300"
-          style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
-        >
-          {error}
-        </div>
+        <Alert variant="error" role="alert">{error}</Alert>
       )}
 
       {/* WhatsApp-style dark chat window */}
