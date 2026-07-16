@@ -4,9 +4,8 @@
 // Note: share-link-and-widget moved here from the dissolved "account"
 // category (DOCS_CENTER_PLAN.md IA) — slug + content unchanged.
 
-import { WEBHOOK_URL } from "@/lib/config";
 import type { HelpArticle, HelpCategory } from "./types";
-import { Code, OL, P, Step, Steps, Tip, UL } from "./primitives";
+import { P, Step, Steps, Tip, UL } from "./primitives";
 
 export const category: HelpCategory = {
   slug: "whatsapp",
@@ -56,8 +55,8 @@ export const articles: HelpArticle[] = [
     slug: "connect-whatsapp",
     category: "whatsapp",
     title: "Connect your WhatsApp number",
-    summary: "Go live on your own number — in one click, or by pasting your Meta details.",
-    keywords: "connect whatsapp meta phone number id access token webhook live embedded signup one click",
+    summary: "Go live on your own number in one click.",
+    keywords: "connect whatsapp meta number live embedded signup one click go live",
     updated: "2026-07-04",
     sections: [
       {
@@ -65,7 +64,7 @@ export const articles: HelpArticle[] = [
         title: "Before you start",
         body: (
           <>
-            <P>Each bot answers exactly <strong>one</strong> WhatsApp number. You connect it from <strong>WhatsApp → Configuration</strong>, in the <strong>Connect WhatsApp</strong> section. Until it&apos;s connected you&apos;ll see a <strong>No token</strong> badge — that&apos;s fine, keep using Test Chat freely.</P>
+            <P>Each bot answers exactly <strong>one</strong> WhatsApp number. You connect it from <strong>WhatsApp → Configuration</strong>, in the <strong>Connect WhatsApp</strong> section. Until it&apos;s connected you&apos;ll see a <strong>Not connected</strong> badge — that&apos;s fine, keep using Test Chat freely.</P>
             <Tip>You don&apos;t need to connect anything to test your bot. Only connect when you&apos;re ready for real customers.</Tip>
           </>
         ),
@@ -81,21 +80,7 @@ export const articles: HelpArticle[] = [
               <Step title="Follow Meta&apos;s steps">Pick your business and number, verify the one-time code, and set your PIN — Meta handles it all.</Step>
               <Step title="Done">The window closes and your number goes live. There are no IDs or tokens to copy — SmartSeller stores everything securely for you.</Step>
             </Steps>
-            <P>If you don&apos;t see this button, one-click connect isn&apos;t switched on for your account yet — use the manual steps below.</P>
-          </>
-        ),
-      },
-      {
-        id: "manually",
-        title: "Connect manually",
-        body: (
-          <>
-            <P>Prefer to do it yourself? In the same <strong>Connect WhatsApp</strong> section, under <strong>Or connect manually</strong>:</P>
-            <OL>
-              <li>Paste the <strong>Phone number ID</strong> (from Meta for Developers → your app → WhatsApp → API Setup).</li>
-              <li>Paste the <strong>access token</strong>. It&apos;s stored encrypted and never shown back — once saved the badge reads &ldquo;Token connected ✓&rdquo;.</li>
-              <li>In Meta: set the webhook URL to <Code>{WEBHOOK_URL}</Code>, subscribe to <strong>messages</strong>, and put the app in <strong>Live</strong> mode.</li>
-            </OL>
+            <P>If you don&apos;t see this button yet, it isn&apos;t switched on for your account — reach out to us and we&apos;ll get your number connected.</P>
           </>
         ),
       },

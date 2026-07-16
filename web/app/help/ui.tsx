@@ -199,7 +199,7 @@ const AVAILABILITY_COPY: Record<
   },
   marketing: {
     title: "Marketing is rolling out",
-    body: `Marketing rolls out with WhatsApp AI. These guides preview what it does — when it's switched on for your workspace you'll find it under Marketing in the sidebar.`,
+    body: `Marketing — paid ads on Meta and Google — is coming soon. These guides preview what it does; when it's switched on for your workspace you'll find it under Marketing in the sidebar. (To message customers on WhatsApp now, use WhatsApp → Broadcasts.)`,
   },
 };
 
