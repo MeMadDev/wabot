@@ -89,7 +89,7 @@ export const articles: HelpArticle[] = [
         title: "One number, one bot",
         body: (
           <>
-            <P>A WhatsApp number can only be linked to one bot at a time. To move a number to another bot, set it on the new bot and clear it on the old one.</P>
+            <P>A WhatsApp number links to one bot at a time. To move a number to another bot, first <strong>disconnect</strong> it here, then open the other bot and reconnect it with <strong>Connect with WhatsApp</strong> — one-click Connect is the only supported way to attach a number.</P>
             <P>If your bot connects but doesn&apos;t reply, work through <em>My bot isn&apos;t replying on WhatsApp</em> in Troubleshooting.</P>
           </>
         ),
@@ -110,7 +110,7 @@ export const articles: HelpArticle[] = [
           <li><strong>Behaviour prompt</strong> — describe how the bot should talk and what it should do (tone, language, taking orders, when to hand over to a human). Think of it like training a new staff member.</li>
           <li><strong>Templates</strong> — instant, fixed replies matched <em>before</em> the bot writes anything, perfect for greetings, menus and pricing. Each template has a short description SmartSeller uses to pick the right one.</li>
         </UL>
-        <P>Click <strong>Save changes</strong> — edits go live immediately, no restart needed. Try them in <strong>Test Chat</strong> first.</P>
+        <P>Your edits <strong>autosave as a draft</strong> — nothing reaches real customers yet. Try them in <strong>Test Chat</strong> first, then click <strong>Publish</strong> to push the changes to your live bot. Until you Publish, your customers keep getting the current version.</P>
       </>
     ),
   },
