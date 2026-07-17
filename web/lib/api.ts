@@ -227,7 +227,8 @@ export interface MarketingConnection {
   has_token: boolean;
 }
 
-export type CampaignStatus = "draft" | "sending" | "done" | "failed";
+// 'partial' = a run stopped mid-send (worker orphaned by a restart / errors) — resumable.
+export type CampaignStatus = "draft" | "sending" | "done" | "failed" | "partial";
 // Campaign kinds (contact-sourced) + automation kinds (order-sourced).
 export type VariableKind =
   | "literal" | "name" | "phone" | "attribute"
@@ -262,6 +263,15 @@ export interface CampaignSend {
   status: "queued" | "sent" | "delivered" | "read" | "failed";
   error_reason?: string;
   created_at: string;
+}
+// Response of resuming a stopped ('partial'/'failed') campaign: the worker relaunches
+// (status → 'sending'), skipping the `skipped` contacts already reached, re-attempting
+// the `remaining` out of `total` opted-in contacts.
+export interface ResumeCampaignResult {
+  status: string;
+  total: number;
+  remaining: number;
+  skipped: number;
 }
 
 export type AutomationEvent = "order_confirmed" | "order_shipped" | "order_delivered";
@@ -1640,6 +1650,11 @@ export const api = {
     req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify({ tags }) }),
   sendCampaign: (id: string) =>
     req<{ status: string; total: number }>(`/api/marketing/campaigns/${id}/send`, { method: "POST" }),
+  // Restart a stopped ('partial'/'failed') broadcast, skipping contacts already reached.
+  // 409 = not resumable (draft / already sending / already sent); 402 = entitlement
+  // (req() fires the paywall event); 404 = gone. Errors surface via the thrown message.
+  resumeCampaign: (id: string) =>
+    req<ResumeCampaignResult>(`/api/marketing/campaigns/${id}/resume`, { method: "POST" }),
 
   // ── Marketing — automations (M3) ────────────────────────────────────────────
   listAutomations: () => req<Automation[]>("/api/marketing/automations"),

@@ -20,6 +20,7 @@ const STATUS_META: Record<CampaignStatus, { label: string; color: string; bg: st
   sending: { label: "Sending…", color: "var(--info)", bg: "var(--info-soft)" },
   done: { label: "Sent", color: "var(--success)", bg: "var(--success-soft)" },
   failed: { label: "Failed", color: "var(--danger)", bg: "var(--danger-soft)" },
+  partial: { label: "Partially sent", color: "var(--warn)", bg: "var(--warn-soft)" },
 };
 
 function variableCount(body: string): number {
@@ -71,31 +72,15 @@ export default function Campaigns() {
       )}
 
       <div className="space-y-2.5">
-        {all.map((c) => {
-          const m = STATUS_META[c.status] ?? STATUS_META.draft;
-          return (
-            <div key={c.id} className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-              <div className="flex items-start gap-3">
-                <button onClick={() => setDetail(c.id)} className="min-w-0 flex-1 text-left">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || c.template_name}</span>
-                    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>{m.label}</span>
-                  </div>
-                  <div className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
-                  {c.status !== "draft" && (
-                    <div className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                      <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
-                    </div>
-                  )}
-                </button>
-                {c.status === "draft" && (
-                  <button onClick={() => setSendReview(c)} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
-                )}
-              </div>
-              {c.status !== "draft" && c.total_count > 0 && <Progress c={c} />}
-            </div>
-          );
-        })}
+        {all.map((c) => (
+          <CampaignCard
+            key={c.id}
+            c={c}
+            onOpen={() => setDetail(c.id)}
+            onSend={() => setSendReview(c)}
+            onReload={load}
+          />
+        ))}
       </div>
 
       {creating && <NewCampaignModal onClose={() => setCreating(false)} onCreated={() => { setCreating(false); load(); }} />}
@@ -107,6 +92,75 @@ export default function Campaigns() {
           onSent={() => { setSendReview(null); load(); }}
         />
       )}
+    </div>
+  );
+}
+
+// A single campaign row. 'partial'/'failed' runs stopped mid-send get a Resume button
+// (busy-guarded — a resume is lower-stakes than a fresh broadcast, so no Review modal;
+// the worker skips contacts already reached). 409 = not resumable, surfaced inline.
+function CampaignCard({
+  c,
+  onOpen,
+  onSend,
+  onReload,
+}: {
+  c: Campaign;
+  onOpen: () => void;
+  onSend: () => void;
+  onReload: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const m = STATUS_META[c.status] ?? STATUS_META.draft;
+  const resumable = c.status === "partial" || c.status === "failed";
+
+  const resume = async () => {
+    setBusy(true);
+    setErr(null);
+    try {
+      await api.resumeCampaign(c.id);
+      onReload();
+    } catch (e) {
+      setErr((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      <div className="flex items-start gap-3">
+        <button onClick={onOpen} className="min-w-0 flex-1 text-left">
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || c.template_name}</span>
+            <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>{m.label}</span>
+          </div>
+          <div className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
+          {c.status !== "draft" && (
+            <div className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+              <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
+            </div>
+          )}
+          {c.status === "partial" && (
+            <div className="mt-1.5 text-xs font-medium" style={{ color: "var(--warn)" }}>
+              Stopped mid-send — {c.delivered_count} of {c.total_count} delivered. Resume to reach the rest (contacts already messaged are skipped).
+            </div>
+          )}
+        </button>
+        {c.status === "draft" && (
+          <button onClick={onSend} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
+        )}
+        {resumable && (
+          <button onClick={resume} disabled={busy} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Resuming…" : "Resume"}</button>
+        )}
+      </div>
+      {err && (
+        <div className="mt-3">
+          <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>
+        </div>
+      )}
+      {c.status !== "draft" && c.total_count > 0 && <Progress c={c} />}
     </div>
   );
 }
