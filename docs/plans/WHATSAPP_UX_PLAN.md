@@ -1,14 +1,10 @@
 # WhatsApp UX Improvement Plan
 
-> **Status: PARKED — execute AFTER Meta App Review clears.**
-> The WhatsApp App Review is in flight and the reviewer's recorded CRM walkthrough must keep
-> matching the live app. **Do NOT touch any CRM UI (routes, nav, conversation panel, enquiries)
-> until the review is approved.** This doc captures everything we want to improve so we can move
-> fast the moment the freeze lifts. It is a **living doc** — the founder dumps ideas here; we
-> refine and sequence them.
+> **Status: Items 1 + 2 BUILT (2026-07-17).** The UI freeze lifted in practice (nav/route
+> restructures shipped to main); the founder green-lit these two items. Item 3 remains open.
+> This is a **living doc** — the founder dumps ideas here; we refine and sequence them.
 >
-> Created 2026-07-09. Owner: founder. Related: [CRM_IA.md](CRM_IA.md) (nav restructure, also parked
-> until review clears).
+> Created 2026-07-09. Owner: founder. Related: [CRM_IA.md](CRM_IA.md) (nav restructure).
 
 ---
 
@@ -36,20 +32,21 @@ CRM," not as WhatsApp. Gaps:
   `toLocaleString()` (full date on every message) instead of WhatsApp's compact time.
 - No **full-screen mode** — the thread lives inside the padded CRM page; cramped on mobile.
 
-**Plan:**
-- [ ] Add a proper **thread header** (avatar circle w/ initial, display name, channel chip [WA/Web/IG],
-      "last seen"/"replies within 24h" helper line).
-- [ ] Add a subtle **WhatsApp-style wallpaper** behind messages (CSS pattern, theme-aware; keep it
-      light so text stays legible in both themes).
-- [ ] **Message bubbles**: add tails, group consecutive messages from the same sender, insert
-      **date separators**, switch to WhatsApp-compact timestamps (time only within a day; date chip
-      at the day boundary). Keep the existing ✓/✓✓/read tick logic ([StatusTick](../../web/app/bots/[id]/chats/page.tsx#L7)).
-- [ ] **Full-screen mode**: a "⤢ Full screen" toggle that renders the thread edge-to-edge (escape the
-      CRM padding/sidebar), ideal on mobile — a true WhatsApp-Web feel. Exit via a back/close button.
-      Consider making the whole conversations route a full-height, edge-to-edge layout on mobile by
-      default (list → tap → full-screen thread).
-- [ ] Polish the composer: attachment/quick-reply affordances aligned like WhatsApp; keep the existing
-      quick-replies + product picker ([picker](../../web/app/bots/[id]/chats/page.tsx#L406)).
+**Plan (✅ BUILT 2026-07-17):**
+- [x] **Thread header** — avatar (WhatsApp default-contact silhouette), display name, channel +
+      24-hour-window subline, in-thread refresh, full-screen toggle, mobile back.
+- [x] **WhatsApp wallpaper** — base colour + faint doodle SVG pattern, theme-aware (`.wa-wall`,
+      `--wa-chat-*` vars in globals.css; dark = WhatsApp Web dark palette, light = light palette).
+- [x] **Message bubbles** — tails on the first bubble of each sender group (border-wedge, colour
+      inherits the bubble), grouped spacing, **date separator chips** (Today/Yesterday/date),
+      WhatsApp-compact in-bubble times; ✓/✓✓/read ticks kept.
+- [x] **Full-screen mode** — expand toggle in the thread header → `fixed inset-0` edge-to-edge
+      thread (100dvh), Esc or the compress button exits, body scroll locked behind it.
+- [x] **Composer** — WhatsApp bar: "+" insert button (rotates to ×; opens a tabbed Quick replies /
+      Products picker), pill input ("Type a message"), round green send button.
+- [x] Bonus: Enquiries "Open chat" now deep-links to the exact conversation (`?wa=<contact>`);
+      conversation list rows restyled WhatsApp-like (avatar · name + time · preview · green
+      needs-reply dot).
 
 **Design note:** design-QA at 375px / tablet / laptop before ship (product-designer agent). The bar:
 it should feel like WhatsApp Web, not "a CRM that borrowed WhatsApp's colors."
@@ -66,29 +63,30 @@ it should feel like WhatsApp Web, not "a CRM that borrowed WhatsApp's colors."
 ([postgres.go:629](../../internal/bot/postgres.go#L629)). When the model emits a weak note you get a
 cryptic line ("223"). **There is no intent signal anywhere today.**
 
-### 2a. Proper enquiry summaries
-- [ ] Strengthen the `notify`/enquiry meta-prompt so the note is always a **human-readable one-liner**
-      describing what the customer wants (e.g. "Asking bulk pricing for 200 wedding cards, wants
-      delivery to Noida"). Add a fallback: if the note is empty/too short, derive a summary from the
-      last inbound customer message rather than showing a raw fragment.
-- [ ] Show the **customer's friendly name / number** on the enquiry row (not just `wa_id`).
+### 2a. Proper enquiry summaries — ✅ BUILT 2026-07-17
+- [x] `FormatInstructions` + the generation meta-prompt now REQUIRE the notify note to be a full
+      readable sentence (what/quantity/where/deadline; "never a bare number, product code or
+      fragment").
+- [x] **Weak-note fallback** (`staffNote` in [processor.go](../../internal/bot/processor.go)): a
+      thin/bare-number note (the "223" bug) is replaced with `Customer said: "<their message>"` —
+      always meaningful, never invented. Unit-tested.
+- [ ] Show the **customer's friendly name** (spine profile) on the enquiry row — deferred; rows
+      show the number today, same as WhatsApp does for unsaved contacts.
 
-### 2b. Intent classification (no / low / medium / high)
-- [ ] **Model:** the bot already reasons about the conversation when it flags an enquiry, so have the
-      `notify` message **also carry an `intent`** (`none|low|medium|high`) — **0 extra LLM calls**
-      (token-frugal rule honoured). Add `intent` to the `outbound` notify type
-      ([outbound/message.go](../../internal/outbound/message.go), [outbound/schema.go](../../internal/outbound/schema.go))
-      + `Validate`.
-- [ ] **Schema:** additive migration `events.intent text` (nullable; default null = "unclassified"),
-      mirrored per repo convention; backfill left null.
-- [ ] **UI:** intent **badge** on each enquiry (grey=none, blue=low, amber=medium, red/green=high),
-      plus a **filter + sort by intent** so the owner opens **high-intent first**. Add a "hot leads"
-      count to the tab.
-- [ ] **Dashboard/Brain tie-in:** high-intent enquiries are exactly what the Daily Brief should push
-      ("3 hot leads waiting") — wire into the Brain once shipped (see [BRAIN_V2_PLAN.md](BRAIN_V2_PLAN.md)).
+### 2b. Intent classification (none / low / medium / high) — ✅ BUILT 2026-07-17
+- [x] **Model:** notify now carries `intent` (`none|low|medium|high`) — same message, **0 extra LLM
+      calls**. Parsed + normalised at the boundary (junk degrades to unclassified, never fails the
+      reply); `Validate` guards manual construction. Both WhatsApp + web channels persist it.
+- [x] **Schema:** migration `0026_event_intent.sql` — `events.intent text not null default ''`
+      ('' = unclassified; no backfill). Applies on deploy boot.
+- [x] **API ordering:** `Events` ranks open events hot-first (new → intent rank → recency), so
+      high-intent leads surface at the top by default.
+- [x] **UI:** intent badge on each event (🔥 High red / Medium amber / Low blue / No-signal grey;
+      unclassified shows nothing) + an **Intent filter dropdown** with per-tier counts.
+- [ ] **Dashboard/Brain tie-in:** feed high-intent enquiries into the Daily Brief ("3 hot leads
+      waiting") — next slice (see [BRAIN_V2_PLAN.md](BRAIN_V2_PLAN.md)).
 
-**Decision to confirm with founder before build:** intent tiers = **4** (none/low/medium/high) or
-**3** (low/medium/high)? Default assumption: 4, where "none" = pure FYI/no buying signal.
+**Decision taken:** 4 tiers (none/low/medium/high); "none" = no buying signal (support/complaint/FYI).
 
 ---
 

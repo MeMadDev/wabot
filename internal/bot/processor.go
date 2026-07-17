@@ -201,8 +201,9 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	var sendable []outbound.Message
 	for _, m := range replies {
 		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, in.SenderID, m.Kind, m.Note)
-			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", m.Note)
+			note := staffNote(m.Note, in.Body)
+			p.convos.Flag(b.ID, in.SenderID, m.Kind, note, m.Intent)
+			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", note, "intent", m.Intent)
 			continue
 		}
 		sendable = append(sendable, m)
@@ -325,13 +326,39 @@ func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body str
 	visible := make([]outbound.Message, 0, len(msgs))
 	for _, m := range msgs {
 		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, peer, m.Kind, m.Note)
+			p.convos.Flag(b.ID, peer, m.Kind, staffNote(m.Note, body), m.Intent)
 			continue
 		}
 		p.convos.RecordOutbound(b.ID, peer, transcript([]outbound.Message{m}), "", "web")
 		visible = append(visible, m)
 	}
 	return visible, tokens
+}
+
+// staffNote guarantees the enquiry/order summary the owner sees is readable.
+// The model occasionally emits a bare fragment as the notify note (a quantity
+// like "223", a product code, one word); a note that thin tells the owner
+// nothing, so we fall back to quoting the customer's own message — always
+// meaningful, and never invented.
+func staffNote(note, customerMsg string) string {
+	note = strings.TrimSpace(note)
+	digitsOnly := note != "" && strings.IndexFunc(note, func(r rune) bool {
+		return !(r >= '0' && r <= '9') && !strings.ContainsRune(" .,#-x×", r)
+	}) < 0
+	if len([]rune(note)) >= 8 && !digitsOnly {
+		return note
+	}
+	msg := strings.TrimSpace(customerMsg)
+	if msg == "" {
+		if note != "" {
+			return note
+		}
+		return "New enquiry"
+	}
+	if r := []rune(msg); len(r) > 140 {
+		msg = string(r[:140]) + "…"
+	}
+	return `Customer said: "` + msg + `"`
 }
 
 // TestReply runs the bot's reply engine for the in-app test chat: it addresses

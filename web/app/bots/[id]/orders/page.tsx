@@ -9,7 +9,32 @@ import { api, type BotEvent } from "@/lib/api";
 
 type StatusFilter = "all" | "new" | "handled";
 type TypeFilter = "all" | "order" | "enquiry";
+type IntentFilter = "all" | "high" | "medium" | "low" | "none";
 type DatePreset = "all" | "today" | "7d" | "month" | "custom";
+
+/* ── intent badge ────────────────────────────────────────────────────────── */
+
+// Buying-intent chip: how close this customer is to buying, as classified by
+// the bot when it flagged the event. Unclassified (older events) shows nothing.
+const INTENT_STYLES: Record<string, { label: string; bg: string; fg: string }> = {
+  high: { label: "🔥 High intent", bg: "rgba(239,68,68,0.12)", fg: "#ef4444" },
+  medium: { label: "Medium intent", bg: "rgba(245,158,11,0.12)", fg: "#f59e0b" },
+  low: { label: "Low intent", bg: "rgba(59,130,246,0.12)", fg: "#3b82f6" },
+  none: { label: "No buying signal", bg: "var(--bg-hover)", fg: "var(--text-muted)" },
+};
+
+function IntentBadge({ intent }: { intent?: string }) {
+  const s = intent ? INTENT_STYLES[intent] : undefined;
+  if (!s) return null;
+  return (
+    <span
+      className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+      style={{ backgroundColor: s.bg, color: s.fg }}
+    >
+      {s.label}
+    </span>
+  );
+}
 
 interface ActiveDate {
   preset: DatePreset;
@@ -326,6 +351,7 @@ export default function Orders() {
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
+  const [intentFilter, setIntentFilter] = useState<IntentFilter>("all");
   const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
 
   const load = () =>
@@ -351,10 +377,11 @@ export default function Orders() {
     return events.filter((e) => {
       if (statusFilter !== "all" && e.status !== statusFilter) return false;
       if (typeFilter !== "all" && e.kind !== typeFilter) return false;
+      if (intentFilter !== "all" && (e.intent ?? "") !== intentFilter) return false;
       if (!inRange(e, dateFilter)) return false;
       return true;
     });
-  }, [events, statusFilter, typeFilter, dateFilter]);
+  }, [events, statusFilter, typeFilter, intentFilter, dateFilter]);
 
   /* counts (on the full list, unaffected by other filters) */
   const counts = useMemo(() => {
@@ -364,15 +391,21 @@ export default function Orders() {
       handledCount: all.filter((e) => e.status === "handled").length,
       orderCount: all.filter((e) => e.kind === "order").length,
       enquiryCount: all.filter((e) => e.kind === "enquiry").length,
+      highCount: all.filter((e) => e.intent === "high").length,
+      mediumCount: all.filter((e) => e.intent === "medium").length,
+      lowCount: all.filter((e) => e.intent === "low").length,
+      noneCount: all.filter((e) => e.intent === "none").length,
     };
   }, [events]);
 
   const hasFilter =
-    statusFilter !== "all" || typeFilter !== "all" || dateFilter.preset !== "all";
+    statusFilter !== "all" || typeFilter !== "all" || intentFilter !== "all" ||
+    dateFilter.preset !== "all";
 
   const clearAll = () => {
     setStatusFilter("all");
     setTypeFilter("all");
+    setIntentFilter("all");
     setDateFilter(DEFAULT_DATE);
   };
 
@@ -411,6 +444,19 @@ export default function Orders() {
             { value: "all", label: "All" },
             { value: "order", label: "Orders", count: counts.orderCount },
             { value: "enquiry", label: "Enquiries", count: counts.enquiryCount },
+          ]}
+        />
+
+        <FilterDropdown<IntentFilter>
+          label="Intent:"
+          value={intentFilter}
+          onChange={setIntentFilter}
+          options={[
+            { value: "all", label: "All" },
+            { value: "high", label: "🔥 High", count: counts.highCount },
+            { value: "medium", label: "Medium", count: counts.mediumCount },
+            { value: "low", label: "Low", count: counts.lowCount },
+            { value: "none", label: "No signal", count: counts.noneCount },
           ]}
         />
 
@@ -500,6 +546,7 @@ export default function Orders() {
                   >
                     {e.kind}
                   </span>
+                  <IntentBadge intent={e.intent} />
                   {e.status === "new" && (
                     <span
                       className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
@@ -517,7 +564,7 @@ export default function Orders() {
               </div>
               <div className="flex shrink-0 flex-col items-end gap-2 text-sm">
                 <Link
-                  href={`/bots/${id}/chats`}
+                  href={`/bots/${id}/chats?wa=${encodeURIComponent(e.wa_id)}`}
                   className="font-medium transition-colors hover:underline"
                   style={{ color: "var(--brand)" }}
                 >

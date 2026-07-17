@@ -18,8 +18,9 @@ type wireBatch struct {
 type wireMessage struct {
 	Type         string        `json:"type"`
 	Name         string        `json:"name,omitempty"` // TypeTemplate
-	Note         string        `json:"note,omitempty"` // TypeNotify
-	Kind         string        `json:"kind,omitempty"` // TypeNotify: order|enquiry
+	Note         string        `json:"note,omitempty"`   // TypeNotify
+	Kind         string        `json:"kind,omitempty"`   // TypeNotify: order|enquiry
+	Intent       string        `json:"intent,omitempty"` // TypeNotify: none|low|medium|high
 	Body         string        `json:"body,omitempty"`
 	ImageLink    string        `json:"image_link,omitempty"`
 	ImageCaption string        `json:"image_caption,omitempty"`
@@ -96,7 +97,9 @@ func (wm wireMessage) toMessage() (Message, error) {
 	case TypeTemplate:
 		return Message{Type: TypeTemplate, TemplateName: wm.Name}, nil
 	case TypeNotify:
-		return Message{Type: TypeNotify, Note: wm.Note, Kind: wm.Kind}, nil
+		// Intent is normalised at the boundary so a creative model value ("very
+		// high", "Hot") degrades to unclassified instead of failing the reply.
+		return Message{Type: TypeNotify, Note: wm.Note, Kind: wm.Kind, Intent: NormalizeIntent(wm.Intent)}, nil
 	case TypeCatalogue:
 		return Message{Type: TypeCatalogue, Category: wm.Category}, nil
 	case TypeCategories:
@@ -147,10 +150,18 @@ Each message object has a "type" and the fields for that type:
 - template:{"type":"template","name":"<template_name>"}
            // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
            // Prefer this for fixed content like prices/menus so wording stays exact.
-- notify:  {"type":"notify","kind":"order"|"enquiry","note":"<short summary for staff>"}
+- notify:  {"type":"notify","kind":"order"|"enquiry","intent":"none"|"low"|"medium"|"high","note":"<one clear sentence for staff>"}
            // NOT shown to the customer. Emit when an order is placed (kind:"order") or the
-           // customer needs a human (kind:"enquiry"), so it appears in the staff dashboard
-           // (e.g. "New order: 2 sarees to Pune").
+           // customer needs a human (kind:"enquiry"), so it appears in the staff dashboard.
+           // "note" MUST be a full readable sentence saying what the customer wants — include
+           // the product/service, quantity and any location or deadline they mentioned
+           // (e.g. "New order: 2 cotton sarees to Pune" / "Asking bulk price for 200 wedding
+           // cards, needs them by Friday"). NEVER a bare number, product code or fragment.
+           // "intent" = how close this customer is to buying:
+           //   "high" = ready to buy/book now (asked to order, requested payment/slot/address)
+           //   "medium" = seriously comparing (asked price/availability/delivery for a specific item)
+           //   "low" = browsing / general questions
+           //   "none" = not a buying signal (support, complaint, wrong number, FYI)
 
 Rules:
 - IMPORTANT — be interactive: whenever you present choices, options, a menu, services,

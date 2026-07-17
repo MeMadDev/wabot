@@ -464,6 +464,7 @@ type renderMsg struct {
 	Options []string `json:"options,omitempty"` // button / list row titles
 	Note    string   `json:"note,omitempty"`    // notify: staff summary
 	Kind    string   `json:"kind,omitempty"`    // notify: order | enquiry
+	Intent  string   `json:"intent,omitempty"`  // notify: none | low | medium | high
 }
 
 func renderMessages(msgs []outbound.Message) []renderMsg {
@@ -491,6 +492,7 @@ func renderMessages(msgs []outbound.Message) []renderMsg {
 		case outbound.TypeNotify:
 			rm.Note = m.Note
 			rm.Kind = m.Kind
+			rm.Intent = m.Intent
 		}
 		out = append(out, rm)
 	}

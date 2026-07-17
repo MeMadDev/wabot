@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/migrations"
 )
 
@@ -620,14 +621,17 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 		waMessageID, status, statusRank[status], reason)
 }
 
-// Flag records an order/enquiry event for staff attention.
-func (s *PostgresStore) Flag(botID, waID, kind, note string) {
+// Flag records an order/enquiry event for staff attention. intent is persisted
+// only when it is a canonical value (defence at the write boundary — the parser
+// already normalises, but manual callers shouldn't be able to store junk).
+func (s *PostgresStore) Flag(botID, waID, kind, note, intent string) {
 	if kind != "order" {
 		kind = "enquiry"
 	}
+	intent = outbound.NormalizeIntent(intent)
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into events (bot_id,wa_id,kind,summary) values ($1,$2,$3,$4)`,
-		botID, waID, kind, note)
+		`insert into events (bot_id,wa_id,kind,summary,intent) values ($1,$2,$3,$4,$5)`,
+		botID, waID, kind, note, intent)
 }
 
 // SetHandled marks all open events for a conversation as handled.
@@ -637,11 +641,16 @@ func (s *PostgresStore) SetHandled(botID, waID string) {
 		botID, waID)
 }
 
-// Events lists recent orders/enquiries for a bot (newest first).
+// Events lists recent orders/enquiries for a bot. Open events rank first, and
+// within them higher buying-intent first (hot leads at the top), then newest.
 func (s *PostgresStore) Events(botID string) ([]Event, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id, wa_id, kind, summary, status, created_at from events
-		 where bot_id=$1 order by (status='new') desc, created_at desc limit 200`, botID)
+		`select id, wa_id, kind, summary, intent, status, created_at from events
+		 where bot_id=$1
+		 order by (status='new') desc,
+		          case intent when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end desc,
+		          created_at desc
+		 limit 200`, botID)
 	if err != nil {
 		return nil, err
 	}
@@ -650,7 +659,7 @@ func (s *PostgresStore) Events(botID string) ([]Event, error) {
 	for rows.Next() {
 		var e Event
 		var at time.Time
-		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Status, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &at); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = at.Format(time.RFC3339)

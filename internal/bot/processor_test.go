@@ -64,3 +64,26 @@ func TestLoadCatalogue_NilProducts(t *testing.T) {
 		t.Errorf("expected nil when no product store, got %+v", got)
 	}
 }
+
+func TestStaffNote(t *testing.T) {
+	cases := []struct {
+		name, note, msg, want string
+	}{
+		// A good note passes through untouched.
+		{"good note", "Asking bulk price for 200 wedding cards", "bulk price?", "Asking bulk price for 200 wedding cards"},
+		// The "223" bug: a bare number/quantity tells the owner nothing — quote
+		// the customer instead.
+		{"bare number", "223", "do you have 223 in stock?", `Customer said: "do you have 223 in stock?"`},
+		{"number with punctuation", "2 x 23", "I want 2 packs of 23", `Customer said: "I want 2 packs of 23"`},
+		// Too-short fragments fall back too.
+		{"one word", "sarees", "price of cotton sarees?", `Customer said: "price of cotton sarees?"`},
+		// Thin note + no customer text: keep whatever we have rather than lose it.
+		{"thin note no msg", "223", "", "223"},
+		{"empty note no msg", "", "", "New enquiry"},
+	}
+	for _, c := range cases {
+		if got := staffNote(c.note, c.msg); got != c.want {
+			t.Errorf("%s: staffNote(%q, %q) = %q, want %q", c.name, c.note, c.msg, got, c.want)
+		}
+	}
+}

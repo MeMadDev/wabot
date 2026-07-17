@@ -19,7 +19,7 @@ type recordedOutbound struct {
 	botID, waID, body, msgID, channel string
 }
 type recordedFlag struct {
-	botID, waID, kind, note string
+	botID, waID, kind, note, intent string
 }
 
 // fakeConvos is a minimal ConvoLog for exercising HandleInbound without a DB. It
@@ -48,8 +48,8 @@ func (f *fakeConvos) RecordOutbound(botID, waID, body, msgID, channel string) {
 	f.outbound = append(f.outbound, recordedOutbound{botID, waID, body, msgID, channel})
 }
 func (f *fakeConvos) UpdateStatus(string, string, string) {}
-func (f *fakeConvos) Flag(botID, waID, kind, note string) {
-	f.flags = append(f.flags, recordedFlag{botID, waID, kind, note})
+func (f *fakeConvos) Flag(botID, waID, kind, note, intent string) {
+	f.flags = append(f.flags, recordedFlag{botID, waID, kind, note, intent})
 }
 func (f *fakeConvos) SetHandled(string, string)       {}
 func (f *fakeConvos) AddUsage(_ string, tokens int)   { f.usage += tokens }

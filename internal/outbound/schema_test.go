@@ -36,6 +36,33 @@ func TestParseMessagesCodeFence(t *testing.T) {
 	}
 }
 
+func TestParseNotifyIntent(t *testing.T) {
+	// Canonical values pass through; creative/junk values degrade to "" (never
+	// an error — intent is advisory metadata, not worth failing the reply).
+	cases := map[string]string{
+		"high":      "high",
+		"Medium":    "medium",
+		" LOW ":     "low",
+		"none":      "none",
+		"":          "",
+		"very high": "",
+		"hot":       "",
+	}
+	for raw, want := range cases {
+		in := `{"messages":[{"type":"notify","kind":"enquiry","intent":"` + raw + `","note":"Asking bulk price for wedding cards"}]}`
+		msgs, err := ParseMessages(in)
+		if err != nil {
+			t.Fatalf("intent %q: %v", raw, err)
+		}
+		if msgs[0].Intent != want {
+			t.Errorf("intent %q: want %q, got %q", raw, want, msgs[0].Intent)
+		}
+		if err := msgs[0].Validate(); err != nil {
+			t.Errorf("intent %q: normalised message should validate: %v", raw, err)
+		}
+	}
+}
+
 func TestParseMessagesErrors(t *testing.T) {
 	cases := map[string]string{
 		"not json":      "hello world",

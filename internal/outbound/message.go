@@ -85,8 +85,9 @@ type Message struct {
 	TemplateName string // TypeTemplate: name of the stored template to substitute
 
 	// notify
-	Note string // TypeNotify: short summary for staff (order placed / needs human)
-	Kind string // TypeNotify: "order" or "enquiry"
+	Note   string // TypeNotify: short summary for staff (order placed / needs human)
+	Kind   string // TypeNotify: "order" or "enquiry"
+	Intent string // TypeNotify: buying-intent signal "none"|"low"|"medium"|"high" ("" = unclassified)
 
 	// product
 	ProductName string // TypeProduct: name of the product to substitute
@@ -188,6 +189,9 @@ func (m Message) Validate() error {
 		if strings.TrimSpace(m.Note) == "" {
 			return fmt.Errorf("notify: note is required")
 		}
+		if NormalizeIntent(m.Intent) != m.Intent {
+			return fmt.Errorf("notify: intent must be none|low|medium|high (or empty), got %q", m.Intent)
+		}
 	case TypeCatalogue:
 		// optional Category; server builds it from products (expanded before send)
 	case TypeCategories:
@@ -200,6 +204,24 @@ func (m Message) Validate() error {
 		return fmt.Errorf("unknown message type %q", m.Type)
 	}
 	return nil
+}
+
+// NormalizeIntent maps a raw notify intent to the canonical set
+// none|low|medium|high; anything else (including empty) becomes "" so a
+// hallucinated value degrades to "unclassified" instead of failing the reply.
+func NormalizeIntent(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "none":
+		return "none"
+	case "low":
+		return "low"
+	case "medium":
+		return "medium"
+	case "high":
+		return "high"
+	default:
+		return ""
+	}
 }
 
 func validateBodyText(s string) error {

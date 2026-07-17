@@ -382,6 +382,8 @@ export interface BotEvent {
   wa_id: string;
   kind: "order" | "enquiry";
   summary: string;
+  /** Buying-intent signal the bot attached when flagging; absent/"" = unclassified (older events). */
+  intent?: "none" | "low" | "medium" | "high" | "";
   status: "new" | "handled";
   created_at: string;
 }

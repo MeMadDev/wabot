@@ -17,8 +17,9 @@ type ConvoLog interface {
 	// carries Meta's failure explanation (empty unless status == "failed").
 	UpdateStatus(waMessageID, status, reason string)
 	// Flag records an order/enquiry event for staff (kind is "order" or
-	// "enquiry"), shown in the dashboard.
-	Flag(botID, waID, kind, note string)
+	// "enquiry"), shown in the dashboard. intent is the buying-intent signal
+	// (none|low|medium|high, "" = unclassified) used to rank enquiries.
+	Flag(botID, waID, kind, note, intent string)
 	// SetHandled marks a conversation's open events handled (e.g. after a staff
 	// member replies).
 	SetHandled(botID, waID string)
@@ -67,7 +68,8 @@ type Event struct {
 	WaID      string `json:"wa_id"`
 	Kind      string `json:"kind"` // order | enquiry
 	Summary   string `json:"summary"`
-	Status    string `json:"status"` // new | handled
+	Intent    string `json:"intent,omitempty"` // none|low|medium|high ("" = unclassified)
+	Status    string `json:"status"`           // new | handled
 	CreatedAt string `json:"created_at"`
 }
 

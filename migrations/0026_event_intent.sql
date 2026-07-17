@@ -1,0 +1,22 @@
+-- 0026_event_intent.sql — buying-intent classification on staff events (WHATSAPP_UX_PLAN item 2).
+--
+-- The Enquiries inbox showed every flagged conversation as an undifferentiated
+-- list, so a "ready to pay, send me the slot" customer looked identical to a
+-- casual browser. The bot ALREADY reasons about the conversation at the moment
+-- it emits the notify signal, so it now also labels how close the customer is
+-- to buying — none | low | medium | high — at zero extra LLM cost (one more
+-- field on the same notify JSON, no second call).
+--
+-- '' (empty, the default) = unclassified: every pre-existing event, plus any
+-- reply where the model omitted the field or emitted junk (the parser
+-- normalises unknown values to ''). NOT NULL DEFAULT '' keeps the Go scan a
+-- plain string and matches how events.summary already handles "absent".
+-- No backfill: we never guess intent for historical events.
+--
+-- No index: the Enquiries API reads at most 200 recent events per bot and
+-- ranks in the query (new first, then intent rank, then recency); intent is
+-- never a standalone scan predicate.
+--
+-- Additive + idempotent: safe to re-run on the populated live DB.
+
+alter table events add column if not exists intent text not null default '';
