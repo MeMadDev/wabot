@@ -29,7 +29,7 @@ export interface ImportLane {
   failedCount: number;
   total: number;
   confirmKeep: () => void; // currency gate: import the numbers as-is (₹)
-  skipProducts: () => void; // currency gate: skip products, keep the draft + samples
+  skipProducts: () => void; // currency gate: skip products, keep the draft (add them later on the Products page)
 }
 
 export function useImportJob(jobId: string | null): ImportLane {

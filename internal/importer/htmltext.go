@@ -89,6 +89,12 @@ func sanitizeText(s string, capRunes int) string {
 	return s
 }
 
+// SanitizeLabel cleans a short untrusted string (e.g. a raw price surfaced inside
+// a warning MESSAGE) to the same standard as imported name/category fields, so a
+// caller in another package can build warnings without leaking a `</script>`
+// breakout. Same rule as sanitizeText, at the label cap.
+func SanitizeLabel(s string) string { return sanitizeText(s, maxLabelRunes) }
+
 // sanitizeURL cleans an untrusted source URL (a product permalink or image src)
 // before it is STORED (products.source_url) or handed to the re-host fetcher. It
 // keeps only well-formed absolute http/https URLs — javascript:, data:, mailto:,

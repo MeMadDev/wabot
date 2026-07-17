@@ -82,6 +82,10 @@ export default function WebsiteEditor() {
   // tree, and tapping a section pushes its settings full-width (mobileFocus).
   const [mobileView, setMobileView] = useState<MobileView>("edit");
   const [mobileFocus, setMobileFocus] = useState(false);
+  // Empty-catalogue banner (products-singleton: no more seeded samples). Confirmed
+  // empty only after the catalogue actually loads; dismissable for the session.
+  const [catalogueEmpty, setCatalogueEmpty] = useState(false);
+  const [catalogueHintDismissed, setCatalogueHintDismissed] = useState(false);
 
   // ── Onboarding reveal (WEBSITE_V4 S7): ?import=<jobId> keeps the import running
   // in the editor (non-blocking pill); ?welcome=1 or ?import both show the one-time
@@ -121,7 +125,7 @@ export default function WebsiteEditor() {
       resetConfig(s.config);
     }).catch((e) => setError(e.message));
     api.getWebsiteRegistry().then((r) => { setRegistry(r); assertRegistryContract(r); }).catch(() => {});
-    api.listCatalogue().then(setProducts).catch(() => {});
+    api.listCatalogue().then((ps) => { setProducts(ps); setCatalogueEmpty(ps.length === 0); }).catch(() => {});
     api.websiteTemplates().then((d) => setTemplates(d.templates)).catch(() => {});
   }, [router, resetConfig]);
 
@@ -748,6 +752,20 @@ export default function WebsiteEditor() {
         onPublish={() => setShowPublish(true)}
         onPreview={openPreview}
       />
+
+      {/* Empty-catalogue hint (stores only): samples are gone, the Products page is
+          the single front door. Hidden while an onboarding import is still running. */}
+      {catalogueEmpty && !catalogueHintDismissed && config.kind !== "landing" && !importLane.active && !importLane.done && (
+        <div className="flex items-center justify-between gap-3 px-4 py-2 sm:px-5" style={{ backgroundColor: "var(--brand-soft)", borderBottom: "1px solid var(--border)" }}>
+          <span className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            No products yet — add them on the Products page and they&apos;ll appear on your site automatically.
+          </span>
+          <div className="flex shrink-0 items-center gap-2">
+            <a href="/products" className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Go to Products</a>
+            <button onClick={() => setCatalogueHintDismissed(true)} aria-label="Dismiss" className="grid h-8 w-8 place-items-center rounded-lg text-base leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+          </div>
+        </div>
+      )}
 
       {/* Unpublished-changes strip (the safety net) */}
       {hasUnpublished && (

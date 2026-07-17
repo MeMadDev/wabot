@@ -163,35 +163,44 @@ export default function Products() {
 
       {products && products.length === 0 && !editing && (
         <div
-          className="rounded-2xl p-10 text-center"
+          className="rounded-2xl p-5 sm:p-8"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No products yet. Already sell online? Bring your whole catalogue across in one step.
-          </p>
-          <div className="mt-4 flex justify-center gap-3">
-            <button
-              onClick={() => setImporting(true)}
-              className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
-              style={{ backgroundColor: "var(--brand)" }}
-            >
-              Import your store
-            </button>
-            <button
+          <div className="text-center">
+            <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Add your first products</h2>
+            <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+              Pick whichever is easiest — everything lands in this one catalogue.
+            </p>
+          </div>
+          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <EmptyOptionCard
+              icon="📷"
+              title="Scan a price list"
+              desc="Snap a photo of your menu or rate card; we read the items and prices."
               onClick={() => setScanning(true)}
-              className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
-              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-            >
-              Scan a price list
-            </button>
+            />
+            <EmptyOptionCard
+              icon="📄"
+              title="Upload a CSV"
+              desc="A Shopify or any product export works."
+              onClick={() => setImporting(true)}
+            />
+            <EmptyOptionCard
+              icon="🔗"
+              title="Import from a link"
+              desc="Paste your store URL; we read your public catalogue."
+              onClick={() => setImporting(true)}
+            />
+          </div>
+          <p className="mt-4 text-center">
             <button
               onClick={() => setEditing(blank())}
-              className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
-              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+              className="text-sm font-medium transition-colors hover:underline"
+              style={{ color: "var(--brand)" }}
             >
-              Add manually
+              …or add your first product by hand
             </button>
-          </div>
+          </p>
         </div>
       )}
 
@@ -424,6 +433,45 @@ export default function Products() {
         />
       )}
     </div>
+  );
+}
+
+// EmptyOptionCard — one of the three "add your first products" paths. Whole card
+// clickable; reuses the .action-card hover (accent border + lift via --card-accent).
+function EmptyOptionCard({
+  icon,
+  title,
+  desc,
+  onClick,
+}: {
+  icon: string;
+  title: string;
+  desc: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="action-card flex flex-col items-start gap-3 rounded-2xl p-4 text-left transition-all hover:-translate-y-0.5"
+      style={{
+        backgroundColor: "var(--bg-app)",
+        border: "1px solid var(--border)",
+        ["--card-accent" as string]: "var(--brand)",
+      }}
+    >
+      <span
+        aria-hidden
+        className="grid h-11 w-11 place-items-center rounded-xl text-lg"
+        style={{ backgroundColor: "var(--brand-soft)" }}
+      >
+        {icon}
+      </span>
+      <span className="min-w-0">
+        <span className="block text-sm font-bold" style={{ color: "var(--text-primary)" }}>{title}</span>
+        <span className="mt-1 block text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>{desc}</span>
+      </span>
+    </button>
   );
 }
 

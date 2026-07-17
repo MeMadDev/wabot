@@ -330,7 +330,7 @@ export default function NewWebsite() {
           <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
             {siteKind === "landing"
               ? "SmartSeller will design a one-page website — sections, colours and copy — from your description, with a strong button that opens WhatsApp. You can change anything after."
-              : "No store yet? SmartSeller will design your store — sections, colours and copy — from your description, plus sample products you can edit. You can change anything after."}
+              : "No store yet? SmartSeller will design your store — sections, colours and copy — from your description. Products come from your Products page — add them any time and they'll appear on your site automatically."}
           </p>
 
           <div className="mt-4">
@@ -685,7 +685,7 @@ function ImportLaneBody({
   }
 
   if (lane.skipped) {
-    return <LaneLine icon="•" text="Skipped — we'll start you with sample products you can edit." muted />;
+    return <LaneLine icon="•" text="Skipped — add products any time on the Products page; they'll appear on your site automatically." muted />;
   }
 
   // Progress narration.

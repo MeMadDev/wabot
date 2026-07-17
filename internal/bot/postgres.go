@@ -838,22 +838,6 @@ func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
 	return scanProducts(rows)
 }
 
-func (s *PostgresStore) SaveProduct(botID string, p Product) (Product, error) {
-	ctx := context.Background()
-	if p.ID == 0 {
-		err := s.pool.QueryRow(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants)).Scan(&p.ID)
-		return p, err
-	}
-	_, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15,variants=$16
-		 where bot_id=$1 and id=$2`,
-		botID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants))
-	return p, err
-}
-
 // scanProducts reads product rows in the column order:
 // id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants
 func scanProducts(rows pgx.Rows) ([]Product, error) {
@@ -897,11 +881,6 @@ func marshalVariants(v VariantGroup) []byte {
 		return []byte("{}")
 	}
 	return b
-}
-
-func (s *PostgresStore) DeleteProduct(botID string, id int64) error {
-	_, err := s.pool.Exec(context.Background(), `delete from products where bot_id=$1 and id=$2`, botID, id)
-	return err
 }
 
 // ── Workspace-scoped products (the shared catalogue, Phase F.5) ──────────────
@@ -957,30 +936,6 @@ func (s *PostgresStore) DeleteProductInWorkspace(wsID string, id int64) error {
 	return nil
 }
 
-// ReplaceProductsInWorkspace swaps the workspace's whole catalogue (used when
-// seeding from AI generation).
-func (s *PostgresStore) ReplaceProductsInWorkspace(wsID string, ps []Product) error {
-	ctx := context.Background()
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from products where workspace_id=$1`, wsID); err != nil {
-		return err
-	}
-	for i, p := range ps {
-		if _, err := tx.Exec(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14)`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
-}
-
-// ReplaceProducts swaps a bot's whole product set (used when seeding from AI generation).
 // ── Platform admin — read from auth.users directly (same Supabase project) ──
 
 // AuthUser is a view of a Supabase auth.users row for the admin panel.
@@ -1044,25 +999,4 @@ func (s *PostgresStore) UpdateAuthUserPlan(ctx context.Context, uid, plan, notes
 	_, err := s.pool.Exec(ctx,
 		`UPDATE workspaces SET plan=$2 WHERE owner_id=$1::uuid`, uid, plan)
 	return err
-}
-
-func (s *PostgresStore) ReplaceProducts(botID string, ps []Product) error {
-	ctx := context.Background()
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback(ctx)
-	if _, err := tx.Exec(ctx, `delete from products where bot_id=$1`, botID); err != nil {
-		return err
-	}
-	for i, p := range ps {
-		if _, err := tx.Exec(ctx,
-			`insert into products (bot_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,true,$9,$10,$11,$12,$13,$14)`,
-			botID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, i, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants)); err != nil {
-			return err
-		}
-	}
-	return tx.Commit(ctx)
 }

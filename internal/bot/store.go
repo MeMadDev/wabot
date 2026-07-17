@@ -23,8 +23,10 @@ type BotConfig struct {
 	Disabled      bool       `json:"disabled"`
 	SystemPrompt  string     `json:"system_prompt"`
 	Templates     []Template `json:"templates"`
-	// Products is only used when generating/creating a bot (to seed the catalogue);
-	// it is not persisted by Save (products live in their own table).
+	// Products carries what AI generation extracted from a site — an OUTPUT the
+	// API maps into an import-preview job, never a write path: no save endpoint
+	// reads it and Save never persists it (the Products page + import review own
+	// all catalogue writes; products live in their own table).
 	Products []Product `json:"products,omitempty"`
 
 	// AccessToken is WRITE-ONLY: accepted on Save (the per-bot WhatsApp token,

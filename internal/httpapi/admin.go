@@ -76,18 +76,13 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/events", s.listEvents)
 		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
 		// Shared catalogue (Phase F.5): products are workspace-owned and power
-		// every channel. The top-level routes are canonical; the bot-scoped
-		// routes are kept as thin aliases during the transition — both operate on
-		// the caller's workspace catalogue.
+		// every channel. These top-level routes are the single write path; the old
+		// bot-scoped /bots/{id}/products aliases were retired (products-singleton).
 		r.Get("/products", s.listProducts)
 		r.Post("/products", s.saveProduct)
 		r.Post("/products/bulk", s.bulkSaveProducts) // scan-review commit (products_bulk.go)
 		r.Put("/products/{pid}", s.saveProduct)
 		r.Delete("/products/{pid}", s.deleteProduct)
-		r.Get("/bots/{id}/products", s.listProducts)
-		r.Post("/bots/{id}/products", s.saveProduct)
-		r.Put("/bots/{id}/products/{pid}", s.saveProduct)
-		r.Delete("/bots/{id}/products/{pid}", s.deleteProduct)
 
 		// Product import — "bring your store with you" (website-v4 S1):
 		// paste a Shopify URL / upload an export CSV → preview → confirm →
@@ -248,13 +243,14 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []bot.Product{})
 		return
 	}
-	var list []bot.Product
-	var err error
-	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
-		list, err = ps.ListProductsByWorkspace(wsID)
-	} else {
-		list, err = ps.ListProducts(chi.URLParam(r, "id"))
+	// The catalogue is workspace-owned. No workspace (dev / no-auth) → nothing to
+	// list; there is no bot-scoped catalogue any more (products-singleton).
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeJSON(w, http.StatusOK, []bot.Product{})
+		return
 	}
+	list, err := ps.ListProductsByWorkspace(wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -271,6 +267,11 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
 		return
 	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace in context"))
+		return
+	}
 	var p bot.Product
 	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -283,13 +284,7 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
 		return
 	}
-	var saved bot.Product
-	var err error
-	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
-		saved, err = ps.SaveProductInWorkspace(wsID, p)
-	} else {
-		saved, err = ps.SaveProduct(chi.URLParam(r, "id"), p)
-	}
+	saved, err := ps.SaveProductInWorkspace(wsID, p)
 	if errors.Is(err, bot.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, errors.New("product not found"))
 		return
@@ -307,21 +302,20 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
 		return
 	}
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("no workspace in context"))
+		return
+	}
 	pid, err := strconv.ParseInt(chi.URLParam(r, "pid"), 10, 64)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("bad product id"))
 		return
 	}
-	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
-		err = ps.DeleteProductInWorkspace(wsID, pid)
-	} else {
-		err = ps.DeleteProduct(chi.URLParam(r, "id"), pid)
-	}
-	if errors.Is(err, bot.ErrNotFound) {
+	if err := ps.DeleteProductInWorkspace(wsID, pid); errors.Is(err, bot.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, errors.New("product not found"))
 		return
-	}
-	if err != nil {
+	} else if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -436,7 +430,9 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 }
 
 // generateBot scrapes a business URL and returns a DRAFT bot config (not saved)
-// for the user to review and edit before creating.
+// for the user to review and edit before creating. Products the AI found are NOT
+// returned on the config (the Products page is the only catalogue write path) —
+// they are seeded into an import-preview job and offered via found_products.
 func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		URL string `json:"url"`
@@ -452,7 +448,7 @@ func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, s.buildGenerateResp(workspaceFromCtx(r.Context()), body.URL, cfg))
 }
 
 // renderMsg is a render-friendly view of an outbound.Message for the in-app
@@ -822,22 +818,11 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	// Seed products if provided (e.g. from AI generation) and supported. Phase
-	// F.5: products are workspace-owned, so seed the shared catalogue when a
-	// workspace is resolved; fall back to bot-scoped seeding in dev mode.
-	if len(cfg.Products) > 0 {
-		if ps, ok := s.store.(bot.ProductStore); ok {
-			var err error
-			if workspaceID != "" {
-				err = ps.ReplaceProductsInWorkspace(workspaceID, cfg.Products)
-			} else {
-				err = ps.ReplaceProducts(saved.ID, cfg.Products)
-			}
-			if err != nil {
-				s.log.Error("seed products failed", "id", saved.ID, "error", err)
-			}
-		}
-	}
+	// A products array on the request body is deliberately INERT: the Products
+	// page (+ the import review flow) is the ONLY catalogue write path. The old
+	// seed-on-save here silently REPLACED the workspace's whole catalogue. Strip
+	// it from the response too, so nothing product-shaped echoes back (ND3).
+	saved.Products = nil
 	if err := s.registry.Reload(); err != nil {
 		// The config was written but the live registry failed to reload.
 		s.log.Error("registry reload after save failed", "error", err)

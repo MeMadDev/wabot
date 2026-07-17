@@ -101,20 +101,15 @@ type ProductWorkspaceLister interface {
 	ListProductsByWorkspace(workspaceID string) ([]Product, error)
 }
 
-// ProductStore is the CRUD surface the management API needs. It carries both the
-// legacy bot-scoped methods (kept for the F.5 transition) and the
-// workspace-scoped methods that back the shared catalogue.
+// ProductStore is the CRUD surface the management API needs. Writes are
+// workspace-scoped (the shared catalogue, Phase F.5); ProductLister.ListProducts
+// stays only for the processor's file-mode bot-scoped read fallback. The
+// bot-scoped write methods were retired with the alias routes (products-singleton).
 type ProductStore interface {
 	ProductLister
 	ProductWorkspaceLister
-	SaveProduct(botID string, p Product) (Product, error)
-	DeleteProduct(botID string, id int64) error
-	ReplaceProducts(botID string, ps []Product) error
-
-	// Workspace-scoped CRUD — the shared catalogue (Phase F.5).
 	SaveProductInWorkspace(workspaceID string, p Product) (Product, error)
 	DeleteProductInWorkspace(workspaceID string, id int64) error
-	ReplaceProductsInWorkspace(workspaceID string, ps []Product) error
 }
 
 // productInstructions builds the prompt addition + catalogue the AI sees when a

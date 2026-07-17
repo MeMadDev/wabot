@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type BotConfig, type Template } from "@/lib/api";
+import { api, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
 import ImproveWithAI, { OWNER_CHARS_MAX } from "@/components/ImproveWithAI";
+import ImportModal from "@/components/import/ImportModal";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
@@ -84,6 +85,12 @@ export default function SetupWizard() {
 
   const [genUrl, setGenUrl] = useState("");
   const [generating, setGenerating] = useState(false);
+  // Catalogue handoff (products-singleton): the generate scrape never seeds the
+  // draft with products. Anything it finds is parked server-side as an import
+  // job; `found` powers the non-blocking offer card and `reviewJobId` opens the
+  // SAME ImportModal review flow the Products page uses.
+  const [found, setFound] = useState<FoundProducts | null>(null);
+  const [reviewJobId, setReviewJobId] = useState<string | null>(null);
   const generate = async () => {
     if (!genUrl.trim()) return;
     setGenerating(true);
@@ -95,8 +102,8 @@ export default function SetupWizard() {
         name: cfg.name || d.name,
         system_prompt: cfg.system_prompt || d.system_prompt,
         templates: cfg.templates ?? [],
-        products: cfg.products ?? [],
       }));
+      setFound(cfg.found_products ?? null);
       setStep(1);
     } catch (e) {
       setError(
@@ -194,6 +201,57 @@ export default function SetupWizard() {
         </div>
       )}
 
+      {/* Catalogue offer (non-blocking): products the generate scrape found, parked
+          as an import job server-side. Review opens the shared ImportModal; skip
+          just dismisses the card — the job stays parked, nothing is imported. */}
+      {found && step > 0 && (
+        <div
+          className="rounded-2xl p-4 sm:flex sm:items-center sm:justify-between sm:gap-4"
+          style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}
+        >
+          <div className="min-w-0">
+            <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+              We found {found.count} product{found.count === 1 ? "" : "s"} on your site
+              {found.names.length > 0 && (
+                <span className="font-normal" style={{ color: "var(--text-secondary)" }}>
+                  {" "}({found.names.slice(0, 3).join(", ")}{found.count > 3 ? "…" : ""})
+                </span>
+              )}
+            </p>
+            <p className="mt-0.5 text-xs" style={{ color: "var(--text-secondary)" }}>
+              Review &amp; add them to your catalogue? We&apos;ll add these once — they power your bot, website and Instagram.
+            </p>
+          </div>
+          <div className="mt-3 flex shrink-0 gap-2 sm:mt-0">
+            <button
+              type="button"
+              onClick={() => setReviewJobId(found.job_id)}
+              className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90"
+              style={{ backgroundColor: "var(--brand)" }}
+            >
+              Review &amp; add
+            </button>
+            <button
+              type="button"
+              onClick={() => setFound(null)}
+              className="rounded-xl px-4 py-2 text-sm font-medium transition-all"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            >
+              Skip for now
+            </button>
+          </div>
+        </div>
+      )}
+
+      {reviewJobId && (
+        <ImportModal
+          initialJobId={reviewJobId}
+          context="setup"
+          onClose={() => setReviewJobId(null)}
+          onImported={() => setFound(null)}
+        />
+      )}
+
       {/* Step content card */}
       <div
         className="rounded-2xl p-6"
@@ -211,7 +269,8 @@ export default function SetupWizard() {
               </p>
               <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
                 Paste your website / shop / portfolio URL — we&apos;ll read it and draft
-                the prompt and templates (with real products &amp; prices) for you to review.
+                the prompt and templates for you to review. If we find products, we&apos;ll
+                offer to add them to your catalogue.
               </p>
               <div className="flex gap-2">
                 <input
@@ -347,6 +406,7 @@ export default function SetupWizard() {
               value={`${draft.system_prompt.slice(0, 200)}${draft.system_prompt.length > 200 ? "…" : ""}`}
             />
             <Row label="Templates" value={`${draft.templates.length}`} />
+            <Row label="Products" value="Managed on the Products page — add yours any time." />
           </div>
         )}
       </div>

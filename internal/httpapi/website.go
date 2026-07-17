@@ -171,14 +171,11 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	// website.resolveTemplateChoice / resolveThemeChoice own the precedence).
 	body.Template = strings.TrimSpace(body.Template)
 	aiPicksTemplate := body.Template == ""
-	sampleBizType := "general"
 	if !aiPicksTemplate {
-		tmpl, ok := website.TemplateByID(body.Template)
-		if !ok {
+		if _, ok := website.TemplateByID(body.Template); !ok {
 			writeErr(w, http.StatusBadRequest, errors.New("unknown template"))
 			return
 		}
-		sampleBizType = tmpl.BusinessType
 	}
 	if len(body.Description) > maxWebsiteDescription {
 		body.Description = body.Description[:maxWebsiteDescription]
@@ -187,27 +184,10 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	// NormalizeKind fails closed to store on any unexpected value.
 	kind := website.NormalizeKind(body.Kind)
 
-	// Use the owner's real catalogue if they have one; otherwise seed theme-matched
-	// sample products (web images) so the generated site never looks empty (A5). We
-	// only seed when the catalogue is TRULY empty (all products, not just active) so
-	// we never delete the owner's inactive items. A LANDING page has no product surface,
-	// so we never seed a fake catalogue for it.
+	// The owner's real catalogue only — an empty one is fine (ensureCoreSections
+	// handles zero products). Never seed sample products here: the Products page
+	// is the only catalogue write path (products-singleton).
 	refs := s.workspaceProductRefs(wsID)
-	if len(refs) == 0 && kind != website.KindLanding {
-		if ps, ok := s.store.(bot.ProductStore); ok {
-			if all, err := ps.ListProductsByWorkspace(wsID); err == nil && len(all) == 0 {
-				samples := bot.SampleProductsFor(sampleBizType)
-				if len(samples) > 0 {
-					if err := ps.ReplaceProductsInWorkspace(wsID, samples); err == nil {
-						refs = s.workspaceProductRefs(wsID) // reload — samples now have ids
-						s.log.Info("seeded sample products", "workspace", wsID, "type", sampleBizType, "count", len(samples))
-					} else {
-						s.log.Warn("seed sample products failed", "workspace", wsID, "error", err)
-					}
-				}
-			}
-		}
-	}
 
 	in := website.GenerateInput{
 		BusinessName:        strings.TrimSpace(body.BusinessName),

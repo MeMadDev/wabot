@@ -668,6 +668,12 @@ function SectionView({
       return <Hero section={section} sc={sc} ds={ds} C={C} biz={biz} primary={primary} accent={accent} style={style} anchorPrefix={anchorPrefix} />;
 
     case "services": {
+      // Catalogue-driven: when its product_ids resolve to ZERO products the whole
+      // section is skipped — no empty husk with just a heading (products-singleton;
+      // seeded samples no longer exist). A services section resolving ≥1 product
+      // renders exactly as before; the add-drawer preview passes its own fallback so
+      // it never hits this.
+      if (products.length === 0) return null;
       // Slice-A display options (WEBSITE_SECTION_OPTIONS_SPEC §4.1). FREEZE-SAFE: the
       // section enters the upgraded branch ONLY when one of the four options is set to a
       // non-default value (the S6 gallery `upgraded` guard); otherwise the EXACT legacy

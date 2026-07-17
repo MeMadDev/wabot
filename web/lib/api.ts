@@ -84,7 +84,7 @@ export interface BotConfig {
   disabled?: boolean;
   system_prompt: string;
   templates: Template[];
-  products?: Product[]; // used on create/generate to seed the catalogue
+  products?: Product[]; // tolerated on reads; never sent on create/save — the Products page owns the catalogue
   access_token?: string; // write-only: per-bot WhatsApp token (never returned)
   whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
   public_enabled?: boolean; // expose the bot via the public link/widget
@@ -1129,6 +1129,14 @@ export interface ImportJob {
   created_at?: string;
   updated_at?: string;
 }
+// FoundProducts — the setup wizard's catalogue handoff: /api/bots/generate parks
+// any products it finds as a normal import job (status preview_ready, fetchable
+// via getImport) and returns this summary. names = the first 5 product names.
+export interface FoundProducts {
+  job_id: string;
+  count: number;
+  names: string[];
+}
 // ImportConfirm is the owner's preview decision. Omit selected_ids to import all;
 // category_overrides maps source_id → category. currency_decision must be "keep"
 // when the job carries a "currency" warning (numerals import as-is in ₹).
@@ -1265,14 +1273,6 @@ export const api = {
   renameCategory: (id: string, name: string) => req<void>(`/api/categories/${id}`, { method: "PUT", body: JSON.stringify({ name }) }),
   deleteCategory: (id: string) => req<void>(`/api/categories/${id}`, { method: "DELETE" }),
   reorderCategories: (ids: string[]) => req<void>(`/api/categories/reorder`, { method: "PUT", body: JSON.stringify({ ids }) }),
-  // Legacy bot-scoped aliases (kept during the F.5 transition).
-  listProducts: (botId: string) => req<Product[]>(`/api/bots/${botId}/products`),
-  saveProduct: (botId: string, p: Product) =>
-    p.id
-      ? req<Product>(`/api/bots/${botId}/products/${p.id}`, { method: "PUT", body: JSON.stringify(p) })
-      : req<Product>(`/api/bots/${botId}/products`, { method: "POST", body: JSON.stringify(p) }),
-  deleteProduct: (botId: string, pid: number) =>
-    req<void>(`/api/bots/${botId}/products/${pid}`, { method: "DELETE" }),
   botStats: (botId: string) => req<BotStats>(`/api/bots/${botId}/stats`),
   dashboardStats: () => req<DashboardStats>("/api/stats"),
   // In-app test chat: runs the bot engine, no WhatsApp send, nothing persisted.
@@ -1338,9 +1338,12 @@ export const api = {
       return r.json() as Promise<{ route: string; review_url?: string }>;
     }),
 
-  // Scrape a URL and draft a bot config with AI (not saved).
+  // Scrape a URL and draft a bot config with AI (not saved). Products are never
+  // seeded from here any more (products-singleton): when the scrape finds a
+  // catalogue the server parks it as a normal import job (preview_ready) and
+  // returns found_products so the wizard can offer the SAME import review flow.
   generateBot: (url: string) =>
-    req<BotConfig>("/api/bots/generate", {
+    req<BotConfig & { found_products?: FoundProducts }>("/api/bots/generate", {
       method: "POST",
       body: JSON.stringify({ url }),
     }),

@@ -20,6 +20,9 @@ import (
 // stops a cross-workspace request BEFORE any data is read or written.
 type fakeStore struct {
 	convCalled, msgsCalled, eventsCalled, handleCalled, statsCalled, saveCalled bool
+	// productWriteCalled proves saveBot never touches the catalogue (products-singleton:
+	// the Products page + import review are the only catalogue write paths).
+	productWriteCalled bool
 }
 
 // bot.Store
@@ -73,19 +76,17 @@ func (f *fakeStore) Stats(string) (bot.BotStats, error) {
 }
 
 // bot.ProductStore — product id 7 belongs to workspace "wsA".
-func (f *fakeStore) ListProducts(string) ([]bot.Product, error)             { return nil, nil }
-func (f *fakeStore) ListProductsByWorkspace(string) ([]bot.Product, error)  { return nil, nil }
-func (f *fakeStore) SaveProduct(string, bot.Product) (bot.Product, error)   { return bot.Product{}, nil }
-func (f *fakeStore) DeleteProduct(string, int64) error                      { return nil }
-func (f *fakeStore) ReplaceProducts(string, []bot.Product) error            { return nil }
-func (f *fakeStore) ReplaceProductsInWorkspace(string, []bot.Product) error { return nil }
+func (f *fakeStore) ListProducts(string) ([]bot.Product, error)            { return nil, nil }
+func (f *fakeStore) ListProductsByWorkspace(string) ([]bot.Product, error) { return nil, nil }
 func (f *fakeStore) SaveProductInWorkspace(wsID string, p bot.Product) (bot.Product, error) {
+	f.productWriteCalled = true
 	if p.ID != 0 && !(wsID == "wsA" && p.ID == 7) {
 		return bot.Product{}, bot.ErrNotFound
 	}
 	return p, nil
 }
 func (f *fakeStore) DeleteProductInWorkspace(wsID string, id int64) error {
+	f.productWriteCalled = true
 	if !(wsID == "wsA" && id == 7) {
 		return bot.ErrNotFound
 	}

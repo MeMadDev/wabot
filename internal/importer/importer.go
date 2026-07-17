@@ -24,7 +24,8 @@ const (
 	PlatformDukaan      Platform = "dukaan"  // no product API — fetched via the generic cascade
 	PlatformGeneric     Platform = "generic" // any site: JSON-LD → OG → Gemini cascade
 	PlatformCSV         Platform = "csv"
-	PlatformScan        Platform = "scan" // photo/screenshot/PDF price-list extract (scan.go)
+	PlatformScan        Platform = "scan"   // photo/screenshot/PDF price-list extract (scan.go)
+	PlatformBotGen      Platform = "botgen" // products the bot-generation LLM found on a business site (SeedPreview)
 	PlatformUnknown     Platform = ""
 )
 
@@ -177,7 +178,7 @@ var (
 	ErrInvalidURL          = errors.New("invalid store URL")
 	ErrInvalidCSV          = errors.New("invalid CSV")
 	ErrNotPreviewReady     = errors.New("job is not awaiting confirmation")
-	ErrCurrencyDecision    = errors.New("prices at the source are not in INR — confirm the currency decision to proceed")
+	ErrCurrencyDecision    = errors.New("we couldn't confirm the source's prices are in ₹ — confirm the currency decision to proceed")
 	ErrNothingSelected     = errors.New("no products selected to import")
 	// ErrScanUnsupported → HTTP 501: the active LLM provider cannot read
 	// images/PDFs (no llm.VisionProvider).

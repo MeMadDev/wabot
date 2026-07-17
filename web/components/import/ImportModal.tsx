@@ -16,7 +16,8 @@ import {
 // ImportModal drives the whole "bring your store with you" flow inside one
 // dialog: paste a store URL (or upload an export CSV) → poll while it fetches →
 // review + confirm the preview table → watch the import run → done summary.
-// Reused verbatim from /products and the /website/new wizard (no parallel UI).
+// Reused verbatim from /products and the /website/new wizard (no parallel UI);
+// the WhatsApp setup wizard resumes a parked job here via initialJobId.
 //
 // The job lives server-side; this component only reflects its status. Money is
 // integer paise from the API (rendered ₹ by the table). All previewed text is
@@ -28,15 +29,21 @@ export default function ImportModal({
   onClose,
   onImported,
   context = "products",
+  initialJobId,
 }: {
   onClose: () => void;
   // Called after an import reaches "done" so the launcher can refresh its list.
   onImported?: () => void;
   // Where it was opened from — tunes copy + the done-screen action.
-  context?: "products" | "website";
+  context?: "products" | "website" | "setup";
+  // Resume a job that already exists server-side (the setup wizard's "we found
+  // products" handoff parks one at preview_ready). Fetched once on mount; the
+  // normal phase machine (preview → confirm → importing → done) takes over.
+  initialJobId?: string;
 }) {
   const [job, setJob] = useState<ImportJob | null>(null);
   const [starting, setStarting] = useState(false);
+  const [resuming, setResuming] = useState(!!initialJobId);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -58,6 +65,18 @@ export default function ImportModal({
   useEffect(() => {
     api.listCategories().then((cs) => setExistingCats(cs.map((c) => c.name))).catch(() => {});
   }, []);
+
+  // Resume a parked job by id (setup handoff): one fetch, then the phase machine
+  // and the poll effect below behave exactly as if this modal had started it.
+  useEffect(() => {
+    if (!initialJobId) return;
+    let cancelled = false;
+    api.getImport(initialJobId)
+      .then((j) => { if (!cancelled) setJob(j); })
+      .catch((e) => { if (!cancelled) setError((e as Error).message); })
+      .finally(() => { if (!cancelled) setResuming(false); });
+    return () => { cancelled = true; };
+  }, [initialJobId]);
 
   // Capture the preview exactly once, when the job first reports preview_ready.
   useEffect(() => {
@@ -95,7 +114,7 @@ export default function ImportModal({
   }, [job?.status, onImported]);
 
   const phase: "start" | "starting" | "fetching" | "preview" | "importing" | "done" | "error" =
-    starting ? "starting"
+    starting || resuming ? "starting"
       : !job ? "start"
       : job.status === "failed" ? "error"
       : job.status === "done" ? "done"
@@ -210,7 +229,9 @@ export default function ImportModal({
       <div className="flex shrink-0 items-start justify-between gap-4 px-5 py-4 sm:px-6" style={{ borderBottom: "1px solid var(--border)" }}>
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Import</p>
-          <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Bring your store with you</h2>
+          <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
+            {context === "setup" ? "Products we found on your site" : "Bring your store with you"}
+          </h2>
         </div>
         <button onClick={guardedClose} aria-label="Close" className="shrink-0 text-xl leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
       </div>
@@ -223,7 +244,11 @@ export default function ImportModal({
         />
       )}
 
-      {phase === "starting" && <Working title="Connecting to your store…" note="Detecting your platform and reading your catalogue. This can take a few seconds." />}
+      {phase === "starting" && (
+        resuming
+          ? <Working title="Loading your products…" note="Fetching what we found on your site so you can review it. This only takes a moment." />
+          : <Working title="Connecting to your store…" note="Detecting your platform and reading your catalogue. This can take a few seconds." />
+      )}
 
       {phase === "fetching" && (
         <Working
@@ -294,7 +319,7 @@ function StartForm({
   file: File | null; setFile: (f: File | null) => void;
   owns: boolean; setOwns: (v: boolean) => void;
   canStart: boolean; onStart: () => void; error: string | null;
-  context: "products" | "website";
+  context: "products" | "website" | "setup";
 }) {
   const fieldStyle = { backgroundColor: "var(--input-bg)", color: "var(--text-primary)", border: "1px solid var(--input-border)" };
   return (
@@ -506,7 +531,7 @@ function ImportingPane({ imported, failed, total }: { imported: number; failed: 
 }
 
 // ── Done summary ─────────────────────────────────────────────────────────────
-function DonePane({ job, context, onClose, onAgain }: { job: ImportJob; context: "products" | "website"; onClose: () => void; onAgain: () => void }) {
+function DonePane({ job, context, onClose, onAgain }: { job: ImportJob; context: "products" | "website" | "setup"; onClose: () => void; onAgain: () => void }) {
   return (
     <div className="px-6 py-12 text-center">
       <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-xl" style={{ backgroundColor: "rgba(35,180,134,0.15)" }}>✓</div>
@@ -517,7 +542,9 @@ function DonePane({ job, context, onClose, onAgain }: { job: ImportJob; context:
         <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>{job.failed} couldn’t be saved and were skipped.</p>
       )}
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
-        They’re in your catalogue now — powering WhatsApp, your website and Instagram. Re-importing later updates existing items and adds new ones; it never deletes anything.
+        {context === "setup"
+          ? "They’re in your catalogue now — your bot and website will use these automatically. Manage them any time on the Products page."
+          : "They’re in your catalogue now — powering WhatsApp, your website and Instagram. Re-importing later updates existing items and adds new ones; it never deletes anything."}
       </p>
       <div className="mt-6 flex justify-center gap-3">
         <button onClick={onAgain} className="rounded-xl px-4 py-2.5 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
