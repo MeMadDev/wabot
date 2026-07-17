@@ -70,6 +70,109 @@ function dayLabel(iso: string): string {
   return d.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
 }
 
+/* ── Per-conversation AI pause (wa-golive item 2) ─────────────────────────── */
+
+// Auto-resume is a fixed 12h server-side (resume_minutes isn't wired yet), so the
+// countdown = paused_at + 12h − now.
+const PAUSE_MS = 12 * 60 * 60 * 1000;
+
+// Human countdown: ">60m" → "1h 58m" (drops " 0m" on the hour), "≤60m" → "42m",
+// "≤1m" → "<1m".
+function formatRemaining(ms: number): string {
+  if (ms <= 60_000) return "<1m";
+  const totalMin = Math.round(ms / 60_000);
+  if (totalMin <= 60) return `${totalMin}m`;
+  const h = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  return m === 0 ? `${h}h` : `${h}h ${m}m`;
+}
+
+// The auto-reply pill. Its own solid chip bg so it reads on both wallpapers. Full
+// pill (label + countdown) ≥768px and always in full-screen; a 44px icon-only touch
+// target on a phone in the in-page panel. Tap toggles immediately — no confirm.
+function PausePill({
+  paused,
+  pausedAt,
+  busy,
+  fullScreen,
+  nowTick,
+  onToggle,
+}: {
+  paused: boolean;
+  pausedAt?: string;
+  busy: boolean;
+  fullScreen: boolean;
+  nowTick: number;
+  onToggle: () => void;
+}) {
+  const countdown =
+    paused && pausedAt
+      ? formatRemaining(new Date(pausedAt).getTime() + PAUSE_MS - nowTick)
+      : "";
+  const tint = paused
+    ? { backgroundColor: "var(--warn-soft)", color: "var(--warn)" }
+    : { backgroundColor: "rgba(35,180,134,0.14)", color: "var(--live-green)" };
+  const label = paused
+    ? countdown
+      ? `You're replying · ${countdown}`
+      : "You're replying"
+    : "Auto-reply on";
+  const aria = paused
+    ? `You're handling this chat. Auto-reply resumes in ${countdown || "a while"}. Tap to resume the assistant now.`
+    : "Assistant is auto-replying. Tap to pause.";
+
+  const glyph = busy ? (
+    <svg className="h-3.5 w-3.5 shrink-0 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" d="M12 3a9 9 0 109 9" />
+    </svg>
+  ) : paused ? (
+    <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  ) : (
+    <span
+      className="h-2 w-2 shrink-0 rounded-full animate-pulse-dot"
+      style={{ backgroundColor: "var(--live-green)" }}
+      aria-hidden
+    />
+  );
+
+  return (
+    <>
+      {/* Full pill — tablet/laptop, and always in the full-screen portal */}
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={busy}
+        aria-label={aria}
+        title={aria}
+        className={`h-8 min-w-0 shrink items-center gap-1.5 rounded-full px-2.5 text-xs font-semibold transition-opacity ${
+          fullScreen ? "inline-flex" : "hidden md:inline-flex"
+        } ${busy ? "opacity-60" : ""}`}
+        style={tint}
+      >
+        {glyph}
+        <span className="truncate">{label}</span>
+      </button>
+      {/* Icon-only — phone, in-page panel (44px touch target) */}
+      <button
+        type="button"
+        onClick={onToggle}
+        disabled={busy}
+        aria-label={aria}
+        title={aria}
+        className={`min-h-11 min-w-11 shrink place-items-center rounded-full transition-opacity ${
+          fullScreen ? "hidden" : "grid md:hidden"
+        } ${busy ? "opacity-60" : ""}`}
+        style={tint}
+      >
+        {glyph}
+      </button>
+    </>
+  );
+}
+
 export default function Conversations() {
   const { id } = useParams<{ id: string }>();
   const [convos, setConvos] = useState<ConversationSummary[] | null>(null);
@@ -88,6 +191,14 @@ export default function Conversations() {
   const [query, setQuery] = useState("");
   const [needsOnly, setNeedsOnly] = useState(false);
   const [source, setSource] = useState<"all" | "whatsapp" | "web" | "instagram">("all");
+  // Per-conversation AI pause (wa-golive item 2). Reflected from the messages fetch on
+  // load; the pill toggles it. paused_at anchors a fixed-12h auto-resume; nowTick drives
+  // the once-a-minute countdown recompute; systemChip is the ephemeral in-thread feedback.
+  const [botPaused, setBotPaused] = useState(false);
+  const [pausedAt, setPausedAt] = useState<string | undefined>(undefined);
+  const [toggling, setToggling] = useState(false);
+  const [systemChip, setSystemChip] = useState<string | null>(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
   // here with ?needs=1 so the list opens already filtered to who needs a reply; the
@@ -179,7 +290,12 @@ export default function Conversations() {
 
   const loadMessages = (waId: string) =>
     api.conversationMessages(id, waId)
-      .then(setMessages)
+      .then((r) => {
+        setMessages(r.messages);
+        setBotPaused(r.bot_paused);
+        setPausedAt(r.paused_at);
+        setNowTick(Date.now()); // fresh "now" so an idle-then-opened thread's countdown isn't stale
+      })
       .catch((e) => setError(e.message));
 
   // Manual refresh — reloads the conversation list and the open thread.
@@ -200,13 +316,35 @@ export default function Conversations() {
   }, [id]);
 
   useEffect(() => {
+    // Reset per-thread pause + feedback so state never bleeds across conversations;
+    // loadMessages then sets the real values from the server.
+    setSystemChip(null);
+    setBotPaused(false);
+    setPausedAt(undefined);
     if (active) loadMessages(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, active]);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, active, fullScreen]);
+  }, [messages, active, fullScreen, systemChip]);
+
+  // Countdown: recompute the remaining pause once a minute; optimistically flip the pill
+  // back to Active at expiry (the next load confirms). Cleared on unmount / thread switch
+  // (pausedAt resets when the thread changes, which re-runs this effect).
+  useEffect(() => {
+    if (!botPaused || !pausedAt) return;
+    const iv = setInterval(() => {
+      const rem = new Date(pausedAt).getTime() + PAUSE_MS - Date.now();
+      if (rem <= 0) {
+        setBotPaused(false);
+        setPausedAt(undefined);
+      } else {
+        setNowTick(Date.now());
+      }
+    }, 60_000);
+    return () => clearInterval(iv);
+  }, [botPaused, pausedAt]);
 
   const sendReply = async () => {
     if (!active || !reply.trim()) return;
@@ -221,6 +359,34 @@ export default function Conversations() {
       setError((e as Error).message);
     } finally {
       setSending(false);
+    }
+  };
+
+  // Toggle the AI for THIS conversation. No confirm; the 200 response is the source of
+  // truth for local state; feedback is an ephemeral system chip in the thread.
+  const togglePause = async () => {
+    if (!active || toggling) return;
+    setToggling(true);
+    setError(null);
+    try {
+      const r = await api.setConversationPause(id, active, !botPaused);
+      setBotPaused(r.bot_paused);
+      setPausedAt(r.paused_at);
+      setNowTick(Date.now());
+      if (r.bot_paused) {
+        const rem = r.paused_at
+          ? new Date(r.paused_at).getTime() + PAUSE_MS - Date.now()
+          : PAUSE_MS;
+        setSystemChip(
+          `You took over — the assistant won't auto-reply here. Resumes in ${formatRemaining(rem)}.`,
+        );
+      } else {
+        setSystemChip("Assistant is auto-replying again.");
+      }
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setToggling(false);
     }
   };
 
@@ -492,6 +658,18 @@ export default function Conversations() {
                       {subline(active)}
                     </div>
                   </div>
+                  {/* Auto-reply pill — only for two-way WhatsApp threads (the AI answers
+                      + staff can take over there). Sits left of Refresh; shrinks first. */}
+                  {canReply(active) && (
+                    <PausePill
+                      paused={botPaused}
+                      pausedAt={pausedAt}
+                      busy={toggling}
+                      fullScreen={fullScreen}
+                      nowTick={nowTick}
+                      onToggle={togglePause}
+                    />
+                  )}
                   <button
                     type="button"
                     onClick={refresh}
@@ -571,6 +749,13 @@ export default function Conversations() {
                       </div>
                     );
                   })}
+                  {systemChip && (
+                    <div className="my-3 flex justify-center">
+                      <span className="wa-date-chip max-w-[85%] rounded-lg px-3 py-1.5 text-center text-[11px] font-medium">
+                        {systemChip}
+                      </span>
+                    </div>
+                  )}
                   <div ref={endRef} />
                 </div>
 

@@ -310,6 +310,21 @@ export interface StoredMessage {
   created_at: string;
 }
 
+// PauseState is the per-conversation auto-reply switch. bot_paused = a human took
+// over (the AI won't auto-reply here); paused_at (RFC3339) anchors the fixed-12h
+// auto-resume. Returned by setConversationPause and carried on the thread envelope.
+export interface PauseState {
+  bot_paused: boolean;
+  paused_at?: string;
+}
+
+// ConversationThread is the messages-fetch envelope (backend 9cb95cb changed this
+// endpoint from a bare StoredMessage[] to an object): the thread PLUS its live pause
+// state. conversationMessages returns this — read `.messages` for the list.
+export interface ConversationThread extends PauseState {
+  messages: StoredMessage[];
+}
+
 export interface BotStats {
   conversations: number;
   orders: number;
@@ -1192,11 +1207,18 @@ export const api = {
   listConversations: (botId: string) =>
     req<ConversationSummary[]>(`/api/bots/${botId}/conversations`),
   conversationMessages: (botId: string, waId: string) =>
-    req<StoredMessage[]>(`/api/bots/${botId}/conversations/${waId}`),
+    req<ConversationThread>(`/api/bots/${botId}/conversations/${waId}`),
   replyConversation: (botId: string, waId: string, text: string) =>
     req<void>(`/api/bots/${botId}/conversations/${waId}/reply`, {
       method: "POST",
       body: JSON.stringify({ text }),
+    }),
+  // Pause / resume the AI for a SINGLE conversation (wa-golive item 2). resume_minutes
+  // is accepted but not yet wired server-side — the auto-resume is a fixed 12h.
+  setConversationPause: (botId: string, waId: string, paused: boolean, resumeMinutes?: number) =>
+    req<PauseState>(`/api/bots/${botId}/conversations/${waId}/pause`, {
+      method: "PUT",
+      body: JSON.stringify({ paused, ...(resumeMinutes ? { resume_minutes: resumeMinutes } : {}) }),
     }),
   // Shared catalogue (Phase F.5): products are workspace-owned and power every
   // channel (WhatsApp, Website, …). These hit the top-level /api/products routes
