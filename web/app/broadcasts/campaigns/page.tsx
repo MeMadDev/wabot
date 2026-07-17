@@ -3,6 +3,8 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
+import Alert from "@/components/Alert";
+import SendReviewModal from "@/components/broadcasts/SendReviewModal";
 import {
   api,
   type Campaign,
@@ -15,9 +17,9 @@ import {
 
 const STATUS_META: Record<CampaignStatus, { label: string; color: string; bg: string }> = {
   draft: { label: "Draft", color: "var(--text-muted)", bg: "var(--bg-hover)" },
-  sending: { label: "Sending…", color: "#3b82f6", bg: "rgba(59,130,246,0.12)" },
-  done: { label: "Sent", color: "var(--emerald)", bg: "rgba(16,185,129,0.12)" },
-  failed: { label: "Failed", color: "#ef4444", bg: "rgba(239,68,68,0.12)" },
+  sending: { label: "Sending…", color: "var(--info)", bg: "var(--info-soft)" },
+  done: { label: "Sent", color: "var(--success)", bg: "var(--success-soft)" },
+  failed: { label: "Failed", color: "var(--danger)", bg: "var(--danger-soft)" },
 };
 
 function variableCount(body: string): number {
@@ -31,6 +33,8 @@ export default function Campaigns() {
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  // The draft campaign queued for the "Review & send" modal.
+  const [sendReview, setSendReview] = useState<Campaign | null>(null);
 
   const load = () => api.listCampaigns().then(setCampaigns).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
@@ -41,12 +45,6 @@ export default function Campaigns() {
     const t = setInterval(load, 4000);
     return () => clearInterval(t);
   }, [campaigns]);
-
-  const send = async (c: Campaign) => {
-    if (!confirm(`Send "${c.name || c.template_name}" to all matching opted-in contacts?`)) return;
-    try { await api.sendCampaign(c.id); load(); }
-    catch (e) { alert((e as Error).message); }
-  };
 
   const all = campaigns ?? [];
 
@@ -63,7 +61,7 @@ export default function Campaigns() {
         <button onClick={() => setCreating(true)} className="rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>New campaign</button>
       </div>
 
-      {error && <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>{error}</div>}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
 
       {campaigns && all.length === 0 && (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -86,12 +84,12 @@ export default function Campaigns() {
                   <div className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
                   {c.status !== "draft" && (
                     <div className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                      <span style={{ color: "var(--emerald)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "#f87171" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
+                      <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
                     </div>
                   )}
                 </button>
                 {c.status === "draft" && (
-                  <button onClick={() => send(c)} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
+                  <button onClick={() => setSendReview(c)} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
                 )}
               </div>
               {c.status !== "draft" && c.total_count > 0 && <Progress c={c} />}
@@ -102,6 +100,13 @@ export default function Campaigns() {
 
       {creating && <NewCampaignModal onClose={() => setCreating(false)} onCreated={() => { setCreating(false); load(); }} />}
       {detail && <CampaignDetail id={detail} onClose={() => setDetail(null)} />}
+      {sendReview && (
+        <SendReviewModal
+          campaign={sendReview}
+          onClose={() => setSendReview(null)}
+          onSent={() => { setSendReview(null); load(); }}
+        />
+      )}
     </div>
   );
 }
@@ -111,9 +116,9 @@ function Progress({ c }: { c: Campaign }) {
   return (
     <div className="mt-3 h-1.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-hover)" }}>
       <div className="flex h-full">
-        <div style={{ width: `${pct(c.delivered_count)}%`, backgroundColor: "var(--emerald)" }} />
-        <div style={{ width: `${pct(c.sent_count - c.delivered_count)}%`, backgroundColor: "#3b82f6" }} />
-        <div style={{ width: `${pct(c.failed_count)}%`, backgroundColor: "#ef4444" }} />
+        <div style={{ width: `${pct(c.delivered_count)}%`, backgroundColor: "var(--success)" }} />
+        <div style={{ width: `${pct(c.sent_count - c.delivered_count)}%`, backgroundColor: "var(--info)" }} />
+        <div style={{ width: `${pct(c.failed_count)}%`, backgroundColor: "var(--danger)" }} />
       </div>
     </div>
   );
@@ -179,7 +184,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
         <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>New campaign</h2>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-6">
-        {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
+        {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
 
         {templates.length === 0 ? (
           <div className="rounded-xl p-4 text-sm" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
@@ -223,8 +228,8 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
             <Field label="Audience tags (optional)" hint="comma-separated; blank = all opted-in">
               <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="vip, repeat" style={inputStyle} />
             </Field>
-            <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.2)", color: "var(--text-secondary)" }}>
-              This will reach <span className="font-bold" style={{ color: "var(--emerald)" }}>{audienceCount ?? "…"}</span> opted-in contact{audienceCount === 1 ? "" : "s"}.
+            <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "var(--success-soft)", border: "1px solid var(--success-border)", color: "var(--text-secondary)" }}>
+              This will reach <span className="font-bold" style={{ color: "var(--success)" }}>{audienceCount ?? "…"}</span> opted-in contact{audienceCount === 1 ? "" : "s"}.
             </div>
           </>
         )}
@@ -240,7 +245,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
 
 /* ── Detail ───────────────────────────────────────────────────────────────── */
 const SEND_COLOR: Record<string, string> = {
-  queued: "var(--text-muted)", sent: "#3b82f6", delivered: "var(--emerald)", read: "var(--emerald)", failed: "#ef4444",
+  queued: "var(--text-muted)", sent: "var(--info)", delivered: "var(--success)", read: "var(--success)", failed: "var(--danger)",
 };
 
 function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
@@ -255,15 +260,15 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
         <button onClick={onClose} className="text-lg leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-6">
-        {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
+        {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
         {data && (
           <>
             <div className="grid grid-cols-4 gap-2">
               {[
                 { l: "Total", v: data.campaign.total_count, c: "var(--text-primary)" },
-                { l: "Delivered", v: data.campaign.delivered_count, c: "var(--emerald)" },
-                { l: "Read", v: data.campaign.read_count, c: "var(--emerald)" },
-                { l: "Failed", v: data.campaign.failed_count, c: "#f87171" },
+                { l: "Delivered", v: data.campaign.delivered_count, c: "var(--success)" },
+                { l: "Read", v: data.campaign.read_count, c: "var(--success)" },
+                { l: "Failed", v: data.campaign.failed_count, c: "var(--danger)" },
               ].map((s) => (
                 <div key={s.l} className="rounded-xl p-3 text-center" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
                   <div className="text-lg font-bold tabular-nums" style={{ color: s.c }}>{s.v}</div>
@@ -277,7 +282,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 <div key={snd.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm" style={{ backgroundColor: "var(--bg-app)", ...(i > 0 ? { borderTop: "1px solid var(--border)" } : {}) }}>
                   <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>+{snd.phone}</span>
                   <span className="flex items-center gap-2">
-                    {snd.status === "failed" && snd.error_reason && <span className="text-[11px] truncate max-w-[180px]" style={{ color: "#f87171" }} title={snd.error_reason}>{snd.error_reason}</span>}
+                    {snd.status === "failed" && snd.error_reason && <span className="text-[11px] truncate max-w-[180px]" style={{ color: "var(--danger)" }} title={snd.error_reason}>{snd.error_reason}</span>}
                     <span className="text-xs font-semibold capitalize" style={{ color: SEND_COLOR[snd.status] ?? "var(--text-muted)" }}>{snd.status}</span>
                   </span>
                 </div>

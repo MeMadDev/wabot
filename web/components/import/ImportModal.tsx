@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
+import Alert from "@/components/Alert";
 import ImportPreviewTable from "./ImportPreviewTable";
 import { warningLabel } from "./warnings";
 import {
@@ -277,7 +278,7 @@ export default function ImportModal({
 
       {phase === "error" && (
         <div className="px-6 py-10 text-center">
-          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-xl" style={{ backgroundColor: "rgba(248,113,113,0.12)" }}>⚠️</div>
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-full text-xl" style={{ backgroundColor: "var(--danger-soft)" }}>⚠️</div>
           <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Import couldn’t finish</h3>
           <p className="mx-auto mt-1.5 max-w-md text-sm" style={{ color: "var(--text-secondary)" }}>{job?.error || "Something went wrong."}</p>
           <div className="mt-6 flex justify-center gap-3">
@@ -329,11 +330,7 @@ function StartForm({
         {context === "website" ? " They’ll fill your new website automatically." : " They power your WhatsApp AI, website and Instagram."}
       </p>
 
-      {error && (
-        <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="error" size="sm">{error}</Alert>}
 
       {/* Store URL */}
       <div>
@@ -490,7 +487,7 @@ function PreviewPane({
       {/* Footer */}
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6" style={{ borderTop: "1px solid var(--border)" }}>
         {error ? (
-          <span className="text-sm text-red-300">{error}</span>
+          <span className="text-sm" style={{ color: "var(--danger)" }}>{error}</span>
         ) : (
           <span className="text-xs" style={{ color: "var(--text-muted)" }}>Deselect anything you don’t want. Nothing is imported until you confirm.</span>
         )}

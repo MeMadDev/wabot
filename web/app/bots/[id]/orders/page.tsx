@@ -3,6 +3,7 @@
 import { useEffect, useRef, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import Alert from "@/components/Alert";
 import { api, type BotEvent } from "@/lib/api";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
@@ -16,11 +17,11 @@ type DatePreset = "all" | "today" | "7d" | "month" | "custom";
 
 // Buying-intent chip: how close this customer is to buying, as classified by
 // the bot when it flagged the event. Unclassified (older events) shows nothing.
-const INTENT_STYLES: Record<string, { label: string; bg: string; fg: string }> = {
-  high: { label: "🔥 High intent", bg: "rgba(239,68,68,0.12)", fg: "#ef4444" },
-  medium: { label: "Medium intent", bg: "rgba(245,158,11,0.12)", fg: "#f59e0b" },
-  low: { label: "Low intent", bg: "rgba(59,130,246,0.12)", fg: "#3b82f6" },
-  none: { label: "No buying signal", bg: "var(--bg-hover)", fg: "var(--text-muted)" },
+const INTENT_STYLES: Record<string, { label: string; bg: string; fg: string; border: string }> = {
+  high: { label: "🔥 High intent", bg: "var(--danger-soft)", fg: "var(--danger)", border: "var(--danger-border)" },
+  medium: { label: "Medium intent", bg: "var(--warn-soft)", fg: "var(--warn)", border: "var(--warn-border)" },
+  low: { label: "Low intent", bg: "var(--info-soft)", fg: "var(--info)", border: "var(--info-border)" },
+  none: { label: "No buying signal", bg: "var(--bg-hover)", fg: "var(--text-secondary)", border: "var(--border)" },
 };
 
 function IntentBadge({ intent }: { intent?: string }) {
@@ -29,7 +30,7 @@ function IntentBadge({ intent }: { intent?: string }) {
   return (
     <span
       className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-      style={{ backgroundColor: s.bg, color: s.fg }}
+      style={{ backgroundColor: s.bg, color: s.fg, border: `1px solid ${s.border}` }}
     >
       {s.label}
     </span>
@@ -106,7 +107,7 @@ function FilterDropdown<T extends string>({
 }: {
   label: string;
   value: T;
-  options: { value: T; label: string; count?: number }[];
+  options: { value: T; label: string; count?: number; tone?: "danger" }[];
   onChange: (v: T) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -163,30 +164,36 @@ function FilterDropdown<T extends string>({
             boxShadow: "0 8px 24px rgba(0,0,0,0.4)",
           }}
         >
-          {options.map((o) => (
-            <button
-              key={o.value}
-              onClick={() => { onChange(o.value); setOpen(false); }}
-              className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left"
-              style={{
-                backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent",
-                color: value === o.value ? "var(--brand)" : "var(--text-secondary)",
-              }}
-            >
-              <span className="font-medium">{o.label}</span>
-              {o.count !== undefined && (
-                <span
-                  className="text-xs font-semibold px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: value === o.value ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)",
-                    color: value === o.value ? "var(--brand)" : "var(--text-muted)",
-                  }}
-                >
-                  {o.count}
-                </span>
-              )}
-            </button>
-          ))}
+          {options.map((o) => {
+            const selected = value === o.value;
+            const danger = o.tone === "danger";
+            return (
+              <button
+                key={o.value}
+                onClick={() => { onChange(o.value); setOpen(false); }}
+                className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left"
+                style={{
+                  backgroundColor: selected ? (danger ? "var(--danger-soft)" : "var(--brand-soft)") : "transparent",
+                  color: danger ? "var(--danger)" : selected ? "var(--brand)" : "var(--text-secondary)",
+                }}
+              >
+                <span className="font-medium">{o.label}</span>
+                {o.count !== undefined && (
+                  <span
+                    className="text-xs font-semibold px-2 py-0.5 rounded-full"
+                    style={{
+                      backgroundColor: danger
+                        ? (selected ? "var(--danger-border)" : "var(--bg-hover)")
+                        : (selected ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)"),
+                      color: danger ? "var(--danger)" : selected ? "var(--brand)" : "var(--text-muted)",
+                    }}
+                  >
+                    {o.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -411,14 +418,7 @@ export default function Orders() {
 
   return (
     <div className="space-y-5">
-      {error && (
-        <div
-          className="rounded-xl px-4 py-3 text-sm text-red-300"
-          style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
 
       {/* ── filter bar ─────────────────────────────────────────────── */}
       <div
@@ -433,7 +433,7 @@ export default function Orders() {
           className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-semibold transition-all select-none"
           style={
             intentFilter === "high"
-              ? { backgroundColor: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.45)", color: "#ef4444" }
+              ? { backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)", color: "var(--danger)" }
               : { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }
           }
         >
@@ -443,7 +443,7 @@ export default function Orders() {
             className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
             style={
               intentFilter === "high"
-                ? { backgroundColor: "rgba(239,68,68,0.2)", color: "#ef4444" }
+                ? { backgroundColor: "var(--danger-border)", color: "var(--danger)" }
                 : { backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }
             }
           >
@@ -481,7 +481,7 @@ export default function Orders() {
           onChange={setIntentFilter}
           options={[
             { value: "all", label: "All" },
-            { value: "high", label: "🔥 High", count: counts.highCount },
+            { value: "high", label: "🔥 High", count: counts.highCount, tone: "danger" },
             { value: "medium", label: "Medium", count: counts.mediumCount },
             { value: "low", label: "Low", count: counts.lowCount },
             { value: "none", label: "No signal", count: counts.noneCount },
@@ -567,10 +567,11 @@ export default function Orders() {
                 <div className="mb-2 flex items-center gap-2 flex-wrap">
                   <span
                     className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                    style={{
-                      backgroundColor: e.kind === "order" ? "rgba(16,185,129,0.12)" : "rgba(59,130,246,0.12)",
-                      color: e.kind === "order" ? "#10b981" : "#60a5fa",
-                    }}
+                    style={
+                      e.kind === "order"
+                        ? { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
+                        : { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" }
+                    }
                   >
                     {e.kind}
                   </span>
@@ -578,7 +579,7 @@ export default function Orders() {
                   {e.status === "new" && (
                     <span
                       className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                      style={{ backgroundColor: "rgba(84, 72, 217,0.12)", color: "var(--brand)" }}
+                      style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
                     >
                       new
                     </span>

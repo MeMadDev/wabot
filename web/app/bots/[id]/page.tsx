@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import Alert from "@/components/Alert";
 import { api, type BotConfig, type BotStats, type Product } from "@/lib/api";
 
 function StatCard({
@@ -123,9 +124,9 @@ export default function Overview() {
   }, [id]);
 
   const planBadge =
-    waState === "active" ? { label: "Live · paid", bg: "rgba(16,185,129,0.14)", text: "#10b981" }
-    : waState === "past_due" ? { label: "Renewal due", bg: "rgba(234,179,8,0.14)", text: "#eab308" }
-    : waState === "test" ? { label: "Free trial", bg: "rgba(59,130,246,0.14)", text: "#60a5fa" }
+    waState === "active" ? { label: "Live · paid", bg: "var(--success-soft)", text: "var(--success)" }
+    : waState === "past_due" ? { label: "Renewal due", bg: "var(--warn-soft)", text: "var(--warn)" }
+    : waState === "test" ? { label: "Free trial", bg: "var(--info-soft)", text: "var(--info)" }
     : null;
 
   const onToggle = async () => {
@@ -148,7 +149,7 @@ export default function Overview() {
     }
   };
 
-  if (error && !bot) return <p className="text-sm" style={{ color: "#f87171" }}>{error}</p>;
+  if (error && !bot) return <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>;
   if (!bot) return <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>;
 
   const notConnected =
@@ -172,8 +173,8 @@ export default function Overview() {
           <span
             className="rounded-full px-2.5 py-1 text-xs font-semibold"
             style={{
-              backgroundColor: bot.disabled ? "rgba(100,116,139,0.15)" : "rgba(16,185,129,0.12)",
-              color: bot.disabled ? "#94a3b8" : "#10b981",
+              backgroundColor: bot.disabled ? "var(--bg-hover)" : "var(--success-soft)",
+              color: bot.disabled ? "var(--text-secondary)" : "var(--success)",
             }}
           >
             {bot.disabled ? "Disabled" : "Active"}
@@ -181,7 +182,7 @@ export default function Overview() {
           {notConnected && (
             <span
               className="rounded-full px-2.5 py-1 text-xs font-medium"
-              style={{ backgroundColor: "rgba(84, 72, 217,0.1)", color: "#5448d9" }}
+              style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
             >
               WhatsApp not connected
             </span>
@@ -205,7 +206,7 @@ export default function Overview() {
           <button
             onClick={onDelete}
             className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all sm:min-h-0"
-            style={{ color: "#f87171", border: "1px solid rgba(248,113,113,0.2)" }}
+            style={{ color: "var(--danger)", border: "1px solid var(--danger-border)" }}
           >
             Delete
           </button>
@@ -214,56 +215,24 @@ export default function Overview() {
 
       {/* Contextual callout */}
       {notConnected ? (
-        <div
-          className="rounded-2xl px-5 py-4 flex items-start gap-3"
-          style={{ backgroundColor: "rgba(84, 72, 217,0.08)", border: "1px solid rgba(84, 72, 217,0.2)" }}
-        >
-          <svg className="w-5 h-5 text-orange-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <div>
-            <p className="text-sm font-semibold text-orange-300 mb-1">Try your bot, then connect WhatsApp</p>
-            <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-              Your bot is ready to talk. <Link href={`/bots/${id}/test`} className="text-orange-400 underline">Try it in Test chat</Link> first — then connect a WhatsApp number from{" "}
-              <Link href={`/bots/${id}/settings`} className="text-orange-400 underline">Settings</Link> to go live.
-            </p>
-          </div>
-        </div>
+        <Alert variant="warning" title="Try your bot, then connect WhatsApp">
+          Your bot is ready to talk.{" "}
+          <Link href={`/bots/${id}/test`} className="font-medium underline" style={{ color: "var(--brand)" }}>Try it in Test chat</Link>{" "}
+          first — then connect a WhatsApp number from{" "}
+          <Link href={`/bots/${id}/settings`} className="font-medium underline" style={{ color: "var(--brand)" }}>Settings</Link>{" "}
+          to go live.
+        </Alert>
       ) : bot.disabled ? (
-        <div
-          className="rounded-2xl px-5 py-4 flex items-start gap-3"
-          style={{ backgroundColor: "rgba(100,116,139,0.08)", border: "1px solid rgba(100,116,139,0.2)" }}
-        >
-          <svg className="w-5 h-5 text-slate-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-          </svg>
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            This bot is disabled — it ignores all incoming messages. Click <strong className="text-white">Enable</strong> above when you&apos;re ready.
-          </p>
-        </div>
+        <Alert variant="warning">
+          This bot is disabled — it ignores all incoming messages. Click{" "}
+          <strong style={{ color: "var(--text-primary)" }}>Enable</strong> above when you&apos;re ready.
+        </Alert>
       ) : productCount === 0 ? (
-        <div
-          className="rounded-2xl px-5 py-4 flex items-start gap-3"
-          style={{ backgroundColor: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.2)" }}
-        >
-          <svg className="w-5 h-5 text-blue-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            Add your products so the bot can show real prices and photos.{" "}
-            <Link href="/products" className="text-blue-400 underline">Add products →</Link>
-          </p>
-        </div>
+        <Alert variant="info" action={{ label: "Add products →", href: "/products" }}>
+          Add your products so the bot can show real prices and photos.
+        </Alert>
       ) : (
-        <div
-          className="rounded-2xl px-5 py-4 flex items-start gap-3"
-          style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.2)" }}
-        >
-          <svg className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
-          </svg>
-          <p className="text-sm text-emerald-300">Your bot is live and answering messages on WhatsApp.</p>
-        </div>
+        <Alert variant="success">Your bot is live and answering messages on WhatsApp.</Alert>
       )}
 
       {/* Stats */}

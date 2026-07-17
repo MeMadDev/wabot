@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
+import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 function StatusTick({ status, reason }: { status?: string; reason?: string }) {
@@ -234,8 +235,15 @@ export default function Conversations() {
     : waId;
   // A "WhatsApp" contact is anything that isn't a tagged web/IG conversation.
   const channelOf = (waId: string) => (isWeb(waId) ? "web" : isInstagram(waId) ? "instagram" : "whatsapp");
-  const channelLabel = (waId: string) =>
-    isWeb(waId) ? "Web chat" : isInstagram(waId) ? "Instagram" : "WhatsApp";
+
+  // Honest per-channel status: only WhatsApp is genuinely two-way. Web visitors are
+  // anonymous + only reachable during their visit; Instagram manual-send isn't wired
+  // yet, so both get a read-only composer rather than a dead reply box.
+  const canReply = (waId: string) => !isWeb(waId) && !isInstagram(waId);
+  const subline = (waId: string) =>
+    isWeb(waId) ? "Web chat · one-way (can't message back)"
+    : isInstagram(waId) ? "Instagram · read-only here"
+    : "WhatsApp · 24-hour reply window";
 
   const ChannelChip = ({ waId }: { waId: string }) => (
     <span
@@ -273,11 +281,7 @@ export default function Conversations() {
   return (
     <div className="space-y-4">
       <WatchHowChip step="inbox" />
-      {error && (
-        <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
 
       {convos && convos.length === 0 && (
         <div
@@ -366,12 +370,12 @@ export default function Conversations() {
                 onClick={() => setNeedsOnly((v) => !v)}
                 className="flex min-h-11 w-full items-center justify-center gap-1.5 rounded-xl px-2 py-1.5 text-[11px] font-semibold transition-all duration-150 sm:min-h-0"
                 style={needsOnly
-                  ? { backgroundColor: "rgba(245,158,11,0.15)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.4)" }
+                  ? { backgroundColor: "var(--warn-soft)", color: "var(--warn)", border: "1px solid var(--warn-border)" }
                   : { backgroundColor: "transparent", color: "var(--text-muted)", border: "1px solid var(--border)" }}
               >
-                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: needsOnly ? "#f59e0b" : "var(--text-muted)" }} />
+                <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: needsOnly ? "var(--warn)" : "var(--text-muted)" }} />
                 Needs reply
-                {needsCount > 0 && <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={{ backgroundColor: needsOnly ? "#f59e0b" : "var(--border)", color: needsOnly ? "#fff" : "var(--text-muted)" }}>{needsCount}</span>}
+                {needsCount > 0 && <span className="rounded-full px-1.5 py-0.5 text-[9px] font-bold" style={{ backgroundColor: needsOnly ? "var(--warn)" : "var(--border)", color: needsOnly ? "#fff" : "var(--text-muted)" }}>{needsCount}</span>}
               </button>
             </div>
 
@@ -485,7 +489,7 @@ export default function Conversations() {
                       {displayName(active)}
                     </div>
                     <div className="truncate text-[11px]" style={{ color: "var(--wa-chat-text-2)" }}>
-                      {channelLabel(active)} · 24-hour reply window
+                      {subline(active)}
                     </div>
                   </div>
                   <button
@@ -570,8 +574,10 @@ export default function Conversations() {
                   <div ref={endRef} />
                 </div>
 
-                {/* Composer — WhatsApp bar: + (quick replies / products), pill input,
-                    round send button */}
+                {/* Composer — WhatsApp bar (+ quick replies / products, pill input,
+                    round send button) for two-way WhatsApp threads; a calm read-only
+                    info bar for web/Instagram, which we can't message back from here. */}
+                {canReply(active) ? (
                 <div ref={pickerRef} className="relative">
                   {picker && (
                     <div
@@ -687,6 +693,34 @@ export default function Conversations() {
                     </button>
                   </div>
                 </div>
+                ) : (
+                  <div
+                    className="flex min-h-[56px] items-center gap-2 px-3 py-3"
+                    style={{ backgroundColor: "var(--wa-chat-panel)" }}
+                  >
+                    <svg
+                      width={18}
+                      height={18}
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth={2}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className="shrink-0"
+                      style={{ color: "var(--wa-chat-text-2)" }}
+                      aria-hidden
+                    >
+                      <rect width="18" height="11" x="3" y="11" rx="2" ry="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
+                    <p className="text-[13px]" style={{ color: "var(--wa-chat-text-2)" }}>
+                      {isWeb(active)
+                        ? "You can't reply to web-chat visitors — they're anonymous and only online during their visit."
+                        : "Replying to Instagram DMs from here is coming soon."}
+                    </p>
+                  </div>
+                )}
               </>
             )}
           </div>
@@ -700,7 +734,11 @@ export default function Conversations() {
 
       {convos && convos.length > 0 && (
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Replies send via WhatsApp. You can reply within 24h of the customer&apos;s last message (WhatsApp policy).
+          {active && isWeb(active)
+            ? "Web-chat visitors are anonymous and only reachable while they're on your site — you can't message them back here. Add a WhatsApp link to your site to keep the conversation going."
+            : active && isInstagram(active)
+            ? "Instagram DMs are read-only here for now — reply from the Instagram app."
+            : "Replies send via WhatsApp. You can reply within 24h of the customer's last message (WhatsApp policy)."}
         </p>
       )}
     </div>

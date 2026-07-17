@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
 import Modal from "@/components/Modal";
+import Alert from "@/components/Alert";
 import ImportModal from "@/components/import/ImportModal";
 import ScanModal from "@/components/scan/ScanModal";
 import { CategoryField, inputCls, inputStyle } from "@/components/products/CategoryField";
@@ -152,14 +153,7 @@ export default function Products() {
         </p>
       </div>
 
-      {error && (
-        <div
-          className="rounded-xl px-4 py-3 text-sm text-red-300"
-          style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}
-        >
-          {error}
-        </div>
-      )}
+      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
 
       {products && products.length === 0 && !editing && (
         <div

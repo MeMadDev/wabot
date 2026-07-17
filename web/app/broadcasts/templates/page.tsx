@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
+import TemplatePreview from "@/components/broadcasts/TemplatePreview";
 import {
   api,
   type MarketingTemplate,
@@ -20,9 +21,9 @@ const LIMITS = { header: 60, body: 1024, footer: 60, buttonText: 25, totalButton
 
 const STATUS_META: Record<TemplateStatus, { label: string; color: string; bg: string }> = {
   draft: { label: "Draft", color: "var(--text-muted)", bg: "var(--bg-hover)" },
-  pending: { label: "Pending review", color: "#f59e0b", bg: "rgba(245,158,11,0.12)" },
-  approved: { label: "Approved", color: "var(--emerald)", bg: "rgba(16,185,129,0.12)" },
-  rejected: { label: "Rejected", color: "#ef4444", bg: "rgba(239,68,68,0.12)" },
+  pending: { label: "Pending review", color: "var(--warn)", bg: "var(--warn-soft)" },
+  approved: { label: "Approved", color: "var(--success)", bg: "var(--success-soft)" },
+  rejected: { label: "Rejected", color: "var(--danger)", bg: "var(--danger-soft)" },
 };
 const CATEGORIES: { value: TemplateCategory; label: string; hint: string }[] = [
   { value: "marketing", label: "Marketing", hint: "Offers, new arrivals, promotions" },
@@ -180,7 +181,7 @@ export default function Templates() {
                   {!!t.buttons?.length && <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>{t.buttons.length} button{t.buttons.length === 1 ? "" : "s"}</span>}
                 </div>
                 <p className="mt-1.5 text-sm whitespace-pre-wrap break-words" style={{ color: "var(--text-secondary)" }}>{t.body}</p>
-                {t.meta_status === "rejected" && t.meta_reject_reason && <p className="mt-1 text-xs" style={{ color: "#f87171" }}>Rejected: {t.meta_reject_reason}</p>}
+                {t.meta_status === "rejected" && t.meta_reject_reason && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>Rejected: {t.meta_reject_reason}</p>}
               </div>
               <div className="flex shrink-0 items-center gap-1.5">
                 {(t.meta_status === "draft" || t.meta_status === "rejected") && (
@@ -189,7 +190,7 @@ export default function Templates() {
                     <button onClick={() => submit(t)} disabled={busy} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
                   </>
                 )}
-                <button onClick={() => remove(t)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ color: "#f87171" }}>Delete</button>
+                <button onClick={() => remove(t)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ color: "var(--danger)" }}>Delete</button>
               </div>
             </div>
           </div>
@@ -355,11 +356,11 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
               <label className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Body</label>
               <div className="flex items-center gap-2">
                 <button onClick={insertVariable} className="rounded-md px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>+ Add variable</button>
-                <span className="text-[11px] tabular-nums" style={{ color: body.length > LIMITS.body ? "#f87171" : "var(--text-muted)" }}>{body.length}/{LIMITS.body}</span>
+                <span className="text-[11px] tabular-nums" style={{ color: body.length > LIMITS.body ? "var(--danger)" : "var(--text-muted)" }}>{body.length}/{LIMITS.body}</span>
               </div>
             </div>
             <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={LIMITS.body + 50} placeholder="Hi {{1}}, get {{2}} off this weekend! Shop now." style={{ ...inputStyle, resize: "vertical" }} />
-            {bodyErr && <p className="mt-1 text-xs" style={{ color: "#f87171" }}>{bodyErr}</p>}
+            {bodyErr && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>{bodyErr}</p>}
           </div>
 
           {varCount > 0 && (
@@ -387,7 +388,7 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
               <div key={i} className="rounded-lg p-3 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>{BUTTON_TYPES.find((x) => x.value === b.type)?.icon} {BUTTON_TYPES.find((x) => x.value === b.type)?.label}</span>
-                  <button onClick={() => removeButton(i)} className="text-xs" style={{ color: "#f87171" }}>Remove</button>
+                  <button onClick={() => removeButton(i)} className="text-xs" style={{ color: "var(--danger)" }}>Remove</button>
                 </div>
                 {b.type !== "copy_code" && <CharInput value={b.text ?? ""} onChange={(v) => setButton(i, { text: v })} max={LIMITS.buttonText} placeholder="Button text" />}
                 {b.type === "url" && (
@@ -411,7 +412,7 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
         {/* Live preview */}
         <div className="hidden overflow-y-auto border-l p-5 lg:block" style={{ borderColor: "var(--border)", backgroundColor: "#0B141A" }}>
           <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
-          <Preview headerFormat={headerFormat} headerText={headerText} headerMediaURL={headerMediaURL} body={body} samples={samples} footer={footer} buttons={buttons} />
+          <TemplatePreview headerFormat={headerFormat} headerText={headerText} headerMediaURL={headerMediaURL} body={body} samples={samples} footer={footer} buttons={buttons} />
         </div>
       </div>
 
@@ -421,40 +422,6 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
         <button onClick={() => save(true)} disabled={busy || !canSave} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Submitting…" : "Save & submit"}</button>
       </div>
     </Modal>
-  );
-}
-
-// Live WhatsApp-style preview of the message.
-function Preview({ headerFormat, headerText, headerMediaURL, body, samples, footer, buttons }: {
-  headerFormat: HeaderFormat; headerText: string; headerMediaURL: string; body: string; samples: string[]; footer: string; buttons: TemplateButton[];
-}) {
-  const filled = body.replace(/\{\{\s*(\d+)\s*\}\}/g, (_, n) => samples[Number(n) - 1] || `{{${n}}}`);
-  const filledHeader = headerText.replace(/\{\{\s*(\d+)\s*\}\}/g, () => "Sample");
-  const cta = buttons.filter((b) => b.type !== "quick_reply");
-  const quick = buttons.filter((b) => b.type === "quick_reply");
-  return (
-    <div className="mx-auto max-w-[260px]">
-      <div className="overflow-hidden rounded-lg rounded-tl-none" style={{ backgroundColor: "#005C4B", boxShadow: "0 1px 1px rgba(0,0,0,0.3)" }}>
-        {headerFormat === "image" && (headerMediaURL ? <img src={headerMediaURL} alt="" className="h-32 w-full object-cover" /> : <div className="grid h-32 place-items-center text-3xl" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}>🖼</div>)}
-        {(headerFormat === "video" || headerFormat === "document") && <div className="grid h-24 place-items-center text-2xl" style={{ backgroundColor: "rgba(255,255,255,0.08)" }}>{headerFormat === "video" ? "🎬" : "📄"}</div>}
-        <div className="px-2.5 py-2 text-[13px]" style={{ color: "#E9EDEF" }}>
-          {headerFormat === "text" && filledHeader && <p className="mb-1 font-bold">{filledHeader}</p>}
-          <p className="whitespace-pre-wrap break-words">{filled || <span style={{ color: "rgba(255,255,255,0.4)" }}>Your message preview…</span>}</p>
-          {footer && <p className="mt-1.5 text-[11px]" style={{ color: "rgba(255,255,255,0.5)" }}>{footer}</p>}
-          <p className="mt-1 text-right text-[10px]" style={{ color: "rgba(255,255,255,0.45)" }}>12:30 pm</p>
-        </div>
-      </div>
-      {cta.map((b, i) => (
-        <div key={i} className="mt-1 rounded-lg py-2 text-center text-[13px] font-medium" style={{ backgroundColor: "#1F2C34", color: "#53BDEB" }}>
-          {b.type === "url" ? "🔗" : b.type === "phone_number" ? "📞" : "🏷️"} {b.text || (b.type === "copy_code" ? "Copy code" : "Button")}
-        </div>
-      ))}
-      {quick.length > 0 && (
-        <div className="mt-1 flex flex-wrap gap-1">
-          {quick.map((b, i) => <div key={i} className="flex-1 rounded-lg py-2 text-center text-[13px] font-medium" style={{ backgroundColor: "#1F2C34", color: "#53BDEB" }}>{b.text || "Reply"}</div>)}
-        </div>
-      )}
-    </div>
   );
 }
 
