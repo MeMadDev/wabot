@@ -72,6 +72,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/conversations", s.listConversations)
 		r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 		r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+		// Per-conversation bot pause (staff take-over): pause/resume the AI on one
+		// thread without disabling the whole bot.
+		r.Put("/bots/{id}/conversations/{waId}/pause", s.pauseConversation)
 		r.Get("/bots/{id}/stats", s.botStats)
 		r.Get("/bots/{id}/events", s.listEvents)
 		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
@@ -696,17 +699,27 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, convos)
 }
 
+// conversationThread is the full thread for one contact plus the per-conversation
+// pause state, so the panel header can render "AI paused" / a Resume control on a
+// direct open (?wa= deep link) without a second request.
+type conversationThread struct {
+	Messages  []bot.StoredMessage `json:"messages"`
+	BotPaused bool                `json:"bot_paused"`
+	PausedAt  string              `json:"paused_at,omitempty"` // RFC3339 when the pause was set
+}
+
 func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.requireBotInWorkspace(w, r)
 	if !ok {
 		return
 	}
+	waID := chi.URLParam(r, "waId")
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
-		writeJSON(w, http.StatusOK, []bot.StoredMessage{})
+		writeJSON(w, http.StatusOK, conversationThread{Messages: []bot.StoredMessage{}})
 		return
 	}
-	msgs, err := reader.ConversationMessages(cfg.ID, chi.URLParam(r, "waId"))
+	msgs, err := reader.ConversationMessages(cfg.ID, waID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -714,7 +727,42 @@ func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
 	if msgs == nil {
 		msgs = []bot.StoredMessage{}
 	}
-	writeJSON(w, http.StatusOK, msgs)
+	paused, since := s.processor.ConversationPaused(cfg.ID, waID)
+	resp := conversationThread{Messages: msgs, BotPaused: paused}
+	if !since.IsZero() {
+		resp.PausedAt = since.Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// pauseConversation pauses (staff take-over) or resumes the AI on a single thread,
+// leaving the rest of the bot live. A paused thread stays silent until staff resume
+// it or it auto-resumes after the fixed pause window. resume_minutes is accepted for
+// forward compatibility but v1 uses the fixed 12h timeout (see bot.pauseTimeout).
+func (s *Server) pauseConversation(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	waID := chi.URLParam(r, "waId")
+	var body struct {
+		Paused        bool `json:"paused"`
+		ResumeMinutes int  `json:"resume_minutes,omitempty"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("invalid body"))
+		return
+	}
+	if err := s.processor.SetConversationPaused(cfg.ID, waID, body.Paused); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	paused, since := s.processor.ConversationPaused(cfg.ID, waID)
+	resp := map[string]any{"bot_paused": paused}
+	if !since.IsZero() {
+		resp["paused_at"] = since.Format(time.RFC3339)
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) listBots(w http.ResponseWriter, r *http.Request) {

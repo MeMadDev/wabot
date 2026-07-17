@@ -641,6 +641,42 @@ func (s *PostgresStore) SetHandled(botID, waID string) {
 		botID, waID)
 }
 
+// IsPaused reports whether staff have paused the bot on this thread, and when the
+// pause was set. A missing conversation_state row means "never paused" (returned
+// as not-paused, no error) so a fresh thread reads cleanly.
+func (s *PostgresStore) IsPaused(botID, waID string) (bool, time.Time, error) {
+	var paused bool
+	var pausedAt *time.Time
+	err := s.pool.QueryRow(context.Background(),
+		`select bot_paused, paused_at from conversation_state where bot_id=$1 and wa_id=$2`,
+		botID, waID).Scan(&paused, &pausedAt)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, time.Time{}, nil
+		}
+		return false, time.Time{}, err
+	}
+	if pausedAt == nil {
+		return paused, time.Time{}, nil
+	}
+	return paused, *pausedAt, nil
+}
+
+// SetPaused pauses/resumes the bot for one thread, upserting on (bot_id, wa_id) so
+// a thread with no prior conversation_state row can still be paused. paused_at is
+// stamped now() on pause and cleared on resume.
+func (s *PostgresStore) SetPaused(botID, waID string, paused bool) error {
+	_, err := s.pool.Exec(context.Background(),
+		`insert into conversation_state (bot_id, wa_id, bot_paused, paused_at, updated_at)
+		 values ($1, $2, $3, case when $3 then now() else null end, now())
+		 on conflict (bot_id, wa_id) do update set
+		     bot_paused = excluded.bot_paused,
+		     paused_at  = case when excluded.bot_paused then now() else null end,
+		     updated_at = now()`,
+		botID, waID, paused)
+	return err
+}
+
 // Events lists recent orders/enquiries for a bot. Open events rank first, and
 // within them higher buying-intent first (hot leads at the top), then newest.
 func (s *PostgresStore) Events(botID string) ([]Event, error) {
@@ -781,9 +817,12 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		     order by created_at desc, id desc limit 1) as last_body,
 		    exists(select 1 from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new') as needs_attention,
 		    coalesce((select summary from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new'
-		              order by created_at desc limit 1),'') as note
-		 from messages m where m.bot_id=$1 and m.channel <> 'instagram_comment'
-		 group by m.wa_id
+		              order by created_at desc limit 1),'') as note,
+		    coalesce(cs.bot_paused, false) as bot_paused, cs.paused_at
+		 from messages m
+		 left join conversation_state cs on cs.bot_id=$1 and cs.wa_id=m.wa_id
+		 where m.bot_id=$1 and m.channel <> 'instagram_comment'
+		 group by m.wa_id, cs.bot_paused, cs.paused_at
 		 order by needs_attention desc, last_at desc`, botID)
 	if err != nil {
 		return nil, err
@@ -793,10 +832,14 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 	for rows.Next() {
 		var c ConversationSummary
 		var lastAt time.Time
-		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.NeedsAttention, &c.Note); err != nil {
+		var pausedAt *time.Time
+		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.NeedsAttention, &c.Note, &c.BotPaused, &pausedAt); err != nil {
 			return nil, err
 		}
 		c.LastAt = lastAt.Format(time.RFC3339)
+		if pausedAt != nil {
+			c.PausedAt = pausedAt.Format(time.RFC3339)
+		}
 		out = append(out, c)
 	}
 	return out, rows.Err()

@@ -6,6 +6,7 @@ package store
 
 import (
 	"sync"
+	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
 )
@@ -69,6 +70,14 @@ func (s *ConversationStore) UpdateStatus(_, _, _ string) {}
 func (s *ConversationStore) Flag(_, _, _, _, _ string) {}
 func (s *ConversationStore) SetHandled(_, _ string)    {}
 func (s *ConversationStore) AddUsage(_ string, _ int)  {}
+
+// IsPaused / SetPaused: per-conversation pause is a dashboard/staff-takeover
+// feature backed by Postgres. File mode has no inbox, so a thread is never paused
+// and pausing is a no-op.
+func (s *ConversationStore) IsPaused(_, _ string) (bool, time.Time, error) {
+	return false, time.Time{}, nil
+}
+func (s *ConversationStore) SetPaused(_, _ string, _ bool) error { return nil }
 
 // History returns a copy of the stored turns for (botID, waID).
 func (s *ConversationStore) History(botID, waID string) []llm.Message {

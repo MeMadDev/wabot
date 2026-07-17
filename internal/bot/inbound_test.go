@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"testing"
+	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
@@ -21,6 +22,10 @@ type recordedOutbound struct {
 type recordedFlag struct {
 	botID, waID, kind, note, intent string
 }
+type recordedPause struct {
+	botID, waID string
+	paused      bool
+}
 
 // fakeConvos is a minimal ConvoLog for exercising HandleInbound without a DB. It
 // dedupes by message id exactly like the Postgres store (empty id is always new).
@@ -30,9 +35,19 @@ type fakeConvos struct {
 	flags    []recordedFlag
 	usage    int
 	seen     map[string]bool
+	// Per-conversation pause state. paused/pausedAt are keyed by botID|waID;
+	// pauseCalls records every SetPaused; pauseErr forces IsPaused to error.
+	paused     map[string]bool
+	pausedAt   map[string]time.Time
+	pauseCalls []recordedPause
+	pauseErr   error
 }
 
-func newFakeConvos() *fakeConvos { return &fakeConvos{seen: map[string]bool{}} }
+func newFakeConvos() *fakeConvos {
+	return &fakeConvos{seen: map[string]bool{}, paused: map[string]bool{}, pausedAt: map[string]time.Time{}}
+}
+
+func pauseKey(botID, waID string) string { return botID + "|" + waID }
 
 func (f *fakeConvos) RecordInbound(botID, waID, body, msgID, channel string) bool {
 	if msgID != "" && f.seen[msgID] {
@@ -53,6 +68,24 @@ func (f *fakeConvos) Flag(botID, waID, kind, note, intent string) {
 }
 func (f *fakeConvos) SetHandled(string, string)       {}
 func (f *fakeConvos) AddUsage(_ string, tokens int)   { f.usage += tokens }
+func (f *fakeConvos) IsPaused(botID, waID string) (bool, time.Time, error) {
+	if f.pauseErr != nil {
+		return false, time.Time{}, f.pauseErr
+	}
+	k := pauseKey(botID, waID)
+	return f.paused[k], f.pausedAt[k], nil
+}
+func (f *fakeConvos) SetPaused(botID, waID string, paused bool) error {
+	f.pauseCalls = append(f.pauseCalls, recordedPause{botID, waID, paused})
+	k := pauseKey(botID, waID)
+	f.paused[k] = paused
+	if paused {
+		f.pausedAt[k] = time.Now()
+	} else {
+		delete(f.pausedAt, k)
+	}
+	return nil
+}
 func (f *fakeConvos) History(string, string) []llm.Message {
 	// One turn: the just-recorded user message (matches how the real store returns
 	// history including the latest inbound).

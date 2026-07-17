@@ -28,6 +28,11 @@ const optOutConfirm = "You're unsubscribed — you won't get any more promotiona
 // media in v1, so a human is flagged and the customer is never left on read.
 const mediaAckTemplate = "Thanks — got your %s 🙏 A team member will take a look and reply here shortly."
 
+// pauseTimeout bounds a per-conversation staff pause: after a human takes over a
+// thread (a manual reply, or the pause toggle) the bot stays silent, but a pause
+// older than this auto-resumes so a forgotten thread never goes dark forever.
+const pauseTimeout = 12 * time.Hour
+
 // Channel identifiers persisted on the `messages` table (and used for dedup +
 // the inbox view). The WhatsApp path uses ChannelWhatsApp; the public link/widget
 // uses "web". A second inbound channel (Instagram) adds its own constant here and
@@ -132,10 +137,12 @@ func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, 
 // a misleading 502). The HTTP handler maps this to 409 with honest copy.
 var ErrChannelNotReplyable = errors.New("conversation channel is not replyable from here")
 
-// ManualReply sends a staff-written text to a customer, records it, and marks
-// the conversation handled. Used by the dashboard conversation panel. Peers on a
-// non-WhatsApp channel (web widget, Instagram DM) short-circuit with
-// ErrChannelNotReplyable — there is no WhatsApp destination to send to.
+// ManualReply sends a staff-written text to a customer, records it, marks the
+// conversation handled, and pauses the bot on that thread (staff took over — the
+// AI stays silent until it auto-resumes or staff resume it). Used by the dashboard
+// conversation panel. Peers on a non-WhatsApp channel (web widget, Instagram DM)
+// short-circuit with ErrChannelNotReplyable — there is no WhatsApp destination to
+// send to.
 func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
@@ -146,6 +153,12 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	}
 	p.convos.RecordOutbound(botID, to, text, wamid, ChannelWhatsApp)
 	p.convos.SetHandled(botID, to)
+	// Staff replied by hand — pause the bot on this thread so it doesn't answer over
+	// the human. Best-effort: the reply already succeeded, so a pause-write failure
+	// is logged, not surfaced (it auto-resumes after pauseTimeout regardless).
+	if err := p.convos.SetPaused(botID, to, true); err != nil {
+		p.log.Error("pause on manual reply failed", "bot", botID, "to", to, "error", err)
+	}
 	return nil
 }
 
@@ -229,6 +242,14 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// Inbound media (voice note, photo, …): acknowledged deterministically and
 	// flagged for staff, never sent to the LLM (which can't read it).
 	if p.handleInboundMedia(ctx, b, in, channel, send) {
+		return
+	}
+
+	// Per-conversation pause: while a human owns this thread the bot stays silent
+	// (no LLM, no auto-reply) so the customer isn't answered twice. Return-early +
+	// side-effect-safe — any store error falls through to the normal reply below,
+	// never blocking the live bot.
+	if p.pauseGate(b, in, channel) {
 		return
 	}
 
@@ -328,6 +349,63 @@ func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, 
 	}
 	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", in.SenderID)
 	return true
+}
+
+// pauseGate suppresses the AI reply while a human owns this WhatsApp thread. It
+// returns true only when the message is fully handled by the pause (flagged for
+// staff, never sent to the LLM), so the caller must NOT fall through to the reply
+// engine. WhatsApp-only and side-effect-safe: a non-WhatsApp channel, a nil store
+// (file mode), or any lookup error returns false so a normal reply is never
+// swallowed — a store failure can't block the live bot. A pause older than
+// pauseTimeout auto-resumes (clears the flag) and then replies normally.
+func (p *Processor) pauseGate(b *Bot, in Inbound, channel string) bool {
+	if channel != ChannelWhatsApp || p.convos == nil {
+		return false
+	}
+	paused, since, err := p.convos.IsPaused(b.ID, in.SenderID)
+	if err != nil {
+		p.log.Error("conversation pause lookup failed, replying anyway", "bot", b.Name, "error", err)
+		return false
+	}
+	if !paused {
+		return false
+	}
+	if time.Since(since) > pauseTimeout {
+		if err := p.convos.SetPaused(b.ID, in.SenderID, false); err != nil {
+			p.log.Error("auto-resume failed, replying anyway", "bot", b.Name, "error", err)
+		}
+		p.log.Info("conversation pause expired, auto-resuming", "bot", b.Name, "from", in.SenderID)
+		return false
+	}
+	// Still paused: surface the new message for the human who owns the thread and
+	// stay silent (the LLM is never called).
+	p.convos.Flag(b.ID, in.SenderID, "enquiry", staffNote("", in.Body), "")
+	p.log.Info("conversation paused, bot staying silent", "bot", b.Name, "from", in.SenderID)
+	return true
+}
+
+// ConversationPaused reports whether staff paused the bot on this thread and, if
+// so, when — for the CRM thread header. Nil-safe (nil processor or file-mode store)
+// and error-tolerant: a missing store or a lookup error reads as not-paused.
+func (p *Processor) ConversationPaused(botID, waID string) (bool, time.Time) {
+	if p == nil || p.convos == nil {
+		return false, time.Time{}
+	}
+	paused, since, err := p.convos.IsPaused(botID, waID)
+	if err != nil {
+		p.log.Error("read conversation pause failed", "bot", botID, "error", err)
+		return false, time.Time{}
+	}
+	return paused, since
+}
+
+// SetConversationPaused pauses/resumes the bot for one thread (the staff take-over
+// toggle). Nil-safe (nil processor or file mode): a no-op.
+func (p *Processor) SetConversationPaused(botID, waID string, paused bool) error {
+	if p == nil || p.convos == nil {
+		return nil
+	}
+	return p.convos.SetPaused(botID, waID, paused)
 }
 
 // reply resolves the bot's response for one inbound message, pulling conversation

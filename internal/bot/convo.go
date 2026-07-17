@@ -1,6 +1,10 @@
 package bot
 
-import "github.com/memaddev/wabot/internal/llm"
+import (
+	"time"
+
+	"github.com/memaddev/wabot/internal/llm"
+)
 
 // ConvoLog records the conversation and supplies recent history to the LLM.
 // Two implementations exist: an in-memory one (file mode) and a Postgres-backed
@@ -23,6 +27,16 @@ type ConvoLog interface {
 	// SetHandled marks a conversation's open events handled (e.g. after a staff
 	// member replies).
 	SetHandled(botID, waID string)
+	// IsPaused reports whether staff have paused the bot on this (bot, contact)
+	// thread and, if paused, when the pause was set (for the auto-resume window and
+	// the "paused Xm ago" header). Postgres-backed; file mode always returns
+	// not-paused. An error must be treated as not-paused by the caller so a lookup
+	// failure never blocks a live reply.
+	IsPaused(botID, waID string) (paused bool, since time.Time, err error)
+	// SetPaused pauses (true) or resumes (false) the bot for one (bot, contact)
+	// thread. It UPSERTs the conversation_state row so a thread with no prior row
+	// can still be paused. Postgres-backed; a no-op in file mode.
+	SetPaused(botID, waID string, paused bool) error
 	// AddUsage adds LLM tokens used to the bot's running total.
 	AddUsage(botID string, tokens int)
 	// History returns recent turns for (botID, waID), oldest first.
@@ -58,8 +72,10 @@ type ConversationSummary struct {
 	LastMessage    string `json:"last_message"`
 	LastAt         string `json:"last_at"`
 	Count          int    `json:"count"`
-	NeedsAttention bool   `json:"needs_attention"` // flagged order/enquiry awaiting staff
-	Note           string `json:"note,omitempty"`  // summary of why it's flagged
+	NeedsAttention bool   `json:"needs_attention"`     // flagged order/enquiry awaiting staff
+	Note           string `json:"note,omitempty"`      // summary of why it's flagged
+	BotPaused      bool   `json:"bot_paused"`          // staff paused the AI on this thread
+	PausedAt       string `json:"paused_at,omitempty"` // RFC3339 when the pause was set
 }
 
 // Event is an order or enquiry surfaced for staff.
