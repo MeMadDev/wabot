@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
@@ -10,16 +11,62 @@ function StatusTick({ status, reason }: { status?: string; reason?: string }) {
     case "read":
       return <span className="text-sky-400" title="Read">✓✓</span>;
     case "delivered":
-      return <span className="text-slate-400" title="Delivered">✓✓</span>;
+      return <span style={{ color: "var(--wa-chat-time)" }} title="Delivered">✓✓</span>;
     case "failed":
       return (
         <span className="cursor-help text-red-400" title={reason ? `Failed: ${reason}` : "Failed"}>⚠</span>
       );
     case "sent":
-      return <span className="text-slate-500" title="Sent">✓</span>;
+      return <span style={{ color: "var(--wa-chat-time)" }} title="Sent">✓</span>;
     default:
       return null;
   }
+}
+
+// WhatsApp's default avatar for an unsaved contact: a person silhouette on a
+// neutral circle (theme-aware via --wa-chat-avatar).
+function Avatar({ size = 40 }: { size?: number }) {
+  return (
+    <span
+      className="grid shrink-0 place-items-center overflow-hidden rounded-full"
+      style={{ width: size, height: size, backgroundColor: "var(--wa-chat-avatar)" }}
+      aria-hidden
+    >
+      <svg width={size * 0.6} height={size * 0.6} viewBox="0 0 24 24" fill="#ffffff">
+        <path d="M12 12a5 5 0 100-10 5 5 0 000 10zm0 2.5c-5.2 0-9.5 2.7-9.5 6V23h19v-2.5c0-3.3-4.3-6-9.5-6z" />
+      </svg>
+    </span>
+  );
+}
+
+/* ── WhatsApp-style time formatting ──────────────────────────────────────── */
+
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+function bubbleTime(iso: string): string {
+  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+}
+
+// Conversation-list timestamp: time today, "Yesterday", else a short date.
+function listTime(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (sameDay(d, now)) return bubbleTime(iso);
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (sameDay(d, yest)) return "Yesterday";
+  return d.toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "2-digit" });
+}
+
+// Date-separator chip label between day groups in the thread.
+function dayLabel(iso: string): string {
+  const d = new Date(iso);
+  const now = new Date();
+  if (sameDay(d, now)) return "Today";
+  const yest = new Date(now);
+  yest.setDate(now.getDate() - 1);
+  if (sameDay(d, yest)) return "Yesterday";
+  return d.toLocaleDateString([], { day: "numeric", month: "long", year: "numeric" });
 }
 
 export default function Conversations() {
@@ -31,6 +78,7 @@ export default function Conversations() {
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [fullScreen, setFullScreen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -44,7 +92,8 @@ export default function Conversations() {
   // here with ?needs=1 so the list opens already filtered to who needs a reply; the
   // Instagram pillar links here with ?source=instagram to pre-select that channel. The
   // Daily Brief inbox lane (BRAIN_V2 S3) adds ?reply=<drafted text> → seed the reply box
-  // (editable, never auto-sent; shows once a conversation is open).
+  // (editable, never auto-sent; shows once a conversation is open). The Enquiries inbox
+  // links with ?wa=<contact> to open that customer's thread directly.
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -53,22 +102,41 @@ export default function Conversations() {
       if (s === "whatsapp" || s === "web" || s === "instagram") setSource(s);
       const rep = params.get("reply");
       if (rep) setReply(rep);
+      const wa = params.get("wa");
+      if (wa) setActive(wa);
     } catch {}
   }, []);
 
+  // Close the insert picker on outside click.
   useEffect(() => {
     if (!picker) return;
     const onDown = (e: MouseEvent) => {
       if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) setPicker(null);
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPicker(null);
     document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
+    return () => document.removeEventListener("mousedown", onDown);
   }, [picker]);
+
+  // Escape: close the picker first, then exit full-screen.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (picker) setPicker(null);
+      else if (fullScreen) setFullScreen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [picker, fullScreen]);
+
+  // Full-screen chat: lock the page behind the overlay.
+  useEffect(() => {
+    if (!fullScreen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [fullScreen]);
 
   useEffect(() => {
     api.getBot(id)
@@ -137,7 +205,7 @@ export default function Conversations() {
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ block: "end" });
-  }, [messages, active]);
+  }, [messages, active, fullScreen]);
 
   const sendReply = async () => {
     if (!active || !reply.trim()) return;
@@ -166,6 +234,21 @@ export default function Conversations() {
     : waId;
   // A "WhatsApp" contact is anything that isn't a tagged web/IG conversation.
   const channelOf = (waId: string) => (isWeb(waId) ? "web" : isInstagram(waId) ? "instagram" : "whatsapp");
+  const channelLabel = (waId: string) =>
+    isWeb(waId) ? "Web chat" : isInstagram(waId) ? "Instagram" : "WhatsApp";
+
+  const ChannelChip = ({ waId }: { waId: string }) => (
+    <span
+      className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
+      style={isInstagram(waId)
+        ? { backgroundColor: "rgba(236,72,153,0.15)", color: "#ec4899" }
+        : isWeb(waId)
+        ? { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" }
+        : { backgroundColor: "rgba(37,211,102,0.15)", color: "#25D366" }}
+    >
+      {isInstagram(waId) ? "IG" : isWeb(waId) ? "WEB" : "WA"}
+    </span>
+  );
 
   const q = query.trim().toLowerCase();
   const visibleConvos = (convos ?? [])
@@ -184,6 +267,8 @@ export default function Conversations() {
   const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
   const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
   const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
+
+  const hasInserts = quickReplies.length > 0 || products.length > 0;
 
   return (
     <div className="space-y-4">
@@ -206,7 +291,7 @@ export default function Conversations() {
       )}
 
       {convos && convos.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_1fr]">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
           {/* Contacts list — full width on mobile; hidden once a chat is open */}
           <div
             className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
@@ -290,8 +375,9 @@ export default function Conversations() {
               </button>
             </div>
 
-            {/* List — scrolls within the panel; the page never grows with more chats */}
-            <div className="min-h-0 flex-1 space-y-1 overflow-y-auto p-2">
+            {/* List — WhatsApp-style rows (avatar · name + time · preview); scrolls
+                within the panel so the page never grows with more chats */}
+            <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
             {visibleConvos.length === 0 && (
               <p className="px-2 py-6 text-center text-xs" style={{ color: "var(--text-muted)" }}>
                 No chats match “{query}”.
@@ -301,227 +387,314 @@ export default function Conversations() {
               <button
                 key={c.wa_id}
                 onClick={() => setActive(c.wa_id)}
-                className="w-full rounded-xl px-3 py-2.5 text-left text-sm transition-all"
+                className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all"
                 style={{
                   backgroundColor: active === c.wa_id ? "var(--brand-soft)" : "transparent",
-                  borderLeft: active === c.wa_id ? "2px solid var(--brand)" : "2px solid transparent",
                 }}
               >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="flex min-w-0 items-center gap-1.5">
+                <Avatar size={42} />
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-baseline justify-between gap-2">
                     <span
-                      className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
-                      style={isInstagram(c.wa_id)
-                        ? { backgroundColor: "rgba(236,72,153,0.15)", color: "#ec4899" }
-                        : isWeb(c.wa_id)
-                        ? { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" }
-                        : { backgroundColor: "rgba(37,211,102,0.15)", color: "#25D366" }}
-                    >
-                      {isInstagram(c.wa_id) ? "IG" : isWeb(c.wa_id) ? "WEB" : "WA"}
-                    </span>
-                    <span
-                      className="font-medium text-sm truncate"
+                      className="truncate text-sm font-medium"
                       style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
                     >
                       {displayName(c.wa_id)}
                     </span>
-                  </span>
-                  {c.needs_attention && (
-                    <span
-                      className="shrink-0 rounded-full text-[10px] font-semibold px-1.5 py-0.5"
-                      style={{ backgroundColor: "rgba(84, 72, 217,0.15)", color: "#5448d9" }}
-                    >
-                      needs reply
+                    <span className="shrink-0 text-[11px] tabular-nums" style={{ color: c.needs_attention ? "var(--wa-green)" : "var(--text-muted)" }}>
+                      {listTime(c.last_at)}
                     </span>
-                  )}
-                </div>
-                {c.needs_attention && c.note && (
-                  <div className="mt-0.5 truncate text-[11px]" style={{ color: "#5448d9" }}>
-                    {c.note}
-                  </div>
-                )}
-                <div className="truncate text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>
-                  {c.last_message}
-                </div>
-                <div className="text-[10px] mt-0.5" style={{ color: "var(--text-muted)" }}>
-                  {c.count} messages
-                </div>
+                  </span>
+                  <span className="mt-0.5 flex items-center justify-between gap-2">
+                    <span
+                      className="truncate text-xs"
+                      style={{ color: c.needs_attention && c.note ? "#5448d9" : "var(--text-muted)" }}
+                    >
+                      {c.needs_attention && c.note ? c.note : c.last_message}
+                    </span>
+                    <span className="flex shrink-0 items-center gap-1.5">
+                      <ChannelChip waId={c.wa_id} />
+                      {c.needs_attention && (
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: "var(--wa-green)" }}
+                          title="Needs reply"
+                        />
+                      )}
+                    </span>
+                  </span>
+                </span>
               </button>
             ))}
             </div>
           </div>
 
-          {/* Thread — WhatsApp dark chat style (matching the site phone mockup) */}
+          {/* Thread — styled as WhatsApp itself (wallpaper, tails, date chips);
+              theme-aware via the --wa-chat-* vars. Full-screen mode covers the
+              whole viewport for a WhatsApp-Web-like reading/reply surface. It
+              renders through a PORTAL to <body>: the bot layout's fade-up
+              animation leaves a transform on an ancestor, which would otherwise
+              become the containing block for this fixed overlay (trapping it
+              under the sidebar and clipping it to the content column). */}
+          {(() => {
+          const threadPanel = (
           <div
-            className={`${active ? "flex" : "hidden lg:flex"} flex-col rounded-2xl overflow-hidden`}
-            style={{ height: "70dvh", border: "1px solid var(--border)" }}
+            className={`${active ? "flex" : "hidden lg:flex"} flex-col overflow-hidden ${
+              fullScreen && active ? "fixed inset-0 z-[100]" : "rounded-2xl"
+            }`}
+            style={
+              fullScreen && active
+                ? { height: "100dvh", backgroundColor: "var(--wa-chat-wall)" }
+                : { height: "70dvh", border: "1px solid var(--border)" }
+            }
           >
-            {/* Mobile thread header — back to the contacts list */}
-            {active && (
-              <div
-                className="on-dark flex items-center gap-2 px-3 py-2 lg:hidden"
-                style={{ backgroundColor: "#1F2C33", borderBottom: "1px solid #2A2440" }}
-              >
-                <button
-                  onClick={() => setActive(null)}
-                  className="grid h-11 w-11 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
-                  aria-label="Back to chats"
-                >
-                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-                  </svg>
-                </button>
-                <span className="truncate text-sm font-medium text-white">{displayName(active)}</span>
+            {/* Empty state (desktop, no chat selected) */}
+            {!active && (
+              <div className="wa-wall grid flex-1 place-items-center p-8">
+                <div className="text-center">
+                  <p className="text-sm font-medium" style={{ color: "var(--wa-chat-text-2)" }}>
+                    Select a conversation
+                  </p>
+                  <p className="mt-1 text-xs" style={{ color: "var(--wa-chat-text-2)", opacity: 0.7 }}>
+                    Customer chats open here, just like WhatsApp.
+                  </p>
+                </div>
               </div>
             )}
-            {/* Messages */}
-            <div
-              className="min-h-0 flex-1 overflow-auto p-4 space-y-2"
-              style={{ backgroundColor: "#0B141A" }}
-            >
-              {messages.map((m, i) => (
+
+            {active && (
+              <>
+                {/* Chat header — contact identity + actions */}
                 <div
-                  key={i}
-                  className={`flex ${m.direction === "out" ? "justify-end" : "justify-start"}`}
+                  className="flex items-center gap-3 px-3 py-2"
+                  style={{ backgroundColor: "var(--wa-chat-panel)" }}
                 >
-                  <div
-                    className="max-w-[75%] whitespace-pre-wrap rounded-xl px-3 py-2 text-sm"
-                    style={{
-                      backgroundColor: m.direction === "out" ? "#005C4B" : "#202C33",
-                      color: "#ffffff",
-                    }}
+                  <button
+                    onClick={() => { setActive(null); setFullScreen(false); }}
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 lg:hidden"
+                    style={{ color: "var(--wa-chat-text-2)" }}
+                    aria-label="Back to chats"
                   >
-                    {m.body}
-                    {m.direction === "out" && m.status === "failed" && m.error_reason && (
-                      <div className="mt-1 text-[10px] text-red-400">
-                        ⚠ Not delivered: {m.error_reason}
-                      </div>
-                    )}
-                    <div className="mt-1 flex items-center justify-end gap-1 text-[10px]" style={{ color: "#8d9fa8" }}>
-                      <span>{new Date(m.created_at).toLocaleString()}</span>
-                      {m.direction === "out" && (
-                        <StatusTick status={m.status} reason={m.error_reason} />
-                      )}
+                    <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+                    </svg>
+                  </button>
+                  <Avatar size={36} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold" style={{ color: "var(--wa-chat-text)" }}>
+                      {displayName(active)}
+                    </div>
+                    <div className="truncate text-[11px]" style={{ color: "var(--wa-chat-text-2)" }}>
+                      {channelLabel(active)} · 24-hour reply window
                     </div>
                   </div>
-                </div>
-              ))}
-              <div ref={endRef} />
-            </div>
-
-            {/* Insert menu */}
-            {(quickReplies.length > 0 || products.length > 0) && (
-              <div
-                ref={pickerRef}
-                className="relative px-3 pt-2"
-                style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
-              >
-                <div className="flex gap-2">
-                  {quickReplies.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPicker((p) => (p === "replies" ? null : "replies"))}
-                      className="min-h-11 rounded-lg px-3 py-1 text-xs font-medium transition-all sm:min-h-0"
-                      style={{
-                        backgroundColor: picker === "replies" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
-                        color: picker === "replies" ? "var(--brand)" : "#94a3b8",
-                        border: `1px solid ${picker === "replies" ? "var(--brand)" : "#2A2440"}`,
-                      }}
-                    >
-                      ⚡ Quick replies ▾
-                    </button>
-                  )}
-                  {products.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setPicker((p) => (p === "products" ? null : "products"))}
-                      className="min-h-11 rounded-lg px-3 py-1 text-xs font-medium transition-all sm:min-h-0"
-                      style={{
-                        backgroundColor: picker === "products" ? "var(--brand-soft)" : "rgba(255,255,255,0.05)",
-                        color: picker === "products" ? "var(--brand)" : "#94a3b8",
-                        border: `1px solid ${picker === "products" ? "var(--brand)" : "#2A2440"}`,
-                      }}
-                    >
-                      🛍 Products ▾
-                    </button>
-                  )}
-                </div>
-
-                {picker && (
-                  <div
-                    className="absolute bottom-full left-3 right-3 mb-1 max-h-[40vh] overflow-auto rounded-xl shadow-2xl"
-                    style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+                  <button
+                    type="button"
+                    onClick={refresh}
+                    disabled={refreshing}
+                    title="Refresh this chat"
+                    aria-label="Refresh this chat"
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 disabled:opacity-50"
+                    style={{ color: "var(--wa-chat-text-2)" }}
                   >
-                    {picker === "replies" &&
-                      quickReplies.map((q) => (
-                        <button
-                          key={`t-${q.name}`}
-                          type="button"
-                          onClick={() => {
-                            setReply((r) => (r ? r + " " + q.text : q.text));
-                            setPicker(null);
-                          }}
-                          className="block w-full px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
-                          style={{ borderBottom: "1px solid var(--border-soft)" }}
-                        >
-                          <div className="font-medium text-white text-xs">⚡ {q.name}</div>
-                          <div className="truncate text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{q.text}</div>
-                        </button>
-                      ))}
-                    {picker === "products" &&
-                      products.map((p) => (
-                        <button
-                          key={`p-${p.id}`}
-                          type="button"
-                          onClick={() => {
-                            setReply((r) => (r ? r + "\n" + productText(p) : productText(p)));
-                            setPicker(null);
-                          }}
-                          className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
-                          style={{ borderBottom: "1px solid var(--border-soft)" }}
-                        >
-                          <span className="truncate text-white text-xs">🛍 {p.name}</span>
-                          {p.price && <span className="shrink-0 text-xs text-emerald-400">{p.price}</span>}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-            )}
+                    <svg className={`h-[18px] w-[18px] ${refreshing ? "animate-spin" : ""}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFullScreen((v) => !v)}
+                    title={fullScreen ? "Exit full screen" : "Full screen"}
+                    aria-label={fullScreen ? "Exit full screen" : "Full screen"}
+                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10"
+                    style={{ color: "var(--wa-chat-text-2)" }}
+                  >
+                    {fullScreen ? (
+                      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 9L4 4m5 5V5m0 4H5m10 0l5-5m-5 5V5m0 4h4M9 15l-5 5m5-5v4m0-4H5m10 0l5 5m-5-5v4m0-4h4" />
+                      </svg>
+                    ) : (
+                      <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                        <path strokeLinecap="round" strokeLinejoin="round" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4" />
+                      </svg>
+                    )}
+                  </button>
+                </div>
 
-            {/* Reply box */}
-            <div
-              className="flex items-end gap-2 p-3"
-              style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
-            >
-              <textarea
-                rows={1}
-                value={reply}
-                onChange={(e) => setReply(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    sendReply();
-                  }
-                }}
-                placeholder="Reply as the business…"
-                className="max-h-32 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
-                style={{
-                  backgroundColor: "#2A3942",
-                  color: "#ffffff",
-                  border: "1px solid #2A2440",
-                }}
-              />
-              <button
-                onClick={sendReply}
-                disabled={sending || !reply.trim()}
-                className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40 sm:min-h-0"
-                style={{ backgroundColor: "var(--brand)" }}
-              >
-                {sending ? "Sending…" : "Send"}
-              </button>
-            </div>
+                {/* Messages — wallpaper, day separators, grouped bubbles with tails */}
+                <div className="wa-wall min-h-0 flex-1 overflow-auto px-4 py-3 lg:px-8">
+                  {messages.map((m, i) => {
+                    const out = m.direction === "out";
+                    const newDay =
+                      i === 0 ||
+                      !sameDay(new Date(m.created_at), new Date(messages[i - 1].created_at));
+                    // The tail marks the first bubble of a sender group (like WhatsApp).
+                    const firstOfGroup =
+                      newDay || i === 0 || messages[i - 1].direction !== m.direction;
+                    return (
+                      <div key={i}>
+                        {newDay && (
+                          <div className="my-3 flex justify-center">
+                            <span className="wa-date-chip rounded-lg px-3 py-1 text-[11px] font-medium uppercase">
+                              {dayLabel(m.created_at)}
+                            </span>
+                          </div>
+                        )}
+                        <div className={`flex ${out ? "justify-end" : "justify-start"} ${firstOfGroup && !newDay ? "mt-3" : "mt-[3px]"}`}>
+                          <div
+                            className={`wa-bubble max-w-[80%] whitespace-pre-wrap px-2.5 py-1.5 text-sm lg:max-w-[65%] ${
+                              out ? "wa-out" : "wa-in"
+                            } ${
+                              firstOfGroup
+                                ? out
+                                  ? "wa-tail-out rounded-lg rounded-tr-none"
+                                  : "wa-tail-in rounded-lg rounded-tl-none"
+                                : "rounded-lg"
+                            }`}
+                          >
+                            {m.body}
+                            {out && m.status === "failed" && m.error_reason && (
+                              <div className="mt-1 text-[10px] text-red-400">
+                                ⚠ Not delivered: {m.error_reason}
+                              </div>
+                            )}
+                            <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]" style={{ color: "var(--wa-chat-time)" }}>
+                              <span>{bubbleTime(m.created_at)}</span>
+                              {out && <StatusTick status={m.status} reason={m.error_reason} />}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  <div ref={endRef} />
+                </div>
+
+                {/* Composer — WhatsApp bar: + (quick replies / products), pill input,
+                    round send button */}
+                <div ref={pickerRef} className="relative">
+                  {picker && (
+                    <div
+                      className="absolute bottom-full left-2 right-2 z-10 mb-1 overflow-hidden rounded-xl shadow-2xl sm:left-3 sm:right-auto sm:w-96"
+                      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+                    >
+                      {quickReplies.length > 0 && products.length > 0 && (
+                        <div className="flex" style={{ borderBottom: "1px solid var(--border-soft)" }}>
+                          {([["replies", "⚡ Quick replies"], ["products", "🛍 Products"]] as const).map(([key, label]) => (
+                            <button
+                              key={key}
+                              type="button"
+                              onClick={() => setPicker(key)}
+                              className="flex-1 px-3 py-2.5 text-xs font-semibold transition-all"
+                              style={{
+                                color: picker === key ? "var(--brand)" : "var(--text-muted)",
+                                boxShadow: picker === key ? "inset 0 -2px 0 var(--brand)" : "none",
+                              }}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <div className="max-h-[40vh] overflow-auto">
+                        {picker === "replies" &&
+                          quickReplies.map((qr) => (
+                            <button
+                              key={`t-${qr.name}`}
+                              type="button"
+                              onClick={() => {
+                                setReply((r) => (r ? r + " " + qr.text : qr.text));
+                                setPicker(null);
+                              }}
+                              className="block w-full px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
+                              style={{ borderBottom: "1px solid var(--border-soft)" }}
+                            >
+                              <div className="text-xs font-medium" style={{ color: "var(--text-primary)" }}>⚡ {qr.name}</div>
+                              <div className="mt-0.5 truncate text-xs" style={{ color: "var(--text-muted)" }}>{qr.text}</div>
+                            </button>
+                          ))}
+                        {picker === "products" &&
+                          products.map((p) => (
+                            <button
+                              key={`p-${p.id}`}
+                              type="button"
+                              onClick={() => {
+                                setReply((r) => (r ? r + "\n" + productText(p) : productText(p)));
+                                setPicker(null);
+                              }}
+                              className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-sm transition-all hover:opacity-80"
+                              style={{ borderBottom: "1px solid var(--border-soft)" }}
+                            >
+                              <span className="truncate text-xs" style={{ color: "var(--text-primary)" }}>🛍 {p.name}</span>
+                              {p.price && <span className="shrink-0 text-xs text-emerald-500">{p.price}</span>}
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div
+                    className="flex items-end gap-2 px-3 py-2"
+                    style={{ backgroundColor: "var(--wa-chat-panel)" }}
+                  >
+                    {hasInserts && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPicker((p) => (p ? null : quickReplies.length > 0 ? "replies" : "products"))
+                        }
+                        title="Insert a quick reply or product"
+                        aria-label="Insert a quick reply or product"
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-transform hover:bg-black/10 ${picker ? "rotate-45" : ""}`}
+                        style={{ color: "var(--wa-chat-text-2)" }}
+                      >
+                        <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                          <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+                        </svg>
+                      </button>
+                    )}
+                    <textarea
+                      rows={1}
+                      value={reply}
+                      onChange={(e) => setReply(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          sendReply();
+                        }
+                      }}
+                      placeholder="Type a message"
+                      className="max-h-32 min-h-11 flex-1 resize-none rounded-lg px-3.5 py-2.5 text-sm focus:outline-none"
+                      style={{ backgroundColor: "var(--wa-chat-input)", color: "var(--wa-chat-text)" }}
+                    />
+                    <button
+                      onClick={sendReply}
+                      disabled={sending || !reply.trim()}
+                      title="Send"
+                      aria-label="Send"
+                      className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-all hover:opacity-90 disabled:opacity-40"
+                      style={{ backgroundColor: "var(--wa-chat-send)" }}
+                    >
+                      {sending ? (
+                        <svg className="h-5 w-5 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" d="M12 3a9 9 0 109 9" />
+                        </svg>
+                      ) : (
+                        <svg className="h-5 w-5 translate-x-[1px]" viewBox="0 0 24 24" fill="currentColor">
+                          <path d="M3.4 20.4l17.45-7.48a1 1 0 000-1.84L3.4 3.6a.993.993 0 00-1.39.91L2 9.12c0 .5.37.93.87.99L17 12 2.87 13.88c-.5.07-.87.5-.87 1l.01 4.61c0 .71.73 1.2 1.39.91z" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
           </div>
+          );
+          return fullScreen && active && typeof document !== "undefined"
+            ? createPortal(threadPanel, document.body)
+            : threadPanel;
+          })()}
         </div>
       )}
 

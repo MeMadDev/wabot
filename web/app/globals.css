@@ -210,3 +210,79 @@ h1, h2, h3 { letter-spacing: -0.02em; }
     font-size: 16px !important;
   }
 }
+
+/* ── WhatsApp-style conversation panel (bots/[id]/chats) ──────────────────
+   The thread is deliberately styled as WhatsApp itself (per WHATSAPP_UX_PLAN
+   item 1): owners already live in WhatsApp, so the inbox should read as the
+   real thing, not "a CRM that borrowed chat colours". Both theme palettes
+   mirror WhatsApp Web's own light/dark values. All chat chrome reads ONLY
+   these --wa-chat-* vars, so the panel flips with the CRM theme toggle. */
+:root {
+  --wa-chat-panel:  #202C33;                   /* header + composer bar */
+  --wa-chat-wall:   #0B141A;                   /* wallpaper base */
+  --wa-chat-out:    #005C4B;                   /* outbound bubble */
+  --wa-chat-in:     #202C33;                   /* inbound bubble */
+  --wa-chat-text:   #E9EDEF;
+  --wa-chat-text-2: #8696A0;                   /* sublines, previews */
+  --wa-chat-time:   rgba(233, 237, 239, 0.58); /* in-bubble timestamps */
+  --wa-chat-input:  #2A3942;
+  --wa-chat-chip:   #182229;                   /* date separator chip */
+  --wa-chat-chip-text: #8696A0;
+  --wa-chat-send:   #00A884;                   /* WhatsApp's send green */
+  --wa-chat-avatar: #6A7175;
+  --wa-chat-doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23ffffff' stroke-opacity='0.035' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='22' cy='24' r='8'/%3E%3Cpath d='M96 18c7 0 12 5 12 12'/%3E%3Cpath d='M58 60v8M54 64h8'/%3E%3Ccircle cx='118' cy='84' r='4.5'/%3E%3Cpath d='M22 104q10-12 20 0'/%3E%3Cpath d='M84 116v8M80 120h8'/%3E%3Ccircle cx='134' cy='130' r='6'/%3E%3C/g%3E%3C/svg%3E");
+}
+[data-theme="light"] {
+  --wa-chat-panel:  #F0F2F5;
+  --wa-chat-wall:   #EFEAE2;
+  --wa-chat-out:    #D9FDD3;
+  --wa-chat-in:     #FFFFFF;
+  --wa-chat-text:   #111B21;
+  --wa-chat-text-2: #667781;
+  --wa-chat-time:   rgba(17, 27, 33, 0.45);
+  --wa-chat-input:  #FFFFFF;
+  --wa-chat-chip:   #FFFFFF;
+  --wa-chat-chip-text: #54656F;
+  --wa-chat-send:   #00A884;
+  --wa-chat-avatar: #DFE5E7;
+  --wa-chat-doodle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140' viewBox='0 0 140 140'%3E%3Cg fill='none' stroke='%23111B21' stroke-opacity='0.05' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='22' cy='24' r='8'/%3E%3Cpath d='M96 18c7 0 12 5 12 12'/%3E%3Cpath d='M58 60v8M54 64h8'/%3E%3Ccircle cx='118' cy='84' r='4.5'/%3E%3Cpath d='M22 104q10-12 20 0'/%3E%3Cpath d='M84 116v8M80 120h8'/%3E%3Ccircle cx='134' cy='130' r='6'/%3E%3C/g%3E%3C/svg%3E");
+}
+
+/* Wallpaper: base colour + the faint doodle texture WhatsApp lays behind chats. */
+.wa-wall {
+  background-color: var(--wa-chat-wall);
+  background-image: var(--wa-chat-doodle);
+}
+
+/* Bubbles. The tail wedge hangs off the FIRST bubble of a sender group (matching
+   WhatsApp), drawn with a border trick so it inherits the bubble colour exactly.
+   The subtle drop shadow is WhatsApp's own (visible mostly in light mode). */
+.wa-bubble {
+  position: relative;
+  box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
+}
+.wa-out { background-color: var(--wa-chat-out); color: var(--wa-chat-text); }
+.wa-in  { background-color: var(--wa-chat-in);  color: var(--wa-chat-text); }
+.wa-tail-in::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -8px;
+  border-top: 10px solid var(--wa-chat-in);
+  border-left: 8px solid transparent;
+}
+.wa-tail-out::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: -8px;
+  border-top: 10px solid var(--wa-chat-out);
+  border-right: 8px solid transparent;
+}
+
+/* Date separator chip ("Today" / "Yesterday" / 12 July 2026). */
+.wa-date-chip {
+  background-color: var(--wa-chat-chip);
+  color: var(--wa-chat-chip-text);
+  box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
+}
