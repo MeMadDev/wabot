@@ -255,6 +255,13 @@ const unhandledComplaintPredicate = "(rr.rating<=3 or rr.route='feedback')"
 // capability (name + normalized phone). Empty ⇒ no audience concept for it.
 func audienceSQL(capabilityID string) string {
 	switch capabilityID {
+	case "follow_up_hot_lead":
+		// The ready-to-buy subset of the reply lane: open events the bot tagged
+		// high buying-intent, matched to the spine by phone.
+		return `select distinct coalesce(cp.name,''), cp.phone_normalized
+		          from events e join bots b on b.id=e.bot_id
+		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
+		         where b.workspace_id=$1 and e.status='new' and e.intent='high'`
 	case "reply_enquiry":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id

@@ -20,6 +20,7 @@ func fullSnapshot() Snapshot {
 		DormantCount:        5,
 		AbandonedCount:      1,
 		NeedsReplyCount:     2,
+		HotLeadsCount:       1,
 		ComplaintsCount:     1,
 		OptedInAudience:     20,
 		TopProducts7d:       []ProductBrief{{Name: "Facial", Qty: 2, RevenuePaise: 100}},
@@ -70,6 +71,9 @@ func TestScopeSnapshotV2(t *testing.T) {
 		if got.Enquiries7d != 3 || got.NewCustomers7d != 2 || got.RepeatRatePct != 40 {
 			t.Error("enquiries / new customers / repeat rate should map to customers")
 		}
+		if got.NeedsReplyCount != 2 || got.HotLeadsCount != 1 {
+			t.Error("needs-reply + hot-leads counts should map to the customers scope")
+		}
 		if got.TopProducts7d != nil || got.RestockAlerts != nil || got.AbandonedValuePaise != 0 {
 			t.Error("product intel must NOT leak into the customers scope")
 		}
@@ -106,7 +110,7 @@ func TestScopeSnapshotV2(t *testing.T) {
 		if got.OptedInAudience != 20 || got.WinBackCount != 4 || got.DormantCount != 5 {
 			t.Error("audience counts should map to the marketing scope")
 		}
-		if got.NeedsReplyCount != 0 {
+		if got.NeedsReplyCount != 0 || got.HotLeadsCount != 0 {
 			t.Error("inbox counts must NOT leak into the marketing scope")
 		}
 	})

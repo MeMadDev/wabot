@@ -22,8 +22,8 @@ func mustJSON(t *testing.T, v any) string {
 // to the executable gate.
 func allCapabilityFindings() []Finding {
 	ids := []string{
-		"reply_enquiry", "address_complaint", "winback_whatsapp", "abandoned_cart_nudge",
-		"launch_campaign", "recommend_upsell", "request_review", "restock_alert",
+		"follow_up_hot_lead", "reply_enquiry", "address_complaint", "winback_whatsapp",
+		"abandoned_cart_nudge", "launch_campaign", "recommend_upsell", "request_review", "restock_alert",
 	}
 	out := make([]Finding, 0, len(ids))
 	for _, id := range ids {
@@ -51,12 +51,12 @@ func TestGateExecutable(t *testing.T) {
 			name: "whatsapp only — reviews-dependent caps drop",
 			live: []string{string(products.WhatsApp)},
 			// address_complaint (reviews) + request_review (whatsapp+reviews) drop.
-			want: []string{"abandoned_cart_nudge", "launch_campaign", "recommend_upsell", "reply_enquiry", "restock_alert", "winback_whatsapp"},
+			want: []string{"abandoned_cart_nudge", "follow_up_hot_lead", "launch_campaign", "recommend_upsell", "reply_enquiry", "restock_alert", "winback_whatsapp"},
 		},
 		{
 			name: "whatsapp + reviews — request_review + address_complaint pass",
 			live: []string{string(products.WhatsApp), string(products.Reviews)},
-			want: []string{"abandoned_cart_nudge", "address_complaint", "launch_campaign", "recommend_upsell", "reply_enquiry", "request_review", "restock_alert", "winback_whatsapp"},
+			want: []string{"abandoned_cart_nudge", "address_complaint", "follow_up_hot_lead", "launch_campaign", "recommend_upsell", "reply_enquiry", "request_review", "restock_alert", "winback_whatsapp"},
 		},
 		{
 			name: "nothing live — only the ungated restock_alert survives",
@@ -66,7 +66,7 @@ func TestGateExecutable(t *testing.T) {
 		{
 			name: "all pillars live (all_access) — everything passes",
 			live: []string{string(products.WhatsApp), string(products.Website), string(products.Reviews), string(products.Instagram), string(products.Marketing)},
-			want: []string{"abandoned_cart_nudge", "address_complaint", "launch_campaign", "recommend_upsell", "reply_enquiry", "request_review", "restock_alert", "winback_whatsapp"},
+			want: []string{"abandoned_cart_nudge", "address_complaint", "follow_up_hot_lead", "launch_campaign", "recommend_upsell", "reply_enquiry", "request_review", "restock_alert", "winback_whatsapp"},
 		},
 		{
 			name: "reviews live but no whatsapp — address_complaint passes, request_review drops (needs both)",

@@ -346,7 +346,7 @@ func rankFindings(wsID string, findings []Finding, feedback map[string]Feedback)
 // (b)'s chief-of-staff synthesis refines these (with a do_now floor for the first two).
 func defaultUrgency(capabilityID string) string {
 	switch capabilityID {
-	case "reply_enquiry", "address_complaint":
+	case "follow_up_hot_lead", "reply_enquiry", "address_complaint":
 		return UrgencyDoNow
 	case "abandoned_cart_nudge", "restock_alert":
 		return UrgencyToday

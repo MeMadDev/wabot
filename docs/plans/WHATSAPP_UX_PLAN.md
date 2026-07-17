@@ -1,8 +1,8 @@
 # WhatsApp UX Improvement Plan
 
-> **Status: Items 1 + 2 BUILT (2026-07-17).** The UI freeze lifted in practice (nav/route
-> restructures shipped to main); the founder green-lit these two items. Item 3 remains open.
-> This is a **living doc** — the founder dumps ideas here; we refine and sequence them.
+> **Status: Items 1, 2, 3 BUILT (2026-07-17)** — incl. the Brain "hot leads waiting" tie-in. The UI
+> freeze lifted in practice (nav/route restructures shipped to main); the founder green-lit the work.
+> This is a **living doc** — the founder dumps ideas into Item 4; we refine and sequence them.
 >
 > Created 2026-07-09. Owner: founder. Related: [CRM_IA.md](CRM_IA.md) (nav restructure).
 
@@ -83,23 +83,30 @@ cryptic line ("223"). **There is no intent signal anywhere today.**
       high-intent leads surface at the top by default.
 - [x] **UI:** intent badge on each event (🔥 High red / Medium amber / Low blue / No-signal grey;
       unclassified shows nothing) + an **Intent filter dropdown** with per-tier counts.
-- [ ] **Dashboard/Brain tie-in:** feed high-intent enquiries into the Daily Brief ("3 hot leads
-      waiting") — next slice (see [BRAIN_V2_PLAN.md](BRAIN_V2_PLAN.md)).
+- [x] **Dashboard/Brain tie-in — BUILT 2026-07-17:** high-intent enquiries now flow into the Daily
+      Brief. `Snapshot.HotLeadsCount` (new events tagged `intent='high'`, 0-token SQL) feeds a new
+      `follow_up_hot_lead` capability — critic-grounded (`HotLeadsCount>0`), WhatsApp-gated, Inbox
+      lane, **do_now tier-floor** (never dropped by synthesis). The Care agent emits it; audience
+      resolves the ready-to-buy contacts by phone. Live-verified on Noida Selon: surfaced as
+      *"Follow up with 2 hot leads … ready to pay now — close the sale"* + woven into the summary,
+      complementary to `reply_enquiry` (general queue). See [BRAIN_V2_PLAN.md](BRAIN_V2_PLAN.md).
 
 **Decision taken:** 4 tiers (none/low/medium/high); "none" = no buying signal (support/complaint/FYI).
 
 ---
 
-## Item 3 — WhatsApp tab structure (revisit later)
+## Item 3 — WhatsApp tab structure — ✅ BUILT 2026-07-17
 
-**Today** the WhatsApp nav section = **Conversations** + **Enquiries** (sidebar
-[Sidebar.tsx:495](../../web/components/Sidebar.tsx#L495)); the bot workspace also has Overview /
-Products / Settings / Test.
+**Founder decision (2026-07-17):** rename **Enquiries → "Leads"** and lead the page with hot leads
+(chosen over a separate "Hot leads" nav entry, keep-as-is, or a bigger Orders+Enquiries unify).
 
-**Founder:** rethink this — but **not now**. Placeholder for ideas:
-- [ ] Should "Enquiries" and "Orders" be one unified inbox, or stay split?
-- [ ] Where does intent-filtered "Hot leads" live — a view inside Enquiries, or its own entry?
-- [ ] Naming/grouping to revisit alongside [CRM_IA.md](CRM_IA.md) (the parked nav restructure).
+- [x] Sidebar sub-nav item **Enquiries → Leads** ([Sidebar.tsx](../../web/components/Sidebar.tsx)).
+- [x] Leads page ([orders/page.tsx](../../web/app/bots/[id]/orders/page.tsx)) leads with a prominent
+      **🔥 Hot leads (N)** one-tap toggle (drives the same intent state as the Intent dropdown; hottest
+      rows already sort first from the API). Empty-state reframed to "No leads yet".
+- [x] Bot Overview stat card **Enquiries → Leads** (= orders + enquiries; [page.tsx](../../web/app/bots/[id]/page.tsx)).
+- Deferred (bigger IA, revisit with [CRM_IA.md](CRM_IA.md)): unifying top-level commerce **Orders**
+  with bot **Leads** into one inbox; a sidebar hot-count badge (needs a stats field).
 
 ---
 
@@ -113,10 +120,10 @@ Freeform backlog for anything the founder thinks of. We refine + slot into the i
 
 ## Sequencing (when the freeze lifts)
 
-1. **Item 2** (enquiry summaries + intent) — highest leverage, mostly backend + small UI; directly
-   improves "which customer do I reply to?" (the MANIFESTO promise).
-2. **Item 1** (conversation panel + full-screen) — visible quality lift for the launch.
-3. **Item 3** (tab restructure) — bundle with the CRM_IA nav work post-review.
+1. ✅ **Item 2** (enquiry summaries + intent + Brain hot-leads tie-in) — shipped 2026-07-17.
+2. ✅ **Item 1** (conversation panel + full-screen) — shipped 2026-07-17.
+3. ✅ **Item 3** (Enquiries → Leads, lead with hot) — shipped 2026-07-17. Remaining IA (Orders+Leads
+   unify) bundles with the CRM_IA nav work.
 
 Every change stays additive + freeze-safe patterns (mirrored migrations, opt-in), and each ships in
 its own small, QA'd slice.

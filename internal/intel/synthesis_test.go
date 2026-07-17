@@ -54,14 +54,15 @@ func TestApplySynthesisUnknownRefIgnored(t *testing.T) {
 }
 
 func TestApplySynthesisTierFloorHolds(t *testing.T) {
-	// The model tries to drop AND downgrade the two customer-service capabilities.
-	recs := recsOf("reply_enquiry", "address_complaint", "winback_whatsapp")
+	// The model tries to drop AND downgrade all three customer-service capabilities.
+	recs := recsOf("follow_up_hot_lead", "reply_enquiry", "address_complaint", "winback_whatsapp")
 	out := synthesisOutput{Actions: []synthesisAction{
+		{CapabilityID: "follow_up_hot_lead", Drop: true, Reason: "wants it gone", Urgency: UrgencyThisWeek},
 		{CapabilityID: "reply_enquiry", Drop: true, Reason: "wants it gone", Urgency: UrgencyThisWeek},
 		{CapabilityID: "address_complaint", Drop: true, Reason: "wants it gone", Urgency: UrgencyToday},
 	}}
 	got := applySynthesis(recs, out)
-	for _, id := range []string{"reply_enquiry", "address_complaint"} {
+	for _, id := range []string{"follow_up_hot_lead", "reply_enquiry", "address_complaint"} {
 		r, ok := byCapability(got, id)
 		if !ok {
 			t.Fatalf("%s must never be dropped (tier floor)", id)

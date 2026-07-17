@@ -20,6 +20,7 @@ type Capability struct {
 // Registry is the catalog the agents are told about. Keep it small and real. The
 // cross-sell caps (CrossSell:true) are engine-only — agents never see or emit them.
 var Registry = []Capability{
+	{ID: "follow_up_hot_lead", Title: "Follow up with hot leads", Description: "Reach out to customers who are ready to buy RIGHT NOW (they asked to order/book, or asked price/availability for a specific item) — follow up to close the sale before they cool off."},
 	{ID: "reply_enquiry", Title: "Reply to waiting customers", Description: "Reply to customers who asked something and are waiting for an answer (these are urgent — they want to buy)."},
 	{ID: "address_complaint", Title: "Make an unhappy customer happy", Description: "Reach out to a customer who left a low rating or complaint, apologise, and make it right."},
 	{ID: "winback_whatsapp", Title: "Win-back message", Description: "Send a friendly WhatsApp message to customers who haven't come back in a while."},
@@ -96,7 +97,7 @@ func Lane(capabilityID string) string {
 		return LaneBilling
 	}
 	switch id {
-	case "reply_enquiry", "address_complaint":
+	case "follow_up_hot_lead", "reply_enquiry", "address_complaint":
 		return LaneInbox
 	case "winback_whatsapp", "abandoned_cart_nudge", "launch_campaign", "recommend_upsell", "request_review":
 		return LaneCampaign

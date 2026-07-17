@@ -272,7 +272,11 @@ export default function Overview() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} />
           <StatCard label="Broadcasts sent" value={stats?.broadcasts_sent} href="/broadcasts" />
-          <StatCard label="Enquiries" value={stats?.enquiries} href={`/bots/${id}/orders`} />
+          <StatCard
+            label="Leads"
+            value={stats ? (stats.orders ?? 0) + (stats.enquiries ?? 0) : undefined}
+            href={`/bots/${id}/orders`}
+          />
           <StatCard
             label="Needs reply"
             value={stats?.needs_reply}

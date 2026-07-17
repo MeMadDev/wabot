@@ -108,12 +108,15 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		snap.RepeatRatePct = repeat * 100 / buyers
 	}
 
-	// Needs-reply + this week's enquiries (events live per-bot) + opted-in audience.
+	// Needs-reply + this week's enquiries + hot leads (open events the bot tagged
+	// high buying-intent — customers ready to buy right now). All three read the
+	// same per-bot events table in one pass.
 	_ = s.pool.QueryRow(ctx, `
 		select count(*) filter (where e.status='new'),
-		       count(*) filter (where e.kind='enquiry' and e.created_at >= now()-interval '7 days')
+		       count(*) filter (where e.kind='enquiry' and e.created_at >= now()-interval '7 days'),
+		       count(*) filter (where e.status='new' and e.intent='high')
 		  from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1`, wsID).Scan(&snap.NeedsReplyCount, &snap.Enquiries7d)
+		 where b.workspace_id=$1`, wsID).Scan(&snap.NeedsReplyCount, &snap.Enquiries7d, &snap.HotLeadsCount)
 	_ = s.pool.QueryRow(ctx,
 		`select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
 		Scan(&snap.OptedInAudience)

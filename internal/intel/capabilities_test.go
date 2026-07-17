@@ -33,6 +33,13 @@ func TestCrossSellLaneIsBilling(t *testing.T) {
 	if Lane("winback_whatsapp") != LaneCampaign || Lane("reply_enquiry") != LaneInbox {
 		t.Error("real capability lanes must be unchanged")
 	}
+	// Hot-lead follow-up is a per-person inbox action, like the other care caps.
+	if Lane("follow_up_hot_lead") != LaneInbox {
+		t.Errorf("follow_up_hot_lead lane = %q, want %q", Lane("follow_up_hot_lead"), LaneInbox)
+	}
+	if !ValidCapability("follow_up_hot_lead") {
+		t.Error("follow_up_hot_lead should be a valid capability")
+	}
 }
 
 // crossSellLLM emits one cross-sell finding + one valid finding, so runAgent's rejection

@@ -15,6 +15,7 @@ import (
 // draftPurpose describes, per capability, what the message should achieve. Used to
 // guide the drafting LLM. Capabilities not listed get a generic friendly nudge.
 var draftPurpose = map[string]string{
+	"follow_up_hot_lead":   "follow up warmly with a customer who is ready to buy — reference what they wanted, make it easy to confirm the order/booking now, and offer to help with payment or the next step",
 	"reply_enquiry":        "reply warmly to a customer who asked a question and is waiting — thank them, invite them to tell you what they need, and offer to help right away",
 	"address_complaint":    "reach out to an unhappy customer — apologise sincerely, take responsibility, and offer to make it right (a fix, a free redo, or a small goodwill gesture)",
 	"winback_whatsapp":     "warmly invite a customer who hasn't visited in a while to come back — say you miss them and offer a small reason to return",

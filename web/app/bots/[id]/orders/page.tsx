@@ -425,6 +425,34 @@ export default function Orders() {
         className="relative rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
+        {/* Hot leads — the star of the page. A prominent one-tap toggle that filters
+            to customers the bot flagged ready-to-buy (drives the same intent state as
+            the Intent dropdown, so they stay in sync). Leads the filter bar. */}
+        <button
+          onClick={() => setIntentFilter((v) => (v === "high" ? "all" : "high"))}
+          className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-semibold transition-all select-none"
+          style={
+            intentFilter === "high"
+              ? { backgroundColor: "rgba(239,68,68,0.12)", border: "1px solid rgba(239,68,68,0.45)", color: "#ef4444" }
+              : { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }
+          }
+        >
+          <span aria-hidden>🔥</span>
+          Hot leads
+          <span
+            className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
+            style={
+              intentFilter === "high"
+                ? { backgroundColor: "rgba(239,68,68,0.2)", color: "#ef4444" }
+                : { backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }
+            }
+          >
+            {counts.highCount}
+          </span>
+        </button>
+
+        <div className="h-5 w-px" style={{ backgroundColor: "var(--border)" }} />
+
         <FilterDropdown<StatusFilter>
           label="Status:"
           value={statusFilter}
@@ -497,9 +525,9 @@ export default function Orders() {
           className="rounded-2xl p-10 text-center"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm font-medium text-white mb-1">No orders or enquiries yet</p>
+          <p className="text-sm font-medium text-white mb-1">No leads yet</p>
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            When the bot captures an order or flags an enquiry, it shows up here.
+            When a customer asks to buy or places an order, they show up here as a lead — hottest first.
           </p>
         </div>
       )}

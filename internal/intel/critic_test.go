@@ -24,6 +24,13 @@ func TestCapabilityGrounded(t *testing.T) {
 	if !capabilityGrounded("reply_enquiry", Snapshot{NeedsReplyCount: 1}) {
 		t.Error("reply_enquiry should be grounded with someone waiting")
 	}
+	// follow_up_hot_lead is grounded only when the bot flagged a high-intent lead.
+	if capabilityGrounded("follow_up_hot_lead", empty) {
+		t.Error("follow_up_hot_lead should NOT be grounded with no hot leads")
+	}
+	if !capabilityGrounded("follow_up_hot_lead", Snapshot{HotLeadsCount: 1}) {
+		t.Error("follow_up_hot_lead should be grounded when a hot lead exists")
+	}
 }
 
 func TestGroundFindings(t *testing.T) {

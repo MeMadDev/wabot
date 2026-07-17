@@ -18,6 +18,7 @@ import (
 // an internal heads-up with no send). The binding constraint for a campaign cap is the
 // SEND channel (WhatsApp), regardless of its topical pillar.
 var capabilityRequiredSKUs = map[string][]string{
+	"follow_up_hot_lead":   {string(products.WhatsApp)},
 	"reply_enquiry":        {string(products.WhatsApp)},
 	"address_complaint":    {string(products.Reviews)},
 	"winback_whatsapp":     {string(products.WhatsApp)},

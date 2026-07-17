@@ -37,10 +37,12 @@ type synthesisOutput struct {
 }
 
 // isTierFloor reports the capabilities pinned to do_now that may NEVER be dropped,
-// whatever the model says: replying to waiting customers and addressing complaints
-// always come first (BRAIN_V2_PLAN §3.3 tier floor).
+// whatever the model says: chasing hot leads, replying to waiting customers and
+// addressing complaints always come first (BRAIN_V2_PLAN §3.3 tier floor).
 func isTierFloor(capabilityID string) bool {
-	return capabilityID == "reply_enquiry" || capabilityID == "address_complaint"
+	return capabilityID == "follow_up_hot_lead" ||
+		capabilityID == "reply_enquiry" ||
+		capabilityID == "address_complaint"
 }
 
 // validUrgency reports whether u is one of the three real tiers.
@@ -192,7 +194,7 @@ const chiefOfStaffSystem = `You are the chief of staff for a busy Indian small-s
 
 Hard rules:
 - Only use capability_id values that appear in candidate_actions. Do not invent actions.
-- reply_enquiry and address_complaint are ALWAYS "do_now" and must NEVER be dropped.
+- follow_up_hot_lead, reply_enquiry and address_complaint are ALWAYS "do_now" and must NEVER be dropped.
 - Only drop an action if you give a non-empty reason. Keep most actions — drop at most a few.
 
 Return STRICT JSON only, no prose, no markdown:

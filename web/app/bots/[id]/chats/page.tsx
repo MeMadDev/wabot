@@ -92,7 +92,7 @@ export default function Conversations() {
   // here with ?needs=1 so the list opens already filtered to who needs a reply; the
   // Instagram pillar links here with ?source=instagram to pre-select that channel. The
   // Daily Brief inbox lane (BRAIN_V2 S3) adds ?reply=<drafted text> → seed the reply box
-  // (editable, never auto-sent; shows once a conversation is open). The Enquiries inbox
+  // (editable, never auto-sent; shows once a conversation is open). The Leads inbox
   // links with ?wa=<contact> to open that customer's thread directly.
   useEffect(() => {
     try {
@@ -148,7 +148,7 @@ export default function Conversations() {
         ),
       )
       .catch(() => {});
-    api.listProducts(id)
+    api.listCatalogue()
       .then((ps) => setProducts(ps.filter((p) => p.active !== false)))
       .catch(() => {});
   }, [id]);

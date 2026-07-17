@@ -11,6 +11,8 @@ package intel
 // If a capability isn't listed, it has no hard data precondition (allowed through).
 func capabilityGrounded(capabilityID string, s Snapshot) bool {
 	switch capabilityID {
+	case "follow_up_hot_lead":
+		return s.HotLeadsCount > 0 // no high-intent enquiries ⇒ no hot leads to chase
 	case "reply_enquiry":
 		return s.NeedsReplyCount > 0 // no one waiting ⇒ nothing to reply to
 	case "address_complaint":
