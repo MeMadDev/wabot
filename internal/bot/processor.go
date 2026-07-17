@@ -234,22 +234,26 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	}
 
 	// Marketing opt-out: a WhatsApp "STOP" (English/Hindi) auto-unsubscribes the
-	// sender and confirms it, never reaching the AI. Return-early + side-effect-safe.
+	// sender and confirms it, never reaching the AI. Kept first so opt-out (a
+	// compliance duty) fires even on a paused thread. Return-early + side-effect-safe.
 	if p.handleStopKeyword(ctx, b, in, channel, send) {
+		return
+	}
+
+	// Per-conversation pause: while a human owns this thread the bot stays silent
+	// (no LLM, no auto-reply, no media ack) so the customer isn't answered twice.
+	// Placed BEFORE the media gate so a photo/voice note on a paused thread doesn't
+	// trigger the automated ack over the human takeover. An expired pause returns
+	// false here and continues to the media gate below. Return-early + side-effect-
+	// safe — any store error falls through to the normal reply, never blocking the
+	// live bot.
+	if p.pauseGate(b, in, channel) {
 		return
 	}
 
 	// Inbound media (voice note, photo, …): acknowledged deterministically and
 	// flagged for staff, never sent to the LLM (which can't read it).
 	if p.handleInboundMedia(ctx, b, in, channel, send) {
-		return
-	}
-
-	// Per-conversation pause: while a human owns this thread the bot stays silent
-	// (no LLM, no auto-reply) so the customer isn't answered twice. Return-early +
-	// side-effect-safe — any store error falls through to the normal reply below,
-	// never blocking the live bot.
-	if p.pauseGate(b, in, channel) {
 		return
 	}
 

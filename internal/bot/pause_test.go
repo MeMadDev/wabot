@@ -128,6 +128,69 @@ func TestPauseGate_FallsThroughSafely(t *testing.T) {
 	})
 }
 
+// A media message on a PAUSED thread must NOT get the automated media ack: the
+// pause gate is ordered before the media gate, so the bot stays silent under the
+// human takeover (the message is still flagged for the human, never sent to the
+// LLM). Guards the disabled→dedup→STOP→pause→media ordering.
+func TestHandleInbound_PausedMedia_NoAckStaysSilent(t *testing.T) {
+	convos := newFakeConvos()
+	p := quietProcessor(convos)
+	p.llm = panicProvider{t}
+	b := testBot()
+	b.ID = "bot-1"
+	convos.paused[pauseKey("bot-1", "919876543210")] = true
+	convos.pausedAt[pauseKey("bot-1", "919876543210")] = time.Now() // fresh pause, within the window
+
+	sends := 0
+	send := func(context.Context, outbound.Message) (string, error) { sends++; return "x", nil }
+
+	p.HandleInbound(context.Background(), b, Inbound{
+		SenderID: "919876543210", Body: "[photo]", MessageID: "in-1", MediaKind: "photo",
+	}, ChannelWhatsApp, send)
+
+	if sends != 0 {
+		t.Errorf("sent %d messages, want 0 (paused thread must not send the media ack)", sends)
+	}
+	if len(convos.flags) != 1 || convos.flags[0].kind != "enquiry" {
+		t.Fatalf("flags = %+v, want exactly one enquiry flag from the pause gate", convos.flags)
+	}
+	if convos.usage != 0 {
+		t.Errorf("usage = %d, want 0 (no LLM on a paused thread)", convos.usage)
+	}
+}
+
+// An EXPIRED pause with a media message auto-resumes AND then acks the media: the
+// auto-resume fall-through must continue to the media gate (not jump to the reply
+// engine). Confirms the reordering keeps the expired-pause + media path working.
+func TestHandleInbound_ExpiredPauseMedia_ResumesAndAcks(t *testing.T) {
+	convos := newFakeConvos()
+	p := quietProcessor(convos)
+	p.llm = panicProvider{t} // media never calls the LLM
+	b := testBot()
+	b.ID = "bot-1"
+	convos.paused[pauseKey("bot-1", "919876543210")] = true
+	convos.pausedAt[pauseKey("bot-1", "919876543210")] = time.Now().Add(-pauseTimeout - time.Hour)
+
+	var sent []outbound.Message
+	send := func(_ context.Context, m outbound.Message) (string, error) {
+		sent = append(sent, m)
+		return "out-1", nil
+	}
+
+	p.HandleInbound(context.Background(), b, Inbound{
+		SenderID: "919876543210", Body: "[voice note]", MessageID: "in-2", MediaKind: "voice note",
+	}, ChannelWhatsApp, send)
+
+	// The stale pause was cleared (auto-resume) ...
+	if len(convos.pauseCalls) != 1 || convos.pauseCalls[0].paused {
+		t.Fatalf("pauseCalls = %+v, want one resume (SetPaused false)", convos.pauseCalls)
+	}
+	// ... and the media ack was sent (fell through to the media gate, not the LLM).
+	if len(sent) != 1 || sent[0].Type != outbound.TypeText || !strings.Contains(sent[0].Body, "voice note") {
+		t.Fatalf("sent = %+v, want the media ack naming the kind", sent)
+	}
+}
+
 // ── ManualReply pauses the thread ────────────────────────────────────────────
 
 // A successful staff reply pauses the bot on that thread (staff took over). The
