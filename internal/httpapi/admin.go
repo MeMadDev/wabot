@@ -658,6 +658,17 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if err := s.processor.ManualReply(ctx, cfg.ID, cfg.PhoneNumberID, waID, body.Text); err != nil {
+		// A web-widget visitor or Instagram DM thread has no WhatsApp reply path yet:
+		// answer 409 with an honest, channel-accurate message (stable `code` for the
+		// UI to switch on) instead of a misleading 502 from a Meta call we never made.
+		if errors.Is(err, bot.ErrChannelNotReplyable) {
+			msg := "This visitor chatted on your website widget — you can't reply here yet."
+			if strings.HasPrefix(waID, "ig:") {
+				msg = "This is an Instagram DM — you can't reply from here yet."
+			}
+			writeJSON(w, http.StatusConflict, map[string]string{"code": "channel_not_replyable", "message": msg})
+			return
+		}
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}

@@ -3,10 +3,12 @@ package marketing
 // Campaign domain (M2): send one approved template to an audience of opted-in
 // contacts, tracking each recipient through the delivery lifecycle.
 
-// Campaign status lifecycle.
+// Campaign status lifecycle. 'partial' marks a broadcast that stopped mid-send —
+// typically a process restart that orphaned the worker — and can be resumed.
 const (
 	CampaignDraft   = "draft"
 	CampaignSending = "sending"
+	CampaignPartial = "partial"
 	CampaignDone    = "done"
 	CampaignFailed  = "failed"
 )
@@ -108,6 +110,20 @@ func HasEmptyParam(params []string) bool {
 	return false
 }
 
+// DonePhones returns the set of recipient phones already reached in a good terminal
+// state (sent/delivered/read) across the given send rows. Campaign resume uses this
+// to skip contacts a prior run already delivered to, re-attempting only the rest.
+func DonePhones(sends []CampaignSend) map[string]bool {
+	done := make(map[string]bool, len(sends))
+	for _, s := range sends {
+		switch s.Status {
+		case SendSent, SendDelivered, SendRead:
+			done[s.Phone] = true
+		}
+	}
+	return done
+}
+
 // CampaignStore is the campaign persistence surface (Postgres). Split from the main
 // marketing.Store so the campaign concern is grouped (TEAM R2); bot.PostgresStore
 // implements both.
@@ -116,9 +132,17 @@ type CampaignStore interface {
 	GetMarketingCampaign(wsID, id string) (Campaign, error)
 	CreateMarketingCampaign(wsID string, c Campaign) (Campaign, error)
 	SetMarketingCampaignStatus(wsID, id, status string) error
-	// SetMarketingCampaignSending marks a campaign 'sending' and records the planned
-	// audience size (total_count) in one step, at send time.
-	SetMarketingCampaignSending(wsID, id string, total int) error
+	// TryMarkCampaignSending atomically moves a campaign to 'sending' and records the
+	// planned audience size (total_count) ONLY when its current status is one of
+	// allowedFrom, in a single conditional UPDATE. Returns ok=true iff exactly one row
+	// moved — the caller that wins launches the worker; racing callers get ok=false and
+	// must stand down. Gates both the initial send (from draft) and resume (from
+	// partial/failed) against a double-send / re-blast.
+	TryMarkCampaignSending(wsID, id string, allowedFrom []string, total int) (ok bool, err error)
+	// ReconcileStuckCampaigns flips every campaign left 'sending' (a worker orphaned
+	// by a process restart mid-broadcast) to 'partial' so it surfaces as resumable.
+	// Returns the count moved. Called once at boot, across all workspaces.
+	ReconcileStuckCampaigns() (int, error)
 
 	// ListOptedInContacts returns the audience: opted-in contacts, optionally
 	// narrowed to any of the given tags (nil/empty = all opted-in).

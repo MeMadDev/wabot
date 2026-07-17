@@ -2,12 +2,14 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/whatsapp"
@@ -16,6 +18,15 @@ import (
 // fallbackReply is sent when the generator can't produce a valid reply after
 // the correction loop, so the user is never left hanging.
 const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
+
+// optOutConfirm is the one-time acknowledgement sent when a contact texts a STOP
+// keyword and is unsubscribed from promotional messages.
+const optOutConfirm = "You're unsubscribed — you won't get any more promotional messages from us. Reply anytime if you need help. 🙏"
+
+// mediaAckTemplate is the deterministic acknowledgement for an inbound media
+// message (%s = the human-readable kind, e.g. "voice note"). We don't process
+// media in v1, so a human is flagged and the customer is never left on read.
+const mediaAckTemplate = "Thanks — got your %s 🙏 A team member will take a look and reply here shortly."
 
 // Channel identifiers persisted on the `messages` table (and used for dedup +
 // the inbox view). The WhatsApp path uses ChannelWhatsApp; the public link/widget
@@ -35,9 +46,13 @@ const (
 type Inbound struct {
 	SenderID    string // conversation peer (reply target, history key)
 	SenderName  string // peer profile name, if known
-	Body        string // text content (or interactive reply title)
+	Body        string // text content (interactive reply title, or a media placeholder)
 	MessageID   string // upstream message id for retry dedup ("" if none)
 	Interactive bool   // a button/list tap (routed to the LLM, not templates)
+	// MediaKind is the human-readable kind of a non-text inbound ("voice note",
+	// "photo", …), empty for a normal text/interactive message. When set, the core
+	// sends a deterministic ack + flags for staff instead of calling the LLM.
+	MediaKind string
 }
 
 // InboundSender delivers one outbound message for a channel and returns the
@@ -62,8 +77,9 @@ type Processor struct {
 	llm      llm.Provider
 	sender   *whatsapp.Client
 	convos   ConvoLog
-	products ProductLister // nil in file mode
-	tokens   TokenProvider // nil in file mode (always global token)
+	products ProductLister         // nil in file mode
+	tokens   TokenProvider         // nil in file mode (always global token)
+	optOut   marketing.OptOutStore // nil in file mode (STOP → opt-out skipped)
 	log      *slog.Logger
 }
 
@@ -72,10 +88,11 @@ type Processor struct {
 // stateless client is safe; may be nil in file/dev mode.
 func (p *Processor) Sender() *whatsapp.Client { return p.sender }
 
-// NewProcessor wires the dependencies needed to handle a message. products and
-// tokens may be nil (file mode has no product catalogue or per-bot tokens).
-func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, log *slog.Logger) *Processor {
-	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, tokens: tokens, log: log}
+// NewProcessor wires the dependencies needed to handle a message. products,
+// tokens, and optOut may be nil (file mode has no product catalogue, per-bot
+// tokens, or marketing contact store).
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, optOut marketing.OptOutStore, log *slog.Logger) *Processor {
+	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, tokens: tokens, optOut: optOut, log: log}
 }
 
 // botToken resolves the bot's own WhatsApp token, or "" to fall back to the
@@ -108,9 +125,21 @@ func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, 
 	return GenerateBotConfig(ctx, p.llm, site)
 }
 
+// ErrChannelNotReplyable is returned by ManualReply when the conversation peer is
+// not reachable over WhatsApp — a public web-widget visitor ("web:") or an
+// Instagram DM thread ("ig:"). Staff can't send to these from the WhatsApp reply
+// path, so we detect it BEFORE any SendAs call (no Meta request is made, avoiding
+// a misleading 502). The HTTP handler maps this to 409 with honest copy.
+var ErrChannelNotReplyable = errors.New("conversation channel is not replyable from here")
+
 // ManualReply sends a staff-written text to a customer, records it, and marks
-// the conversation handled. Used by the dashboard conversation panel.
+// the conversation handled. Used by the dashboard conversation panel. Peers on a
+// non-WhatsApp channel (web widget, Instagram DM) short-circuit with
+// ErrChannelNotReplyable — there is no WhatsApp destination to send to.
 func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
+	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
+		return ErrChannelNotReplyable
+	}
 	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, outbound.Text(text))
 	if err != nil {
 		return err
@@ -166,6 +195,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		Body:        msg.Body,
 		MessageID:   msg.MessageID,
 		Interactive: msg.Interactive,
+		MediaKind:   msg.MediaKind,
 	}, ChannelWhatsApp, send)
 }
 
@@ -187,6 +217,18 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// re-processing (otherwise the user gets duplicate replies).
 	if !p.convos.RecordInbound(b.ID, in.SenderID, in.Body, in.MessageID, channel) {
 		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "channel", channel, "from", in.SenderID, "msgid", in.MessageID)
+		return
+	}
+
+	// Marketing opt-out: a WhatsApp "STOP" (English/Hindi) auto-unsubscribes the
+	// sender and confirms it, never reaching the AI. Return-early + side-effect-safe.
+	if p.handleStopKeyword(ctx, b, in, channel, send) {
+		return
+	}
+
+	// Inbound media (voice note, photo, …): acknowledged deterministically and
+	// flagged for staff, never sent to the LLM (which can't read it).
+	if p.handleInboundMedia(ctx, b, in, channel, send) {
 		return
 	}
 
@@ -223,6 +265,69 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		types = append(types, string(m.Type))
 	}
 	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", in.SenderID, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+}
+
+// handleStopKeyword auto-unsubscribes a WhatsApp sender who texts a STOP keyword
+// (English/Hindi/Hinglish) from promotional messages and returns true when the
+// message was fully handled, so the caller must NOT fall through to the AI. It is
+// deliberately conservative: any precondition miss or non-fatal error returns
+// false so a normal reply is never swallowed. WhatsApp-only, workspace-scoped, and
+// skipped in file mode (p.optOut nil). Idempotent — an already opted_out contact
+// is acknowledged silently, never re-confirmed.
+func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
+	// Only a whole free-text message counts as STOP. An interactive tap's Body is
+	// the button/list-row TITLE (a common label like "Cancel"), so treating it as a
+	// STOP would silently opt the customer out and swallow the tap — mirror the
+	// interactive-skip Reply() already applies to template matching.
+	if in.Interactive || channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {
+		return false
+	}
+	if !marketing.IsStopKeyword(in.Body) {
+		return false
+	}
+	phone := marketing.NormalizePhone(in.SenderID)
+	if phone == "" {
+		return false // unparseable sender — let the normal engine handle it
+	}
+	status, _, err := p.optOut.MarketingOptInStatus(b.WorkspaceID, phone)
+	if err != nil {
+		p.log.Error("marketing opt-out status lookup failed", "bot", b.Name, "error", err)
+		return false // a lookup error must never swallow a normal reply
+	}
+	if status == string(marketing.OptedOut) {
+		p.log.Info("stop keyword from already-opted-out contact, no re-confirm", "bot", b.Name, "from", in.SenderID)
+		return true
+	}
+	if err := p.optOut.SetMarketingOptOut(b.WorkspaceID, phone, in.SenderName); err != nil {
+		p.log.Error("marketing opt-out write failed", "bot", b.Name, "error", err)
+		return false // couldn't record it — fall through rather than lie to the user
+	}
+	if msgID, serr := send(ctx, outbound.Text(optOutConfirm)); serr != nil {
+		p.log.Error("opt-out confirm send failed", "error", serr, "to", in.SenderID)
+	} else {
+		p.convos.RecordOutbound(b.ID, in.SenderID, optOutConfirm, msgID, channel)
+	}
+	p.log.Info("marketing opt-out recorded via whatsapp stop", "bot", b.Name, "from", in.SenderID)
+	return true
+}
+
+// handleInboundMedia acknowledges a non-text inbound (voice note, photo, …) with a
+// single deterministic message, flags the thread for a human, and returns true so
+// the caller does NOT invoke the LLM on media it can't read. Returns false for a
+// normal text message. Idempotency comes for free from RecordInbound's dedup.
+func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
+	if in.MediaKind == "" {
+		return false
+	}
+	p.convos.Flag(b.ID, in.SenderID, "enquiry", "Customer sent a "+in.MediaKind, "")
+	ack := fmt.Sprintf(mediaAckTemplate, in.MediaKind)
+	if msgID, err := send(ctx, outbound.Text(ack)); err != nil {
+		p.log.Error("media ack send failed", "error", err, "channel", channel, "to", in.SenderID)
+	} else {
+		p.convos.RecordOutbound(b.ID, in.SenderID, ack, msgID, channel)
+	}
+	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", in.SenderID)
+	return true
 }
 
 // reply resolves the bot's response for one inbound message, pulling conversation

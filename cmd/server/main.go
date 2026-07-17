@@ -21,6 +21,7 @@ import (
 	"github.com/memaddev/wabot/internal/instagram"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
@@ -51,6 +52,20 @@ func main() {
 	if err != nil {
 		log.Error("open store", "error", err)
 		os.Exit(1)
+	}
+
+	// Resume-after-restart (wa-golive-blockers item 5): a broadcast worker killed
+	// mid-send leaves its campaign stuck in 'sending'. Flip those to 'partial' at
+	// boot so the owner can resume them. This is safe under Render's single-instance
+	// free tier — no other instance can still be sending, so any 'sending' seen here
+	// is orphaned. MUST be revisited for multi-instance: scope the reset by an
+	// owner/lease so a peer instance's in-flight campaign isn't reset out from under it.
+	if cr, ok := botStore.(marketing.CampaignStore); ok {
+		if n, rerr := cr.ReconcileStuckCampaigns(); rerr != nil {
+			log.Warn("reconcile stuck campaigns", "error", rerr)
+		} else if n > 0 {
+			log.Info("reconciled stuck campaigns (sending→partial)", "count", n)
+		}
 	}
 
 	reg, err := bot.LoadRegistry(botStore)
@@ -129,10 +144,12 @@ func main() {
 	var convos bot.ConvoLog
 	var products bot.ProductLister
 	var tokens bot.TokenProvider
+	var optOut marketing.OptOutStore
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		convos = pg
 		products = pg
 		tokens = pg
+		optOut = pg
 		log.Info("conversation log", "backend", "postgres")
 		// Entitlement lifecycle (PRODUCTS_PLAN S5): advance lapses on boot, then
 		// hourly. active→past_due at period end, past_due→canceled after grace.
@@ -163,7 +180,7 @@ func main() {
 	}
 	log.Info("per-bot token encryption", "enabled", bot.EncryptionEnabled())
 
-	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, log)
+	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, optOut, log)
 
 	var keyFunc jwt.Keyfunc
 	if cfg.SupabaseURL == "" {

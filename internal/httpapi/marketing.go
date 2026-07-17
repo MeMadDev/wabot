@@ -61,7 +61,8 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns", s.createCampaign)
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
-	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign) // entitlement-gated; launches the bg worker
+	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)     // entitlement-gated; launches the bg worker
+	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign) // restart a partial/failed run, skipping reached
 
 	// Automations (M3) — order-event → template. Default off; toggled in settings.
 	r.Get("/marketing/automations", s.listAutomations)
@@ -722,12 +723,62 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	if camp.Status == marketing.CampaignSending {
-		writeErr(w, http.StatusBadRequest, errors.New("this campaign is already sending"))
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	if !connected {
+		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
 	}
-	if camp.Status == marketing.CampaignDone {
-		writeErr(w, http.StatusBadRequest, errors.New("this campaign has already been sent"))
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if len(audience) == 0 {
+		writeErr(w, http.StatusBadRequest, errors.New("no opted-in contacts match this audience"))
+		return
+	}
+	// Claim the campaign for sending atomically. A fresh send is valid only from
+	// 'draft' — a partial/failed run must go through Resume (never re-blast contacts a
+	// prior run already reached), and an in-flight/completed one is rejected. The
+	// conditional UPDATE also closes the double-send race: only one caller wins the row.
+	claimed, err := cs.TryMarkCampaignSending(wsID, camp.ID, []string{marketing.CampaignDraft}, len(audience))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !claimed {
+		writeErr(w, http.StatusConflict, errors.New("this campaign is already sending or has been sent — use Resume to continue a stopped one"))
+		return
+	}
+	go s.runCampaign(wsID, phoneNumberID, token, camp, audience, nil)
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": marketing.CampaignSending, "total": len(audience)})
+}
+
+// resumeCampaign restarts a broadcast that stopped mid-send — a 'partial' run (a
+// server restart orphaned its worker) or a 'failed' one. It re-resolves the audience,
+// skips recipients a prior run already reached (sent/delivered/read), and re-attempts
+// the rest via the shared worker. Same paid entitlement gate as send. Idempotent: a
+// resume with nothing left to send is a clean no-op that finishes 'done'.
+func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	conn, ok2 := s.marketingConn()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	// Entitlement gate — same paid action as an initial send (rides WhatsApp).
+	if !s.requireEntitlement(w, wsID, products.WhatsApp) {
+		return
+	}
+	client := s.waClient()
+	if client == nil {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		return
+	}
+	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
@@ -744,19 +795,55 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no opted-in contacts match this audience"))
 		return
 	}
-	if err := cs.SetMarketingCampaignSending(wsID, camp.ID, len(audience)); err != nil {
+	// Skip everyone a prior run already reached; re-attempt phones with no row or a
+	// failed/queued row.
+	sends, err := cs.ListCampaignSends(wsID, camp.ID)
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	go s.runCampaign(wsID, phoneNumberID, token, camp, audience)
-	writeJSON(w, http.StatusAccepted, map[string]any{"status": marketing.CampaignSending, "total": len(audience)})
+	skip := marketing.DonePhones(sends)
+	remaining := 0
+	for _, c := range audience {
+		if !skip[c.Phone] {
+			remaining++
+		}
+	}
+	// Claim the campaign for resume atomically — valid only from a stopped state
+	// (partial/failed). The conditional UPDATE closes the resume-vs-resume and
+	// resume-vs-send race (only one caller wins the row) and re-syncs total_count to
+	// the current audience. Launch the worker only once we've won the claim.
+	claimed, err := cs.TryMarkCampaignSending(wsID, camp.ID, []string{marketing.CampaignPartial, marketing.CampaignFailed}, len(audience))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !claimed {
+		writeErr(w, http.StatusConflict, errors.New("this campaign can't be resumed — it hasn't started, is already sending, or has been sent"))
+		return
+	}
+	go s.runCampaign(wsID, phoneNumberID, token, camp, audience, skip)
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"status":    marketing.CampaignSending,
+		"total":     len(audience),
+		"remaining": remaining,
+		"skipped":   len(audience) - remaining,
+	})
 }
 
-// runCampaign is the detached send worker: for each opted-in contact it records a
-// send, fills the template variables, sends the approved template (throttled), and
-// records the per-recipient outcome. Delivery/read updates arrive later via the
-// status webhook. Uses a fresh context (the request's is cancelled on return).
-func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact) {
+// templateSender is the subset of the WhatsApp client the broadcast worker needs —
+// narrowed so the worker is unit-testable with a fake. *whatsapp.Client satisfies it.
+type templateSender interface {
+	SendTemplate(ctx context.Context, token, phoneNumberID, to string, m whatsapp.TemplateMessage) (string, error)
+}
+
+// runCampaign is the detached send worker: for each opted-in contact not already
+// reached (skip) it records a send, fills the template variables, sends the approved
+// template (throttled), and records the per-recipient outcome. Delivery/read updates
+// arrive later via the status webhook. skip is nil for a fresh send and the
+// already-reached phones for a resume. Marks the campaign 'done' when the audience is
+// exhausted. Uses a fresh context (the request's is cancelled on return).
+func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact, skip map[string]bool) {
 	cs, ok := s.marketingCampaignStore()
 	ms, ok2 := s.marketingStore()
 	client := s.waClient()
@@ -767,8 +854,24 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 	tpl, _ := ms.GetMarketingTemplate(wsID, camp.TemplateID)
 	base := buildBaseTemplateMessage(camp.TemplateName, camp.Language, tpl)
 
+	sendCampaignBatch(cs, client, base, wsID, phoneNumberID, token, camp, audience, skip, campaignSendInterval)
+
+	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
+	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience))
+}
+
+// sendCampaignBatch is the throttled per-recipient send loop shared by the initial
+// send and resume. It skips any phone already reached (in skip), records each
+// recipient's outcome, and returns when the audience is exhausted. Kept free of
+// *Server so it's unit-testable with a fake sender + store.
+func sendCampaignBatch(cs marketing.CampaignStore, sender templateSender, base whatsapp.TemplateMessage,
+	wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact,
+	skip map[string]bool, interval time.Duration) {
 	ctx := context.Background()
 	for _, c := range audience {
+		if skip[c.Phone] {
+			continue
+		}
 		snd, err := cs.CreateCampaignSend(marketing.CampaignSend{
 			CampaignID: camp.ID, WorkspaceID: wsID, ContactID: c.ID, Phone: c.Phone, Status: marketing.SendQueued,
 		})
@@ -782,16 +885,14 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 		}
 		msg := base
 		msg.BodyParams = params
-		wamid, serr := client.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
+		wamid, serr := sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
 		if serr != nil {
 			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error())
 		} else {
 			_ = cs.SetCampaignSendResult(snd.ID, wamid, marketing.SendSent, "")
 		}
-		time.Sleep(campaignSendInterval)
+		time.Sleep(interval)
 	}
-	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
-	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience))
 }
 
 // buildBaseTemplateMessage builds a TemplateMessage with the header media + button

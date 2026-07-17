@@ -116,17 +116,23 @@ func (m InboundMessage) body() string {
 	return ""
 }
 
-// ParsedMessage is a flattened, easy-to-process inbound text message.
+// ParsedMessage is a flattened, easy-to-process inbound message. For non-text
+// media (voice note, photo, …) Body carries a placeholder and MediaKind names the
+// kind so the message isn't silently dropped.
 type ParsedMessage struct {
 	PhoneNumberID string // our number that received it (binds to a Bot)
 	From          string // sender wa_id (reply target)
 	Name          string // sender profile name, if present
-	Body          string // text content (button/list title for interactive replies)
+	Body          string // text content (button/list title, or a media placeholder)
 	MessageID     string
 	// Interactive is true when the user tapped a reply button or list row (vs
 	// typed text). Such taps are mid-conversation actions and are routed to the
 	// LLM rather than re-matching keyword templates (which would loop).
 	Interactive bool
+	// MediaKind is the human-readable kind of a non-text inbound ("voice note",
+	// "photo", …); "" for a text/interactive message. It drives the deterministic
+	// media ack downstream.
+	MediaKind string
 }
 
 // ParseStatuses decodes the webhook body and returns delivery/read status
@@ -150,8 +156,35 @@ func ParseStatuses(body []byte) ([]ParsedStatus, error) {
 	return out, nil
 }
 
-// ParseInbound decodes the webhook body and returns the flattened text messages
-// it contains (non-text message types are skipped for Phase 0).
+// mediaNoun maps a non-text inbound message type to a human-readable noun used
+// for both the inbox placeholder ("[voice note]") and the deterministic ack. It
+// is the single source of truth for the noun, so MediaKind carries it directly.
+// ok=false for types we don't recognise (still skipped).
+func mediaNoun(msgType string) (string, bool) {
+	switch msgType {
+	case "audio", "voice":
+		return "voice note", true
+	case "image":
+		return "photo", true
+	case "document":
+		return "document", true
+	case "video":
+		return "video", true
+	case "sticker":
+		return "sticker", true
+	case "location":
+		return "location", true
+	case "contacts":
+		return "contact card", true
+	}
+	return "", false
+}
+
+// ParseInbound decodes the webhook body and returns the flattened inbound
+// messages. Text and interactive replies carry their content; a recognised
+// non-text media type (voice note, photo, …) carries a placeholder body + its
+// MediaKind so it can be acknowledged instead of silently dropped. Truly unknown
+// types are skipped.
 func ParseInbound(body []byte) ([]ParsedMessage, error) {
 	var p InboundPayload
 	if err := json.Unmarshal(body, &p); err != nil {
@@ -168,8 +201,14 @@ func ParseInbound(body []byte) ([]ParsedMessage, error) {
 			}
 			for _, m := range v.Messages {
 				body := m.body()
+				kind := ""
 				if body == "" {
-					continue // unsupported type (image, status, etc.) for now
+					noun, ok := mediaNoun(m.Type)
+					if !ok {
+						continue // unknown type (status, unsupported, etc.)
+					}
+					body = "[" + noun + "]"
+					kind = noun
 				}
 				out = append(out, ParsedMessage{
 					PhoneNumberID: v.Metadata.PhoneNumberID,
@@ -178,6 +217,7 @@ func ParseInbound(body []byte) ([]ParsedMessage, error) {
 					Body:          body,
 					MessageID:     m.ID,
 					Interactive:   m.Type == "interactive",
+					MediaKind:     kind,
 				})
 			}
 		}

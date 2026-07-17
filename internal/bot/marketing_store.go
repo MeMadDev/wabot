@@ -15,8 +15,9 @@ import (
 // marketing.Connection (WhatsApp creds for a workspace's connected number). Kept
 // in its own file so postgres.go stays focused (TEAM R2).
 var (
-	_ marketing.Store      = (*PostgresStore)(nil)
-	_ marketing.Connection = (*PostgresStore)(nil)
+	_ marketing.Store       = (*PostgresStore)(nil)
+	_ marketing.Connection  = (*PostgresStore)(nil)
+	_ marketing.OptOutStore = (*PostgresStore)(nil)
 )
 
 // MarketingCreds returns the WhatsApp sending credentials for a workspace's
@@ -120,6 +121,41 @@ func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact)
 func (s *PostgresStore) DeleteMarketingContact(wsID, id string) error {
 	_, err := s.pool.Exec(context.Background(),
 		`delete from marketing_contacts where id=$1 and workspace_id=$2`, id, wsID)
+	return err
+}
+
+// MarketingOptInStatus returns the contact's current opt-in status and whether a
+// row exists for (wsID, phone). The inbound STOP handler uses it to stay
+// idempotent — an already opted_out contact is not re-confirmed. A missing row is
+// ("", false, nil), never an error. Phone must be normalized by the caller.
+func (s *PostgresStore) MarketingOptInStatus(wsID, phone string) (string, bool, error) {
+	var status string
+	err := s.pool.QueryRow(context.Background(),
+		`select opt_in_status from marketing_contacts where workspace_id=$1 and phone=$2`,
+		wsID, phone).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return status, true, nil
+}
+
+// SetMarketingOptOut records a WhatsApp "STOP" as an opt-out. It upserts the
+// contact to opted_out (opt_in_source='whatsapp'), creating the row when the
+// number never opted in so a first-contact STOP still suppresses future
+// marketing. On an existing row it never overwrites a non-empty name with the
+// (possibly blank) WhatsApp profile name. Mirrors UpsertMarketingContact's
+// (workspace_id, phone) conflict shape. Phone must be normalized by the caller.
+func (s *PostgresStore) SetMarketingOptOut(wsID, phone, name string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source)
+		 values ($1,$2,$3,'opted_out',$4)
+		 on conflict (workspace_id, phone) do update set
+		   opt_in_status='opted_out', opt_in_source=$4,
+		   name=case when marketing_contacts.name='' then excluded.name else marketing_contacts.name end`,
+		wsID, phone, name, marketing.SourceWhatsApp)
 	return err
 }
 

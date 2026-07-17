@@ -84,11 +84,32 @@ func (s *PostgresStore) SetMarketingCampaignStatus(wsID, id, status string) erro
 	return err
 }
 
-func (s *PostgresStore) SetMarketingCampaignSending(wsID, id string, total int) error {
-	_, err := s.pool.Exec(context.Background(),
-		`update marketing_campaigns set status='sending', total_count=$3 where id=$1 and workspace_id=$2`,
-		id, wsID, total)
-	return err
+// TryMarkCampaignSending atomically flips a campaign to 'sending' (recording the
+// planned audience size) in a single conditional UPDATE, but ONLY when its current
+// status is one of allowedFrom. ok=true iff exactly one row moved — so only one of
+// several racing callers wins, which is the concurrency gate that stops a double-send
+// / re-blast for both the initial send (allowedFrom=draft) and resume (partial/failed).
+func (s *PostgresStore) TryMarkCampaignSending(wsID, id string, allowedFrom []string, total int) (bool, error) {
+	tag, err := s.pool.Exec(context.Background(),
+		`update marketing_campaigns set status='sending', total_count=$4
+		   where id=$1 and workspace_id=$2 and status = any($3)`,
+		id, wsID, allowedFrom, total)
+	if err != nil {
+		return false, err
+	}
+	return tag.RowsAffected() == 1, nil
+}
+
+// ReconcileStuckCampaigns flips any campaign left 'sending' to 'partial' and returns
+// the count moved. See the boot call site in cmd/server for the single-instance
+// safety rationale.
+func (s *PostgresStore) ReconcileStuckCampaigns() (int, error) {
+	tag, err := s.pool.Exec(context.Background(),
+		`update marketing_campaigns set status='partial' where status='sending'`)
+	if err != nil {
+		return 0, err
+	}
+	return int(tag.RowsAffected()), nil
 }
 
 // ListOptedInContacts returns opted-in contacts, optionally narrowed to any of the
