@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import Alert from "@/components/Alert";
@@ -18,6 +18,101 @@ function rupees(paise?: number) {
   return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 }
 
+/* ── AI takeover pause ────────────────────────────────────────────────────── */
+
+const PAUSE_DEFAULT_MINUTES = 720; // 12h — mirrors the backend default
+
+const PAUSE_PRESETS: { value: number; label: string }[] = [
+  { value: 30, label: "30 minutes" },
+  { value: 60, label: "1 hour" },
+  { value: 120, label: "2 hours" },
+  { value: 240, label: "4 hours" },
+  { value: 480, label: "8 hours" },
+  { value: 720, label: "12 hours" },
+  { value: 1440, label: "24 hours" },
+  { value: 2880, label: "2 days" },
+  { value: 4320, label: "3 days" },
+];
+
+// Honest label for any minute value the API may hold (e.g. 90 set via API → "90 minutes").
+function formatPauseMinutes(m: number): string {
+  if (m % 1440 === 0) { const d = m / 1440; return d === 1 ? "1 day" : `${d} days`; }
+  if (m % 60 === 0) { const h = m / 60; return h === 1 ? "1 hour" : `${h} hours`; }
+  return m === 1 ? "1 minute" : `${m} minutes`;
+}
+
+function pauseLabel(m: number): string {
+  return PAUSE_PRESETS.find((p) => p.value === m)?.label ?? formatPauseMinutes(m);
+}
+
+// House CRM dropdown (same interaction pattern as FilterDropdown on /orders),
+// styled as a full-width Settings form control.
+function DurationDropdown({
+  value, onChange, disabled,
+}: {
+  value: number;
+  onChange: (v: number) => void;
+  disabled?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
+    document.addEventListener("mousedown", handler);
+    return () => document.removeEventListener("mousedown", handler);
+  }, [open]);
+  return (
+    <div ref={ref} className="relative max-w-xs">
+      <button
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        className="w-full flex items-center justify-between gap-2 h-11 px-3 rounded-xl text-sm transition-all select-none disabled:opacity-50"
+        style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+      >
+        <span className="font-semibold">{pauseLabel(value)}</span>
+        <svg
+          className="w-3.5 h-3.5 shrink-0 transition-transform"
+          style={{ transform: open ? "rotate(180deg)" : "rotate(0deg)", color: "var(--text-muted)" }}
+          fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          className="absolute top-full left-0 mt-2 z-50 w-full max-h-72 overflow-y-auto rounded-xl py-1"
+          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,0.4)" }}
+        >
+          {PAUSE_PRESETS.map((o) => (
+            <button
+              key={o.value}
+              type="button"
+              role="option"
+              aria-selected={value === o.value}
+              onClick={() => { onChange(o.value); setOpen(false); }}
+              className="w-full flex items-center justify-between gap-4 px-4 py-3 text-sm transition-all text-left"
+              style={{
+                backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent",
+                color: value === o.value ? "var(--brand)" : "var(--text-secondary)",
+              }}
+            >
+              <span className="font-medium">{o.label}</span>
+              {o.value === PAUSE_DEFAULT_MINUTES && (
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>Default</span>
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function Settings() {
   const [email, setEmail] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
@@ -30,6 +125,9 @@ export default function Settings() {
   const [wsName, setWsName] = useState("");
   const [wsSaving, setWsSaving] = useState(false);
   const [wsMsg, setWsMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  // AI takeover pause duration (saved inline on change).
+  const [pauseSaving, setPauseSaving] = useState(false);
+  const [pauseMsg, setPauseMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -58,13 +156,27 @@ export default function Settings() {
     if (name === (workspace?.name ?? "")) { setWsMsg({ type: "ok", text: "No changes." }); return; }
     setWsSaving(true); setWsMsg(null);
     try {
-      const updated = await api.updateWorkspace(name);
+      const updated = await api.updateWorkspace({ name });
       setWorkspace(updated);
       setWsName(updated.name);
       setWsMsg({ type: "ok", text: "Business name updated." });
     } catch (err) {
       setWsMsg({ type: "err", text: (err as Error).message });
     } finally { setWsSaving(false); }
+  };
+
+  const pauseMinutes = workspace?.pause_resume_minutes ?? PAUSE_DEFAULT_MINUTES;
+
+  const savePause = async (minutes: number) => {
+    if (!workspace || minutes === pauseMinutes) return;
+    setPauseSaving(true); setPauseMsg(null);
+    try {
+      const updated = await api.updateWorkspace({ pause_resume_minutes: minutes });
+      setWorkspace(updated);
+      setPauseMsg({ type: "ok", text: `Saved — the AI now resumes after ${pauseLabel(minutes)}.` });
+    } catch (err) {
+      setPauseMsg({ type: "err", text: (err as Error).message });
+    } finally { setPauseSaving(false); }
   };
 
   const changePassword = async (e: React.FormEvent) => {
@@ -132,6 +244,32 @@ export default function Settings() {
             {wsSaving ? "Saving…" : "Save name"}
           </button>
         </form>
+      </section>
+
+      {/* AI takeover pause */}
+      <section
+        className="rounded-2xl p-5 space-y-4"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      >
+        <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>AI takeover pause</h2>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          When you reply to a customer yourself, the AI pauses on that chat. Choose how long before it
+          resumes automatically.
+        </p>
+        <div className="flex items-center gap-3">
+          <DurationDropdown value={pauseMinutes} onChange={savePause} disabled={!workspace || pauseSaving} />
+          {pauseSaving && (
+            <span className="text-xs" style={{ color: "var(--text-muted)" }}>Saving…</span>
+          )}
+        </div>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          Applies to every chat you take over, across all your WhatsApp conversations.
+        </p>
+        {pauseMsg && (
+          <Alert variant={pauseMsg.type === "ok" ? "success" : "error"} size="sm">
+            {pauseMsg.text}
+          </Alert>
+        )}
       </section>
 
       {/* Account info */}

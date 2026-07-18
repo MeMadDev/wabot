@@ -28,10 +28,12 @@ const optOutConfirm = "You're unsubscribed — you won't get any more promotiona
 // media in v1, so a human is flagged and the customer is never left on read.
 const mediaAckTemplate = "Thanks — got your %s 🙏 A team member will take a look and reply here shortly."
 
-// pauseTimeout bounds a per-conversation staff pause: after a human takes over a
+// pauseTimeout bounds a per-conversation staff pause when the workspace's own
+// window can't be read (file mode, degraded lookup): after a human takes over a
 // thread (a manual reply, or the pause toggle) the bot stays silent, but a pause
-// older than this auto-resumes so a forgotten thread never goes dark forever.
-const pauseTimeout = 12 * time.Hour
+// older than the window auto-resumes so a forgotten thread never goes dark
+// forever. Workspaces customise the window via pause_resume_minutes.
+const pauseTimeout = DefaultPauseResumeMinutes * time.Minute
 
 // Channel identifiers persisted on the `messages` table (and used for dedup +
 // the inbox view). The WhatsApp path uses ChannelWhatsApp; the public link/widget
@@ -155,7 +157,7 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	p.convos.SetHandled(botID, to)
 	// Staff replied by hand — pause the bot on this thread so it doesn't answer over
 	// the human. Best-effort: the reply already succeeded, so a pause-write failure
-	// is logged, not surfaced (it auto-resumes after pauseTimeout regardless).
+	// is logged, not surfaced (the workspace's auto-resume window clears it regardless).
 	if err := p.convos.SetPaused(botID, to, true); err != nil {
 		p.log.Error("pause on manual reply failed", "bot", botID, "to", to, "error", err)
 	}
@@ -226,9 +228,15 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		return
 	}
 
+	// Campaign attribution (best-effort, resolved BEFORE the dedup insert so the
+	// stamp rides the same round trip — messages later consumed by the pause/media
+	// gates are stamped too, because they count as replies). A Meta retry pays one
+	// wasted SELECT; the on-conflict dedup means it can never double-stamp.
+	campaignID := p.campaignAttribution(b, in, channel)
+
 	// Dedupe provider retries: a redelivered message has the same id, so we skip
 	// re-processing (otherwise the user gets duplicate replies).
-	if !p.convos.RecordInbound(b.ID, in.SenderID, in.Body, in.MessageID, channel) {
+	if !p.convos.RecordInbound(b.ID, in.SenderID, in.Body, in.MessageID, channel, campaignID) {
 		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "channel", channel, "from", in.SenderID, "msgid", in.MessageID)
 		return
 	}
@@ -247,13 +255,13 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// false here and continues to the media gate below. Return-early + side-effect-
 	// safe — any store error falls through to the normal reply, never blocking the
 	// live bot.
-	if p.pauseGate(b, in, channel) {
+	if p.pauseGate(b, in, channel, campaignID) {
 		return
 	}
 
 	// Inbound media (voice note, photo, …): acknowledged deterministically and
 	// flagged for staff, never sent to the LLM (which can't read it).
-	if p.handleInboundMedia(ctx, b, in, channel, send) {
+	if p.handleInboundMedia(ctx, b, in, channel, campaignID, send) {
 		return
 	}
 
@@ -269,7 +277,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	for _, m := range replies {
 		if m.Type == outbound.TypeNotify {
 			note := staffNote(m.Note, in.Body)
-			p.convos.Flag(b.ID, in.SenderID, m.Kind, note, m.Intent)
+			p.convos.Flag(b.ID, in.SenderID, m.Kind, note, m.Intent, campaignID)
 			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", note, "intent", m.Intent)
 			continue
 		}
@@ -300,14 +308,10 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 // skipped in file mode (p.optOut nil). Idempotent — an already opted_out contact
 // is acknowledged silently, never re-confirmed.
 func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
-	// Only a whole free-text message counts as STOP. An interactive tap's Body is
-	// the button/list-row TITLE (a common label like "Cancel"), so treating it as a
-	// STOP would silently opt the customer out and swallow the tap — mirror the
-	// interactive-skip Reply() already applies to template matching.
-	if in.Interactive || channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {
+	if channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {
 		return false
 	}
-	if !marketing.IsStopKeyword(in.Body) {
+	if !isWholeMessageStop(in) {
 		return false
 	}
 	phone := marketing.NormalizePhone(in.SenderID)
@@ -336,15 +340,50 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 	return true
 }
 
+// isWholeMessageStop reports whether this inbound is a whole free-text STOP
+// message. An interactive tap's Body is the button/list-row TITLE (a common
+// label like "Cancel"), so it never counts — treating it as STOP would silently
+// opt the customer out and swallow the tap, mirroring the interactive-skip
+// Reply() applies to template matching. Shared by the opt-out handler and the
+// campaign-attribution guard so the interactive exemption can't drift.
+func isWholeMessageStop(in Inbound) bool {
+	return !in.Interactive && marketing.IsStopKeyword(in.Body)
+}
+
+// campaignAttribution resolves the last-touch marketing campaign for one inbound
+// message — pure-code eligibility guards first, so an ineligible message costs
+// zero queries. Only real WhatsApp traffic in a workspace qualifies; a whole-
+// message STOP is never engagement (checked against the pure keyword set, so it
+// holds even when the later opt-out write fails and falls through). Best-effort
+// by contract: file mode (no CampaignAttributor) and any resolver miss return
+// "" — attribution can never block a live reply.
+func (p *Processor) campaignAttribution(b *Bot, in Inbound, channel string) string {
+	if channel != ChannelWhatsApp || b.WorkspaceID == "" {
+		return ""
+	}
+	if isWholeMessageStop(in) {
+		return ""
+	}
+	attr, ok := p.convos.(CampaignAttributor)
+	if !ok {
+		return ""
+	}
+	phone := marketing.NormalizePhone(in.SenderID)
+	if phone == "" {
+		return ""
+	}
+	return attr.ResolveCampaignAttribution(b.WorkspaceID, phone)
+}
+
 // handleInboundMedia acknowledges a non-text inbound (voice note, photo, …) with a
 // single deterministic message, flags the thread for a human, and returns true so
 // the caller does NOT invoke the LLM on media it can't read. Returns false for a
 // normal text message. Idempotency comes for free from RecordInbound's dedup.
-func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
+func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, channel, campaignID string, send InboundSender) bool {
 	if in.MediaKind == "" {
 		return false
 	}
-	p.convos.Flag(b.ID, in.SenderID, "enquiry", "Customer sent a "+in.MediaKind, "")
+	p.convos.Flag(b.ID, in.SenderID, "enquiry", "Customer sent a "+in.MediaKind, "", campaignID)
 	ack := fmt.Sprintf(mediaAckTemplate, in.MediaKind)
 	if msgID, err := send(ctx, outbound.Text(ack)); err != nil {
 		p.log.Error("media ack send failed", "error", err, "channel", channel, "to", in.SenderID)
@@ -360,21 +399,28 @@ func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, 
 // staff, never sent to the LLM), so the caller must NOT fall through to the reply
 // engine. WhatsApp-only and side-effect-safe: a non-WhatsApp channel, a nil store
 // (file mode), or any lookup error returns false so a normal reply is never
-// swallowed — a store failure can't block the live bot. A pause older than
-// pauseTimeout auto-resumes (clears the flag) and then replies normally.
-func (p *Processor) pauseGate(b *Bot, in Inbound, channel string) bool {
+// swallowed — a store failure can't block the live bot. A pause older than the
+// workspace's auto-resume window (pause_resume_minutes, checked at expiry time so
+// a settings change applies to already-paused threads; pauseTimeout when the
+// store reports no window) auto-resumes (clears the flag) and then replies
+// normally.
+func (p *Processor) pauseGate(b *Bot, in Inbound, channel, campaignID string) bool {
 	if channel != ChannelWhatsApp || p.convos == nil {
 		return false
 	}
-	paused, since, err := p.convos.IsPaused(b.ID, in.SenderID)
+	st, err := p.convos.IsPaused(b.ID, in.SenderID)
 	if err != nil {
 		p.log.Error("conversation pause lookup failed, replying anyway", "bot", b.Name, "error", err)
 		return false
 	}
-	if !paused {
+	if !st.Paused {
 		return false
 	}
-	if time.Since(since) > pauseTimeout {
+	window := pauseTimeout
+	if st.ResumeMinutes > 0 {
+		window = time.Duration(st.ResumeMinutes) * time.Minute
+	}
+	if time.Since(st.Since) > window {
 		if err := p.convos.SetPaused(b.ID, in.SenderID, false); err != nil {
 			p.log.Error("auto-resume failed, replying anyway", "bot", b.Name, "error", err)
 		}
@@ -382,8 +428,9 @@ func (p *Processor) pauseGate(b *Bot, in Inbound, channel string) bool {
 		return false
 	}
 	// Still paused: surface the new message for the human who owns the thread and
-	// stay silent (the LLM is never called).
-	p.convos.Flag(b.ID, in.SenderID, "enquiry", staffNote("", in.Body), "")
+	// stay silent (the LLM is never called). The campaign stamp still lands —
+	// intent stays "" so the contact counts as Replied, not a Lead.
+	p.convos.Flag(b.ID, in.SenderID, "enquiry", staffNote("", in.Body), "", campaignID)
 	p.log.Info("conversation paused, bot staying silent", "bot", b.Name, "from", in.SenderID)
 	return true
 }
@@ -395,12 +442,12 @@ func (p *Processor) ConversationPaused(botID, waID string) (bool, time.Time) {
 	if p == nil || p.convos == nil {
 		return false, time.Time{}
 	}
-	paused, since, err := p.convos.IsPaused(botID, waID)
+	st, err := p.convos.IsPaused(botID, waID)
 	if err != nil {
 		p.log.Error("read conversation pause failed", "bot", botID, "error", err)
 		return false, time.Time{}
 	}
-	return paused, since
+	return st.Paused, st.Since
 }
 
 // SetConversationPaused pauses/resumes the bot for one thread (the staff take-over
@@ -498,7 +545,7 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 // (enabled flag, rate limit, daily cap) before calling this.
 func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body string) ([]outbound.Message, int) {
 	peer := "web:" + sessionID
-	p.convos.RecordInbound(b.ID, peer, body, "", "web")
+	p.convos.RecordInbound(b.ID, peer, body, "", "web", "")
 	history := p.convos.History(b.ID, peer)
 	var prior []llm.Message
 	if len(history) > 0 {
@@ -513,7 +560,7 @@ func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body str
 	visible := make([]outbound.Message, 0, len(msgs))
 	for _, m := range msgs {
 		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, peer, m.Kind, staffNote(m.Note, body), m.Intent)
+			p.convos.Flag(b.ID, peer, m.Kind, staffNote(m.Note, body), m.Intent, "")
 			continue
 		}
 		p.convos.RecordOutbound(b.ID, peer, transcript([]outbound.Message{m}), "", "web")

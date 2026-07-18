@@ -162,4 +162,11 @@ type CampaignStore interface {
 	// for the workspace — a send counts once it reaches 'sent' or beyond (delivered,
 	// read), matching Campaign.SentCount roll-up semantics.
 	CountBroadcastsSent(wsID string) (int, error)
+
+	// CampaignAttributionCounts returns the campaign's reply attribution: replied =
+	// distinct contacts whose inbound messages were stamped with this campaign, and
+	// leads = the subset of those flagged as an enquiry with buying intent
+	// low|medium|high. Distinct-contact counting is deliberate — these count people,
+	// not rows.
+	CampaignAttributionCounts(campaignID string) (replied, leads int, err error)
 }

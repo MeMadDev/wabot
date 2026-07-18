@@ -44,10 +44,10 @@ func TestPostgresDedupLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp") {
+	if !s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp", "") {
 		t.Error("first delivery should be recorded as new")
 	}
-	if s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp") {
+	if s.RecordInbound(botID, "itest-wa", "hello", wamid, "whatsapp", "") {
 		t.Error("duplicate wamid must be skipped (the bug fix)")
 	}
 
@@ -116,9 +116,9 @@ func TestPostgresConversationsExcludesCommentRows(t *testing.T) {
 	}
 
 	// A real IG DM thread (contact key carries the ig: prefix, channel "instagram").
-	s.RecordInbound(botID, "ig:dm-user", "hi", fmt.Sprintf("itest-dm-%d", time.Now().UnixNano()), "instagram")
+	s.RecordInbound(botID, "ig:dm-user", "hi", fmt.Sprintf("itest-dm-%d", time.Now().UnixNano()), "instagram", "")
 	// A comment-to-DM audit row (channel "instagram_comment") — must NOT surface.
-	s.RecordInbound(botID, "comment-user", "PRICE?", fmt.Sprintf("itest-cmt-%d", time.Now().UnixNano()), "instagram_comment")
+	s.RecordInbound(botID, "comment-user", "PRICE?", fmt.Sprintf("itest-cmt-%d", time.Now().UnixNano()), "instagram_comment", "")
 
 	convos, err := s.Conversations(botID)
 	if err != nil {

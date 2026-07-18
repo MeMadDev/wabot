@@ -12,8 +12,10 @@ import (
 type ConvoLog interface {
 	// RecordInbound stores a user message on the given channel ("whatsapp"|"web").
 	// It returns false if waMessageID was already seen (a Meta retry) so the
-	// caller can skip re-processing.
-	RecordInbound(botID, waID, body, waMessageID, channel string) (isNew bool)
+	// caller can skip re-processing. campaignID is the last-touch marketing
+	// campaign attributed to this message ("" = none); only the Postgres store
+	// persists it (the on-conflict dedup means a retry can never double-stamp).
+	RecordInbound(botID, waID, body, waMessageID, channel, campaignID string) (isNew bool)
 	// RecordOutbound stores a message we sent on the given channel, tagged with
 	// its WhatsApp id so later delivery/read status updates can be matched to it.
 	RecordOutbound(botID, waID, body, waMessageID, channel string)
@@ -23,16 +25,19 @@ type ConvoLog interface {
 	// Flag records an order/enquiry event for staff (kind is "order" or
 	// "enquiry"), shown in the dashboard. intent is the buying-intent signal
 	// (none|low|medium|high, "" = unclassified) used to rank enquiries.
-	Flag(botID, waID, kind, note, intent string)
+	// campaignID attributes the event to the marketing campaign whose inbound
+	// message produced it ("" = none).
+	Flag(botID, waID, kind, note, intent, campaignID string)
 	// SetHandled marks a conversation's open events handled (e.g. after a staff
 	// member replies).
 	SetHandled(botID, waID string)
-	// IsPaused reports whether staff have paused the bot on this (bot, contact)
-	// thread and, if paused, when the pause was set (for the auto-resume window and
-	// the "paused Xm ago" header). Postgres-backed; file mode always returns
-	// not-paused. An error must be treated as not-paused by the caller so a lookup
-	// failure never blocks a live reply.
-	IsPaused(botID, waID string) (paused bool, since time.Time, err error)
+	// IsPaused returns the staff-pause snapshot for this (bot, contact) thread —
+	// paused flag, when the pause was set, and the workspace's auto-resume window
+	// — in one lookup (a single query on the reply path). Postgres-backed; file
+	// mode always returns not-paused with the default window. An error must be
+	// treated as not-paused by the caller so a lookup failure never blocks a live
+	// reply.
+	IsPaused(botID, waID string) (PauseState, error)
 	// SetPaused pauses (true) or resumes (false) the bot for one (bot, contact)
 	// thread. It UPSERTs the conversation_state row so a thread with no prior row
 	// can still be paused. Postgres-backed; a no-op in file mode.
@@ -56,6 +61,17 @@ const historyLimit = 12
 // default approximates gemini-2.5-flash blended input+output in INR). Total
 // tokens are tracked (not split), so the cost is an estimate, shown as such.
 var CostPerMillionTokens = 15.0
+
+// PauseState is one thread's staff-pause snapshot plus the owning workspace's
+// auto-resume window, fetched together so the reply path pays a single query.
+type PauseState struct {
+	Paused bool      // staff paused the AI on this thread
+	Since  time.Time // when the pause was set (zero when not paused)
+	// ResumeMinutes is the workspace's pause_resume_minutes setting. Consumers
+	// must treat <=0 as DefaultPauseResumeMinutes (live-path safety: a degraded
+	// value can shorten nothing and never blocks a reply).
+	ResumeMinutes int
+}
 
 // StoredMessage is one persisted message (for the dashboard conversation view).
 type StoredMessage struct {

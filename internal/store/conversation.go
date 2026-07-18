@@ -6,8 +6,8 @@ package store
 
 import (
 	"sync"
-	"time"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/llm"
 )
 
@@ -35,8 +35,9 @@ func NewConversationStore(maxTurns int) *ConversationStore {
 func key(botID, waID string) string { return botID + "|" + waID }
 
 // RecordInbound stores a user message; returns false if waMessageID was already
-// seen (a Meta retry).
-func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID, _ string) bool {
+// seen (a Meta retry). The channel and campaign stamp are ignored in memory
+// (file mode has no inbox or campaign analytics); Postgres persists them.
+func (s *ConversationStore) RecordInbound(botID, waID, body, waMessageID, _, _ string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if waMessageID != "" {
@@ -67,15 +68,15 @@ func (s *ConversationStore) RecordOutbound(botID, waID, body, _, _ string) {
 func (s *ConversationStore) UpdateStatus(_, _, _ string) {}
 
 // Flag / SetHandled / AddUsage are no-ops in memory (file mode has no dashboard).
-func (s *ConversationStore) Flag(_, _, _, _, _ string) {}
-func (s *ConversationStore) SetHandled(_, _ string)    {}
-func (s *ConversationStore) AddUsage(_ string, _ int)  {}
+func (s *ConversationStore) Flag(_, _, _, _, _, _ string) {}
+func (s *ConversationStore) SetHandled(_, _ string)       {}
+func (s *ConversationStore) AddUsage(_ string, _ int)     {}
 
 // IsPaused / SetPaused: per-conversation pause is a dashboard/staff-takeover
 // feature backed by Postgres. File mode has no inbox, so a thread is never paused
-// and pausing is a no-op.
-func (s *ConversationStore) IsPaused(_, _ string) (bool, time.Time, error) {
-	return false, time.Time{}, nil
+// (with the default auto-resume window) and pausing is a no-op.
+func (s *ConversationStore) IsPaused(_, _ string) (bot.PauseState, error) {
+	return bot.PauseState{ResumeMinutes: bot.DefaultPauseResumeMinutes}, nil
 }
 func (s *ConversationStore) SetPaused(_, _ string, _ bool) error { return nil }
 

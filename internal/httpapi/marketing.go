@@ -61,6 +61,7 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns", s.createCampaign)
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
+	r.Get("/marketing/campaigns/{id}/analytics", s.campaignAnalytics)
 	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)     // entitlement-gated; launches the bg worker
 	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign) // restart a partial/failed run, skipping reached
 
@@ -621,6 +622,62 @@ func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
 		sends = []marketing.CampaignSend{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"campaign": camp, "sends": sends})
+}
+
+// attributionSince is the UTC instant reply attribution went live (migration
+// 0029): inbound replies before it were never campaign-stamped, so a campaign
+// created before this date under-counts its earliest replies. The analytics
+// response surfaces that as replies_tracked_from; a campaign created after it is
+// fully tracked and returns null.
+var attributionSince = time.Date(2026, time.July, 18, 0, 0, 0, 0, time.UTC)
+
+// campaignAnalyticsResp is FROZEN — the frontend is already built against it.
+type campaignAnalyticsResp struct {
+	Total              int     `json:"total"`
+	Sent               int     `json:"sent"`
+	Delivered          int     `json:"delivered"`
+	Read               int     `json:"read"`
+	Failed             int     `json:"failed"`
+	Replied            int     `json:"replied"`
+	Leads              int     `json:"leads"`
+	RepliesTrackedFrom *string `json:"replies_tracked_from"`
+}
+
+// campaignAnalytics returns one campaign's funnel (straight off its counter
+// columns — never re-derived) plus the live replied/leads attribution counts.
+func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	replied, leads, err := cs.CampaignAttributionCounts(camp.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	resp := campaignAnalyticsResp{
+		Total:     camp.TotalCount,
+		Sent:      camp.SentCount,
+		Delivered: camp.DeliveredCount,
+		Read:      camp.ReadCount,
+		Failed:    camp.FailedCount,
+		Replied:   replied,
+		Leads:     leads,
+	}
+	// null = fully tracked (created after attribution shipped). An unparseable
+	// created_at conservatively claims partial tracking.
+	if created, perr := time.Parse(time.RFC3339, camp.CreatedAt); perr != nil || !created.After(attributionSince) {
+		tf := attributionSince.Format(time.RFC3339)
+		resp.RepliesTrackedFrom = &tf
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) previewAudience(w http.ResponseWriter, r *http.Request) {

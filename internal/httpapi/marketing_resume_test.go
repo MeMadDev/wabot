@@ -37,6 +37,10 @@ type fakeCampaignStore struct {
 	campaigns map[string]*marketing.Campaign
 	sends     []marketing.CampaignSend
 	nextID    int
+	// Attribution counts served by CampaignAttributionCounts (analytics tests);
+	// attribCalls proves the authz gate stops a foreign request before the counts.
+	replied, leads int
+	attribCalls    int
 }
 
 func newFakeCampaignStore() *fakeCampaignStore {
@@ -127,8 +131,11 @@ func (f *fakeCampaignStore) ReconcileStuckCampaigns() (int, error) {
 func (f *fakeCampaignStore) ListMarketingCampaigns(string) ([]marketing.Campaign, error) {
 	return nil, nil
 }
-func (f *fakeCampaignStore) GetMarketingCampaign(_, id string) (marketing.Campaign, error) {
-	if c, ok := f.campaigns[id]; ok {
+func (f *fakeCampaignStore) GetMarketingCampaign(wsID, id string) (marketing.Campaign, error) {
+	// Workspace-aware like the real store: a campaign seeded with a WorkspaceID is
+	// invisible from any other workspace (a workspace-less seed stays reachable for
+	// the older worker tests).
+	if c, ok := f.campaigns[id]; ok && (c.WorkspaceID == "" || c.WorkspaceID == wsID) {
 		return *c, nil
 	}
 	return marketing.Campaign{}, fmt.Errorf("campaign not found")
@@ -141,6 +148,10 @@ func (f *fakeCampaignStore) ListOptedInContacts(string, []string) ([]marketing.C
 }
 func (f *fakeCampaignStore) UpdateCampaignSendByWAMID(string, string, string) bool { return false }
 func (f *fakeCampaignStore) CountBroadcastsSent(string) (int, error)               { return 0, nil }
+func (f *fakeCampaignStore) CampaignAttributionCounts(string) (int, int, error) {
+	f.attribCalls++
+	return f.replied, f.leads, nil
+}
 
 // contacts is a small audience helper (id == phone for readability).
 func contacts(phones ...string) []marketing.Contact {

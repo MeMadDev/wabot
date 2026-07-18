@@ -737,8 +737,9 @@ func (s *Server) conversationMessages(w http.ResponseWriter, r *http.Request) {
 
 // pauseConversation pauses (staff take-over) or resumes the AI on a single thread,
 // leaving the rest of the bot live. A paused thread stays silent until staff resume
-// it or it auto-resumes after the fixed pause window. resume_minutes is accepted for
-// forward compatibility but v1 uses the fixed 12h timeout (see bot.pauseTimeout).
+// it or it auto-resumes after the workspace's window (workspaces.pause_resume_minutes,
+// set on PUT /api/workspace; default 12h). resume_minutes is accepted for forward
+// compatibility (a per-pause override could layer on later) but is ignored today.
 func (s *Server) pauseConversation(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.requireBotInWorkspace(w, r)
 	if !ok {
@@ -932,7 +933,9 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, workspace)
 }
 
-// updateWorkspace saves name changes for the current user's workspace.
+// updateWorkspace saves settings for the current user's workspace (name, AI
+// auto-resume window). An omitted field is left unchanged, so partial payloads
+// can't blank other settings.
 func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.store.(bot.WorkspaceStore)
 	if !ok {
@@ -945,7 +948,8 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name               *string `json:"name"`
+		PauseResumeMinutes *int    `json:"pause_resume_minutes"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
@@ -956,7 +960,18 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	workspace.Name = body.Name
+	if body.Name != nil {
+		workspace.Name = *body.Name
+	}
+	if body.PauseResumeMinutes != nil {
+		if v := *body.PauseResumeMinutes; v < bot.MinPauseResumeMinutes || v > bot.MaxPauseResumeMinutes {
+			writeErr(w, http.StatusBadRequest, fmt.Errorf(
+				"pause_resume_minutes must be between %d and %d (15 minutes to 7 days)",
+				bot.MinPauseResumeMinutes, bot.MaxPauseResumeMinutes))
+			return
+		}
+		workspace.PauseResumeMinutes = *body.PauseResumeMinutes
+	}
 	updated, err := ws.UpdateWorkspace(workspace)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

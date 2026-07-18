@@ -273,6 +273,20 @@ export interface ResumeCampaignResult {
   remaining: number;
   skipped: number;
 }
+// Funnel analytics for one campaign — the ONLY source for replied/leads (they are
+// not counters on Campaign). replies_tracked_from is null when the campaign is
+// fully tracked; a date string when it predates reply tracking (pre-attribution).
+export interface CampaignAnalytics {
+  total: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  // Optional: absent on deploy-skew responses — the UI treats missing as pre-attribution.
+  replied?: number;
+  leads?: number;
+  replies_tracked_from: string | null;
+}
 
 export type AutomationEvent = "order_confirmed" | "order_shipped" | "order_delivered";
 export interface Automation {
@@ -1395,9 +1409,10 @@ export const api = {
   // ── Workspace ─────────────────────────────────────────────────────────────
   // Returns the current user's workspace (auto-created on first call).
   getWorkspace: () => req<Workspace>("/api/workspace"),
-  // Updates the workspace name.
-  updateWorkspace: (name: string) =>
-    req<Workspace>("/api/workspace", { method: "PUT", body: JSON.stringify({ name }) }),
+  // Updates workspace fields. PUT semantics: omitted fields stay unchanged —
+  // send only what the user edited.
+  updateWorkspace: (patch: { name?: string; pause_resume_minutes?: number }) =>
+    req<Workspace>("/api/workspace", { method: "PUT", body: JSON.stringify(patch) }),
 
   // ── Platform admin ────────────────────────────────────────────────────────
   // Returns the caller's email + whether they are a platform admin.
@@ -1666,6 +1681,8 @@ export const api = {
   listCampaigns: () => req<Campaign[]>("/api/marketing/campaigns"),
   getCampaign: (id: string) =>
     req<{ campaign: Campaign; sends: CampaignSend[] }>(`/api/marketing/campaigns/${id}`),
+  campaignAnalytics: (id: string) =>
+    req<CampaignAnalytics>(`/api/marketing/campaigns/${id}/analytics`),
   createCampaign: (body: { name: string; template_id: string; tags?: string[]; variables: VariableBinding[] }) =>
     req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
   previewAudience: (tags: string[]) =>
@@ -1880,6 +1897,8 @@ export interface Workspace {
   owner_id: string;
   name: string;
   plan: string; // free_trial | starter | growth | pro
+  // Minutes before the AI resumes on a chat after a manual staff reply (15..10080, default 720 = 12h).
+  pause_resume_minutes?: number;
   created_at: string;
   updated_at: string;
 }

@@ -91,6 +91,90 @@ func TestHandleInbound_PauseExpired_AutoResumesAndReplies(t *testing.T) {
 	}
 }
 
+// The workspace's configured auto-resume window replaces the 12h default: with a
+// 60-minute setting a 61-minute-old pause auto-resumes and the bot replies, while
+// a 59-minute-old one stays silent (well inside 12h either way — only the
+// workspace value explains the split).
+func TestHandleInbound_WorkspaceResumeWindow(t *testing.T) {
+	pausedAgo := func(t *testing.T, agoMin, windowMin int) (*fakeConvos, *Processor) {
+		t.Helper()
+		convos := newFakeConvos()
+		p := quietProcessor(convos)
+		p.llm = panicProvider{t} // "hello" matches a template — the LLM must not be needed
+		k := pauseKey("bot-1", "919876543210")
+		convos.paused[k] = true
+		convos.pausedAt[k] = time.Now().Add(-time.Duration(agoMin) * time.Minute)
+		convos.resumeMinutes[k] = windowMin
+		return convos, p
+	}
+	b := testBot()
+	b.ID = "bot-1"
+	in := Inbound{SenderID: "919876543210", Body: "hello", MessageID: "in-w1"}
+
+	t.Run("past the window: auto-resumes and replies", func(t *testing.T) {
+		convos, p := pausedAgo(t, 61, 60)
+		var sent []outbound.Message
+		send := func(_ context.Context, m outbound.Message) (string, error) {
+			sent = append(sent, m)
+			return "out-w1", nil
+		}
+		p.HandleInbound(context.Background(), b, in, ChannelWhatsApp, send)
+		if len(convos.pauseCalls) != 1 || convos.pauseCalls[0].paused {
+			t.Fatalf("pauseCalls = %+v, want one resume (SetPaused false)", convos.pauseCalls)
+		}
+		if len(sent) != 1 || sent[0].Type != outbound.TypeText || sent[0].Body != "hi!" {
+			t.Fatalf("sent = %+v, want the template reply %q", sent, "hi!")
+		}
+	})
+
+	t.Run("inside the window: stays silent", func(t *testing.T) {
+		convos, p := pausedAgo(t, 59, 60)
+		sends := 0
+		send := func(context.Context, outbound.Message) (string, error) { sends++; return "x", nil }
+		p.HandleInbound(context.Background(), b, in, ChannelWhatsApp, send)
+		if sends != 0 {
+			t.Errorf("sent %d messages, want 0 (still inside the 60-min window)", sends)
+		}
+		if len(convos.pauseCalls) != 0 {
+			t.Errorf("pauseCalls = %+v, want none (pause must not be cleared)", convos.pauseCalls)
+		}
+		if len(convos.flags) != 1 || convos.flags[0].kind != "enquiry" {
+			t.Fatalf("flags = %+v, want one enquiry flag for the human", convos.flags)
+		}
+	})
+}
+
+// A store that reports no workspace window (ResumeMinutes 0 — file mode, or a
+// degraded lookup) must fall back to the 12h pauseTimeout default, matching
+// pre-0028 behaviour exactly.
+func TestPauseGate_ZeroWindowUsesDefault(t *testing.T) {
+	b := testBot()
+	b.ID = "bot-1"
+	in := Inbound{SenderID: "919876543210", Body: "hi"}
+	k := pauseKey("bot-1", "919876543210")
+
+	t.Run("inside the default window: gated", func(t *testing.T) {
+		convos := newFakeConvos()
+		convos.paused[k] = true
+		convos.pausedAt[k] = time.Now().Add(-time.Hour) // resumeMinutes left 0
+		if !quietProcessor(convos).pauseGate(b, in, ChannelWhatsApp, "") {
+			t.Error("a 1h-old pause with no workspace window must still gate (12h default)")
+		}
+	})
+
+	t.Run("past the default window: resumes", func(t *testing.T) {
+		convos := newFakeConvos()
+		convos.paused[k] = true
+		convos.pausedAt[k] = time.Now().Add(-pauseTimeout - time.Hour)
+		if quietProcessor(convos).pauseGate(b, in, ChannelWhatsApp, "") {
+			t.Error("a pause past the 12h default must auto-resume (gate falls through)")
+		}
+		if len(convos.pauseCalls) != 1 || convos.pauseCalls[0].paused {
+			t.Errorf("pauseCalls = %+v, want one resume (SetPaused false)", convos.pauseCalls)
+		}
+	})
+}
+
 // pauseGate must fall through (return false) on any non-WhatsApp channel, a nil
 // store, or a lookup error — a store failure can never block a live reply.
 func TestPauseGate_FallsThroughSafely(t *testing.T) {
@@ -103,7 +187,7 @@ func TestPauseGate_FallsThroughSafely(t *testing.T) {
 		convos.paused[pauseKey("bot-1", "919876543210")] = true
 		convos.pausedAt[pauseKey("bot-1", "919876543210")] = time.Now()
 		p := quietProcessor(convos)
-		if p.pauseGate(b, in, "web") {
+		if p.pauseGate(b, in, "web", "") {
 			t.Error("gated a non-WhatsApp thread, want fall-through")
 		}
 	})
@@ -112,7 +196,7 @@ func TestPauseGate_FallsThroughSafely(t *testing.T) {
 		convos := newFakeConvos()
 		convos.pauseErr = errors.New("db down")
 		p := quietProcessor(convos)
-		if p.pauseGate(b, in, ChannelWhatsApp) {
+		if p.pauseGate(b, in, ChannelWhatsApp, "") {
 			t.Error("gated on a lookup error, want fall-through to the reply engine")
 		}
 		if len(convos.flags) != 0 {
@@ -122,7 +206,7 @@ func TestPauseGate_FallsThroughSafely(t *testing.T) {
 
 	t.Run("nil convos (file mode)", func(t *testing.T) {
 		p := &Processor{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-		if p.pauseGate(b, in, ChannelWhatsApp) {
+		if p.pauseGate(b, in, ChannelWhatsApp, "") {
 			t.Error("gated with a nil store, want fall-through")
 		}
 	})
@@ -290,19 +374,32 @@ func TestPostgresPauseUpsertLive(t *testing.T) {
 
 	waID := "919000000001"
 	// Fresh thread: no conversation_state row → not paused, no error.
-	if paused, _, err := s.IsPaused(botID, waID); err != nil || paused {
-		t.Fatalf("fresh thread IsPaused = (%v, %v), want (false, nil)", paused, err)
+	if st, err := s.IsPaused(botID, waID); err != nil || st.Paused {
+		t.Fatalf("fresh thread IsPaused = (%+v, %v), want (not paused, nil)", st, err)
 	}
-	// SetPaused UPSERTs a brand-new row and stamps paused_at.
+	// SetPaused UPSERTs a brand-new row and stamps paused_at; the workspaces join
+	// returns the default auto-resume window in the same round trip.
 	if err := s.SetPaused(botID, waID, true); err != nil {
 		t.Fatal(err)
 	}
-	paused, since, err := s.IsPaused(botID, waID)
-	if err != nil || !paused || since.IsZero() {
-		t.Fatalf("after pause IsPaused = (%v, %v, %v), want (true, non-zero, nil)", paused, since, err)
+	st, err := s.IsPaused(botID, waID)
+	if err != nil || !st.Paused || st.Since.IsZero() {
+		t.Fatalf("after pause IsPaused = (%+v, %v), want paused with a timestamp", st, err)
+	}
+	if st.ResumeMinutes != DefaultPauseResumeMinutes {
+		t.Errorf("ResumeMinutes = %d, want the %d default from the workspaces join", st.ResumeMinutes, DefaultPauseResumeMinutes)
+	}
+	// A workspace-customised window shows up on the SAME thread's next lookup —
+	// the value is read at expiry-check time, so changing the setting applies to
+	// already-paused threads.
+	if _, err := s.pool.Exec(ctx, `update workspaces set pause_resume_minutes=60 where id=$1`, wsID); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := s.IsPaused(botID, waID); err != nil || st.ResumeMinutes != 60 {
+		t.Fatalf("after workspace update IsPaused = (%+v, %v), want ResumeMinutes=60", st, err)
 	}
 	// Conversations surfaces the flag once the thread has a message.
-	s.RecordInbound(botID, waID, "hi", fmt.Sprintf("itest-pmsg-%d", time.Now().UnixNano()), "whatsapp")
+	s.RecordInbound(botID, waID, "hi", fmt.Sprintf("itest-pmsg-%d", time.Now().UnixNano()), "whatsapp", "")
 	convos, err := s.Conversations(botID)
 	if err != nil {
 		t.Fatal(err)
@@ -314,7 +411,35 @@ func TestPostgresPauseUpsertLive(t *testing.T) {
 	if err := s.SetPaused(botID, waID, false); err != nil {
 		t.Fatal(err)
 	}
-	if paused, since, err := s.IsPaused(botID, waID); err != nil || paused || !since.IsZero() {
-		t.Fatalf("after resume IsPaused = (%v, %v, %v), want (false, zero, nil)", paused, since, err)
+	if st, err := s.IsPaused(botID, waID); err != nil || st.Paused || !st.Since.IsZero() {
+		t.Fatalf("after resume IsPaused = (%+v, %v), want (not paused, zero since, nil)", st, err)
+	}
+
+	// A WORKSPACE-LESS bot (workspace_id NULL — the boot-seed file bots) must still
+	// honour a pause: the bots/workspaces lookups are LEFT joins, so the paused row
+	// survives and the window falls back to the default. An inner join here would
+	// drop the row → not-paused → the AI replies over a human takeover.
+	// Prod hardened bots.workspace_id to NOT NULL (Phase F), while fresh DBs from
+	// 0001 keep it nullable — so this leg only runs where the schema allows the
+	// scenario to exist at all. A 23502 here means the DB can't hold a
+	// workspace-less bot, and the LEFT-JOIN behaviour is covered by the unit suite.
+	noWsBot := fmt.Sprintf("itest-pause-nows-%d", time.Now().UnixNano())
+	if _, err := s.pool.Exec(ctx, `insert into bots (id, name) values ($1, 'itest-nows')`, noWsBot); err != nil {
+		if strings.Contains(err.Error(), "23502") || strings.Contains(err.Error(), "not-null") {
+			t.Log("bots.workspace_id is NOT NULL on this DB — workspace-less leg not applicable, skipping")
+			return
+		}
+		t.Fatal(err)
+	}
+	defer s.pool.Exec(ctx, `delete from bots where id=$1`, noWsBot) // conversation_state cascades
+	if err := s.SetPaused(noWsBot, waID, true); err != nil {
+		t.Fatal(err)
+	}
+	st, err = s.IsPaused(noWsBot, waID)
+	if err != nil || !st.Paused || st.Since.IsZero() {
+		t.Fatalf("workspace-less bot IsPaused = (%+v, %v), want paused with a timestamp", st, err)
+	}
+	if st.ResumeMinutes != DefaultPauseResumeMinutes {
+		t.Errorf("workspace-less bot ResumeMinutes = %d, want the %d default", st.ResumeMinutes, DefaultPauseResumeMinutes)
 	}
 }

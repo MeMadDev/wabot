@@ -64,7 +64,7 @@ func (s *igCommentStore) UpsertInstagramFunnel(context.Context, string, bot.Inst
 }
 func (s *igCommentStore) DeleteInstagramFunnel(context.Context, string, string) error { return nil }
 
-func (s *igCommentStore) RecordInbound(_, _, _, messageID, _ string) bool {
+func (s *igCommentStore) RecordInbound(_, _, _, messageID, _, _ string) bool {
 	if s.seen[messageID] {
 		return false // duplicate
 	}

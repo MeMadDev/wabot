@@ -289,16 +289,16 @@ func (s *PostgresStore) GetOrCreateWorkspace(ownerID string) (Workspace, error) 
 		insert into workspaces (owner_id, name, plan)
 		values ($1, '', 'free_trial')
 		on conflict (owner_id) do update set owner_id = excluded.owner_id
-		returning id, owner_id, name, plan, created_at, updated_at
-	`, ownerID).Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+		returning id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at
+	`, ownerID).Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
 	return ws, err
 }
 
 func (s *PostgresStore) GetWorkspace(id string) (Workspace, error) {
 	var ws Workspace
 	err := s.pool.QueryRow(context.Background(),
-		`select id, owner_id, name, plan, created_at, updated_at from workspaces where id=$1`, id).
-		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+		`select id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at from workspaces where id=$1`, id).
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Workspace{}, fmt.Errorf("workspace %q not found", id)
 	}
@@ -307,17 +307,17 @@ func (s *PostgresStore) GetWorkspace(id string) (Workspace, error) {
 
 func (s *PostgresStore) UpdateWorkspace(ws Workspace) (Workspace, error) {
 	err := s.pool.QueryRow(context.Background(), `
-		update workspaces set name=$2, plan=$3
+		update workspaces set name=$2, plan=$3, pause_resume_minutes=$4
 		where id=$1
-		returning id, owner_id, name, plan, created_at, updated_at
-	`, ws.ID, ws.Name, ws.Plan).
-		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt)
+		returning id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at
+	`, ws.ID, ws.Name, ws.Plan, ws.PauseResumeMinutes).
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
 	return ws, err
 }
 
 func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id, owner_id, name, plan, created_at, updated_at from workspaces order by created_at desc`)
+		`select id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at from workspaces order by created_at desc`)
 	if err != nil {
 		return nil, err
 	}
@@ -325,7 +325,7 @@ func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 	var out []Workspace
 	for rows.Next() {
 		var ws Workspace
-		if err := rows.Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.CreatedAt, &ws.UpdatedAt); err != nil {
+		if err := rows.Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, ws)
@@ -553,22 +553,25 @@ func scanBot(row pgx.Row) (BotConfig, error) {
 // --- ConvoLog (message persistence + inbound dedup) ---
 
 // RecordInbound stores a user message; returns false if wa_message_id was
-// already recorded (a Meta retry), so the caller skips re-processing.
-func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID, channel string) bool {
+// already recorded (a Meta retry), so the caller skips re-processing. The
+// campaign stamp rides the same INSERT (one round trip); on-conflict dedup means
+// a retry can never double-stamp.
+func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID, channel, campaignID string) bool {
 	ctx := context.Background()
 	if waMessageID != "" {
 		tag, err := s.pool.Exec(ctx,
-			`insert into messages (bot_id,wa_id,direction,body,wa_message_id,channel)
-			 values ($1,$2,'in',$3,$4,$5) on conflict do nothing`,
-			botID, waID, body, waMessageID, channel)
+			`insert into messages (bot_id,wa_id,direction,body,wa_message_id,channel,campaign_id)
+			 values ($1,$2,'in',$3,$4,$5,nullif($6,'')::uuid) on conflict do nothing`,
+			botID, waID, body, waMessageID, channel, campaignID)
 		if err != nil {
 			return true // on error, don't drop the message
 		}
 		return tag.RowsAffected() == 1 // 0 => duplicate (conflict)
 	}
 	_, _ = s.pool.Exec(ctx,
-		`insert into messages (bot_id,wa_id,direction,body,channel) values ($1,$2,'in',$3,$4)`,
-		botID, waID, body, channel)
+		`insert into messages (bot_id,wa_id,direction,body,channel,campaign_id)
+		 values ($1,$2,'in',$3,$4,nullif($5,'')::uuid)`,
+		botID, waID, body, channel, campaignID)
 	return true
 }
 
@@ -624,14 +627,15 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 // Flag records an order/enquiry event for staff attention. intent is persisted
 // only when it is a canonical value (defence at the write boundary — the parser
 // already normalises, but manual callers shouldn't be able to store junk).
-func (s *PostgresStore) Flag(botID, waID, kind, note, intent string) {
+func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string) {
 	if kind != "order" {
 		kind = "enquiry"
 	}
 	intent = outbound.NormalizeIntent(intent)
 	_, _ = s.pool.Exec(context.Background(),
-		`insert into events (bot_id,wa_id,kind,summary,intent) values ($1,$2,$3,$4,$5)`,
-		botID, waID, kind, note, intent)
+		`insert into events (bot_id,wa_id,kind,summary,intent,campaign_id)
+		 values ($1,$2,$3,$4,$5,nullif($6,'')::uuid)`,
+		botID, waID, kind, note, intent, campaignID)
 }
 
 // SetHandled marks all open events for a conversation as handled.
@@ -641,25 +645,34 @@ func (s *PostgresStore) SetHandled(botID, waID string) {
 		botID, waID)
 }
 
-// IsPaused reports whether staff have paused the bot on this thread, and when the
-// pause was set. A missing conversation_state row means "never paused" (returned
-// as not-paused, no error) so a fresh thread reads cleanly.
-func (s *PostgresStore) IsPaused(botID, waID string) (bool, time.Time, error) {
-	var paused bool
+// IsPaused returns the staff-pause snapshot for this thread plus the workspace's
+// auto-resume window, joined through the bot on primary keys so the reply path
+// stays a single round trip. Both joins are LEFT joins because bots.workspace_id
+// is NULLABLE (boot-seed creates workspace-less bots from the bots/ files): a
+// pause must be honoured regardless of workspace — an inner join would drop the
+// paused row and the AI would reply over a human takeover. With no workspace the
+// window coalesces to the default. A missing conversation_state row means "never
+// paused" (returned as not-paused, no error) so a fresh thread reads cleanly.
+func (s *PostgresStore) IsPaused(botID, waID string) (PauseState, error) {
+	var st PauseState
 	var pausedAt *time.Time
 	err := s.pool.QueryRow(context.Background(),
-		`select bot_paused, paused_at from conversation_state where bot_id=$1 and wa_id=$2`,
-		botID, waID).Scan(&paused, &pausedAt)
+		`select cs.bot_paused, cs.paused_at, coalesce(w.pause_resume_minutes, $3)
+		 from conversation_state cs
+		 left join bots b on b.id = cs.bot_id
+		 left join workspaces w on w.id = b.workspace_id
+		 where cs.bot_id=$1 and cs.wa_id=$2`,
+		botID, waID, DefaultPauseResumeMinutes).Scan(&st.Paused, &pausedAt, &st.ResumeMinutes)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return false, time.Time{}, nil
+			return PauseState{ResumeMinutes: DefaultPauseResumeMinutes}, nil
 		}
-		return false, time.Time{}, err
+		return PauseState{}, err
 	}
-	if pausedAt == nil {
-		return paused, time.Time{}, nil
+	if pausedAt != nil {
+		st.Since = *pausedAt
 	}
-	return paused, *pausedAt, nil
+	return st, nil
 }
 
 // SetPaused pauses/resumes the bot for one thread, upserting on (bot_id, wa_id) so

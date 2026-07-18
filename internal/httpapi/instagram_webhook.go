@@ -139,7 +139,7 @@ func (s *Server) handleInstagramComment(ctx context.Context, c instagram.Inbound
 
 	// Dedup by comment id (persisted, exactly like DM/WhatsApp retry dedup). A
 	// redelivered comment returns false here and is dropped — never replied twice.
-	if !st.RecordInbound(b.ID, c.FromIGSID, c.Text, c.CommentID, igCommentChannel) {
+	if !st.RecordInbound(b.ID, c.FromIGSID, c.Text, c.CommentID, igCommentChannel, "") {
 		s.log.Info("instagram: duplicate comment, skipping", "workspace", wsID, "comment_id", c.CommentID)
 		return
 	}

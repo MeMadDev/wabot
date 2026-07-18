@@ -14,13 +14,13 @@ import (
 // recordedInbound / recordedOutbound capture what the generic core persisted so
 // the test can assert the channel value, dedup, and notify/sendable split.
 type recordedInbound struct {
-	botID, waID, body, msgID, channel string
+	botID, waID, body, msgID, channel, campaignID string
 }
 type recordedOutbound struct {
 	botID, waID, body, msgID, channel string
 }
 type recordedFlag struct {
-	botID, waID, kind, note, intent string
+	botID, waID, kind, note, intent, campaignID string
 }
 type recordedPause struct {
 	botID, waID string
@@ -35,45 +35,53 @@ type fakeConvos struct {
 	flags    []recordedFlag
 	usage    int
 	seen     map[string]bool
-	// Per-conversation pause state. paused/pausedAt are keyed by botID|waID;
-	// pauseCalls records every SetPaused; pauseErr forces IsPaused to error.
-	paused     map[string]bool
-	pausedAt   map[string]time.Time
-	pauseCalls []recordedPause
-	pauseErr   error
+	// Per-conversation pause state. paused/pausedAt/resumeMinutes are keyed by
+	// botID|waID (resumeMinutes unset = 0, which pauseGate must treat as the
+	// default window); pauseCalls records every SetPaused; pauseErr forces
+	// IsPaused to error.
+	paused        map[string]bool
+	pausedAt      map[string]time.Time
+	resumeMinutes map[string]int
+	pauseCalls    []recordedPause
+	pauseErr      error
 }
 
 func newFakeConvos() *fakeConvos {
-	return &fakeConvos{seen: map[string]bool{}, paused: map[string]bool{}, pausedAt: map[string]time.Time{}}
+	return &fakeConvos{
+		seen:          map[string]bool{},
+		paused:        map[string]bool{},
+		pausedAt:      map[string]time.Time{},
+		resumeMinutes: map[string]int{},
+	}
 }
 
 func pauseKey(botID, waID string) string { return botID + "|" + waID }
 
-func (f *fakeConvos) RecordInbound(botID, waID, body, msgID, channel string) bool {
+func (f *fakeConvos) RecordInbound(botID, waID, body, msgID, channel, campaignID string) bool {
 	if msgID != "" && f.seen[msgID] {
 		return false
 	}
 	if msgID != "" {
 		f.seen[msgID] = true
 	}
-	f.inbound = append(f.inbound, recordedInbound{botID, waID, body, msgID, channel})
+	f.inbound = append(f.inbound, recordedInbound{botID, waID, body, msgID, channel, campaignID})
 	return true
 }
 func (f *fakeConvos) RecordOutbound(botID, waID, body, msgID, channel string) {
 	f.outbound = append(f.outbound, recordedOutbound{botID, waID, body, msgID, channel})
 }
 func (f *fakeConvos) UpdateStatus(string, string, string) {}
-func (f *fakeConvos) Flag(botID, waID, kind, note, intent string) {
-	f.flags = append(f.flags, recordedFlag{botID, waID, kind, note, intent})
+func (f *fakeConvos) Flag(botID, waID, kind, note, intent, campaignID string) {
+	f.flags = append(f.flags, recordedFlag{botID, waID, kind, note, intent, campaignID})
 }
-func (f *fakeConvos) SetHandled(string, string)       {}
-func (f *fakeConvos) AddUsage(_ string, tokens int)   { f.usage += tokens }
-func (f *fakeConvos) IsPaused(botID, waID string) (bool, time.Time, error) {
+func (f *fakeConvos) SetHandled(string, string)     {}
+func (f *fakeConvos) AddUsage(_ string, tokens int) { f.usage += tokens }
+func (f *fakeConvos) IsPaused(botID, waID string) (PauseState, error) {
 	if f.pauseErr != nil {
-		return false, time.Time{}, f.pauseErr
+		return PauseState{}, f.pauseErr
 	}
 	k := pauseKey(botID, waID)
-	return f.paused[k], f.pausedAt[k], nil
+	return PauseState{Paused: f.paused[k], Since: f.pausedAt[k], ResumeMinutes: f.resumeMinutes[k]}, nil
 }
 func (f *fakeConvos) SetPaused(botID, waID string, paused bool) error {
 	f.pauseCalls = append(f.pauseCalls, recordedPause{botID, waID, paused})

@@ -10,13 +10,30 @@ import (
 // Bots, products, events, and messages all belong to a workspace via the bot
 // chain — only bots carry workspace_id directly; everything else joins through it.
 type Workspace struct {
-	ID        string    `json:"id"`
-	OwnerID   string    `json:"owner_id"`
-	Name      string    `json:"name"`
-	Plan      string    `json:"plan"` // free_trial | starter | growth | pro
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID      string `json:"id"`
+	OwnerID string `json:"owner_id"`
+	Name    string `json:"name"`
+	Plan    string `json:"plan"` // free_trial | starter | growth | pro
+	// PauseResumeMinutes is the AI auto-resume window: after staff take over a
+	// WhatsApp thread the bot stays silent this many minutes, then resumes. It is
+	// read at expiry-check time, so changing it applies to already-paused threads.
+	PauseResumeMinutes int       `json:"pause_resume_minutes"`
+	CreatedAt          time.Time `json:"created_at"`
+	UpdatedAt          time.Time `json:"updated_at"`
 }
+
+// Workspace.PauseResumeMinutes policy. The DB CHECK (migration 0028) only guards
+// the stable invariant (>0); these tunable product bounds are enforced in code on
+// PUT /api/workspace so changing them never needs a migration.
+const (
+	// DefaultPauseResumeMinutes (12h) matches the pre-0028 fixed pauseTimeout and
+	// the column default; it is also the fallback whenever the workspace value
+	// can't be read (file mode, lookup error) so a store failure never changes
+	// live-bot behaviour.
+	DefaultPauseResumeMinutes = 720
+	MinPauseResumeMinutes     = 15
+	MaxPauseResumeMinutes     = 10080 // 7 days
+)
 
 // WorkspaceStore is the persistence contract for workspace management.
 // Implemented by PostgresStore; FileStore has no real workspace support (dev
@@ -29,7 +46,10 @@ type WorkspaceStore interface {
 	// GetWorkspace fetches by workspace ID.
 	GetWorkspace(id string) (Workspace, error)
 
-	// UpdateWorkspace saves name/plan changes and returns the updated record.
+	// UpdateWorkspace saves name/plan/pause-window changes and returns the
+	// updated record. PauseResumeMinutes must be >0 (the DB CHECK rejects 0, so a
+	// caller passing an unpopulated Workspace fails loudly instead of corrupting
+	// the setting) — read-modify-write from GetWorkspace.
 	UpdateWorkspace(ws Workspace) (Workspace, error)
 
 	// ListWorkspaces returns all workspaces (platform admin only).

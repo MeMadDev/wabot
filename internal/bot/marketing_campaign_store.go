@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -218,6 +219,55 @@ func (s *PostgresStore) recomputeCampaignCounters(campaignID string) error {
 		   failed_count    = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status='failed')
 		 where c.id=$1`, campaignID)
 	return err
+}
+
+// CampaignAttributor resolves the last-touch campaign for an inbound WhatsApp
+// sender. Best-effort by contract: any error returns "" (logged warn), never
+// an error — attribution must never block a live reply.
+type CampaignAttributor interface {
+	ResolveCampaignAttribution(workspaceID, phone string) string
+}
+
+var _ CampaignAttributor = (*PostgresStore)(nil)
+
+// ResolveCampaignAttribution returns the id of the newest campaign that reached
+// (workspace, phone) within the 72h attribution window — last-touch, most recent
+// send wins (founder decision). One indexed query: the status/window predicates
+// verbatim-match the marketing_campaign_sends_attrib_idx partial index. The window
+// is anchored on created_at (updated_at is poisoned by delivery webhooks). No
+// matching send, an empty phone, or any error → "" (no attribution).
+func (s *PostgresStore) ResolveCampaignAttribution(workspaceID, phone string) string {
+	if phone == "" {
+		return ""
+	}
+	var id string
+	err := s.pool.QueryRow(context.Background(),
+		`select campaign_id::text from marketing_campaign_sends
+		 where workspace_id=$1 and phone=$2
+		   and status in ('sent','delivered','read')
+		   and created_at > now() - interval '72 hours'
+		 order by created_at desc limit 1`, workspaceID, phone).Scan(&id)
+	if err != nil {
+		if !errors.Is(err, pgx.ErrNoRows) {
+			slog.Warn("campaign attribution lookup failed", "workspace", workspaceID, "error", err)
+		}
+		return ""
+	}
+	return id
+}
+
+// CampaignAttributionCounts counts the campaign's attributed repliers and leads in
+// one round trip: replied = distinct contacts with a stamped inbound message,
+// leads = distinct contacts with a stamped enquiry event of buying intent
+// low|medium|high (unclassified "" and "none" are excluded).
+func (s *PostgresStore) CampaignAttributionCounts(campaignID string) (int, int, error) {
+	var replied, leads int
+	err := s.pool.QueryRow(context.Background(),
+		`select
+		   (select count(distinct wa_id) from messages where campaign_id=$1 and direction='in'),
+		   (select count(distinct wa_id) from events   where campaign_id=$1 and kind='enquiry' and intent in ('low','medium','high'))`,
+		campaignID).Scan(&replied, &leads)
+	return replied, leads, err
 }
 
 // CountBroadcastsSent counts the workspace's campaign messages that reached 'sent'

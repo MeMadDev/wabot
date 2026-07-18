@@ -116,7 +116,7 @@ export default function NewWebsite() {
   // template and chooses a curated look from the description / scraped store (Website
   // AI v2, AI-1). An explicit "Choose a style yourself" pick always wins server-side.
   const runDraft = async (name: string, desc: string, storeUrl?: string, saveName = true, kind: SiteKind = "") => {
-    if (saveName) api.updateWorkspace(name).catch(() => {});
+    if (saveName) api.updateWorkspace({ name }).catch(() => {});
     const cfg = await api.generateWebsite({
       business_name: name,
       template: pickedTemplate ?? "",

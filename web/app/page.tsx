@@ -300,7 +300,7 @@ export default function Dashboard() {
           setBusinessName(ws.name);
         } else if (metaName) {
           setBusinessName(metaName);
-          api.updateWorkspace(metaName).catch(() => {});
+          api.updateWorkspace({ name: metaName }).catch(() => {});
         }
       }).catch(() => {});
     });

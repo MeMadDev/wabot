@@ -62,9 +62,10 @@ type igStore interface {
 
 	// Comment dedup (H-7): the SAME persisted dedup the DM/WhatsApp path uses —
 	// RecordInbound returns false when the id (here the comment id) was already
-	// recorded, so a redelivered comment is never replied to twice. RecordOutbound
+	// recorded, so a redelivered comment is never replied to twice. campaignID is
+	// always "" here (campaign attribution is WhatsApp-only). RecordOutbound
 	// persists the private reply we sent (for the inbox + auditing).
-	RecordInbound(botID, peerID, body, messageID, channel string) bool
+	RecordInbound(botID, peerID, body, messageID, channel, campaignID string) bool
 	RecordOutbound(botID, peerID, body, messageID, channel string)
 }
 

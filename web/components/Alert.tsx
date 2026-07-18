@@ -121,13 +121,14 @@ export default function Alert({
             {children}
           </div>
         )}
+        {/* py-3 + cancelling negative margins = a ≥44px tap target with the same visual layout */}
         {action &&
           (action.href ? (
-            <Link href={action.href} className="mt-1.5 inline-block font-semibold underline" style={{ color: "var(--brand)" }}>
+            <Link href={action.href} className="-mt-1.5 -mb-3 inline-block py-3 font-semibold leading-5 underline" style={{ color: "var(--brand)" }}>
               {action.label}
             </Link>
           ) : (
-            <button type="button" onClick={action.onClick} className="mt-1.5 inline-block font-semibold underline" style={{ color: "var(--brand)" }}>
+            <button type="button" onClick={action.onClick} className="-mt-1.5 -mb-3 inline-block py-3 font-semibold leading-5 underline" style={{ color: "var(--brand)" }}>
               {action.label}
             </button>
           ))}
