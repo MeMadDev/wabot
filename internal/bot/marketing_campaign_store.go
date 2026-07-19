@@ -15,7 +15,10 @@ import (
 // PostgresStore implements marketing.CampaignStore — the Marketing pillar's
 // campaigns + per-recipient send records (M2). Separate file so the campaign
 // concern is grouped and marketing_store.go stays focused (TEAM R2).
-var _ marketing.CampaignStore = (*PostgresStore)(nil)
+var (
+	_ marketing.CampaignStore = (*PostgresStore)(nil)
+	_ marketing.WindowStore   = (*PostgresStore)(nil)
+)
 
 const marketingCampaignCols = `id::text, workspace_id::text, name, coalesce(template_id::text,''), template_name, language,
 	variables, audience, status, total_count, sent_count, delivered_count, read_count, failed_count, created_at, updated_at`
@@ -168,13 +171,14 @@ func (s *PostgresStore) CreateCampaignSend(snd marketing.CampaignSend) (marketin
 	return snd, nil
 }
 
-// SetCampaignSendResult records a send attempt's outcome and refreshes the parent
-// campaign's counters.
-func (s *PostgresStore) SetCampaignSendResult(sendID, wamid, status, reason string) error {
+// SetCampaignSendResult records a send attempt's outcome (wamid+status or
+// failed+reason) plus the transport it used (template|freeform) and refreshes the
+// parent campaign's counters.
+func (s *PostgresStore) SetCampaignSendResult(sendID, wamid, status, reason, transport string) error {
 	var campaignID string
 	err := s.pool.QueryRow(context.Background(),
-		`update marketing_campaign_sends set wa_message_id=nullif($2,''), status=$3, error_reason=$4
-		 where id=$1 returning campaign_id::text`, sendID, wamid, status, reason).Scan(&campaignID)
+		`update marketing_campaign_sends set wa_message_id=nullif($2,''), status=$3, error_reason=$4, transport=$5
+		 where id=$1 returning campaign_id::text`, sendID, wamid, status, reason, transport).Scan(&campaignID)
 	if err != nil {
 		return err
 	}
@@ -280,10 +284,53 @@ func (s *PostgresStore) CountBroadcastsSent(wsID string) (int, error) {
 	return n, err
 }
 
+// CampaignFreeformDelivered counts the campaign's free-form (Smart Send) messages
+// that were actually received: transport='freeform' AND status delivered|read (a
+// merely 'sent' free-form message isn't confirmed, so it isn't counted as saved).
+func (s *PostgresStore) CampaignFreeformDelivered(campaignID string) (int, error) {
+	var n int
+	err := s.pool.QueryRow(context.Background(),
+		`select count(*) from marketing_campaign_sends
+		  where campaign_id=$1 and transport='freeform' and status = any($2)`,
+		campaignID, []string{marketing.SendDelivered, marketing.SendRead}).Scan(&n)
+	return n, err
+}
+
+// InWindowPhones returns the subset of phones with a recent inbound WhatsApp message
+// to the workspace's number — i.e. still inside the 24h free-form window (a small
+// safety margin under 24h). One round trip; reuses the messages(bot_id, wa_id,
+// created_at) index (no new index). An empty phones slice short-circuits.
+func (s *PostgresStore) InWindowPhones(wsID, phoneNumberID string, phones []string) (map[string]bool, error) {
+	in := make(map[string]bool, len(phones))
+	if len(phones) == 0 || phoneNumberID == "" {
+		return in, nil
+	}
+	rows, err := s.pool.Query(context.Background(),
+		`select distinct m.wa_id
+		   from messages m join bots b on b.id = m.bot_id
+		  where b.workspace_id=$1 and b.phone_number_id=$2
+		    and m.direction='in' and m.channel='whatsapp'
+		    and m.wa_id = any($3)
+		    and m.created_at > now() - interval '23 hours 45 minutes'`,
+		wsID, phoneNumberID, phones)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			return nil, err
+		}
+		in[p] = true
+	}
+	return in, rows.Err()
+}
+
 func (s *PostgresStore) ListCampaignSends(wsID, campaignID string) ([]marketing.CampaignSend, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select id::text, campaign_id::text, workspace_id::text, coalesce(contact_id::text,''), phone,
-		        coalesce(wa_message_id,''), status, error_reason, created_at
+		        coalesce(wa_message_id,''), status, error_reason, transport, created_at
 		   from marketing_campaign_sends where workspace_id=$1 and campaign_id=$2 order by created_at`, wsID, campaignID)
 	if err != nil {
 		return nil, err
@@ -294,7 +341,7 @@ func (s *PostgresStore) ListCampaignSends(wsID, campaignID string) ([]marketing.
 		var snd marketing.CampaignSend
 		var created time.Time
 		if err := rows.Scan(&snd.ID, &snd.CampaignID, &snd.WorkspaceID, &snd.ContactID, &snd.Phone,
-			&snd.WAMessageID, &snd.Status, &snd.ErrorReason, &created); err != nil {
+			&snd.WAMessageID, &snd.Status, &snd.ErrorReason, &snd.Transport, &created); err != nil {
 			return nil, err
 		}
 		snd.CreatedAt = created.Format(time.RFC3339)

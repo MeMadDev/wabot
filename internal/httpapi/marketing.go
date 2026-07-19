@@ -13,6 +13,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -62,6 +63,7 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
 	r.Get("/marketing/campaigns/{id}/analytics", s.campaignAnalytics)
+	r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
 	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)     // entitlement-gated; launches the bg worker
 	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign) // restart a partial/failed run, skipping reached
 
@@ -631,7 +633,8 @@ func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
 // fully tracked and returns null.
 var attributionSince = time.Date(2026, time.July, 18, 0, 0, 0, 0, time.UTC)
 
-// campaignAnalyticsResp is FROZEN — the frontend is already built against it.
+// campaignAnalyticsResp — the original fields are FROZEN (the frontend is built
+// against them). freeform_delivered + savings_paise are ADDITIVE (Smart Send).
 type campaignAnalyticsResp struct {
 	Total              int     `json:"total"`
 	Sent               int     `json:"sent"`
@@ -641,6 +644,8 @@ type campaignAnalyticsResp struct {
 	Replied            int     `json:"replied"`
 	Leads              int     `json:"leads"`
 	RepliesTrackedFrom *string `json:"replies_tracked_from"`
+	FreeformDelivered  int     `json:"freeform_delivered"` // Smart Send messages actually received
+	SavingsPaise       int     `json:"savings_paise"`      // freeform_delivered × the message rate
 }
 
 // campaignAnalytics returns one campaign's funnel (straight off its counter
@@ -671,11 +676,74 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 		Replied:   replied,
 		Leads:     leads,
 	}
+	// Smart Send savings — confirmed free-form messages × the message rate.
+	if freeform, ferr := cs.CampaignFreeformDelivered(camp.ID); ferr == nil {
+		resp.FreeformDelivered = freeform
+		resp.SavingsPaise = freeform * s.marketingRate()
+	}
 	// null = fully tracked (created after attribution shipped). An unparseable
 	// created_at conservatively claims partial tracking.
 	if created, perr := time.Parse(time.RFC3339, camp.CreatedAt); perr != nil || !created.After(attributionSince) {
 		tf := attributionSince.Format(time.RFC3339)
 		resp.RepliesTrackedFrom = &tf
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// campaignSendPreviewResp estimates a campaign's Smart Send outcome before launch:
+// the opted-in audience size, how many are currently in the free-form window, whether
+// the template can be mirrored at all, and the resulting estimated savings.
+type campaignSendPreviewResp struct {
+	Count            int  `json:"count"`
+	InWindow         int  `json:"in_window"`
+	FreeformEligible bool `json:"freeform_eligible"`
+	EstSavingsPaise  int  `json:"est_savings_paise"`
+	RatePaise        int  `json:"rate_paise"`
+}
+
+// campaignSendPreview returns the pre-send Smart Send estimate for one campaign
+// (workspace-scoped, same gate as getCampaign). in_window/est_savings are 0 when the
+// template can't be mirrored free-form; rate_paise is always the configured rate.
+func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.marketingCampaignStore()
+	ms, ok2 := s.marketingStore()
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !ok2 || wsID == "" {
+		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		return
+	}
+	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	// A deleted/missing template must not preview as freeform-eligible (a zero-value
+	// Template would report eligible=true and over-state savings). Degrade honestly to
+	// "no savings" rather than 500 the preview.
+	tpl, terr := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	rate := s.marketingRate()
+	eligible := terr == nil && tpl.ID != "" && marketing.FreeformEligible(tpl)
+	resp := campaignSendPreviewResp{Count: len(audience), FreeformEligible: eligible, RatePaise: rate}
+	if resp.FreeformEligible {
+		if ws, wok := cs.(marketing.WindowStore); wok {
+			if conn, cok := s.marketingConn(); cok {
+				if phoneNumberID, _, _, connected := conn.MarketingCreds(wsID); connected {
+					phones := make([]string, 0, len(audience))
+					for _, c := range audience {
+						phones = append(phones, c.Phone)
+					}
+					if inW, werr := ws.InWindowPhones(wsID, phoneNumberID, phones); werr == nil {
+						resp.InWindow = len(inW)
+						resp.EstSavingsPaise = resp.InWindow * rate
+					}
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
@@ -888,10 +956,13 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// templateSender is the subset of the WhatsApp client the broadcast worker needs —
+// campaignSender is the subset of the WhatsApp client the broadcast worker needs —
 // narrowed so the worker is unit-testable with a fake. *whatsapp.Client satisfies it.
-type templateSender interface {
+// SendTemplate sends the paid approved template; SendAs sends a free-form message
+// (the Smart Send in-window mirror).
+type campaignSender interface {
 	SendTemplate(ctx context.Context, token, phoneNumberID, to string, m whatsapp.TemplateMessage) (string, error)
+	SendAs(ctx context.Context, token, phoneNumberID, to string, msg outbound.Message) (string, error)
 }
 
 // runCampaign is the detached send worker: for each opted-in contact not already
@@ -900,6 +971,12 @@ type templateSender interface {
 // arrive later via the status webhook. skip is nil for a fresh send and the
 // already-reached phones for a resume. Marks the campaign 'done' when the audience is
 // exhausted. Uses a fresh context (the request's is cancelled on return).
+//
+// Smart Send: when the template's shape can be mirrored free-form (FreeformEligible)
+// and the store exposes the window capability, we fetch the in-window recipients ONCE
+// (fresh, even on resume) and reach them with a zero-fee free-form mirror; everyone
+// else gets the paid template. An ineligible template disables mirroring entirely, so
+// a normal campaign behaves exactly as before.
 func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact, skip map[string]bool) {
 	cs, ok := s.marketingCampaignStore()
 	ms, ok2 := s.marketingStore()
@@ -911,19 +988,40 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 	tpl, _ := ms.GetMarketingTemplate(wsID, camp.TemplateID)
 	base := buildBaseTemplateMessage(camp.TemplateName, camp.Language, tpl)
 
-	sendCampaignBatch(cs, client, base, wsID, phoneNumberID, token, camp, audience, skip, campaignSendInterval)
+	eligible := marketing.FreeformEligible(tpl)
+	var inWindow map[string]bool
+	if eligible {
+		if ws, wok := cs.(marketing.WindowStore); wok {
+			phones := make([]string, 0, len(audience))
+			for _, c := range audience {
+				phones = append(phones, c.Phone)
+			}
+			if m, err := ws.InWindowPhones(wsID, phoneNumberID, phones); err == nil {
+				inWindow = m
+			} else {
+				s.log.Warn("campaign window check failed — sending all as template", "campaign", camp.ID, "error", err)
+			}
+		}
+	}
+
+	sendCampaignBatch(cs, client, base, tpl, wsID, phoneNumberID, token, camp, audience, skip, eligible, inWindow, campaignSendInterval)
 
 	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
-	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience))
+	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience), "in_window", len(inWindow))
 }
 
 // sendCampaignBatch is the throttled per-recipient send loop shared by the initial
 // send and resume. It skips any phone already reached (in skip), records each
-// recipient's outcome, and returns when the audience is exhausted. Kept free of
-// *Server so it's unit-testable with a fake sender + store.
-func sendCampaignBatch(cs marketing.CampaignStore, sender templateSender, base whatsapp.TemplateMessage,
-	wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact,
-	skip map[string]bool, interval time.Duration) {
+// recipient's outcome + the transport used, and returns when the audience is
+// exhausted. Kept free of *Server so it's unit-testable with a fake sender + store.
+//
+// When eligible && inWindow[phone], it builds a free-form mirror of the template and,
+// if it Validates, sends it via SendAs (transport=freeform). On ANY send error it
+// retries ONCE with the paid template in the same run and records that outcome under
+// transport=template. Every other recipient takes the plain template path.
+func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base whatsapp.TemplateMessage,
+	tpl marketing.Template, wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact,
+	skip map[string]bool, eligible bool, inWindow map[string]bool, interval time.Duration) {
 	ctx := context.Background()
 	for _, c := range audience {
 		if skip[c.Phone] {
@@ -937,16 +1035,39 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender templateSender, base w
 		}
 		params := marketing.ResolveVariables(camp.Variables, c)
 		if marketing.HasEmptyParam(params) {
-			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, "missing a personalisation value for this contact")
+			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, "missing a personalisation value for this contact", marketing.TransportTemplate)
 			continue
 		}
-		msg := base
-		msg.BodyParams = params
-		wamid, serr := sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
-		if serr != nil {
-			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error())
+
+		transport := marketing.TransportTemplate
+		var wamid string
+		var serr error
+		if eligible && inWindow[c.Phone] {
+			if mirror, ok := marketing.FreeformMirror(tpl, params); ok && mirror.Validate() == nil {
+				transport = marketing.TransportFreeform
+				wamid, serr = sender.SendAs(ctx, token, phoneNumberID, c.Phone, mirror)
+				if serr != nil {
+					// Free-form failed — retry once with the paid template this run.
+					transport = marketing.TransportTemplate
+					msg := base
+					msg.BodyParams = params
+					wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
+				}
+			} else {
+				msg := base
+				msg.BodyParams = params
+				wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
+			}
 		} else {
-			_ = cs.SetCampaignSendResult(snd.ID, wamid, marketing.SendSent, "")
+			msg := base
+			msg.BodyParams = params
+			wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
+		}
+
+		if serr != nil {
+			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error(), transport)
+		} else {
+			_ = cs.SetCampaignSendResult(snd.ID, wamid, marketing.SendSent, "", transport)
 		}
 		time.Sleep(interval)
 	}

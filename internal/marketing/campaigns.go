@@ -23,6 +23,20 @@ const (
 	SendFailed    = "failed"
 )
 
+// Transport records HOW a campaign message went out (Smart Send). 'template' is a
+// paid approved-template send; 'freeform' is a zero-fee free-form mirror sent to a
+// recipient inside the 24-hour window. Every existing row is a template send (the
+// column defaults to 'template'), so a normal campaign is unaffected.
+const (
+	TransportTemplate = "template"
+	TransportFreeform = "freeform"
+)
+
+// DefaultMarketingRatePaise is the assumed per-message marketing-template fee (in
+// paise) used to estimate Smart Send savings. Overridable via MARKETING_MSG_RATE_PAISE
+// (see the server construction). A rough India marketing-conversation rate.
+const DefaultMarketingRatePaise = 85
+
 // Variable binding kinds — how a template {{n}} is filled per recipient.
 const (
 	BindLiteral   = "literal"   // a fixed value for everyone (Value)
@@ -75,6 +89,7 @@ type CampaignSend struct {
 	WAMessageID string `json:"wa_message_id,omitempty"`
 	Status      string `json:"status"`
 	ErrorReason string `json:"error_reason,omitempty"`
+	Transport   string `json:"transport"` // template | freeform (Smart Send)
 	CreatedAt   string `json:"created_at"`
 }
 
@@ -151,12 +166,19 @@ type CampaignStore interface {
 	// CreateCampaignSend inserts a queued send row and returns it (with id).
 	CreateCampaignSend(s CampaignSend) (CampaignSend, error)
 	// SetCampaignSendResult records the outcome of a send attempt (wamid+status, or
-	// failed+reason) and refreshes the parent campaign's counters.
-	SetCampaignSendResult(sendID, wamid, status, reason string) error
+	// failed+reason) plus the transport it used (template|freeform, Smart Send) and
+	// refreshes the parent campaign's counters.
+	SetCampaignSendResult(sendID, wamid, status, reason, transport string) error
 	// UpdateCampaignSendByWAMID advances a send's delivery status from a webhook
-	// (no downgrade) and refreshes counters. ok=false when no send matches.
+	// (no downgrade) and refreshes counters. ok=false when no send matches. It never
+	// touches transport (a delivery update can't change how the message went out).
 	UpdateCampaignSendByWAMID(wamid, status, reason string) (ok bool)
 	ListCampaignSends(wsID, campaignID string) ([]CampaignSend, error)
+
+	// CampaignFreeformDelivered counts the campaign's free-form (Smart Send) messages
+	// that were actually received — transport='freeform' AND status in delivered|read.
+	// Multiplied by the message rate to report the money saved.
+	CampaignFreeformDelivered(campaignID string) (int, error)
 
 	// CountBroadcastsSent returns how many campaign messages have actually been sent
 	// for the workspace — a send counts once it reaches 'sent' or beyond (delivered,
@@ -169,4 +191,16 @@ type CampaignStore interface {
 	// low|medium|high. Distinct-contact counting is deliberate — these count people,
 	// not rows.
 	CampaignAttributionCounts(campaignID string) (replied, leads int, err error)
+}
+
+// WindowStore is an optional capability (type-asserted from a CampaignStore, like
+// CampaignAttributor) that reports which recipients are currently inside the 24-hour
+// WhatsApp customer-service window for a workspace's number — those who sent an
+// inbound message recently. Smart Send mirrors a template as a free-form message for
+// exactly these recipients (no template fee). A store that doesn't implement it (file
+// mode) simply disables Smart Send; every recipient then gets the paid template.
+type WindowStore interface {
+	// InWindowPhones returns the subset of phones with a recent inbound WhatsApp
+	// message to (wsID, phoneNumberID) — i.e. still inside the free-form window.
+	InWindowPhones(wsID, phoneNumberID string, phones []string) (map[string]bool, error)
 }

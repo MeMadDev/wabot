@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 )
 
@@ -110,6 +111,11 @@ type Config struct {
 	// RazorpayWebhookSecret verifies the platform billing webhook signature
 	// (Razorpay Dashboard → Webhooks). Empty => the webhook endpoint is disabled.
 	RazorpayWebhookSecret string
+
+	// MarketingRatePaise is the assumed per-message marketing-template fee (paise)
+	// used to estimate Smart Send savings. Unset/invalid/≤0 => the server applies
+	// marketing.DefaultMarketingRatePaise. Set MARKETING_MSG_RATE_PAISE to override.
+	MarketingRatePaise int
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -154,6 +160,7 @@ func Load() (Config, error) {
 		RazorpayKeyID:         strings.TrimSpace(os.Getenv("RAZORPAY_KEY_ID")),
 		RazorpayKeySecret:     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
 		RazorpayWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
+		MarketingRatePaise:    getenvInt("MARKETING_MSG_RATE_PAISE", 0), // ≤0 => server default
 	}
 
 	var missing []string
@@ -186,6 +193,17 @@ func Load() (Config, error) {
 func getenv(key, def string) string {
 	if v := os.Getenv(key); v != "" {
 		return v
+	}
+	return def
+}
+
+// getenvInt reads an integer env var, returning def when unset or unparseable
+// (never panics — a bad value degrades to the default rather than crashing boot).
+func getenvInt(key string, def int) int {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
 	}
 	return def
 }

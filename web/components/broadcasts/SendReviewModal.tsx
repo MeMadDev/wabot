@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
-import { api, type Campaign, type MarketingTemplate, type VariableBinding } from "@/lib/api";
+import { api, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding } from "@/lib/api";
 
 // Human-readable description of what each {{n}} resolves to at send time.
 function bindingLabel(b: VariableBinding): string {
@@ -17,6 +17,23 @@ function bindingLabel(b: VariableBinding): string {
   }
 }
 
+// The savings line shown when some of the audience is inside their 24-hour chat
+// window (free freeform sends). Callers gate on freeform_eligible && in_window > 0,
+// so this always describes a real saving. The rupee clause is dropped below ₹1 so
+// we never say "about ₹0" — the in-window count still lands.
+function savingsLine(p: CampaignSendPreview): string {
+  const showAmount = p.est_savings_paise >= 100;
+  const rupees = Math.round(p.est_savings_paise / 100).toLocaleString("en-IN");
+  if (p.in_window >= p.count) {
+    return showAmount
+      ? `All ${p.count} people are in their 24-hour chat window — this broadcast sends free (about ₹${rupees} saved).`
+      : `All ${p.count} people are in their 24-hour chat window — this broadcast sends free.`;
+  }
+  return showAmount
+    ? `${p.in_window} of ${p.count} people are in their 24-hour chat window — we'll message them free, saving about ₹${rupees}.`
+    : `${p.in_window} of ${p.count} people are in their 24-hour chat window — we'll message them free.`;
+}
+
 // The pre-send confirmation for a draft broadcast: a filled preview, what every
 // variable will become, and the live opted-in audience count — so an owner sees
 // exactly what goes out before it does.
@@ -27,7 +44,9 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
 }) {
   const [template, setTemplate] = useState<MarketingTemplate | null>(null);
   const [loaded, setLoaded] = useState(false); // template fetch has settled
-  const [count, setCount] = useState<number | null>(null);
+  // One call yields both the audience count and the freeform savings estimate.
+  const [preview, setPreview] = useState<CampaignSendPreview | null>(null);
+  const count = preview?.count ?? null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -46,8 +65,8 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
       })
       .catch((e) => { if (live) setErr((e as Error).message); })
       .finally(() => { if (live) setLoaded(true); });
-    api.previewAudience(tags)
-      .then((r) => { if (live) setCount(r.count); })
+    api.campaignSendPreview(campaign.id)
+      .then((r) => { if (live) setPreview(r); })
       .catch(() => {});
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -150,6 +169,10 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
                 <Alert variant="warning">No opted-in contacts match these tags — nothing will send.</Alert>
               ) : (
                 <Alert variant="info">Will reach {count == null ? "…" : count} opted-in contact{count === 1 ? "" : "s"}.</Alert>
+              )}
+              {/* Freeform savings — only when some of the audience is in their 24-hour window. */}
+              {preview && preview.freeform_eligible && preview.in_window > 0 && (
+                <Alert variant="success" size="sm">{savingsLine(preview)}</Alert>
               )}
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                 {tags.length ? `Audience: ${tags.join(", ")}` : "All opted-in contacts"}

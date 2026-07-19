@@ -55,6 +55,7 @@ type Server struct {
 	devflow              devflow.Store       // dev-flow / agent-ticketing read API (admin-only); nil => disabled
 	importsvc            *importer.Service   // product import (website-v4 S1); nil => file mode, endpoints 503
 	activation           *activation.Emitter // onboarding activation funnel (website-v4 S7); nil => file mode, no-op
+	marketingRatePaise   int                 // assumed marketing-template fee for Smart Send savings (0 => default)
 	log                  *slog.Logger
 }
 
@@ -89,6 +90,20 @@ func (s *Server) SetInstagram(cfg InstagramConfig, client *instagram.Client) {
 func (s *Server) SetObsLog(w *obs.Writer, captureBodies bool) {
 	s.obslog = w
 	s.captureBodies = captureBodies
+}
+
+// SetMarketingRate records the assumed per-message marketing-template fee (paise)
+// used to estimate Smart Send savings. A non-positive value falls back to
+// marketing.DefaultMarketingRatePaise (see marketingRate). Parsed once at construction.
+func (s *Server) SetMarketingRate(paise int) { s.marketingRatePaise = paise }
+
+// marketingRate returns the resolved marketing-template fee in paise, defaulting a
+// missing/invalid configured value to marketing.DefaultMarketingRatePaise.
+func (s *Server) marketingRate() int {
+	if s.marketingRatePaise <= 0 {
+		return marketing.DefaultMarketingRatePaise
+	}
+	return s.marketingRatePaise
 }
 
 // NewServer builds the HTTP server dependencies. keyFunc verifies Supabase Auth

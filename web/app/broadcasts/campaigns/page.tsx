@@ -430,6 +430,11 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
                     <FunnelRow hero label="Leads" sublabel="replies that sound ready to buy" count={leads} total={total} bar="var(--brand-gradient)" accent="var(--brand)" />
                   </div>
                   <p className="mt-4 text-xs" style={{ color: "var(--text-secondary)" }}>&ldquo;Seen&rdquo; counts WhatsApp read receipts. People who turn receipts off show as delivered only — the true number who saw it is higher.</p>
+                  {a?.savings_paise != null && a.savings_paise >= 100 && (
+                    <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                      About ₹{fmtNum(Math.round(a.savings_paise / 100))} saved — {fmtNum(a.freeform_delivered ?? 0)} message{(a.freeform_delivered ?? 0) === 1 ? "" : "s"} went free inside the 24-hour window.
+                    </p>
+                  )}
                 </>
               )}
             </div>

@@ -262,7 +262,21 @@ export interface CampaignSend {
   wa_message_id?: string;
   status: "queued" | "sent" | "delivered" | "read" | "failed";
   error_reason?: string;
+  // How this recipient was messaged: a paid template, or free inside their 24-hour
+  // window. Optional — absent on deploy-skew responses.
+  transport?: "template" | "freeform";
   created_at: string;
+}
+// Pre-send estimate for a draft campaign: audience size, how many are inside their
+// 24-hour chat window (free freeform sends), and the paise saved by sending those
+// free instead of as paid templates. in_window and est_savings_paise are 0 when
+// freeform_eligible is false.
+export interface CampaignSendPreview {
+  count: number;
+  in_window: number;
+  freeform_eligible: boolean;
+  est_savings_paise: number;
+  rate_paise: number;
 }
 // Response of resuming a stopped ('partial'/'failed') campaign: the worker relaunches
 // (status → 'sending'), skipping the `skipped` contacts already reached, re-attempting
@@ -285,6 +299,10 @@ export interface CampaignAnalytics {
   // Optional: absent on deploy-skew responses — the UI treats missing as pre-attribution.
   replied?: number;
   leads?: number;
+  // How many messages went out free inside the recipient's 24-hour window, and the
+  // paise that saved. Additive/optional — absent on deploy-skew responses.
+  freeform_delivered?: number;
+  savings_paise?: number;
   replies_tracked_from: string | null;
 }
 
@@ -1687,6 +1705,8 @@ export const api = {
     req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
   previewAudience: (tags: string[]) =>
     req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify({ tags }) }),
+  campaignSendPreview: (id: string) =>
+    req<CampaignSendPreview>(`/api/marketing/campaigns/${id}/send-preview`),
   sendCampaign: (id: string) =>
     req<{ status: string; total: number }>(`/api/marketing/campaigns/${id}/send`, { method: "POST" }),
   // Restart a stopped ('partial'/'failed') broadcast, skipping contacts already reached.

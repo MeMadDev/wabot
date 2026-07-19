@@ -7,19 +7,25 @@ import (
 	"testing"
 
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
-// fakeTemplateSender records every SendTemplate call and can be told to fail for a
-// specific phone, so the worker's outcome recording can be exercised offline.
-type fakeTemplateSender struct {
-	mu    sync.Mutex
-	sent  []string        // phones the template was actually sent to (in order)
-	fail  map[string]bool // phones that should return a send error
-	nextN int
+// fakeCampaignSender records every SendTemplate (paid template) and SendAs (free-form
+// mirror) call and can be told to fail either transport for a specific phone, so the
+// worker's transport selection + outcome recording can be exercised offline.
+type fakeCampaignSender struct {
+	mu           sync.Mutex
+	sent         []string        // phones the template was actually sent to (in order)
+	freeform     []string        // phones a free-form mirror was sent to (in order)
+	fail         map[string]bool // phones whose template send should error
+	failFreeform map[string]bool // phones whose free-form send should error
+	nextN        int
 }
 
-func (f *fakeTemplateSender) SendTemplate(_ context.Context, _, _, to string, _ whatsapp.TemplateMessage) (string, error) {
+var _ campaignSender = (*fakeCampaignSender)(nil)
+
+func (f *fakeCampaignSender) SendTemplate(_ context.Context, _, _, to string, _ whatsapp.TemplateMessage) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.fail[to] {
@@ -28,6 +34,17 @@ func (f *fakeTemplateSender) SendTemplate(_ context.Context, _, _, to string, _ 
 	f.sent = append(f.sent, to)
 	f.nextN++
 	return fmt.Sprintf("wamid.%d", f.nextN), nil
+}
+
+func (f *fakeCampaignSender) SendAs(_ context.Context, _, _, to string, _ outbound.Message) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.failFreeform[to] {
+		return "", fmt.Errorf("free-form rejected %s", to)
+	}
+	f.freeform = append(f.freeform, to)
+	f.nextN++
+	return fmt.Sprintf("wamid.ff.%d", f.nextN), nil
 }
 
 // fakeCampaignStore is an in-memory marketing.CampaignStore for worker + reconcile
@@ -41,6 +58,10 @@ type fakeCampaignStore struct {
 	// attribCalls proves the authz gate stops a foreign request before the counts.
 	replied, leads int
 	attribCalls    int
+	// optedIn is the audience ListOptedInContacts returns; inWindow is the preset
+	// free-form window served by InWindowPhones (Smart Send send-preview tests).
+	optedIn  []marketing.Contact
+	inWindow map[string]bool
 }
 
 func newFakeCampaignStore() *fakeCampaignStore {
@@ -50,9 +71,14 @@ func newFakeCampaignStore() *fakeCampaignStore {
 var _ marketing.CampaignStore = (*fakeCampaignStore)(nil)
 
 func (f *fakeCampaignStore) seedSend(campaignID, phone, status string) {
+	f.seedSendT(campaignID, phone, status, marketing.TransportTemplate)
+}
+
+// seedSendT seeds a send row with an explicit transport (savings-count tests).
+func (f *fakeCampaignStore) seedSendT(campaignID, phone, status, transport string) {
 	f.nextID++
 	f.sends = append(f.sends, marketing.CampaignSend{
-		ID: fmt.Sprintf("s%d", f.nextID), CampaignID: campaignID, Phone: phone, Status: status,
+		ID: fmt.Sprintf("s%d", f.nextID), CampaignID: campaignID, Phone: phone, Status: status, Transport: transport,
 	})
 }
 
@@ -66,16 +92,30 @@ func (f *fakeCampaignStore) CreateCampaignSend(s marketing.CampaignSend) (market
 	return s, nil
 }
 
-func (f *fakeCampaignStore) SetCampaignSendResult(sendID, wamid, status, reason string) error {
+func (f *fakeCampaignStore) SetCampaignSendResult(sendID, wamid, status, reason, transport string) error {
 	for i := range f.sends {
 		if f.sends[i].ID == sendID {
 			f.sends[i].Status = status
 			f.sends[i].WAMessageID = wamid
 			f.sends[i].ErrorReason = reason
+			f.sends[i].Transport = transport
 			return nil
 		}
 	}
 	return fmt.Errorf("send %s not found", sendID)
+}
+
+// CampaignFreeformDelivered mirrors the Postgres semantics: transport='freeform' AND
+// status delivered|read.
+func (f *fakeCampaignStore) CampaignFreeformDelivered(campaignID string) (int, error) {
+	n := 0
+	for _, s := range f.sends {
+		if s.CampaignID == campaignID && s.Transport == marketing.TransportFreeform &&
+			(s.Status == marketing.SendDelivered || s.Status == marketing.SendRead) {
+			n++
+		}
+	}
+	return n, nil
 }
 
 func (f *fakeCampaignStore) ListCampaignSends(_, campaignID string) ([]marketing.CampaignSend, error) {
@@ -144,7 +184,18 @@ func (f *fakeCampaignStore) CreateMarketingCampaign(_ string, c marketing.Campai
 	return c, nil
 }
 func (f *fakeCampaignStore) ListOptedInContacts(string, []string) ([]marketing.Contact, error) {
-	return nil, nil
+	return f.optedIn, nil
+}
+
+// InWindowPhones (marketing.WindowStore) returns the preset in-window subset.
+func (f *fakeCampaignStore) InWindowPhones(_, _ string, phones []string) (map[string]bool, error) {
+	out := make(map[string]bool)
+	for _, p := range phones {
+		if f.inWindow[p] {
+			out[p] = true
+		}
+	}
+	return out, nil
 }
 func (f *fakeCampaignStore) UpdateCampaignSendByWAMID(string, string, string) bool { return false }
 func (f *fakeCampaignStore) CountBroadcastsSent(string) (int, error)               { return 0, nil }
@@ -167,15 +218,19 @@ func contacts(phones ...string) []marketing.Contact {
 func TestSendCampaignBatch_SkipsReached(t *testing.T) {
 	cs := newFakeCampaignStore()
 	cs.campaigns["c1"] = &marketing.Campaign{ID: "c1", Status: marketing.CampaignSending}
-	sender := &fakeTemplateSender{}
+	sender := &fakeCampaignSender{}
 	audience := contacts("A", "B", "C", "D")
 	skip := map[string]bool{"A": true, "C": true}
 
-	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip, 0)
+	// Smart Send disabled (eligible=false) → the byte-identical all-template path.
+	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
+		marketing.Campaign{ID: "c1"}, audience, skip, false, nil, 0)
 
 	if got := sender.sent; len(got) != 2 || got[0] != "B" || got[1] != "D" {
 		t.Fatalf("sent to %v, want [B D] (skipped A,C)", got)
+	}
+	if len(sender.freeform) != 0 {
+		t.Errorf("free-form sent to %v, want none (Smart Send disabled)", sender.freeform)
 	}
 	// Only B and D should have send rows, both marked sent.
 	rows, _ := cs.ListCampaignSends("ws", "c1")
@@ -206,9 +261,9 @@ func TestSendCampaignBatch_IdempotentReResume(t *testing.T) {
 	// First resume: skip = phones already reached.
 	sends, _ := cs.ListCampaignSends("ws", "c1")
 	skip1 := marketing.DonePhones(sends)
-	sender := &fakeTemplateSender{}
-	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip1, 0)
+	sender := &fakeCampaignSender{}
+	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
+		marketing.Campaign{ID: "c1"}, audience, skip1, false, nil, 0)
 	if got := sender.sent; len(got) != 2 || got[0] != "B" || got[1] != "D" {
 		t.Fatalf("first resume sent to %v, want [B D]", got)
 	}
@@ -216,9 +271,9 @@ func TestSendCampaignBatch_IdempotentReResume(t *testing.T) {
 	// Second resume: rebuild skip from the now-complete store — nothing left to send.
 	sends2, _ := cs.ListCampaignSends("ws", "c1")
 	skip2 := marketing.DonePhones(sends2)
-	sender2 := &fakeTemplateSender{}
-	sendCampaignBatch(cs, sender2, whatsapp.TemplateMessage{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip2, 0)
+	sender2 := &fakeCampaignSender{}
+	sendCampaignBatch(cs, sender2, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
+		marketing.Campaign{ID: "c1"}, audience, skip2, false, nil, 0)
 	if len(sender2.sent) != 0 {
 		t.Fatalf("re-resume sent to %v, want none (idempotent)", sender2.sent)
 	}
