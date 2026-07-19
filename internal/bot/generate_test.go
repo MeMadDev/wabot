@@ -10,24 +10,31 @@ import (
 )
 
 // scriptedProvider returns a queued sequence of responses, one per call, so we
-// can simulate a bad first attempt followed by a corrected one.
+// can simulate a bad first attempt followed by a corrected one. tokens is optional
+// and parallel to responses (0 when absent) — set it to assert token accounting
+// across calls (e.g. a primary generation plus a recovery pass).
 type scriptedProvider struct {
 	responses []string
+	tokens    []int
 	calls     int
 }
 
 func (s *scriptedProvider) Generate(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
-	return s.next(), 0, nil
+	return s.next()
 }
 
 func (s *scriptedProvider) GenerateJSON(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
-	return s.next(), 0, nil
+	return s.next()
 }
 
-func (s *scriptedProvider) next() string {
-	r := s.responses[s.calls]
+func (s *scriptedProvider) next() (string, int, error) {
+	i := s.calls
 	s.calls++
-	return r
+	tok := 0
+	if i < len(s.tokens) {
+		tok = s.tokens[i]
+	}
+	return s.responses[i], tok, nil
 }
 
 func quietLogger() *slog.Logger {

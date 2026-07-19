@@ -3,9 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { api, type BotConfig, type Template } from "@/lib/api";
-import TemplateEditor from "@/components/TemplateEditor";
+import TemplateEditor, { blankTemplate } from "@/components/TemplateEditor";
+import MissingTemplateRefsCallout from "@/components/MissingTemplateRefsCallout";
 import ImproveWithAI from "@/components/ImproveWithAI";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
+import { findMissingTemplateRefs } from "@/lib/templateRefs";
 import EmbeddedSignup from "@/components/EmbeddedSignup";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import Modal from "@/components/Modal";
@@ -66,6 +68,7 @@ export default function EditBot() {
   const [discardError, setDiscardError] = useState<string | null>(null);
 
   const promptRef = useRef<HTMLTextAreaElement>(null);
+  const templatesSectionRef = useRef<HTMLElement>(null);
 
   // Refs mirror the latest values so the tab-hide / unload / route-change flush
   // handlers (registered once) never read stale state.
@@ -114,6 +117,29 @@ export default function EditBot() {
     if (!live) return false;
     return draftPrompt !== live.system_prompt || !templatesEqual(draftTemplates, live.templates ?? []);
   }, [live, draftPrompt, draftTemplates]);
+
+  // Dangling-reference guard: template names the prompt tells the bot to send that no
+  // template defines. Advisory only — never blocks Publish.
+  const missingTemplateRefs = useMemo(
+    () => findMissingTemplateRefs(draftPrompt, draftTemplates),
+    [draftPrompt, draftTemplates],
+  );
+
+  const focusInstructions = useCallback(() => {
+    promptRef.current?.focus();
+    promptRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, []);
+
+  const readdTemplate = useCallback((name: string) => {
+    setDraftTemplates((prev) => [...prev, { ...blankTemplate(), name }]);
+    // Wait for the new row to paint (double rAF = after the next commit), then
+    // bring it into view.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() =>
+        templatesSectionRef.current?.scrollIntoView({ block: "end", behavior: "smooth" }),
+      ),
+    );
+  }, []);
 
   // needsPersist reports whether the in-memory draft is out of sync with the server
   // (an unsaved edit, or a live-identical revert that must drop the orphan draft).
@@ -479,19 +505,22 @@ export default function EditBot() {
               businessName={live.name}
               draftPrompt={draftPrompt}
               onApplyPrompt={(prompt) => setDraftPrompt(prompt)}
-              onApplied={() => {
-                promptRef.current?.focus();
-                promptRef.current?.scrollIntoView({ block: "center", behavior: "smooth" });
-              }}
+              onApplied={focusInstructions}
             />
           </section>
 
           {/* Templates */}
           <section
+            ref={templatesSectionRef}
             className="rounded-2xl p-5 space-y-4"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
           >
             <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Templates</h2>
+            <MissingTemplateRefsCallout
+              missing={missingTemplateRefs}
+              onEditInstructions={focusInstructions}
+              onReadd={readdTemplate}
+            />
             <TemplateTips />
             <TemplateEditor templates={draftTemplates} onChange={(templates) => setDraftTemplates(templates)} />
           </section>

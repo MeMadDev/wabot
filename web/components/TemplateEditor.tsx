@@ -21,7 +21,7 @@ const inputStyle = {
   border: "1px solid var(--input-border, var(--border))",
 };
 
-function blankTemplate(): Template {
+export function blankTemplate(): Template {
   return {
     name: "",
     trigger: "keyword",

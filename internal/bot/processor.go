@@ -19,6 +19,14 @@ import (
 // the correction loop, so the user is never left hanging.
 const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
 
+// recoveryPromptSuffix is appended to the system prompt for the ONE plain-text
+// recovery pass that runs when the model's reply expanded down to nothing the
+// customer can see (an AI reference to a since-deleted template or an unknown
+// product, or a raw image — all dropped by the expand pipeline). It deliberately
+// withholds the template and product vocabulary so the model can't re-reference
+// the very indirection that just vanished; it must answer in plain words.
+const recoveryPromptSuffix = "\n\nIMPORTANT: reply in plain, warm text only — do NOT use any template, product card, catalogue, or image; they are unavailable. Answer the customer's message directly."
+
 // optOutConfirm is the one-time acknowledgement sent when a contact texts a STOP
 // keyword and is unsubscribed from promotional messages.
 const optOutConfirm = "You're unsubscribed — you won't get any more promotional messages from us. Reply anytime if you need help. 🙏"
@@ -532,10 +540,73 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 	msgs = dropRawImages(msgs, p.log)
 	msgs = b.expandTemplates(msgs, p.log)
 	msgs = expandProducts(msgs, prods, p.log)
-	if len(msgs) == 0 {
-		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
+
+	// A `notify` is an internal staff signal (flagged, never sent), so a batch that
+	// expanded down to notify-only — or to nothing — leaves the customer with no
+	// visible reply. This happens when the AI references a template/product that has
+	// since been deleted, or emits a raw image (all dropped above). Recover ONCE in
+	// plain-text-only mode before resorting to the fallback, so a stale prompt
+	// reference never surfaces to the customer as an error. Bounded: recovery runs at
+	// most once; a still-empty result falls back.
+	source := "llm"
+	if !hasVisibleMessage(msgs) {
+		recovered, rtokens := p.recoverPlainText(ctx, b, prior, body)
+		tokens += rtokens
+		msgs = append(msgs, recovered...)
+		source = "recovery"
 	}
-	return msgs, "llm", tokens
+	if !hasVisibleMessage(msgs) {
+		// Still nothing the customer can see — send the safe fallback (any surviving
+		// notify still flags staff) so the customer is never left hanging.
+		return append(msgs, outbound.Text(fallbackReply)), "fallback", tokens
+	}
+	return msgs, source, tokens
+}
+
+// hasVisibleMessage reports whether the batch contains at least one
+// customer-visible message. A notify is an internal staff signal (flagged, never
+// sent to WhatsApp), so a notify-only or empty batch has nothing for the customer.
+func hasVisibleMessage(msgs []outbound.Message) bool {
+	for _, m := range msgs {
+		if m.Type != outbound.TypeNotify {
+			return true
+		}
+	}
+	return false
+}
+
+// dropNotify strips notify messages from a batch. Applied to the recovery pass's
+// output so that — when the primary batch already emitted a notify (preserved by
+// the caller) — a second notify from recovery can't double-flag staff for the same
+// customer turn. Recovery only ever needs to contribute the visible text reply.
+func dropNotify(msgs []outbound.Message) []outbound.Message {
+	out := make([]outbound.Message, 0, len(msgs))
+	for _, m := range msgs {
+		if m.Type != outbound.TypeNotify {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// recoverPlainText makes ONE last-ditch generation pass in plain-text-only mode
+// when the primary reply expanded to nothing the customer can see. It reuses the
+// same validate/expand pipeline for safety, but omits the template catalog and
+// product instructions (recoveryPromptSuffix) so the model isn't handed the
+// vocabulary it just failed to resolve — and passes no products to expandProducts
+// so any indirection it emits anyway is stripped rather than resurrected. Returns
+// the recovered (customer-visible or empty) messages + tokens used; a generation
+// error yields no messages and the caller falls back.
+func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, prior []llm.Message, body string) ([]outbound.Message, int) {
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+recoveryPromptSuffix, prior, body)
+	if err != nil {
+		p.log.Error("plain-text recovery failed, using fallback", "error", err, "bot", b.Name)
+		return nil, tokens
+	}
+	msgs = dropRawImages(msgs, p.log)
+	msgs = b.expandTemplates(msgs, p.log)
+	msgs = expandProducts(msgs, nil, p.log)
+	return dropNotify(msgs), tokens
 }
 
 // PublicReply handles one message from the public link/widget for the given web
