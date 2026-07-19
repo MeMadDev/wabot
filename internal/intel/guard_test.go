@@ -73,29 +73,31 @@ func TestGenerateBriefGuardedThrottle(t *testing.T) {
 	}
 }
 
-// TestDraftMessageGuardedThrottle proves the sibling per-workspace throttle on the
-// on-demand message drafts: back-to-back drafts for one workspace collapse to a single
-// LLM call (the second is ErrThrottled), a different workspace drafts freely, and the
-// throttle releases after draftThrottle. Offline (stub model, injected clock).
-func TestDraftMessageGuardedThrottle(t *testing.T) {
+// TestDraftTemplateGuardedThrottle proves the per-workspace throttle on the on-demand
+// template drafts (the surviving guarded drafter): back-to-back drafts for one workspace
+// collapse to a single model call (the second is ErrThrottled), a different workspace
+// drafts freely, and the throttle releases after draftThrottle. Offline (stub model,
+// injected clock).
+func TestDraftTemplateGuardedThrottle(t *testing.T) {
 	e := New(&stubStore{}, Models{Fast: stubLLM{}})
 	clock := time.Date(2026, 7, 8, 10, 0, 0, 0, time.UTC)
 	e.now = func() time.Time { return clock }
 	ctx := context.Background()
+	in := TemplateDraftInput{CapabilityID: "winback_whatsapp"}
 
-	if _, err := e.DraftMessageGuarded(ctx, "ws1", "winback_whatsapp", "Biz", "grow"); err != nil {
+	if _, err := e.DraftTemplateGuarded(ctx, "ws1", in); err != nil {
 		t.Fatalf("first draft: %v", err)
 	}
-	if _, err := e.DraftMessageGuarded(ctx, "ws1", "winback_whatsapp", "Biz", "grow"); !errors.Is(err, ErrThrottled) {
+	if _, err := e.DraftTemplateGuarded(ctx, "ws1", in); !errors.Is(err, ErrThrottled) {
 		t.Fatalf("immediate second draft: err=%v, want ErrThrottled", err)
 	}
 	// Per WORKSPACE — a different workspace is not throttled by ws1's draft.
-	if _, err := e.DraftMessageGuarded(ctx, "ws2", "winback_whatsapp", "Biz", "grow"); err != nil {
+	if _, err := e.DraftTemplateGuarded(ctx, "ws2", in); err != nil {
 		t.Fatalf("other workspace should not be throttled: %v", err)
 	}
 	// And it is INDEPENDENT of the brief throttle (a draft never arms brief regen).
 	clock = clock.Add(draftThrottle + time.Second)
-	if _, err := e.DraftMessageGuarded(ctx, "ws1", "winback_whatsapp", "Biz", "grow"); err != nil {
+	if _, err := e.DraftTemplateGuarded(ctx, "ws1", in); err != nil {
 		t.Fatalf("after the throttle window: %v", err)
 	}
 }

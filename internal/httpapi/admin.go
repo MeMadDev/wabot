@@ -160,8 +160,8 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/intel/agents/{slug}", s.updateIntelAgent)
 		r.Put("/intel/goals", s.updateIntelGoals)
 		r.Put("/recommendations/{id}", s.updateRecommendation)
-		r.Post("/recommendations/{id}/draft", s.draftRecommendation)
-		r.Post("/recommendations/{id}/send", s.sendRecommendation) // execute (inbox nav / draft campaign)
+		r.Post("/recommendations/{id}/draft-template", s.draftRecommendationTemplate) // T2b: draft/reuse a template + draft campaign (the campaign lane)
+		r.Post("/recommendations/{id}/send", s.sendRecommendation)                    // execute the inbox / billing / informational lanes
 
 		// Unified Customers ("Customer 360"), driven by the persisted spine.
 		r.Get("/customers", s.listCustomers)

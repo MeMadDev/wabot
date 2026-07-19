@@ -100,6 +100,9 @@ export default function Templates() {
   // Prefill (BRAIN_V2 S3): the Daily Brief's "template_needed" handoff lands here with
   // ?prefill=<message> (+ optional ?suggest_name) → open the builder seeded with the text.
   const [prefill, setPrefill] = useState<{ body?: string; name?: string } | null>(null);
+  // Open (Brain campaign loop): the "Draft it for me" handoff lands here with
+  // ?open=<template_id> → open the EDIT modal on that existing template once it loads.
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const load = () => {
     api.listTemplates().then(setTemplates).catch((e) => setError(e.message));
@@ -117,8 +120,18 @@ export default function Templates() {
         setPrefill({ body, name: p.get("suggest_name") || undefined });
         setCreating(true);
       }
+      const open = p.get("open");
+      if (open) setOpenId(open);
     } catch { /* ignore */ }
   }, []);
+  // Once templates load, honour ?open= by opening the edit modal on the matching template
+  // (one-shot — cleared whether or not it's found, so it never re-fires on reload).
+  useEffect(() => {
+    if (!openId || !templates) return;
+    const t = templates.find((x) => x.id === openId);
+    if (t) setEditing(t);
+    setOpenId(null);
+  }, [openId, templates]);
   const closeBuilder = () => { setCreating(false); setEditing(null); setPrefill(null); };
 
   const sync = async () => {

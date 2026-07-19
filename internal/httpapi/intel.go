@@ -22,8 +22,10 @@ type intelStore interface {
 	SetRecommendationStatus(wsID, id, status string) error
 	GetRecommendation(wsID, id string) (intel.Recommendation, error)
 	ResolveAudience(wsID, capabilityID string) ([]intel.CustomerBrief, error)
-	SaveRecommendationDraft(wsID, id, message string) error
 	WorkspaceMeta(wsID string) (string, string)
+	// BusinessIdentity is the one-line, price-free, PII-free description of the business
+	// fed to the campaign-template drafting prompt (T2b).
+	BusinessIdentity(wsID string) string
 	// CountOptedInAmong counts how many of phones are opted-in marketing contacts —
 	// the send-eligible slice of a resolved audience, surfaced on the draft response
 	// (read-only; the send path re-derives the same count via TagAudienceContacts).
@@ -243,59 +245,6 @@ func (s *Server) updateRecommendation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-// POST /api/recommendations/{id}/draft — approve a recommendation AND prepare it to
-// send: draft a plain-language message + resolve the exact audience from the spine.
-// Returns the draft for the owner to review/edit/send.
-func (s *Server) draftRecommendation(w http.ResponseWriter, r *http.Request) {
-	st, ok := s.intelStore()
-	if !ok || s.intel == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
-		return
-	}
-	wsID := workspaceFromCtx(r.Context())
-	id := chi.URLParam(r, "id")
-	if wsID == "" || id == "" {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("missing workspace or id"))
-		return
-	}
-	rec, err := st.GetRecommendation(wsID, id)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, fmt.Errorf("recommendation not found"))
-		return
-	}
-	audience, _ := st.ResolveAudience(wsID, rec.CapabilityID)
-	bizName, goal := st.WorkspaceMeta(wsID)
-	// Throttled per workspace: a rapid re-draft reuses the last saved draft instead of
-	// burning tokens on another fast-model call.
-	msg, err := s.intel.DraftMessageGuarded(r.Context(), wsID, rec.CapabilityID, bizName, goal)
-	if errors.Is(err, intel.ErrThrottled) {
-		if ex, gerr := st.GetRecommendationExecution(wsID, id); gerr == nil && ex.DraftMessage != "" {
-			msg = ex.DraftMessage
-		} else {
-			writeErr(w, http.StatusTooManyRequests, fmt.Errorf("please wait a moment before drafting again"))
-			return
-		}
-	} else if err != nil {
-		writeErr(w, http.StatusInternalServerError, fmt.Errorf("could not draft a message: %w", err))
-		return
-	}
-	_ = st.SaveRecommendationDraft(wsID, id, msg)
-
-	// A ≤5-NAME sample (never a phone — §7.2) + the server-side phones for the opted-in count.
-	sample := audienceNames(audience)
-	phones := audiencePhones(audience)
-	// opted_in_count: the send-eligible slice of the audience (same count the /send
-	// campaign lane surfaces), so the frontend can show it before the owner sends.
-	optedIn, _ := st.CountOptedInAmong(wsID, phones)
-	writeJSON(w, http.StatusOK, map[string]any{
-		"capability_id":   rec.CapabilityID,
-		"message":         msg,
-		"audience_count":  len(audience),
-		"opted_in_count":  optedIn,
-		"audience_sample": sample,
-	})
 }
 
 // --- Admin: the global agent roster (default skills) ---

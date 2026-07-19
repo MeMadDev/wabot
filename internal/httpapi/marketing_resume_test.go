@@ -62,6 +62,9 @@ type fakeCampaignStore struct {
 	// free-form window served by InWindowPhones (Smart Send send-preview tests).
 	optedIn  []marketing.Contact
 	inWindow map[string]bool
+	// lastFilter records the AudienceFilter the last ListOptedInContacts call received,
+	// so a test can prove the campaign's audience (tags/segment) reaches the store.
+	lastFilter marketing.AudienceFilter
 }
 
 func newFakeCampaignStore() *fakeCampaignStore {
@@ -183,7 +186,8 @@ func (f *fakeCampaignStore) GetMarketingCampaign(wsID, id string) (marketing.Cam
 func (f *fakeCampaignStore) CreateMarketingCampaign(_ string, c marketing.Campaign) (marketing.Campaign, error) {
 	return c, nil
 }
-func (f *fakeCampaignStore) ListOptedInContacts(string, []string) ([]marketing.Contact, error) {
+func (f *fakeCampaignStore) ListOptedInContacts(_ string, filter marketing.AudienceFilter) ([]marketing.Contact, error) {
+	f.lastFilter = filter
 	return f.optedIn, nil
 }
 

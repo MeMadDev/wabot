@@ -277,7 +277,8 @@ func marshalJSONObject(in map[string]string) []byte {
 
 const marketingTemplateCols = `id::text, workspace_id::text, name, category, language,
 	header_format, header, header_sample, header_media_url, body, footer,
-	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason, created_at, updated_at`
+	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason,
+	source, origin_capability, created_at, updated_at`
 
 func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Template, error) {
 	var t marketing.Template
@@ -285,7 +286,8 @@ func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Templ
 	var created, updated time.Time
 	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Category, &t.Language,
 		&t.HeaderFormat, &t.Header, &t.HeaderSample, &t.HeaderMediaURL, &t.Body, &t.Footer,
-		&buttons, &samples, &t.MetaTemplateName, &t.MetaStatus, &t.MetaRejectReason, &created, &updated); err != nil {
+		&buttons, &samples, &t.MetaTemplateName, &t.MetaStatus, &t.MetaRejectReason,
+		&t.Source, &t.OriginCapability, &created, &updated); err != nil {
 		return marketing.Template{}, err
 	}
 	if len(buttons) > 0 {
@@ -329,6 +331,26 @@ func (s *PostgresStore) GetMarketingTemplate(wsID, id string) (marketing.Templat
 	return t, err
 }
 
+// ReuseBrainTemplate returns the newest Meta-APPROVED template the Brain previously
+// drafted for capabilityID (origin_capability match, migration 0031), so a repeat
+// campaign for the same capability reuses it verbatim and skips the drafting LLM
+// (0 tokens second-time-on). ok=false with no error when none exists. The
+// (workspace_id, meta_status) prefix rides marketing_templates_ws_status_idx.
+func (s *PostgresStore) ReuseBrainTemplate(wsID, capabilityID string) (marketing.Template, bool, error) {
+	row := s.pool.QueryRow(context.Background(),
+		`select `+marketingTemplateCols+` from marketing_templates
+		  where workspace_id=$1 and origin_capability=$2 and meta_status=$3
+		  order by updated_at desc limit 1`, wsID, capabilityID, marketing.TemplateApproved)
+	t, err := scanMarketingTemplate(row)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return marketing.Template{}, false, nil
+	}
+	if err != nil {
+		return marketing.Template{}, false, err
+	}
+	return t, true, nil
+}
+
 // SaveMarketingTemplate inserts (empty id) or updates the editable fields of an
 // existing template, returning the stored row. Meta status/name are managed
 // separately by SetMarketingTemplateMeta (submit/sync), not here.
@@ -337,11 +359,11 @@ func (s *PostgresStore) SaveMarketingTemplate(wsID string, t marketing.Template)
 		row := s.pool.QueryRow(context.Background(),
 			`insert into marketing_templates
 			   (workspace_id, name, category, language, header_format, header, header_sample, header_media_url,
-			    body, footer, buttons, variable_samples)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+			    body, footer, buttons, variable_samples, source, origin_capability)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
 			 returning `+marketingTemplateCols,
 			wsID, t.Name, t.Category, t.Language, t.HeaderFormat, t.Header, t.HeaderSample, t.HeaderMediaURL,
-			t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+			t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples), t.Source, t.OriginCapability)
 		return scanMarketingTemplate(row)
 	}
 	row := s.pool.QueryRow(context.Background(),

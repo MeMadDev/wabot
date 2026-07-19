@@ -24,8 +24,8 @@ import (
 //
 //	DATABASE_URL=… go test -run 'SendRecommendation|DraftRecommendation' ./internal/httpapi/ -v
 
-// stubDrafter returns a canned draft so DraftMessage never hits a real LLM (the send
-// lanes here always pass an edited message, so it's only exercised by the draft test).
+// stubDrafter is a no-op fast model for the send-lane tests (the inbox/billing/none lanes
+// never call the model; the template-draft tests inject their own scripted model).
 type stubDrafter struct{}
 
 func (stubDrafter) Generate(context.Context, string, []llm.Message, string) (string, int, error) {
@@ -42,7 +42,11 @@ type intelTestEnv struct {
 	ctx  context.Context
 }
 
-func openIntelServer(t *testing.T) intelTestEnv {
+func openIntelServer(t *testing.T) intelTestEnv { return openIntelServerWith(t, stubDrafter{}) }
+
+// openIntelServerWith is openIntelServer with a caller-supplied fast model — the
+// template-draft tests inject a scripted/counting provider (price injection, reuse).
+func openIntelServerWith(t *testing.T, fast llm.Provider) intelTestEnv {
 	t.Helper()
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -64,7 +68,7 @@ func openIntelServer(t *testing.T) intelTestEnv {
 	t.Cleanup(pool.Close)
 
 	s := &Server{store: ps, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	s.SetIntelEngine(intel.New(ps, intel.Models{Fast: stubDrafter{}}))
+	s.SetIntelEngine(intel.New(ps, intel.Models{Fast: fast}))
 	return intelTestEnv{s: s, ps: ps, pool: pool, ctx: ctx}
 }
 
@@ -174,104 +178,22 @@ func TestSendRecommendationInboxLane(t *testing.T) {
 	})
 }
 
-// TestSendRecommendationCampaignTemplateNeeded covers the handoff branch: a promo
-// capability with a resolvable audience but NO approved single-variable template hands
-// off to Templates. Asserts the counts, connected flag, and the PII guarantee (no
-// phones in the body).
-func TestSendRecommendationCampaignTemplateNeeded(t *testing.T) {
+// TestSendRecommendationCampaignLane400 proves the campaign lane is no longer executed via
+// /send: broadcast recs are drafted through POST /recommendations/{id}/draft-template, so
+// /send refuses them with 400 and never marks the rec executed.
+func TestSendRecommendationCampaignLane400(t *testing.T) {
 	e := openIntelServer(t)
 	wsID := e.ws(t)
-	e.bot(t, wsID, "wa-bot-tn", "999888001", false) // connected number, no approved template
-
-	phone := "919833330001"
-	e.winbackContact(t, wsID, phone, "Meera")
-
 	recID := e.rec(t, wsID, "winback_whatsapp", "Win back lapsed customers")
-	got, raw := e.send(t, wsID, recID, `{"message":"Come back!"}`)
 
-	if got["lane"] != intel.LaneCampaign {
-		t.Errorf("lane = %v, want campaign", got["lane"])
+	w := httptest.NewRecorder()
+	r := reqWithParams("POST", map[string]string{"id": recID}, wsID, `{"message":"Come back!"}`)
+	e.s.sendRecommendation(w, r)
+	if w.Code != 400 {
+		t.Fatalf("campaign /send = %d, want 400 (%s)", w.Code, w.Body.String())
 	}
-	if got["handoff"] != "template_needed" {
-		t.Errorf("handoff = %v, want template_needed", got["handoff"])
-	}
-	if got["message"] != "Come back!" {
-		t.Errorf("message = %v, want the edited text", got["message"])
-	}
-	if got["connected"] != true {
-		t.Errorf("connected = %v, want true (a WhatsApp number is attached)", got["connected"])
-	}
-	if got["audience_count"].(float64) < 1 {
-		t.Errorf("audience_count = %v, want >=1", got["audience_count"])
-	}
-	if got["opted_in_count"].(float64) != 1 {
-		t.Errorf("opted_in_count = %v, want 1 (the opted-in contact)", got["opted_in_count"])
-	}
-	assertNoPII(t, raw, phone)
-}
-
-// TestSendRecommendationCampaignDraftBuilt covers the full campaign lane: with an
-// approved single-variable template it tags the audience, creates a DRAFT campaign,
-// links the rec, and returns campaign_id + connected. A re-send is idempotent (same
-// campaign_id, already_linked, NO second campaign).
-func TestSendRecommendationCampaignDraftBuilt(t *testing.T) {
-	e := openIntelServer(t)
-	wsID := e.ws(t)
-	e.bot(t, wsID, "wa-bot-db", "999888002", false)
-	e.approvedTemplate(t, wsID)
-
-	phone := "919844440001"
-	e.winbackContact(t, wsID, phone, "Asha")
-
-	recID := e.rec(t, wsID, "winback_whatsapp", "Win back lapsed customers")
-	got, raw := e.send(t, wsID, recID, `{"message":"We miss you!"}`)
-
-	if got["lane"] != intel.LaneCampaign {
-		t.Errorf("lane = %v, want campaign", got["lane"])
-	}
-	campID, _ := got["campaign_id"].(string)
-	if campID == "" {
-		t.Fatalf("expected a campaign_id, got %s", raw)
-	}
-	if got["connected"] != true {
-		t.Errorf("connected = %v, want true", got["connected"])
-	}
-	if _, ok := got["handoff"]; ok {
-		t.Errorf("draft-built response must NOT carry a handoff: %s", raw)
-	}
-	assertNoPII(t, raw, phone)
-
-	// A draft campaign was created and the rec was linked to it (status still approved).
-	if n := e.count(t, `select count(*) from marketing_campaigns where workspace_id=$1`, wsID); n != 1 {
-		t.Errorf("marketing_campaigns = %d, want 1", n)
-	}
-	var linked, status string
-	if err := e.pool.QueryRow(e.ctx,
-		`select coalesce(audience->>'campaign_id',''), status from recommendations where id=$1`, recID).
-		Scan(&linked, &status); err != nil {
-		t.Fatal(err)
-	}
-	if linked != campID {
-		t.Errorf("rec.audience.campaign_id = %q, want %q", linked, campID)
-	}
-	if status != "approved" {
-		t.Errorf("rec status = %q, want approved (owner reviews & sends in Marketing)", status)
-	}
-
-	// Idempotent re-send: same campaign, already_linked, no second campaign.
-	got2, _ := e.send(t, wsID, recID, `{"message":"changed my mind"}`)
-	if got2["already_linked"] != true {
-		t.Errorf("already_linked = %v, want true", got2["already_linked"])
-	}
-	if got2["campaign_id"] != campID {
-		t.Errorf("re-send campaign_id = %v, want the same %q", got2["campaign_id"], campID)
-	}
-	if got2["connected"] != true {
-		t.Errorf("re-send connected = %v, want true", got2["connected"])
-	}
-	if n := e.count(t, `select count(*) from marketing_campaigns where workspace_id=$1`, wsID); n != 1 {
-		t.Errorf("after re-send marketing_campaigns = %d, want 1 (no second campaign)", n)
-	}
+	// A refused send must not execute the rec (it stays actionable via draft-template).
+	e.assertStatus(t, recID, "approved")
 }
 
 // TestSendRecommendationNoneLane covers the informational lane: restock_alert is
@@ -331,35 +253,6 @@ func TestSendRecommendationBillingLane(t *testing.T) {
 	}
 }
 
-// TestSendRecommendationCampaignNamelessAudience proves the §7.2 names-only guarantee
-// holds even when the resolved audience carries NO names: the audience_sample must never
-// fall back to a phone number. The count stays accurate; the sample is simply empty.
-func TestSendRecommendationCampaignNamelessAudience(t *testing.T) {
-	e := openIntelServer(t)
-	wsID := e.ws(t)
-	e.bot(t, wsID, "wa-bot-nl", "999888003", false)
-
-	phone := "919866660001"
-	e.winbackContact(t, wsID, phone, "") // nameless profile + opted-in contact at this phone
-
-	recID := e.rec(t, wsID, "winback_whatsapp", "Win back lapsed customers")
-	got, raw := e.send(t, wsID, recID, `{"message":"Come back!"}`)
-
-	if got["audience_count"].(float64) < 1 {
-		t.Errorf("audience_count = %v, want >=1 (count stays accurate for the nameless contact)", got["audience_count"])
-	}
-	// The sample must contain NO phone — nameless contacts are omitted, never phone-filled.
-	if sample, ok := got["audience_sample"].([]any); ok {
-		for _, v := range sample {
-			if str, _ := v.(string); str == phone {
-				t.Errorf("audience_sample leaked the raw phone: %v", sample)
-			}
-		}
-	}
-	// Belt-and-suspenders: no phone anywhere in the body.
-	assertNoPII(t, raw, phone)
-}
-
 // TestSendRecommendationStatusGate proves the /send status gate: a dismissed or already-
 // executed recommendation is terminal — sending it again is refused with 409, so a
 // closed-out rec can't be re-blasted.
@@ -382,36 +275,6 @@ func TestSendRecommendationStatusGate(t *testing.T) {
 				t.Errorf("send of a %s rec: status = %d, want 409 (%s)", status, w.Code, w.Body.String())
 			}
 		})
-	}
-}
-
-// TestDraftRecommendationOptedInCount covers TASK 2.3: the draft response surfaces
-// opted_in_count (the send-eligible slice), without any tagging side effect.
-func TestDraftRecommendationOptedInCount(t *testing.T) {
-	e := openIntelServer(t)
-	wsID := e.ws(t)
-	e.winbackContact(t, wsID, "919855550001", "Ravi") // opted-in
-	recID := e.rec(t, wsID, "winback_whatsapp", "Win back lapsed customers")
-
-	w := httptest.NewRecorder()
-	r := reqWithParams("POST", map[string]string{"id": recID}, wsID, ``)
-	e.s.draftRecommendation(w, r)
-	if w.Code != 200 {
-		t.Fatalf("draft status = %d, body=%s", w.Code, w.Body.String())
-	}
-	var got map[string]any
-	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
-		t.Fatal(err)
-	}
-	if _, ok := got["opted_in_count"]; !ok {
-		t.Fatalf("draft response missing opted_in_count: %s", w.Body.String())
-	}
-	if got["opted_in_count"].(float64) != 1 {
-		t.Errorf("opted_in_count = %v, want 1", got["opted_in_count"])
-	}
-	// Draft must not tag any contact (read-only): the audience contact stays untagged.
-	if n := e.count(t, `select count(*) from marketing_contacts where workspace_id=$1 and tags <> '[]'::jsonb`, wsID); n != 0 {
-		t.Errorf("draft tagged %d contacts, want 0 (draft is read-only)", n)
 	}
 }
 
@@ -440,15 +303,6 @@ func (e intelTestEnv) winbackContact(t *testing.T, wsID, phone, name string) {
 	}
 }
 
-func (e intelTestEnv) approvedTemplate(t *testing.T, wsID string) {
-	t.Helper()
-	if _, err := e.pool.Exec(e.ctx,
-		`insert into marketing_templates (workspace_id, name, body, meta_template_name, meta_status)
-		 values ($1,'brain_promo','Hello {{1}}','brain_promo','approved')`, wsID); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func (e intelTestEnv) count(t *testing.T, q string, args ...any) int {
 	t.Helper()
 	var n int
@@ -466,17 +320,5 @@ func (e intelTestEnv) assertStatus(t *testing.T, recID, want string) {
 	}
 	if got != want {
 		t.Errorf("rec status = %q, want %q", got, want)
-	}
-}
-
-// assertNoPII is the audience-PII gate: no send/draft response may contain the raw
-// audience phones (only counts + a ≤5-NAME sample), nor a "phones" JSON key.
-func assertNoPII(t *testing.T, body, phone string) {
-	t.Helper()
-	if strings.Contains(body, phone) {
-		t.Errorf("response leaked an audience phone number: %s", body)
-	}
-	if strings.Contains(body, `"phones"`) {
-		t.Errorf("response leaked the phones key: %s", body)
 	}
 }

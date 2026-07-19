@@ -22,10 +22,11 @@ func (s *PostgresStore) GetRecommendationExecution(wsID, id string) (intel.RecEx
 	err := s.pool.QueryRow(context.Background(),
 		`select coalesce(draft->>'message',''),
 		        coalesce(audience->>'campaign_id',''),
+		        coalesce(audience->>'template_id',''),
 		        coalesce((audience->>'count')::int,0),
 		        coalesce((audience->>'opted_in_count')::int,0)
 		   from recommendations where workspace_id=$1 and id=$2`, wsID, id).
-		Scan(&ex.DraftMessage, &ex.CampaignID, &ex.Count, &ex.OptedInCount)
+		Scan(&ex.DraftMessage, &ex.CampaignID, &ex.TemplateID, &ex.Count, &ex.OptedInCount)
 	return ex, err
 }
 
@@ -126,15 +127,32 @@ func (s *PostgresStore) CountOptedInAmong(wsID string, phones []string) (int, er
 func (s *PostgresStore) ComputeOutcomes(wsID string) error {
 	ctx := context.Background()
 
-	// (1) Reconcile status + freeze the send anchor from the linked campaign. The
-	// campaign join is double-scoped to the rec's workspace (defense-in-depth — a
-	// campaign_id only ever belongs to this workspace, but the guard makes it explicit).
+	// (1) Reconcile status + freeze the send anchor from the linked campaign, AND
+	// overwrite the frozen cohort (audience.phones + opted_in_count) with the campaign's
+	// ACTUAL sends. A dynamic-segment campaign resolves its recipients fresh at send time,
+	// so the draft-time cohort we linked can diverge from who was really messaged; step
+	// (2)'s attribution SQL must measure against the real cohort. sent = the distinct
+	// phones that reached 'sent' or beyond (mirrors CountBroadcastsSent's statuses). When
+	// a campaign has no send rows (edge/legacy), the existing frozen cohort is kept so
+	// phones and opted_in_count stay mutually consistent (the returned≤sent invariant).
+	// The campaign join is double-scoped to the rec's workspace (defense-in-depth).
 	if _, err := s.pool.Exec(ctx, `
 		update recommendations r set
 		   status = 'executed',
 		   acted_at = now(),
-		   audience = jsonb_set(r.audience, '{sent_at}', to_jsonb(c.updated_at), true)
+		   audience = jsonb_set(
+		              jsonb_set(
+		              jsonb_set(r.audience, '{sent_at}', to_jsonb(c.updated_at), true),
+		              '{phones}', coalesce(sent.phones, r.audience->'phones', '[]'::jsonb), true),
+		              '{opted_in_count}',
+		              case when sent.phones is not null then to_jsonb(sent.n)
+		                   else coalesce(r.audience->'opted_in_count', '0'::jsonb) end, true)
 		  from marketing_campaigns c
+		  left join lateral (
+		      select jsonb_agg(distinct s.phone) as phones, count(distinct s.phone) as n
+		        from marketing_campaign_sends s
+		       where s.campaign_id = c.id and s.status in ('sent','delivered','read')
+		  ) sent on true
 		 where r.workspace_id = $1
 		   and c.workspace_id = r.workspace_id
 		   and r.status = 'approved'
@@ -155,6 +173,11 @@ func (s *PostgresStore) ComputeOutcomes(wsID string) error {
 	_, err := s.pool.Exec(ctx, `
 		update recommendations r set outcome = jsonb_build_object(
 		    'sent',          coalesce((r.audience->>'opted_in_count')::int, 0),
+		    'replied',       (select count(distinct wa_id) from messages
+		                       where campaign_id = nullif(r.audience->>'campaign_id','')::uuid and direction='in'),
+		    'leads',         (select count(distinct wa_id) from events
+		                       where campaign_id = nullif(r.audience->>'campaign_id','')::uuid
+		                         and kind='enquiry' and intent in ('low','medium','high')),
 		    'returned',      (select count(distinct o.customer_profile_id)
 		                        from customer_profiles cp join orders o on o.customer_profile_id=cp.id and o.workspace_id=r.workspace_id
 		                       where cp.workspace_id=r.workspace_id

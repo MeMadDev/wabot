@@ -13,28 +13,22 @@ import (
 )
 
 // POST /api/recommendations/{id}/send — execute an approved recommendation
-// (BRAIN_V2_PLAN §5.2). Orchestration only: it reuses the existing marketing engine
-// and the existing staff-reply path — NO new send machinery. intel stays a leaf
-// package (like draftRecommendation, the logic lives here in httpapi).
+// (BRAIN_V2_PLAN §5.2). Orchestration only: it reuses the existing staff-reply path —
+// NO new send machinery. intel stays a leaf package (the logic lives here in httpapi).
 //
-// Two lanes, decided by the capability:
+// Lanes, decided by the capability:
 //
-//   - INBOX (reply_enquiry, address_complaint) — per-person, not a broadcast. Returns
-//     a navigation target + the drafted quick-reply text and marks the rec executed;
-//     the owner replies in the conversation via the existing 24h staff-reply path.
+//   - INBOX (reply_enquiry, address_complaint, follow_up_hot_lead) — per-person, not a
+//     broadcast. Returns a CRM nav target + marks the rec executed; the owner replies in
+//     the conversation via the existing 24h staff-reply path.
+//   - BILLING (cross-sell) — deep-links the OWNER to /billing to unlock a pillar; no
+//     audience, no send, no PII.
+//   - NONE (e.g. restock_alert) — informational; acknowledged, never sent.
+//   - CAMPAIGN (winback_whatsapp, launch_campaign, …) — NOT handled here. A broadcast rec
+//     is executed via POST /recommendations/{id}/draft-template (which drafts/reuses a
+//     template + a draft campaign); /send returns 400 for it.
 //
-//   - CAMPAIGN (winback_whatsapp, abandoned_cart_nudge, launch_campaign,
-//     recommend_upsell, request_review) — tags the opted-in audience and drafts a
-//     campaign in the marketing engine against a Meta-approved template. If no
-//     approved single-variable template exists, hands off to Marketing → Templates
-//     with the drafted text (no dead button). Opt-in is re-enforced by the engine at
-//     send time (ListOptedInContacts).
-//
-// Response always carries the three pieces the S3 frontend renders: the drafted
-// message, the resolved audience (counts + a ≤5-name sample), and the template state
-// ({campaign_id} OR {handoff:"template_needed"}). PII (audience phones) is NEVER
-// returned. Idempotent: re-sending an already-linked rec returns the existing
-// campaign_id, never a second campaign.
+// PII (audience phones) is NEVER returned.
 func (s *Server) sendRecommendation(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok || s.intel == nil {
@@ -73,7 +67,11 @@ func (s *Server) sendRecommendation(w http.ResponseWriter, r *http.Request) {
 	case intel.LaneInbox:
 		s.sendInboxLane(w, wsID, rec, edited)
 	case intel.LaneCampaign:
-		s.sendCampaignLane(w, r, wsID, rec, edited)
+		// Campaign recs are executed via POST /recommendations/{id}/draft-template (the
+		// flagship path that drafts/reuses a template + a draft campaign). /send no longer
+		// drafts campaigns.
+		writeErr(w, http.StatusBadRequest,
+			fmt.Errorf("campaign recommendations are drafted via draft-template, not send"))
 	case intel.LaneBilling:
 		s.sendBillingLane(w, wsID, rec)
 	default:
@@ -137,18 +135,6 @@ func (s *Server) firstActiveBotID(wsID string) string {
 	return ""
 }
 
-// workspaceConnected reports whether the workspace has a connected WhatsApp number
-// (a bot with a phone_number_id) — reuses the marketing Connection resolver that
-// createCampaign/sendCampaign already use. false when creds aren't resolvable.
-func (s *Server) workspaceConnected(wsID string) bool {
-	conn, ok := s.marketingConn()
-	if !ok {
-		return false
-	}
-	_, _, _, connected := conn.MarketingCreds(wsID)
-	return connected
-}
-
 // inboxNav maps an inbox-lane capability to the CRM destination the frontend routes
 // to: reply_enquiry → the needs-reply Conversations view; address_complaint → the
 // Reviews feedback tab.
@@ -157,123 +143,6 @@ func inboxNav(capabilityID string) string {
 		return "reviews_feedback"
 	}
 	return "conversations"
-}
-
-// sendCampaignLane drafts a marketing campaign for a broadcast recommendation: it
-// resolves the spine audience, tags the matching opted-in contacts, and (if an
-// approved single-variable template exists) binds the drafted message and creates a
-// DRAFT campaign — else hands off to Templates. Idempotent on re-send.
-func (s *Server) sendCampaignLane(w http.ResponseWriter, r *http.Request, wsID string, rec intel.Recommendation, edited string) {
-	st, _ := s.intelStore()
-	ex, _ := st.GetRecommendationExecution(wsID, rec.ID)
-
-	// Idempotency: an already-linked rec returns its existing campaign — never a 2nd.
-	if ex.CampaignID != "" {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"lane":           intel.LaneCampaign,
-			"campaign_id":    ex.CampaignID,
-			"audience_count": ex.Count,
-			"opted_in_count": ex.OptedInCount,
-			"connected":      s.workspaceConnected(wsID),
-			"already_linked": true,
-		})
-		return
-	}
-
-	// The message to send: owner edit → stored draft → a fresh draft (fast model,
-	// per-workspace throttled; a throttled fresh draft is skipped rather than blocking).
-	msg := edited
-	if msg == "" {
-		msg = ex.DraftMessage
-	}
-	if msg == "" {
-		bizName, goal := st.WorkspaceMeta(wsID)
-		if drafted, derr := s.intel.DraftMessageGuarded(r.Context(), wsID, rec.CapabilityID, bizName, goal); derr == nil {
-			msg = drafted
-		}
-	}
-
-	// Resolve the spine audience (cap 500) → phones (PII, kept server-side) + a
-	// ≤5-NAME sample for the response (never a phone — §7.2).
-	audience, _ := st.ResolveAudience(wsID, rec.CapabilityID)
-	phones := audiencePhones(audience)
-	sample := audienceNames(audience)
-
-	// Bridge to the marketing engine: tag the matching contacts (opt-in is NOT
-	// granted here — just tagged so the engine's ListOptedInContacts can find them).
-	tag := "brain-" + recTag(rec.ID)
-	matched, optedIn, terr := st.TagAudienceContacts(wsID, phones, tag)
-	if terr != nil {
-		writeErr(w, http.StatusInternalServerError, terr)
-		return
-	}
-
-	// Approved-template gate: an approved template with exactly one body variable can
-	// carry the drafted message. Otherwise hand off to Templates with the text.
-	tpl, haveTpl := s.approvedSingleVarTemplate(wsID)
-	if !haveTpl {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"lane":            intel.LaneCampaign,
-			"handoff":         "template_needed",
-			"message":         msg,
-			"audience_count":  len(phones),
-			"matched":         matched,
-			"opted_in_count":  optedIn,
-			"connected":       s.workspaceConnected(wsID),
-			"audience_sample": sample,
-		})
-		return
-	}
-
-	cs, ok := s.marketingCampaignStore()
-	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("marketing requires the database backend"))
-		return
-	}
-	metaName := tpl.MetaTemplateName
-	if metaName == "" {
-		metaName = tpl.Name
-	}
-	camp, cerr := cs.CreateMarketingCampaign(wsID, marketing.Campaign{
-		Name:         campaignName(rec.Title),
-		TemplateID:   tpl.ID,
-		TemplateName: metaName,
-		Language:     tpl.Language,
-		Variables:    []marketing.VariableBinding{{Kind: marketing.BindLiteral, Value: msg}},
-		Audience:     marketing.AudienceFilter{Tags: []string{tag}},
-		Status:       marketing.CampaignDraft,
-	})
-	if cerr != nil {
-		writeErr(w, http.StatusInternalServerError, cerr)
-		return
-	}
-
-	// Atomic link: claims camp.ID only if no campaign is linked yet, returning whichever
-	// campaign the rec actually points at. On a concurrent double-click the loser reuses
-	// the winner's campaign_id (its own draft was cleaned up in the store), so exactly
-	// one campaign survives and the response is idempotent.
-	linkedID, lerr := st.LinkRecommendationCampaign(wsID, rec.ID, intel.RecAudience{
-		Phones: phones, Count: len(phones), OptedInCount: optedIn, CampaignID: camp.ID,
-	})
-	if lerr != nil {
-		writeErr(w, http.StatusInternalServerError, lerr)
-		return
-	}
-	campID := linkedID
-	if campID == "" {
-		campID = camp.ID
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"lane":            intel.LaneCampaign,
-		"campaign_id":     campID,
-		"message":         msg,
-		"audience_count":  len(phones),
-		"matched":         matched,
-		"opted_in_count":  optedIn,
-		"connected":       s.workspaceConnected(wsID),
-		"audience_sample": sample,
-	})
 }
 
 // audiencePhones extracts the non-empty phone numbers (customer PII) from a resolved
@@ -305,26 +174,6 @@ func audienceNames(audience []intel.CustomerBrief) []string {
 		}
 	}
 	return sample
-}
-
-// approvedSingleVarTemplate returns the workspace's newest Meta-APPROVED template
-// with exactly one body variable — the shape the Brain can auto-fill with the drafted
-// message (binding it as the single literal). ok=false → the template_needed handoff.
-func (s *Server) approvedSingleVarTemplate(wsID string) (marketing.Template, bool) {
-	ms, ok := s.marketingStore()
-	if !ok {
-		return marketing.Template{}, false
-	}
-	tpls, err := ms.ListMarketingTemplates(wsID) // newest-first
-	if err != nil {
-		return marketing.Template{}, false
-	}
-	for _, t := range tpls {
-		if t.MetaStatus == marketing.TemplateApproved && marketing.TemplateVariableCount(t.Body) == 1 {
-			return t, true
-		}
-	}
-	return marketing.Template{}, false
 }
 
 // recTag is the 8-char recommendation-id fragment (the first uuid block) used to

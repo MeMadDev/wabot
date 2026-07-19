@@ -121,9 +121,35 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 		 ($1, 2, 'feedback', false, now()-interval '4 days')`, wsID); err != nil {
 		t.Fatal(err)
 	}
+	var campID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into marketing_campaigns (workspace_id, name, status, sent_count, delivered_count, read_count)
+		 values ($1, 'Diwali Promo', 'done', 10, 8, 5) returning id`, wsID).Scan(&campID); err != nil {
+		t.Fatal(err)
+	}
+	// Campaign-attributed engagement (migration 0029): 3 inbound replies from 2 distinct
+	// contacts (Replied=2), a high-intent enquiry lead + a no-intent enquiry that must NOT
+	// count (Leads=1), and one bot-order event (Orders=1). Dated old + handled so they do
+	// not disturb the 7d / needs-reply windows above — the attribution subselects filter on
+	// campaign_id/kind/intent only.
+	if _, err := s.pool.Exec(ctx, `insert into messages (bot_id, wa_id, direction, body, campaign_id) values
+		 ($1,'919812345001','in','hi',$2),($1,'919812345001','in','again',$2),($1,'919812345002','in','me too',$2)`,
+		botID, campID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `insert into events (bot_id, wa_id, kind, intent, status, created_at, campaign_id) values
+		 ($1,'919812345001','enquiry','high','handled', now()-interval '20 days', $2),
+		 ($1,'919812345003','enquiry','',    'handled', now()-interval '20 days', $2),
+		 ($1,'919812345004','order',  '',    'handled', now()-interval '20 days', $2)`,
+		botID, campID); err != nil {
+		t.Fatal(err)
+	}
+	// A LATER-updated DRAFT campaign must never surface as "the last campaign" (a Brain
+	// draft is a linked-but-unsent recommendation) — status<>'draft' excludes it even
+	// though its updated_at is newest.
 	if _, err := s.pool.Exec(ctx,
 		`insert into marketing_campaigns (workspace_id, name, status, sent_count, delivered_count, read_count)
-		 values ($1, 'Diwali Promo', 'done', 10, 8, 5)`, wsID); err != nil {
+		 values ($1, 'Unsent Draft', 'draft', 0, 0, 0)`, wsID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -184,6 +210,9 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 	if snap.RepeatRatePct != 50 {
 		t.Errorf("repeat_rate_pct = %d, want 50 (1 of 2 buyers bought twice)", snap.RepeatRatePct)
 	}
+	if snap.RepeatBuyersCount != 1 {
+		t.Errorf("repeat_buyers_count = %d, want 1 (Ravi has 2 paid orders)", snap.RepeatBuyersCount)
+	}
 	if snap.Enquiries7d != 1 || snap.NeedsReplyCount != 1 {
 		t.Errorf("enquiries_7d/needs_reply = %d/%d, want 1/1", snap.Enquiries7d, snap.NeedsReplyCount)
 	}
@@ -232,8 +261,9 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 			snap.ReviewsAvg30d, snap.ReviewsCount30d, snap.ComplaintsCount)
 	}
 	if snap.LastCampaign == nil || snap.LastCampaign.Name != "Diwali Promo" ||
-		snap.LastCampaign.Sent != 10 || snap.LastCampaign.Delivered != 8 || snap.LastCampaign.Read != 5 {
-		t.Errorf("last_campaign = %+v, want Diwali Promo 10/8/5", snap.LastCampaign)
+		snap.LastCampaign.Sent != 10 || snap.LastCampaign.Delivered != 8 || snap.LastCampaign.Read != 5 ||
+		snap.LastCampaign.Replied != 2 || snap.LastCampaign.Leads != 1 || snap.LastCampaign.Orders != 1 {
+		t.Errorf("last_campaign = %+v, want Diwali Promo 10/8/5 replied2 leads1 orders1 (draft excluded)", snap.LastCampaign)
 	}
 
 	// Identity: assembled, mentions the business, ≤300 runes (+ellipsis).

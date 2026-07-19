@@ -34,7 +34,13 @@
 --         "count":            int,   -- resolved audience size
 --         "opted_in_count":   int,   -- of those, how many are send-eligible (opt-in)
 --         "campaign_id":     uuid,   -- link to the marketing_campaigns draft this created
---         "sent_at":  timestamptz }  -- attribution anchor (see the single-source note)
+--         "sent_at":  timestamptz,   -- attribution anchor (see the single-source note)
+--         -- ADDITIVE key written by the brain-campaign-loop exec flow (no schema change,
+--         -- same audience jsonb — additive key only, older readers ignore it):
+--         "template_id":     uuid }  -- the marketing_templates row this send used (reuse/T2b linkage)
+--     (The `replied`/`leads` engagement counts live in the `outcome` jsonb below, not here:
+--      ComputeOutcomes counts every campaign-stamped inbound / low|medium|high-intent enquiry
+--      event for the campaign — no 72h window and no last-touch dedup.)
 --
 --     PII WARNING: `audience.phones` is customer PII. It must NEVER be returned by any
 --     list/detail endpoint — ListRecommendations / GetRecommendation already select an
@@ -50,6 +56,8 @@ alter table recommendations add column if not exists draft jsonb not null defaul
 --     from the old draft stash to the measured result of the action. New contract,
 --     written by ComputeOutcomes at brief-generation time (BRAIN_V2_PLAN §5.3):
 --       { "sent":           int,          -- how many were sent (= audience.opted_in_count)
+--         "replied":        int,          -- distinct senders with a campaign-stamped inbound message
+--         "leads":          int,          -- distinct campaign-stamped enquiry events, intent low|medium|high
 --         "returned":       int,          -- distinct recipients with a paid order in-window
 --         "revenue_paise":  bigint,       -- attributed revenue, PAISE (integer, never float)
 --         "computed_at":    timestamptz,  -- when this outcome was last recomputed

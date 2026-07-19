@@ -78,12 +78,19 @@ type Festival struct {
 	DaysAway int    `json:"days_away"`
 }
 
-// CampaignBrief is the outcome of the most recent marketing campaign.
+// CampaignBrief is the outcome of the most recent marketing campaign. Replied/Leads/
+// Orders are attributed engagement (campaign-stamped inbound messages / enquiry / order
+// events, migration 0029) so the summary can say "your last campaign got 34 leads and 6
+// orders". NOTE: any money field added here MUST end _paise so present.go's converter
+// catches it — none is carried today (send/engagement counts only, never rupees/paise).
 type CampaignBrief struct {
 	Name      string    `json:"name"`
 	Sent      int       `json:"sent"`
 	Delivered int       `json:"delivered"`
 	Read      int       `json:"read"`
+	Replied   int       `json:"replied"`
+	Leads     int       `json:"leads"`
+	Orders    int       `json:"orders"`
 	SentAt    time.Time `json:"sent_at"`
 }
 
@@ -124,10 +131,11 @@ type Snapshot struct {
 	AbandonedValuePaise int64    `json:"abandoned_value_paise"`
 	AbandonedProducts   []string `json:"abandoned_products,omitempty"`
 
-	AOV30dPaise    int64 `json:"aov_30d_paise"`
-	RepeatRatePct  int   `json:"repeat_rate_pct"`
-	NewCustomers7d int   `json:"new_customers_7d"`
-	Enquiries7d    int   `json:"enquiries_7d"`
+	AOV30dPaise       int64 `json:"aov_30d_paise"`
+	RepeatRatePct     int   `json:"repeat_rate_pct"`
+	RepeatBuyersCount int   `json:"repeat_buyers_count"` // buyers with ≥2 paid orders (the numerator of repeat_rate_pct)
+	NewCustomers7d    int   `json:"new_customers_7d"`
+	Enquiries7d       int   `json:"enquiries_7d"`
 
 	ReviewsAvg30d   float64 `json:"reviews_avg_30d"`
 	ReviewsCount30d int     `json:"reviews_count_30d"`
@@ -222,7 +230,8 @@ type RecAudience struct {
 	Count        int        `json:"count"`
 	OptedInCount int        `json:"opted_in_count"`
 	CampaignID   string     `json:"campaign_id,omitempty"`
-	SentAt       *time.Time `json:"sent_at,omitempty"` // frozen at draft→sent by ComputeOutcomes
+	TemplateID   string     `json:"template_id,omitempty"` // the marketing_templates row the campaign-loop draft used (additive key, migration 0022)
+	SentAt       *time.Time `json:"sent_at,omitempty"`     // frozen at draft→sent by ComputeOutcomes
 }
 
 // RecExecution is the non-PII execution state of a recommendation, read back by the
@@ -230,6 +239,7 @@ type RecAudience struct {
 type RecExecution struct {
 	DraftMessage string
 	CampaignID   string
+	TemplateID   string
 	Count        int
 	OptedInCount int
 }

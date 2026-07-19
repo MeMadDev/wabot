@@ -20,9 +20,10 @@ var ErrThrottled = errors.New("brief was generated moments ago — serving the l
 // regenThrottle is the minimum gap between successful generations per workspace.
 const regenThrottle = 60 * time.Second
 
-// draftThrottle is the minimum gap between token-burning message drafts per workspace.
-// Drafts are single fast-model calls (cheap), so the gap is short — enough to stop a
-// held-down button from spamming the model, not to obstruct a normal review/edit/redraft.
+// draftThrottle is the minimum gap between token-burning template drafts per workspace
+// (DraftTemplateGuarded). Drafts are single fast-model calls (cheap), so the gap is short
+// — enough to stop a held-down button from spamming the model, not to obstruct a normal
+// review/edit/redraft.
 const draftThrottle = 5 * time.Second
 
 // flight is one in-progress generation; followers wait on done and share the result.
@@ -77,27 +78,4 @@ func (e *Engine) GenerateBriefGuarded(ctx context.Context, wsID string) (*Brief,
 	e.mu.Unlock()
 	close(f.done)
 	return f.brief, f.err
-}
-
-// DraftMessageGuarded wraps DraftMessage behind the same per-workspace throttle the
-// brief guard uses (reusing e.mu / e.now / ErrThrottled) so an authed owner can't spam
-// token-burning draft calls (BRAIN_V2_PLAN §7.2 abuse bound). Within draftThrottle of
-// the last SUCCESSFUL draft for a workspace it returns ErrThrottled — callers fall back
-// to the stored draft instead of regenerating. A failed draft does not arm the throttle.
-func (e *Engine) DraftMessageGuarded(ctx context.Context, wsID, capabilityID, businessName, goal string) (string, error) {
-	e.mu.Lock()
-	if last, ok := e.lastDraft[wsID]; ok && e.now().Sub(last) < draftThrottle {
-		e.mu.Unlock()
-		return "", ErrThrottled
-	}
-	e.mu.Unlock()
-
-	msg, err := e.DraftMessage(ctx, capabilityID, businessName, goal)
-	if err != nil {
-		return "", err
-	}
-	e.mu.Lock()
-	e.lastDraft[wsID] = e.now()
-	e.mu.Unlock()
-	return msg, nil
 }

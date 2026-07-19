@@ -136,68 +136,35 @@ export default function DailyBrief() {
     }
   }
 
-  // ── Send-flow handlers (BRAIN_V2 S3) ────────────────────────────────────────
-  // Campaign lane: Prepare drafts the message + audience (draftRecommendation).
-  async function prepare(r: Recommendation) {
-    const prev = send[r.id];
-    setState(r.id, { phase: "building", message: "", count: 0, sample: [] });
+  // ── Send-flow handlers ──────────────────────────────────────────────────────
+  // Campaign lane (Brain campaign loop): "Draft it for me" → draftTemplateFromRec. ONE LLM
+  // call writes a WhatsApp message, saves it as a template, and wires a segment-audience
+  // draft campaign — then hands off to the builder for the one-time WhatsApp approval.
+  async function draftTemplate(r: Recommendation) {
+    setState(r.id, { phase: "drafting", count: 0, sample: [] });
     try {
-      const res = await api.draftRecommendation(r.id);
-      setState(r.id, { phase: "review", message: res.message, count: res.audience_count, sample: res.audience_sample ?? [] });
-    } catch {
-      // 429 (throttled) or error: fall back to any already-shown draft, else idle.
-      setState(r.id, prev && prev.phase === "review" ? prev : null);
-    }
-  }
-
-  // Campaign lane: Continue to send → prepare the campaign (sendRecommendation with the
-  // owner-edited message). Branches to ready-to-send or the template-needed handoff.
-  async function continueToSend(r: Recommendation) {
-    const cur = send[r.id];
-    if (!cur) return;
-    setState(r.id, { ...cur, phase: "preparing", err: undefined });
-    try {
-      const res = await api.sendRecommendation(r.id, cur.message);
-      if (res.lane === "campaign" && res.handoff === "template_needed") {
-        setState(r.id, { phase: "template_needed", message: res.message ?? cur.message, count: res.audience_count ?? cur.count, sample: cur.sample });
-      } else if (res.lane === "campaign") {
-        setState(r.id, {
-          phase: "ready",
-          message: res.message ?? cur.message,
-          count: res.audience_count ?? cur.count,
-          sample: cur.sample,
-          campaignId: res.campaign_id,
-          optedIn: res.opted_in_count ?? 0,
-          connected: res.connected,
-          alreadyLinked: res.already_linked,
-        });
-      } else {
-        setState(r.id, { ...cur, phase: "review", err: "Something went wrong preparing this. Try again." });
-      }
+      const res = await api.draftTemplateFromRec(r.id);
+      setState(r.id, {
+        phase: "template_drafted",
+        count: res.audience_count,
+        sample: res.audience_sample ?? [],
+        optedIn: res.opted_in_count,
+        campaignId: res.campaign_id,
+        templateId: res.template_id,
+        builderUrl: res.builder_url,
+        segmentTitle: res.segment?.title ?? "",
+        mode: res.mode,
+      });
     } catch (e) {
-      // 409 (already dismissed/executed elsewhere) or network — back to review + retry.
-      setState(r.id, { ...cur, phase: "review", err: (e as Error).message });
-    }
-  }
-
-  // Campaign lane: Send now → the actual broadcast (sendCampaign). 402 surfaces the global
-  // paywall in req(); other errors keep the panel with an inline note + retry.
-  async function sendNow(r: Recommendation) {
-    const cur = send[r.id];
-    if (!cur?.campaignId) return;
-    setState(r.id, { ...cur, phase: "sending", err: undefined });
-    try {
-      await api.sendCampaign(cur.campaignId);
-      setState(r.id, { ...cur, phase: "sent" }); // persists until the next brief regen
-    } catch (e) {
-      setState(r.id, { ...cur, phase: "ready", err: (e as Error).message });
+      // 402 rides the global paywall event (fired in req()); other errors → inline Alert + retry.
+      setState(r.id, { phase: "drafting", count: 0, sample: [], err: (e as Error).message });
     }
   }
 
   // Inbox lane: one decisive navigate. sendRecommendation marks executed + returns where
   // to go + the drafted reply, which rides as a starting reply/quick-reply (never sent).
   async function openInbox(r: Recommendation) {
-    setState(r.id, { phase: "opening", message: "", count: 0, sample: [] });
+    setState(r.id, { phase: "opening", count: 0, sample: [] });
     try {
       const res = await api.sendRecommendation(r.id);
       if (res.lane !== "inbox") { setState(r.id, null); return; }
@@ -211,9 +178,9 @@ export default function DailyBrief() {
         try { const bs = await api.listBots(); bid = bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? ""; } catch { /* ignore */ }
       }
       if (bid) router.push(`/bots/${bid}/chats?needs=1${q ? `&reply=${q}` : ""}`);
-      else setState(r.id, { phase: "opening", message: "", count: 0, sample: [], err: "Connect a WhatsApp number first to reply here." });
+      else setState(r.id, { phase: "opening", count: 0, sample: [], err: "Connect a WhatsApp number first to reply here." });
     } catch (e) {
-      setState(r.id, { phase: "opening", message: "", count: 0, sample: [], err: (e as Error).message });
+      setState(r.id, { phase: "opening", count: 0, sample: [], err: (e as Error).message });
     }
   }
 
@@ -248,12 +215,12 @@ export default function DailyBrief() {
       lane === "inbox" ? (r.capability_id === "address_complaint" ? "Make it right →" : "Go reply →")
       : lane === "none" ? "Mark done"
       : lane === "billing" ? "See how it helps →"
-      : "Prepare";
+      : "Draft it for me";
     const onCta =
       lane === "inbox" ? () => openInbox(r)
       : lane === "none" ? () => acknowledge(r)
       : lane === "billing" ? () => openBilling(r)
-      : () => prepare(r);
+      : () => draftTemplate(r);
     return (
       <BriefAction
         key={r.id}
@@ -261,16 +228,10 @@ export default function DailyBrief() {
         variant={variant}
         lane={lane}
         state={send[r.id]}
-        botId={botId}
         ctaLabel={ctaLabel}
         onCta={onCta}
-        onContinue={() => continueToSend(r)}
-        onSendNow={() => sendNow(r)}
         onDismiss={() => dismiss(r)}
         onCollapse={() => setState(r.id, null)}
-        onMessageChange={(message) =>
-          setSend((p) => (p[r.id] ? { ...p, [r.id]: { ...p[r.id], message } } : p))
-        }
       />
     );
   };

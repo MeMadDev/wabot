@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"sort"
 	"testing"
 	"time"
 
@@ -432,6 +433,91 @@ func TestComputeOutcomesReconcileLive(t *testing.T) {
 	}
 }
 
+// TestComputeOutcomesReconcileFreezesActualCohortLive proves the learning-loop cohort
+// freeze: at reconcile the frozen audience.phones + opted_in_count are OVERWRITTEN from
+// the campaign's ACTUAL sends (a dynamic-segment campaign resolves fresh at send, so the
+// draft-time cohort we linked can diverge), counting only phones that reached sent /
+// delivered / read, distinct — and it happens exactly once (guarded on status=approved).
+func TestComputeOutcomesReconcileFreezesActualCohortLive(t *testing.T) {
+	s, ctx := openExecStore(t)
+	wsID := execWS(t, s, ctx)
+
+	var campID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into marketing_campaigns (workspace_id, name, status) values ($1,'dynamic seg','sending') returning id`,
+		wsID).Scan(&campID); err != nil {
+		t.Fatal(err)
+	}
+	send := func(phone, status string) {
+		if _, err := s.pool.Exec(ctx,
+			`insert into marketing_campaign_sends (campaign_id, workspace_id, phone, status) values ($1,$2,$3,$4)`,
+			campID, wsID, phone, status); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sentA, sentB := "919833330001", "919833330002"
+	send(sentA, "sent")
+	send(sentA, "delivered")        // same phone twice → distinct collapses it
+	send(sentB, "read")
+	send("919833330009", "failed")  // never actually reached → excluded
+
+	// Linked at DRAFT time with a DIVERGENT cohort (a phone that was never actually sent
+	// to, and a wrong opted-in count) — the segment resolved fresh at send.
+	aud, _ := json.Marshal(map[string]any{
+		"phones": []string{"919800000000"}, "count": 1, "opted_in_count": 1, "campaign_id": campID,
+	})
+	var recID string
+	if err := s.pool.QueryRow(ctx,
+		`insert into recommendations (workspace_id, capability_id, status, audience, outcome)
+		 values ($1,'launch_campaign','approved',$2::jsonb,'{}'::jsonb) returning id`,
+		wsID, aud).Scan(&recID); err != nil {
+		t.Fatal(err)
+	}
+
+	readCohort := func() (status, sentAt string, phones []string, optedIn int) {
+		var phonesJSON string
+		if err := s.pool.QueryRow(ctx,
+			`select status, coalesce(audience->>'sent_at',''),
+			        coalesce(audience->'phones','[]')::text,
+			        coalesce((audience->>'opted_in_count')::int,0)
+			   from recommendations where id=$1`, recID).Scan(&status, &sentAt, &phonesJSON, &optedIn); err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal([]byte(phonesJSON), &phones); err != nil {
+			t.Fatal(err)
+		}
+		sort.Strings(phones)
+		return
+	}
+
+	if err := s.ComputeOutcomes(wsID); err != nil {
+		t.Fatal(err)
+	}
+	status, sentAt, phones, optedIn := readCohort()
+	if status != "executed" {
+		t.Errorf("status = %q, want executed", status)
+	}
+	if sentAt == "" {
+		t.Error("sent_at should be frozen from the campaign's updated_at")
+	}
+	if optedIn != 2 {
+		t.Errorf("opted_in_count = %d, want 2 (the two actually-reached phones)", optedIn)
+	}
+	if len(phones) != 2 || phones[0] != sentA || phones[1] != sentB {
+		t.Errorf("frozen cohort = %v, want the actual sends [%s %s] (draft-time cohort discarded)", phones, sentA, sentB)
+	}
+
+	// Idempotent: a second run must NOT re-freeze (reconcile is guarded on status=approved).
+	if err := s.ComputeOutcomes(wsID); err != nil {
+		t.Fatal(err)
+	}
+	status2, sentAt2, phones2, optedIn2 := readCohort()
+	if status2 != "executed" || sentAt2 != sentAt || optedIn2 != 2 || len(phones2) != 2 {
+		t.Errorf("second run changed the frozen cohort: status=%q sent_at=%q opted_in=%d phones=%v",
+			status2, sentAt2, optedIn2, phones2)
+	}
+}
+
 // TestCapabilityFeedbackNullTolerantLive proves the learning-signal aggregate tolerates
 // legacy/empty outcome blobs: a rec whose outcome predates the sent/returned keys (the
 // old {draft_message,…} stash) contributes 0 and never cast-errors; approve/dismiss
@@ -520,7 +606,7 @@ func TestRecentRecommendationHistoryLive(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	insHist("Win back quiet regulars", "winback_whatsapp", "executed", 0, `{"sent":5,"returned":3,"revenue_paise":240000}`)
+	insHist("Win back quiet regulars", "winback_whatsapp", "executed", 0, `{"sent":42,"replied":9,"leads":6,"returned":3,"revenue_paise":240000}`)
 	insHist("Ask for reviews", "request_review", "dismissed", 1, `{}`)
 	insHist("Nudge unfinished orders", "abandoned_cart_nudge", "suggested", 2, `{}`)
 
@@ -535,9 +621,10 @@ func TestRecentRecommendationHistoryLive(t *testing.T) {
 	if hist[0].Title != "Win back quiet regulars" || hist[2].Title != "Nudge unfinished orders" {
 		t.Errorf("history not newest-first: %+v", hist)
 	}
-	// The sent action's outcome summary — rupees pre-formatted (240000 paise → ₹2,400).
-	if hist[0].Outcome != "sent, 3 came back · ₹2,400" {
-		t.Errorf("outcome summary = %q, want %q", hist[0].Outcome, "sent, 3 came back · ₹2,400")
+	// The sent action's outcome summary — the full engagement line, rupees pre-formatted
+	// (240000 paise → ₹2,400).
+	if want := "sent to 42, 9 replied, 6 leads, 3 came back · ₹2,400"; hist[0].Outcome != want {
+		t.Errorf("outcome summary = %q, want %q", hist[0].Outcome, want)
 	}
 	// The dismissed action has no measurable outcome ⇒ empty (renderer shows the status).
 	if hist[1].Outcome != "" || hist[1].Status != "dismissed" {

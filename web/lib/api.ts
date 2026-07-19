@@ -245,7 +245,9 @@ export interface Campaign {
   template_name: string;
   language: string;
   variables: VariableBinding[];
-  audience: { tags?: string[] };
+  // segment (a smart-audience id) is set on Brain-wired / smart-audience campaigns; tags
+  // is the manual path. The two are mutually exclusive (segment wins server-side).
+  audience: { tags?: string[]; segment?: string };
   status: CampaignStatus;
   total_count: number;
   sent_count: number;
@@ -315,6 +317,24 @@ export interface Automation {
   variables: VariableBinding[];
   created_at?: string;
   updated_at?: string;
+}
+
+// ── Smart audiences (Brain campaign loop) ────────────────────────────────────
+// The 4 backend segments (internal/marketing/segments.go is the authority). The ids are
+// the contract; titles/descriptions mirror the backend's owner-facing copy. ONE const the
+// campaign wizard + the campaign label share — never re-typed. segment wins over tags.
+export type SegmentId =
+  | "lapsed_buyers_30d" | "recent_buyers_14d" | "repeat_buyers" | "high_intent_no_order_72h";
+export interface AudienceSegment { id: SegmentId; title: string; description: string }
+export const SEGMENTS: AudienceSegment[] = [
+  { id: "lapsed_buyers_30d", title: "Lapsed buyers", description: "Bought before but not in the last 30 days" },
+  { id: "recent_buyers_14d", title: "Recent buyers", description: "Bought in the last 14 days" },
+  { id: "repeat_buyers", title: "Repeat buyers", description: "Paid for two or more orders" },
+  { id: "high_intent_no_order_72h", title: "Warm leads, no order yet", description: "Asked with buying intent this week but haven't ordered" },
+];
+// segmentTitle resolves a stored segment id to its owner-facing title ("" if unknown).
+export function segmentTitle(id?: string): string {
+  return SEGMENTS.find((s) => s.id === id)?.title ?? "";
 }
 
 // A comment-to-DM funnel rule (Instagram pillar). PINNED CONTRACT with H-7.
@@ -1053,6 +1073,24 @@ export interface SendBillingResult {
 }
 export type SendResult = SendInboxResult | SendCampaignResult | SendNoneResult | SendBillingResult;
 
+// ── Brain campaign loop — "Draft it for me" (draft-template) ──────────────────
+// POST /api/recommendations/{id}/draft-template does ONE LLM call: it writes a WhatsApp
+// message, saves it as a template (which needs a one-time WhatsApp approval), and wires a
+// draft campaign to a smart-audience segment. mode "template_drafted" = a fresh template
+// awaits approval — open builder_url to review/submit; "ready" = an approved template
+// already exists and the campaign is prepared. audience_sample is NAMES only (≤5, never
+// phones). builder_url is always "/broadcasts/templates?open=<template_id>".
+export interface DraftTemplateResult {
+  mode: "template_drafted" | "ready";
+  template_id: string;
+  campaign_id: string;
+  audience_count: number;
+  opted_in_count: number;
+  audience_sample: string[];
+  segment: { id: string; title: string };
+  builder_url: string;
+}
+
 // ── Snapshot v2 compact lines (mirror internal/intel types.go — Go is the authority) ──
 export type ProductBrief = { name: string; qty: number; revenue_paise: number };
 export type StockBrief = { name: string; stock: string; sold_30d: number };
@@ -1506,12 +1544,6 @@ export const api = {
     req<void>("/api/intel/goals", { method: "PUT", body: JSON.stringify({ goals }) }),
   updateRecommendation: (id: string, status: string) =>
     req<void>(`/api/recommendations/${id}`, { method: "PUT", body: JSON.stringify({ status }) }),
-  // Draft a message + resolve the audience for review (BRAIN_V2). opted_in_count is now
-  // returned too (optional so an older backend degrades). May return 429 on rapid repeat
-  // (throttled) — the caller falls back to the already-shown draft rather than hard-erroring.
-  draftRecommendation: (id: string) =>
-    req<{ capability_id: string; message: string; audience_count: number; opted_in_count?: number; audience_sample: string[] }>(
-      `/api/recommendations/${id}/draft`, { method: "POST" }),
   // Prepare an approved recommendation for execution (BRAIN_V2 S3). Body {message?} is the
   // owner-edited draft (backend falls back to the stored draft, then a fresh one for the
   // campaign lane). Branches by lane — see SendResult. This PREPARES only; the actual
@@ -1521,6 +1553,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(message !== undefined ? { message } : {}),
     }),
+  // Brain campaign loop: draft a WhatsApp message + template + a segment-wired draft
+  // campaign from a recommendation (ONE LLM call — a second or two). 402 = entitlement
+  // (req() fires the paywall event); other errors throw. See DraftTemplateResult.
+  draftTemplateFromRec: (recId: string) =>
+    req<DraftTemplateResult>(`/api/recommendations/${recId}/draft-template`, { method: "POST" }),
   // Admin: the global agent roster (default skills) + reference + per-business tuning.
   adminListAgents: () => req<IntelAgent[]>("/api/admin/agents"),
   adminUpdateAgent: (slug: string, body: IntelAgent) =>
@@ -1701,10 +1738,12 @@ export const api = {
     req<{ campaign: Campaign; sends: CampaignSend[] }>(`/api/marketing/campaigns/${id}`),
   campaignAnalytics: (id: string) =>
     req<CampaignAnalytics>(`/api/marketing/campaigns/${id}/analytics`),
-  createCampaign: (body: { name: string; template_id: string; tags?: string[]; variables: VariableBinding[] }) =>
+  createCampaign: (body: { name: string; template_id: string; tags?: string[]; segment?: string; variables: VariableBinding[] }) =>
     req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
-  previewAudience: (tags: string[]) =>
-    req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify({ tags }) }),
+  // segment (a smart-audience id) replaces tags when set — the backend enforces "segment
+  // wins", and an invalid segment → 400. Blank segment = the tag path (blank tags = all).
+  previewAudience: (tags: string[], segment?: string) =>
+    req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify(segment ? { segment } : { tags }) }),
   campaignSendPreview: (id: string) =>
     req<CampaignSendPreview>(`/api/marketing/campaigns/${id}/send-preview`),
   sendCampaign: (id: string) =>

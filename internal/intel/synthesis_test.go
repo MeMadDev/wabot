@@ -21,6 +21,21 @@ func (s scriptLLM) GenerateJSON(ctx context.Context, sys string, h []llm.Message
 	return s.json, 0, nil
 }
 
+// capturingLLM records the user payload of the GenerateJSON call so a test can assert
+// what actually reached the model.
+type capturingLLM struct {
+	json     string
+	lastUser string
+}
+
+func (c *capturingLLM) Generate(ctx context.Context, sys string, h []llm.Message, u string) (string, int, error) {
+	return "", 0, nil
+}
+func (c *capturingLLM) GenerateJSON(ctx context.Context, sys string, h []llm.Message, u string) (string, int, error) {
+	c.lastUser = u
+	return c.json, 0, nil
+}
+
 // recsOf builds ranked recs with checkpoint (a)'s deterministic default tiers.
 func recsOf(caps ...string) []Recommendation {
 	out := make([]Recommendation, 0, len(caps))
@@ -152,6 +167,34 @@ func TestSynthesizeEmptyJSONDeterministicOneLiner(t *testing.T) {
 	}
 	if got[0].Urgency != UrgencyThisWeek {
 		t.Errorf("tiers must stay at their defaults, got %q", got[0].Urgency)
+	}
+}
+
+func TestSynthesisPayloadRetainsLastCampaign(t *testing.T) {
+	cap := &capturingLLM{json: `{"summary":"ok","actions":[]}`}
+	e := New(&stubStore{}, Models{Fast: scriptLLM{}, Smart: cap})
+	snap := Snapshot{
+		CustomersTotal:  5,
+		LastCampaign:    &CampaignBrief{Name: "Diwali Promo", Sent: 40, Replied: 9, Leads: 6, Orders: 3},
+		TopProducts7d:   []ProductBrief{{Name: "Silk Saree", Qty: 2, RevenuePaise: 300000}},
+		AtRiskCustomers: []CustomerBrief{{Name: "Asha", SpentPaise: 100000}},
+	}
+	e.synthesize(context.Background(), snap, nil, recsOf("winback_whatsapp"))
+
+	// last_campaign is KEPT so the owner summary can cite the outcome ("34 leads, 6 orders").
+	if !strings.Contains(cap.lastUser, "last_campaign") {
+		t.Fatalf("synthesis payload must retain last_campaign; got %s", cap.lastUser)
+	}
+	for _, want := range []string{"Diwali Promo", `"replied":9`, `"leads":6`, `"orders":3`} {
+		if !strings.Contains(cap.lastUser, want) {
+			t.Errorf("last_campaign payload missing %q; got %s", want, cap.lastUser)
+		}
+	}
+	// The big lists stay stripped (the D2 token trim held).
+	for _, gone := range []string{"top_products_7d", "at_risk_customers"} {
+		if strings.Contains(cap.lastUser, gone) {
+			t.Errorf("%s should be stripped from the lean synthesis payload; got %s", gone, cap.lastUser)
+		}
 	}
 }
 

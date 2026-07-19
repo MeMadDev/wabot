@@ -95,6 +95,10 @@ type Store interface {
 	// ── Templates (M1) ──────────────────────────────────────────────────────
 	ListMarketingTemplates(wsID string) ([]Template, error)
 	GetMarketingTemplate(wsID, id string) (Template, error)
+	// ReuseBrainTemplate returns the newest Meta-approved template the Brain drafted
+	// for a capability (origin_capability, migration 0031) — the reuse key that lets a
+	// repeat campaign skip the drafting LLM. ok=false (no error) when none exists.
+	ReuseBrainTemplate(wsID, capabilityID string) (Template, bool, error)
 	// SaveMarketingTemplate inserts (empty id) or updates a template, returning it.
 	SaveMarketingTemplate(wsID string, t Template) (Template, error)
 	DeleteMarketingTemplate(wsID, id string) error

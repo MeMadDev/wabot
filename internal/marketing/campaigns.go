@@ -53,10 +53,13 @@ type VariableBinding struct {
 	Value string `json:"value,omitempty"`
 }
 
-// AudienceFilter selects recipients. MVP: always opted-in contacts, optionally
-// narrowed to any of these tags (empty = every opted-in contact).
+// AudienceFilter selects recipients. Always opted-in contacts, then narrowed by ONE
+// selection: a dynamic Segment (a spine-derived audience like "lapsed buyers") when
+// set, otherwise any of these Tags. Empty on both = every opted-in contact. Segment is
+// additive — an old campaign with only Tags is unchanged.
 type AudienceFilter struct {
-	Tags []string `json:"tags,omitempty"`
+	Tags    []string `json:"tags,omitempty"`
+	Segment string   `json:"segment,omitempty"`
 }
 
 // Campaign is one template broadcast.
@@ -159,9 +162,10 @@ type CampaignStore interface {
 	// Returns the count moved. Called once at boot, across all workspaces.
 	ReconcileStuckCampaigns() (int, error)
 
-	// ListOptedInContacts returns the audience: opted-in contacts, optionally
-	// narrowed to any of the given tags (nil/empty = all opted-in).
-	ListOptedInContacts(wsID string, tags []string) ([]Contact, error)
+	// ListOptedInContacts returns the audience: opted-in contacts narrowed by the
+	// campaign's AudienceFilter — its dynamic Segment when set (resolved from the
+	// spine), otherwise its Tags. A zero filter = all opted-in.
+	ListOptedInContacts(wsID string, filter AudienceFilter) ([]Contact, error)
 
 	// CreateCampaignSend inserts a queued send row and returns it (with id).
 	CreateCampaignSend(s CampaignSend) (CampaignSend, error)

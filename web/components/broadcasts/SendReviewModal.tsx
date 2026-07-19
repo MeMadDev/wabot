@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
-import { api, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding } from "@/lib/api";
+import { api, segmentTitle, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding } from "@/lib/api";
 
 // Human-readable description of what each {{n}} resolves to at send time.
 function bindingLabel(b: VariableBinding): string {
@@ -52,6 +52,7 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
   const panelRef = useRef<HTMLDivElement>(null);
 
   const tags = campaign.audience?.tags ?? [];
+  const seg = segmentTitle(campaign.audience?.segment);
   const bindings = campaign.variables ?? [];
 
   useEffect(() => {
@@ -175,7 +176,7 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
                 <Alert variant="success" size="sm">{savingsLine(preview)}</Alert>
               )}
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                {tags.length ? `Audience: ${tags.join(", ")}` : "All opted-in contacts"}
+                {seg ? `Smart audience: ${seg}` : tags.length ? `Audience: ${tags.join(", ")}` : "All opted-in contacts"}
               </p>
 
               {err && <Alert variant="error" size="sm">{err}</Alert>}

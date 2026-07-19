@@ -117,7 +117,9 @@ func (p *previewTestStore) GetMarketingTemplate(_, id string) (marketing.Templat
 	tpl.ID = id
 	return tpl, nil
 }
-func (p *previewTestStore) ListMarketingContacts(string) ([]marketing.Contact, error) { return nil, nil }
+func (p *previewTestStore) ListMarketingContacts(string) ([]marketing.Contact, error) {
+	return nil, nil
+}
 func (p *previewTestStore) UpsertMarketingContact(string, marketing.Contact) (marketing.Contact, error) {
 	return marketing.Contact{}, nil
 }
@@ -131,7 +133,10 @@ func (p *previewTestStore) ListMarketingTemplates(string) ([]marketing.Template,
 func (p *previewTestStore) SaveMarketingTemplate(string, marketing.Template) (marketing.Template, error) {
 	return marketing.Template{}, nil
 }
-func (p *previewTestStore) DeleteMarketingTemplate(string, string) error       { return nil }
+func (p *previewTestStore) ReuseBrainTemplate(string, string) (marketing.Template, bool, error) {
+	return marketing.Template{}, false, nil
+}
+func (p *previewTestStore) DeleteMarketingTemplate(string, string) error        { return nil }
 func (p *previewTestStore) SetMarketingTemplateMeta(_, _, _, _, _ string) error { return nil }
 
 // marketing.Connection

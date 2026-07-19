@@ -94,8 +94,17 @@ type Template struct {
 	MetaTemplateName string `json:"meta_template_name,omitempty"`
 	MetaStatus       string `json:"meta_status"`
 	MetaRejectReason string `json:"meta_reject_reason,omitempty"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
+
+	// Source records who authored the template: "" = owner-authored in the builder,
+	// "brain" = drafted by the Growth Brain's campaign loop. OriginCapability is the
+	// Brain capability it was drafted for — the reuse key (an approved Brain template
+	// for a capability is reused verbatim, skipping the LLM). Both are set once at
+	// insert and never rewritten by a later edit (migration 0031).
+	Source           string `json:"source,omitempty"`
+	OriginCapability string `json:"origin_capability,omitempty"`
+
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 var (

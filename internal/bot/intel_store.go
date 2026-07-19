@@ -171,13 +171,15 @@ func (s *PostgresStore) CapabilityFeedback(wsID string) (map[string]intel.Feedba
 // RecentRecommendationHistory returns the workspace's last `limit` recommendations (any
 // status), newest first — the agent-memory block (BRAIN_V2_PLAN §6). Outcome is
 // pre-formatted to a compact rupees STRING here (never raw paise into a prompt): a sent
-// action reads "sent, 3 came back · ₹2,400"; anything not sent yet reads "" (the agent
-// renderer then falls back to the status word). NULL-tolerant like CapabilityFeedback —
-// recs with no outcome blob yield zeroes → "".
+// action reads "sent to 42, 9 replied, 6 leads, 3 came back · ₹2,400"; anything not sent
+// yet reads "" (the agent renderer then falls back to the status word). NULL-tolerant
+// like CapabilityFeedback — recs with no outcome blob yield zeroes → "".
 func (s *PostgresStore) RecentRecommendationHistory(wsID string, limit int) ([]intel.RecHistory, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select title, capability_id, status,
 		        coalesce((outcome->>'sent')::int,0),
+		        coalesce((outcome->>'replied')::int,0),
+		        coalesce((outcome->>'leads')::int,0),
 		        coalesce((outcome->>'returned')::int,0),
 		        coalesce((outcome->>'revenue_paise')::bigint,0)
 		   from recommendations where workspace_id=$1
@@ -189,25 +191,34 @@ func (s *PostgresStore) RecentRecommendationHistory(wsID string, limit int) ([]i
 	var out []intel.RecHistory
 	for rows.Next() {
 		var h intel.RecHistory
-		var sent, returned int
+		var sent, replied, leads, returned int
 		var revenuePaise int64
-		if err := rows.Scan(&h.Title, &h.CapabilityID, &h.Status, &sent, &returned, &revenuePaise); err != nil {
+		if err := rows.Scan(&h.Title, &h.CapabilityID, &h.Status, &sent, &replied, &leads, &returned, &revenuePaise); err != nil {
 			return nil, err
 		}
-		h.Outcome = outcomeSummary(sent, returned, revenuePaise)
+		h.Outcome = outcomeSummary(sent, replied, leads, returned, revenuePaise)
 		out = append(out, h)
 	}
 	return out, rows.Err()
 }
 
-// outcomeSummary renders a sent action's measured result as a compact line fragment,
-// money as a rupees string via importer.FormatINR (R3 — the one paise→display formatter,
-// so no ÷100 lives here). Empty when nothing was sent (no measurable outcome yet).
-func outcomeSummary(sent, returned int, revenuePaise int64) string {
+// outcomeSummary renders a sent action's measured result as a compact line fragment —
+// "sent to 42, 9 replied, 6 leads, 3 came back · ₹2,400" — the one string through which
+// the agents + synthesis "remember" a past campaign. Money is a rupees string via
+// importer.FormatINR (R3 — the one paise→display formatter, so no ÷100 lives here, and
+// NO paise ever reaches a prompt). Each engagement clause is dropped when zero; empty
+// when nothing was sent (no measurable outcome yet).
+func outcomeSummary(sent, replied, leads, returned int, revenuePaise int64) string {
 	if sent <= 0 {
 		return ""
 	}
-	out := "sent"
+	out := fmt.Sprintf("sent to %d", sent)
+	if replied > 0 {
+		out += fmt.Sprintf(", %d replied", replied)
+	}
+	if leads > 0 {
+		out += fmt.Sprintf(", %d leads", leads)
+	}
 	if returned > 0 {
 		out += fmt.Sprintf(", %d came back", returned)
 	}

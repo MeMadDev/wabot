@@ -104,6 +104,7 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		   where workspace_id=$1 and payment_status='paid' and customer_profile_id is not null
 		   group by customer_profile_id
 		) t`, wsID).Scan(&repeat, &buyers)
+	snap.RepeatBuyersCount = repeat
 	if buyers > 0 {
 		snap.RepeatRatePct = repeat * 100 / buyers
 	}
@@ -170,6 +171,16 @@ func (s *PostgresStore) entitlementContext(wsID string) (map[string]string, []st
 		}
 	}
 	return entMap, live
+}
+
+// BusinessIdentity exposes the one-line "what this business is and sells" (the private
+// snapshotIdentity) for the Brain's campaign-template drafting prompt — a deterministic,
+// price-free, PII-free description. 0 LLM tokens; never stored.
+func (s *PostgresStore) BusinessIdentity(wsID string) string {
+	ctx := context.Background()
+	var wsName string
+	_ = s.pool.QueryRow(ctx, `select coalesce(name,'') from workspaces where id=$1`, wsID).Scan(&wsName)
+	return s.snapshotIdentity(ctx, wsID, wsName)
 }
 
 // snapshotIdentity assembles the one-line "what this business is and sells" from
@@ -367,15 +378,25 @@ func (s *PostgresStore) abandonedProducts(ctx context.Context, wsID string) []st
 		 limit `+strconv.Itoa(snapAbandonedList), wsID)
 }
 
-// lastCampaign returns the most recent marketing campaign's outcome, or nil.
+// lastCampaign returns the most recent non-draft marketing campaign's outcome, or nil.
+// status<>'draft' keeps a Brain-created draft (a linked-but-unsent recommendation) from
+// ever surfacing as "the last campaign". Replied/Leads are the CampaignAttributionCounts
+// SQL copied inline (verbatim) to avoid colliding with the parallel T1 edit of
+// marketing_campaign_store.go; Orders is the same shape for bot-order events. The three
+// subselects ride events_campaign_idx / messages_campaign_idx (migration 0029).
+// NOTE: Orders counts bot-order events only — storefront orders aren't campaign-stamped
+// yet, so this is an honest v1 undercount.
 func (s *PostgresStore) lastCampaign(ctx context.Context, wsID string) *intel.CampaignBrief {
 	var c intel.CampaignBrief
 	err := s.pool.QueryRow(ctx, `
-		select name, sent_count, delivered_count, read_count, updated_at
-		  from marketing_campaigns
-		 where workspace_id=$1
-		 order by updated_at desc limit 1`, wsID).
-		Scan(&c.Name, &c.Sent, &c.Delivered, &c.Read, &c.SentAt)
+		select mc.name, mc.sent_count, mc.delivered_count, mc.read_count, mc.updated_at,
+		       (select count(distinct wa_id) from messages where campaign_id=mc.id and direction='in'),
+		       (select count(distinct wa_id) from events   where campaign_id=mc.id and kind='enquiry' and intent in ('low','medium','high')),
+		       (select count(distinct wa_id) from events   where campaign_id=mc.id and kind='order')
+		  from marketing_campaigns mc
+		 where mc.workspace_id=$1 and mc.status <> 'draft'
+		 order by mc.updated_at desc limit 1`, wsID).
+		Scan(&c.Name, &c.Sent, &c.Delivered, &c.Read, &c.SentAt, &c.Replied, &c.Leads, &c.Orders)
 	if err != nil {
 		return nil
 	}

@@ -100,11 +100,15 @@ func (e *Engine) chiefOfStaff(ctx context.Context, snap Snapshot, grounded []Fin
 	// actions + specialist notes already carry the product/customer specifics each rec
 	// is about. Dropping the big lists (all omitempty) shrinks this call's snapshot
 	// payload with no quality loss (measured ~600 tokens off the synthesis call).
+	// LastCampaign is KEPT (unlike the lists): it's a single compact object (~60 tokens)
+	// carrying the reply/lead/order outcome the owner summary can cite ("your last
+	// campaign got 34 leads and 6 orders"). It stays marketing-scope for the specialist
+	// agents (agent.go unchanged) — this only widens the chief-of-staff view.
 	lean := snap
 	lean.TopProducts7d, lean.TopProducts30d, lean.DecliningProducts = nil, nil, nil
 	lean.RestockAlerts, lean.NeverSold, lean.AbandonedProducts = nil, nil, nil
 	lean.TopCustomers, lean.AtRiskCustomers = nil, nil
-	lean.UpcomingFestivals, lean.LastCampaign = nil, nil
+	lean.UpcomingFestivals = nil
 	payload, _ := json.Marshal(map[string]any{
 		"business":          presentForLLM(lean), // D4: money as integer rupees, never paise
 		"candidate_actions": actions,

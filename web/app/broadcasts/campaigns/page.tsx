@@ -7,11 +7,15 @@ import Alert from "@/components/Alert";
 import SendReviewModal from "@/components/broadcasts/SendReviewModal";
 import {
   api,
+  SEGMENTS,
+  segmentTitle,
   type Campaign,
   type CampaignAnalytics,
   type CampaignSend,
   type CampaignStatus,
   type MarketingTemplate,
+  type SegmentId,
+  type TemplateStatus,
   type VariableBinding,
   type VariableKind,
 } from "@/lib/api";
@@ -24,6 +28,16 @@ const STATUS_META: Record<CampaignStatus, { label: string; color: string; bg: st
   done: { label: "Sent", color: "var(--success)", bg: "var(--success-soft)" },
   failed: { label: "Failed", color: "var(--danger)", bg: "var(--danger-soft)" },
   partial: { label: "Partially sent", color: "var(--warn)", bg: "var(--warn-soft)" },
+};
+
+// The wired template's approval state, shown as a chip on a draft campaign (reuses the
+// STATUS_META chip pattern). A Brain-drafted campaign starts on a not-yet-approved
+// template; "approved" is the only state that unlocks Send.
+const TEMPLATE_STATUS_META: Record<TemplateStatus, { label: string; color: string; bg: string }> = {
+  draft: { label: "Template: draft", color: "var(--text-muted)", bg: "var(--bg-hover)" },
+  pending: { label: "Awaiting WhatsApp approval", color: "var(--warn)", bg: "var(--warn-soft)" },
+  approved: { label: "Template approved", color: "var(--success)", bg: "var(--success-soft)" },
+  rejected: { label: "Template rejected", color: "var(--danger)", bg: "var(--danger-soft)" },
 };
 
 function variableCount(body: string): number {
@@ -39,9 +53,17 @@ export default function Campaigns() {
   const [detail, setDetail] = useState<string | null>(null);
   // The draft campaign queued for the "Review & send" modal.
   const [sendReview, setSendReview] = useState<Campaign | null>(null);
+  // template_id → approval status, so a draft campaign's card can show the wired
+  // template's state + gate Send until it's approved (frontend-derived; no new endpoint).
+  const [tplStatus, setTplStatus] = useState<Record<string, TemplateStatus>>({});
 
   const load = () => api.listCampaigns().then(setCampaigns).catch((e) => setError(e.message));
-  useEffect(() => { load(); }, []);
+  useEffect(() => {
+    load();
+    api.listTemplates()
+      .then((ts) => setTplStatus(Object.fromEntries(ts.map((t) => [t.id, t.meta_status]))))
+      .catch(() => {});
+  }, []);
 
   // Poll while anything is sending so counts update live.
   useEffect(() => {
@@ -79,6 +101,7 @@ export default function Campaigns() {
           <CampaignCard
             key={c.id}
             c={c}
+            templateStatus={tplStatus[c.template_id]}
             onOpen={() => setDetail(c.id)}
             onSend={() => setSendReview(c)}
             onReload={load}
@@ -104,11 +127,13 @@ export default function Campaigns() {
 // the worker skips contacts already reached). 409 = not resumable, surfaced inline.
 function CampaignCard({
   c,
+  templateStatus,
   onOpen,
   onSend,
   onReload,
 }: {
   c: Campaign;
+  templateStatus?: TemplateStatus;
   onOpen: () => void;
   onSend: () => void;
   onReload: () => void;
@@ -117,6 +142,13 @@ function CampaignCard({
   const [err, setErr] = useState<string | null>(null);
   const m = STATUS_META[c.status] ?? STATUS_META.draft;
   const resumable = c.status === "partial" || c.status === "failed";
+  // A smart-audience (Brain-wired) campaign shows its segment instead of a tag list.
+  const smartAudience = segmentTitle(c.audience?.segment);
+  // Draft campaigns gate Send on the wired template's approval. Unknown status (templates
+  // not loaded / template gone) falls through to a normal Send — the backend 400 is the
+  // backstop. tplMeta drives the status chip.
+  const tplMeta = templateStatus ? TEMPLATE_STATUS_META[templateStatus] : null;
+  const awaitingApproval = c.status === "draft" && templateStatus != null && templateStatus !== "approved";
 
   const resume = async () => {
     setBusy(true);
@@ -138,8 +170,14 @@ function CampaignCard({
           <div className="flex items-center gap-2 flex-wrap">
             <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || c.template_name}</span>
             <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>{m.label}</span>
+            {c.status === "draft" && tplMeta && (
+              <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: tplMeta.bg, color: tplMeta.color }}>{tplMeta.label}</span>
+            )}
           </div>
           <div className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
+          {smartAudience && (
+            <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>Smart audience: <span className="font-semibold">{smartAudience}</span></div>
+          )}
           {c.status !== "draft" && (
             <div className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
               <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
@@ -152,7 +190,17 @@ function CampaignCard({
           )}
         </button>
         {c.status === "draft" && (
-          <button onClick={onSend} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
+          awaitingApproval ? (
+            <span
+              className="shrink-0 cursor-not-allowed rounded-lg px-3 py-1.5 text-xs font-semibold"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }}
+              title="This message is waiting for WhatsApp to approve its template. You can send once it's approved."
+            >
+              Waiting for approval
+            </span>
+          ) : (
+            <button onClick={onSend} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
+          )
         )}
         {resumable && (
           <button onClick={resume} disabled={busy} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Resuming…" : "Resume"}</button>
@@ -194,6 +242,9 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
   const [name, setName] = useState("");
   const [templateId, setTemplateId] = useState("");
   const [tags, setTags] = useState("");
+  // A smart-audience segment (Brain campaign loop). When set it REPLACES the tag path —
+  // preview + create send {segment}, and the tag input is hidden (segment wins server-side).
+  const [segment, setSegment] = useState<SegmentId | "">("");
   const [bindings, setBindings] = useState<VariableBinding[]>([]);
   const [audienceCount, setAudienceCount] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
@@ -216,12 +267,12 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
     });
   }, [varCount]);
 
-  // Refresh the audience count when the tag filter changes.
+  // Refresh the audience count when the segment or tag filter changes (segment wins).
   useEffect(() => {
     let live = true;
-    api.previewAudience(tagList).then((r) => { if (live) setAudienceCount(r.count); }).catch(() => {});
+    api.previewAudience(tagList, segment || undefined).then((r) => { if (live) setAudienceCount(r.count); }).catch(() => {});
     return () => { live = false; };
-  }, [tags]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [tags, segment]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setBinding = (i: number, patch: Partial<VariableBinding>) =>
     setBindings((p) => p.map((b, j) => (j === i ? { ...b, ...patch } : b)));
@@ -229,7 +280,12 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
   const create = async (thenSend: boolean) => {
     setBusy(true); setErr(null);
     try {
-      const camp = await api.createCampaign({ name, template_id: templateId, tags: tagList, variables: bindings });
+      const camp = await api.createCampaign({
+        name,
+        template_id: templateId,
+        ...(segment ? { segment } : { tags: tagList }),
+        variables: bindings,
+      });
       if (thenSend) await api.sendCampaign(camp.id);
       onCreated();
     } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
@@ -282,9 +338,22 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
               </div>
             )}
 
-            <Field label="Audience tags (optional)" hint="comma-separated; blank = all opted-in">
-              <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="vip, repeat" style={inputStyle} />
+            <Field label="Who should get this?" hint="a smart audience, or choose by tag below">
+              <select value={segment} onChange={(e) => setSegment(e.target.value as SegmentId | "")} style={inputStyle}>
+                <option value="">Choose by tag (below)</option>
+                <optgroup label="Smart audiences">
+                  {SEGMENTS.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}
+                </optgroup>
+              </select>
+              {segment && (
+                <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{SEGMENTS.find((s) => s.id === segment)?.description}</p>
+              )}
             </Field>
+            {!segment && (
+              <Field label="Audience tags (optional)" hint="comma-separated; blank = all opted-in">
+                <input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="vip, repeat" style={inputStyle} />
+              </Field>
+            )}
             <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "var(--success-soft)", border: "1px solid var(--success-border)", color: "var(--text-secondary)" }}>
               This will reach <span className="font-bold" style={{ color: "var(--success)" }}>{audienceCount ?? "…"}</span> opted-in contact{audienceCount === 1 ? "" : "s"}.
             </div>

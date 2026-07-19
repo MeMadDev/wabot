@@ -116,9 +116,10 @@ func (s *PostgresStore) ReconcileStuckCampaigns() (int, error) {
 	return int(tag.RowsAffected()), nil
 }
 
-// ListOptedInContacts returns opted-in contacts, optionally narrowed to any of the
-// given tags (filtered in Go to keep the query simple; audiences are small).
-func (s *PostgresStore) ListOptedInContacts(wsID string, tags []string) ([]marketing.Contact, error) {
+// ListOptedInContacts returns opted-in contacts narrowed by the campaign's audience
+// filter (filtered in Go to keep the query simple; audiences are small). A dynamic
+// segment, when set, wins over tags — a campaign targets one audience.
+func (s *PostgresStore) ListOptedInContacts(wsID string, filter marketing.AudienceFilter) ([]marketing.Contact, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select `+marketingContactCols+` from marketing_contacts
 		  where workspace_id=$1 and opt_in_status='opted_in' order by created_at desc`, wsID)
@@ -126,17 +127,51 @@ func (s *PostgresStore) ListOptedInContacts(wsID string, tags []string) ([]marke
 		return nil, err
 	}
 	defer rows.Close()
-	var out []marketing.Contact
+	var contacts []marketing.Contact
 	for rows.Next() {
 		c, err := scanMarketingContact(rows)
 		if err != nil {
 			return nil, err
 		}
-		if len(tags) == 0 || hasAnyTag(c.Tags, tags) {
+		contacts = append(contacts, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return s.filterAudience(wsID, filter, contacts)
+}
+
+// filterAudience narrows opted-in contacts to the campaign's target audience: a
+// dynamic segment (resolved from the spine to a phone set) when set, otherwise the
+// tag filter (unchanged behaviour). No selection = every opted-in contact.
+func (s *PostgresStore) filterAudience(wsID string, filter marketing.AudienceFilter, contacts []marketing.Contact) ([]marketing.Contact, error) {
+	if filter.Segment != "" {
+		phones, err := s.ResolveSegmentPhones(wsID, filter.Segment)
+		if err != nil {
+			return nil, err
+		}
+		inSegment := make(map[string]bool, len(phones))
+		for _, p := range phones {
+			inSegment[p] = true
+		}
+		var out []marketing.Contact
+		for _, c := range contacts {
+			if inSegment[c.Phone] {
+				out = append(out, c)
+			}
+		}
+		return out, nil
+	}
+	if len(filter.Tags) == 0 {
+		return contacts, nil
+	}
+	var out []marketing.Contact
+	for _, c := range contacts {
+		if hasAnyTag(c.Tags, filter.Tags) {
 			out = append(out, c)
 		}
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func hasAnyTag(have, want []string) bool {

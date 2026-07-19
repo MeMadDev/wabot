@@ -50,12 +50,12 @@ func (s *Server) marketingRoutes(r chi.Router) {
 
 	// Templates (M1)
 	r.Get("/marketing/templates", s.listTemplates)
-	r.Post("/marketing/templates", s.saveTemplate)                  // create/edit a draft
+	r.Post("/marketing/templates", s.saveTemplate)                      // create/edit a draft
 	r.Post("/marketing/templates/existing", s.registerExistingTemplate) // paste an already-approved name
-	r.Post("/marketing/templates/sync", s.syncTemplates)            // pull statuses from Meta
+	r.Post("/marketing/templates/sync", s.syncTemplates)                // pull statuses from Meta
 	r.Get("/marketing/templates/{id}", s.getTemplate)
 	r.Delete("/marketing/templates/{id}", s.deleteTemplate)
-	r.Post("/marketing/templates/{id}/submit", s.submitTemplate)    // submit a draft to Meta
+	r.Post("/marketing/templates/{id}/submit", s.submitTemplate) // submit a draft to Meta
 
 	// Campaigns (M2)
 	r.Get("/marketing/campaigns", s.listCampaigns)
@@ -64,8 +64,8 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
 	r.Get("/marketing/campaigns/{id}/analytics", s.campaignAnalytics)
 	r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
-	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)     // entitlement-gated; launches the bg worker
-	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign) // restart a partial/failed run, skipping reached
+	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)               // entitlement-gated; launches the bg worker
+	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign)           // restart a partial/failed run, skipping reached
 
 	// Automations (M3) — order-event → template. Default off; toggled in settings.
 	r.Get("/marketing/automations", s.listAutomations)
@@ -213,10 +213,10 @@ func (s *Server) importContacts(w http.ResponseWriter, r *http.Request) {
 // ── Connection (WABA id for template management) ─────────────────────────────
 
 type marketingConnResp struct {
-	Connected     bool   `json:"connected"`      // a WhatsApp number is attached to the workspace
+	Connected     bool   `json:"connected"` // a WhatsApp number is attached to the workspace
 	PhoneNumberID string `json:"phone_number_id"`
 	WABAID        string `json:"waba_id"`
-	HasToken      bool   `json:"has_token"`      // a per-bot access token is set (never the token itself)
+	HasToken      bool   `json:"has_token"` // a per-bot access token is set (never the token itself)
 }
 
 func (s *Server) getMarketingConnection(w http.ResponseWriter, r *http.Request) {
@@ -589,6 +589,27 @@ func mapMetaStatus(metaStatus string) string {
 
 // ── Campaigns ────────────────────────────────────────────────────────────────
 
+// campaignTemplateReady gates a broadcast on its wired template still being approved.
+// A campaign is created against an approved template, but a template can be rejected
+// or removed on Meta's side afterwards; sending against a non-approved one would burn
+// a per-recipient Meta rejection on every contact. A template-less campaign is exempt.
+// Returns false (and writes a 400) when the send must not proceed.
+func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp marketing.Campaign) bool {
+	if camp.TemplateID == "" {
+		return true
+	}
+	ms, ok := s.marketingStore()
+	if !ok {
+		return true
+	}
+	tpl, err := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
+		writeErr(w, http.StatusBadRequest, errors.New("This campaign's template is still waiting for WhatsApp approval."))
+		return false
+	}
+	return true
+}
+
 func (s *Server) listCampaigns(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -717,7 +738,7 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -756,10 +777,15 @@ func (s *Server) previewAudience(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Tags []string `json:"tags"`
+		Tags    []string `json:"tags"`
+		Segment string   `json:"segment"`
 	}
 	_ = json.NewDecoder(r.Body).Decode(&body)
-	contacts, err := cs.ListOptedInContacts(wsID, body.Tags)
+	if body.Segment != "" && !marketing.ValidSegment(body.Segment) {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("unknown audience segment %q", body.Segment))
+		return
+	}
+	contacts, err := cs.ListOptedInContacts(wsID, marketing.AudienceFilter{Tags: body.Tags, Segment: body.Segment})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -771,6 +797,7 @@ type campaignReq struct {
 	Name       string                      `json:"name"`
 	TemplateID string                      `json:"template_id"`
 	Tags       []string                    `json:"tags"`
+	Segment    string                      `json:"segment"` // a dynamic audience segment; wins over tags
 	Variables  []marketing.VariableBinding `json:"variables"`
 }
 
@@ -803,6 +830,10 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("this template needs %d variable value(s)", need))
 		return
 	}
+	if body.Segment != "" && !marketing.ValidSegment(body.Segment) {
+		writeErr(w, http.StatusBadRequest, errors.New("unknown audience segment"))
+		return
+	}
 	metaName := tpl.MetaTemplateName
 	if metaName == "" {
 		metaName = tpl.Name
@@ -813,7 +844,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		TemplateName: metaName,
 		Language:     tpl.Language,
 		Variables:    body.Variables,
-		Audience:     marketing.AudienceFilter{Tags: body.Tags},
+		Audience:     marketing.AudienceFilter{Tags: body.Tags, Segment: body.Segment},
 		Status:       marketing.CampaignDraft,
 	})
 	if err != nil {
@@ -848,12 +879,15 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	if !s.campaignTemplateReady(w, wsID, camp) {
+		return
+	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -906,12 +940,15 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
+	if !s.campaignTemplateReady(w, wsID, camp) {
+		return
+	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience.Tags)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

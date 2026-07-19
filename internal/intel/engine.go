@@ -116,8 +116,8 @@ type Engine struct {
 
 	// Regeneration guard state (guard.go): per-workspace singleflight + throttle,
 	// shared by GET /api/brief stale-regen and POST /api/brief/refresh. lastDraft is
-	// the sibling per-workspace throttle for the on-demand message drafts (DraftMessage),
-	// so an authed owner can't spam token-burning draft calls.
+	// the sibling per-workspace throttle for the on-demand template drafts
+	// (DraftTemplateGuarded), so an authed owner can't spam token-burning draft calls.
 	mu        sync.Mutex
 	inflight  map[string]*flight
 	lastGen   map[string]time.Time
