@@ -92,6 +92,38 @@ func TestFormatInstructionsIntentRubric(t *testing.T) {
 	}
 }
 
+// TestFormatInstructionsEmissionGuidance pins the WHEN-to-emit-a-notify guidance
+// (ticket 2f4aa5f0). An enquiry must fire on EITHER a buying/booking signal (QA found
+// textbook leads like "can I get 2 delivered to Andheri?" were silently dropped) OR a
+// needs-a-human problem (a complaint/order issue must still reach staff — that is the
+// intent:"none" tier, which means "no buying signal", never "suppress"). Pure browse /
+// thank-you chitchat must NOT over-emit. Drift either way re-opens a hole: leads vanish
+// from the hot-leads funnel, or complaints vanish from the inbox.
+func TestFormatInstructionsEmissionGuidance(t *testing.T) {
+	got := FormatInstructions()
+
+	wantFragments := []string{
+		// condition 1: buying/booking signal triggers
+		`a price/availability ask on a specific item`,
+		`a booking/slot request`,
+		`"can I get / do you have / can you deliver / is X available"`,
+		// condition 2: needs-a-human / complaint still emits an enquiry
+		`a complaint or order issue (late/damaged/wrong)`,
+		`A complaint still notifies (intent:"none" = no BUYING signal, NOT silent)`,
+		// emit BOTH the reply and the notify in the same turn
+		`Emit it EVEN WHEN you`,
+		`put your normal reply AND the notify`,
+		// don't over-emit on browse/chitchat with no signal and no problem
+		`pure browsing/chitchat you fully handled`,
+		`"what do you sell?", "your timings?"`,
+	}
+	for _, frag := range wantFragments {
+		if !strings.Contains(got, frag) {
+			t.Errorf("FormatInstructions missing emission fragment %q", frag)
+		}
+	}
+}
+
 func TestParseMessagesErrors(t *testing.T) {
 	cases := map[string]string{
 		"not json":      "hello world",

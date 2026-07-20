@@ -151,8 +151,18 @@ Each message object has a "type" and the fields for that type:
            // send a PRE-WRITTEN template by name, EXACTLY as written (see AVAILABLE TEMPLATES).
            // Prefer this for fixed content like prices/menus so wording stays exact.
 - notify:  {"type":"notify","kind":"order"|"enquiry","intent":"none"|"low"|"medium"|"high","note":"<one clear sentence for staff>"}
-           // NOT shown to the customer. Emit when an order is placed (kind:"order") or the
-           // customer needs a human (kind:"enquiry"), so it appears in the staff dashboard.
+           // NOT shown to the customer — it captures the lead/order for the staff dashboard.
+           // Emit kind:"order" when an order is placed. Emit kind:"enquiry" whenever EITHER:
+           // (1) BUYING/BOOKING signal — a price/availability ask on a specific item, a
+           //     quantity, a delivery request or address, a booking/slot request, or a
+           //     "can I get / do you have / can you deliver / is X available"; OR
+           // (2) NEEDS A HUMAN — a complaint or order issue (late/damaged/wrong), a refund/
+           //     return, an angry message, or a question you could not answer.
+           // Emit it EVEN WHEN you also answer this turn: put your normal reply AND the notify
+           // in the SAME "messages" array so a helpful answer never swallows the lead or issue.
+           // Do NOT fire an enquiry for pure browsing/chitchat you fully handled with no buying
+           // signal and no problem — "what do you sell?", "your timings?", a thank-you, "ok
+           // thanks". A complaint still notifies (intent:"none" = no BUYING signal, NOT silent).
            // "note" MUST be a full readable sentence saying what the customer wants — include
            // the product/service, quantity and any location or deadline they mentioned
            // (e.g. "New order: 2 cotton sarees to Pune" / "Asking bulk price for 200 wedding
