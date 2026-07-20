@@ -56,8 +56,14 @@ type Server struct {
 	importsvc            *importer.Service   // product import (website-v4 S1); nil => file mode, endpoints 503
 	activation           *activation.Emitter // onboarding activation funnel (website-v4 S7); nil => file mode, no-op
 	marketingRatePaise   int                 // assumed marketing-template fee for Smart Send savings (0 => default)
+	appBaseURL           string              // public CRM origin for customer-facing links ("" => config.DefaultAppBaseURL)
 	log                  *slog.Logger
 }
+
+// SetAppBaseURL records the public CRM origin (APP_BASE_URL) used to build
+// customer-facing links sent over WhatsApp. Empty falls back to the production
+// default (see Server.appBase).
+func (s *Server) SetAppBaseURL(u string) { s.appBaseURL = u }
 
 // SetDevFlow attaches the dev-flow store backing the admin read API (developments +
 // tickets + comments). Writes happen via the cmd/ticket CLI, not the API. nil leaves

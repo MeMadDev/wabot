@@ -96,13 +96,16 @@ type ConversationSummary struct {
 
 // Event is an order or enquiry surfaced for staff.
 type Event struct {
-	ID        int64  `json:"id"`
-	WaID      string `json:"wa_id"`
-	Kind      string `json:"kind"` // order | enquiry
-	Summary   string `json:"summary"`
-	Intent    string `json:"intent,omitempty"` // none|low|medium|high ("" = unclassified)
-	Status    string `json:"status"`           // new | handled
-	CreatedAt string `json:"created_at"`
+	ID      int64  `json:"id"`
+	WaID    string `json:"wa_id"`
+	Kind    string `json:"kind"` // order | enquiry
+	Summary string `json:"summary"`
+	Intent  string `json:"intent,omitempty"` // none|low|medium|high ("" = unclassified)
+	Status  string `json:"status"`           // new | handled
+	// OrderID links the event to the orders-table row it produced (lead→order
+	// conversion, migration 0032). Nil for events with no recorded order.
+	OrderID   *string `json:"order_id,omitempty"`
+	CreatedAt string  `json:"created_at"`
 }
 
 // BotStats are the dashboard overview counters for a bot.

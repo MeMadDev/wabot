@@ -158,10 +158,15 @@ Each message object has a "type" and the fields for that type:
            // (e.g. "New order: 2 cotton sarees to Pune" / "Asking bulk price for 200 wedding
            // cards, needs them by Friday"). NEVER a bare number, product code or fragment.
            // "intent" = how close this customer is to buying:
-           //   "high" = ready to buy/book now (asked to order, requested payment/slot/address)
-           //   "medium" = seriously comparing (asked price/availability/delivery for a specific item)
+           //   "high" = ready to buy/book now: asked to order/book, requested payment/slot,
+           //            OR asked a price PLUS any second signal — a quantity, a delivery
+           //            date/place, an address, "can I get", or they shared details then
+           //            went quiet before confirming
+           //   "medium" = a bare price/availability ask about one SPECIFIC item, nothing more
            //   "low" = browsing / general questions
-           //   "none" = not a buying signal (support, complaint, wrong number, FYI)
+           //   "none" = no buying signal (support, complaint, wrong number, FYI)
+           // Examples: "Price of the red saree?" → medium · "Price of the red saree, need 2
+           // by Friday" → high · "What do you sell?" → low · "My order arrived damaged" → none
 
 Rules:
 - IMPORTANT — be interactive: whenever you present choices, options, a menu, services,

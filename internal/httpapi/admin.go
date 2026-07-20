@@ -146,6 +146,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 
 		// Orders inbox (Phase G1.5) — workspace-scoped.
 		r.Get("/orders", s.listOrders)
+		r.Post("/orders", s.createStaffOrder) // staff records a negotiated order (lead→order)
 		r.Post("/orders/preview", s.createPreviewOrder)
 		r.Post("/orders/preview/quote", s.previewQuote)
 		r.Post("/orders/preview/{id}/confirm", s.confirmPreviewOrder)

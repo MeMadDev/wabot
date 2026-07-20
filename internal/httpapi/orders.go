@@ -14,6 +14,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/config"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/website"
 )
@@ -616,7 +617,9 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderStatusMessage(order))
+	// Built synchronously (r.Context() dies with the handler); sent detached.
+	notifyText := s.orderStatusNotification(r.Context(), order)
+	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, notifyText)
 	// Marketing automation (M3): if the merchant enabled a template for this status,
 	// fire it too (default off; best-effort, never blocks the status update).
 	go s.fireOrderAutomation(context.Background(), order)
@@ -663,6 +666,34 @@ func orderPaidMessage(o bot.Order) string {
 	}
 	return fmt.Sprintf("✅ Hi %s, we've received your %s and payment of %s. Thank you! We'll keep you posted here on WhatsApp.",
 		firstName(o.CustomerName), noun, formatINR(o.Amount))
+}
+
+// reviewAskText prefixes the review-landing link on a delivered notification.
+const reviewAskText = "\n\nEnjoyed it? Tap to rate us — it takes 10 seconds: "
+
+// orderStatusNotification builds the customer WhatsApp text for a status change.
+// Only a DELIVERED order carries the review-ask link, and only when the
+// workspace's review landing would actually serve (the same resolveLanding +
+// Enabled gate the public page 404s on — never send a link that dead-ends).
+func (s *Server) orderStatusNotification(ctx context.Context, o bot.Order) string {
+	msg := orderStatusMessage(o)
+	if o.Status != "delivered" {
+		return msg
+	}
+	_, landing, ok := s.resolveLanding(ctx, o.WorkspaceID)
+	if !ok || !landing.Enabled {
+		return msg
+	}
+	return msg + reviewAskText + s.appBase() + "/review/" + o.WorkspaceID
+}
+
+// appBase returns the CRM origin for customer-facing links; unwired (tests, dev)
+// falls back to the production default.
+func (s *Server) appBase() string {
+	if u := strings.TrimRight(strings.TrimSpace(s.appBaseURL), "/"); u != "" {
+		return u
+	}
+	return config.DefaultAppBaseURL
 }
 
 func orderStatusMessage(o bot.Order) string {

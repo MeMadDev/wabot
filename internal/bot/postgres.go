@@ -694,7 +694,7 @@ func (s *PostgresStore) SetPaused(botID, waID string, paused bool) error {
 // within them higher buying-intent first (hot leads at the top), then newest.
 func (s *PostgresStore) Events(botID string) ([]Event, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id, wa_id, kind, summary, intent, status, created_at from events
+		`select id, wa_id, kind, summary, intent, status, order_id::text, created_at from events
 		 where bot_id=$1
 		 order by (status='new') desc,
 		          case intent when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end desc,
@@ -708,7 +708,7 @@ func (s *PostgresStore) Events(botID string) ([]Event, error) {
 	for rows.Next() {
 		var e Event
 		var at time.Time
-		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &e.OrderID, &at); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = at.Format(time.RFC3339)

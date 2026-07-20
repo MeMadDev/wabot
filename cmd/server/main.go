@@ -228,6 +228,7 @@ func main() {
 	srv.SetObsLog(obslog, captureBodies)               // attach the inbound request logger (Part B)
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
 	srv.SetMarketingRate(cfg.MarketingRatePaise)       // Smart Send savings estimate rate
+	srv.SetAppBaseURL(cfg.AppBaseURL)                  // customer-facing link origin (review-ask)
 	// Instagram pillar (DEV-002): OAuth connect + DM webhook. Gated on config —
 	// when the IG env is absent the connect endpoints + webhook are inert. The IG
 	// client carries no default token (per-workspace tokens are passed per send).

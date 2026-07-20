@@ -16,6 +16,11 @@ const (
 	ProviderOpenAI LLMProvider = "openai" // paid only
 )
 
+// DefaultAppBaseURL is the production CRM origin. Customer-facing links the
+// backend embeds in WhatsApp messages (e.g. the review-ask landing) are built on
+// AppBaseURL, which falls back to this when APP_BASE_URL is unset.
+const DefaultAppBaseURL = "https://app.smartseller.in"
+
 // Config holds all process-level settings. In Phase 0 the WhatsApp token is a
 // single test-number token; in Phase 1 tokens move per-number into the DB.
 type Config struct {
@@ -116,6 +121,10 @@ type Config struct {
 	// used to estimate Smart Send savings. Unset/invalid/≤0 => the server applies
 	// marketing.DefaultMarketingRatePaise. Set MARKETING_MSG_RATE_PAISE to override.
 	MarketingRatePaise int
+
+	// AppBaseURL is the public CRM origin used in customer-facing links the
+	// backend sends over WhatsApp (review-ask landing, etc.). No trailing slash.
+	AppBaseURL string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -161,6 +170,7 @@ func Load() (Config, error) {
 		RazorpayKeySecret:     strings.TrimSpace(os.Getenv("RAZORPAY_KEY_SECRET")),
 		RazorpayWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
 		MarketingRatePaise:    getenvInt("MARKETING_MSG_RATE_PAISE", 0), // ≤0 => server default
+		AppBaseURL:            strings.TrimRight(getenv("APP_BASE_URL", DefaultAppBaseURL), "/"),
 	}
 
 	var missing []string

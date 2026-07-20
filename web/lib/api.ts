@@ -98,6 +98,13 @@ export interface BotConfig {
   draft_templates?: Template[];
 }
 
+// isWhatsAppConnected is THE "is this bot's WhatsApp number live" rule (a real
+// phone_number_id, not the seed placeholder) — the same derivation the dashboard
+// uses. Prefer this over re-writing the check inline.
+export function isWhatsAppConnected(bot: Pick<BotConfig, "phone_number_id"> | null | undefined): boolean {
+  return !!bot?.phone_number_id && !bot.phone_number_id.startsWith("REPLACE_");
+}
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Attach the Supabase access token so the Go API can authorize the request.
   const { data } = await supabase.auth.getSession();
@@ -129,7 +136,11 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
         }),
       );
     }
-    throw new Error(msg);
+    // Carry the HTTP status so callers can branch on it (e.g. 409 = conflict)
+    // without string-matching the server message.
+    const err: Error & { status?: number } = new Error(msg);
+    err.status = res.status;
+    throw err;
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
@@ -463,6 +474,8 @@ export interface BotEvent {
   intent?: "none" | "low" | "medium" | "high" | "";
   status: "new" | "handled";
   created_at: string;
+  /** Set when this event was converted into an order (the order's id). */
+  order_id?: string;
 }
 
 // ── Website builder (Phase G1) ────────────────────────────────────────────────
@@ -1813,6 +1826,21 @@ export const api = {
 
   // ── Orders inbox (authed, workspace-scoped) ─────────────────────────────────
   listOrders: () => req<Order[]>("/api/orders"),
+  // Staff-created order (the enquiry → order conversion). The server recomputes
+  // catalogue prices — client totals are display-only; amount_override (paise) is
+  // sent only when the owner set a final amount different from the catalogue total.
+  // Named createStaffOrder because `createOrder` is the PUBLIC storefront checkout
+  // helper below (slug-scoped) — same POST /api/orders contract, different caller.
+  createStaffOrder: (body: {
+    customer_name: string;
+    customer_phone: string;
+    customer_addr: string;
+    items: { product_id: number; qty: number; variant?: string }[];
+    amount_override?: number; // paise
+    payment_status: "paid" | "unpaid";
+    note: string;
+    enquiry_event_id?: number;
+  }) => req<Order>("/api/orders", { method: "POST", body: JSON.stringify(body) }),
   // Preview-tab checkout: creates a REAL (tagged) order in the owner's workspace
   // so it shows in the Orders inbox — no published slug needed.
   previewOrder: (body: {

@@ -4,7 +4,8 @@ import { useEffect, useRef, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import Alert from "@/components/Alert";
-import { api, type BotEvent } from "@/lib/api";
+import ConvertOrderModal from "@/components/orders/ConvertOrderModal";
+import { api, isWhatsAppConnected, type BotEvent } from "@/lib/api";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
 
@@ -361,21 +362,49 @@ export default function Orders() {
   const [intentFilter, setIntentFilter] = useState<IntentFilter>("all");
   const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
 
+  // Convert-to-order: which event the modal is open for, whether this bot's
+  // WhatsApp number is live (drives the modal's "we'll tell the customer" line),
+  // and the button that opened it (focus returns there on cancel).
+  const [convertFor, setConvertFor] = useState<BotEvent | null>(null);
+  const [waConnected, setWaConnected] = useState<boolean | null>(null);
+  const convertTrigger = useRef<HTMLElement | null>(null);
+  // After a successful conversion the Convert button unmounts (the card morphs),
+  // so focus lands on the new "Converted to order" link instead of <body>.
+  const pendingFocusId = useRef<number | null>(null);
+
   const load = () =>
     api.listEvents(id).then(setEvents).catch((e) => setError(e.message));
 
   useEffect(() => {
     load();
+    api.getBot(id).then((b) => setWaConnected(isWhatsAppConnected(b))).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  useEffect(() => {
+    if (pendingFocusId.current == null) return;
+    const el = document.querySelector<HTMLElement>(`[data-converted-link="${pendingFocusId.current}"]`);
+    pendingFocusId.current = null; // one attempt, on the post-conversion refetch
+    (el ?? convertTrigger.current)?.focus();
+  }, [events]);
 
   const markHandled = async (eventId: number) => {
     try {
       await api.handleEvent(id, eventId);
       load();
     } catch (e) {
-      alert((e as Error).message);
+      setError((e as Error).message);
     }
+  };
+
+  const closeConvert = () => {
+    setConvertFor(null);
+    setTimeout(() => convertTrigger.current?.focus(), 0); // after the modal unmounts
+  };
+  const convertCreated = () => {
+    pendingFocusId.current = convertFor?.id ?? null;
+    setConvertFor(null);
+    load(); // the refetched event carries order_id → the card morphs to Converted
   };
 
   /* filtered list */
@@ -525,7 +554,7 @@ export default function Orders() {
           className="rounded-2xl p-10 text-center"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm font-medium text-white mb-1">No leads yet</p>
+          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-primary)" }}>No leads yet</p>
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             When a customer asks to buy or places an order, they show up here as a lead — hottest first.
           </p>
@@ -537,7 +566,7 @@ export default function Orders() {
           className="rounded-2xl p-8 text-center"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm font-medium text-white mb-1">No results for this filter</p>
+          <p className="text-sm font-medium mb-1" style={{ color: "var(--text-primary)" }}>No results for this filter</p>
           <p className="text-xs mb-3" style={{ color: "var(--text-muted)" }}>
             Try a different date range or remove a filter.
           </p>
@@ -562,57 +591,103 @@ export default function Orders() {
               border: `1px solid ${e.status === "new" ? "rgba(84, 72, 217,0.3)" : "var(--border)"}`,
             }}
           >
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="mb-2 flex items-center gap-2 flex-wrap">
+            <div className="min-w-0">
+              <div className="mb-2 flex items-center gap-2 flex-wrap">
+                <span
+                  className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+                  style={
+                    e.kind === "order"
+                      ? { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
+                      : { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" }
+                  }
+                >
+                  {e.kind}
+                </span>
+                <IntentBadge intent={e.intent} />
+                {e.status === "new" && (
                   <span
                     className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                    style={
-                      e.kind === "order"
-                        ? { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
-                        : { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" }
-                    }
+                    style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
                   >
-                    {e.kind}
+                    new
                   </span>
-                  <IntentBadge intent={e.intent} />
-                  {e.status === "new" && (
-                    <span
-                      className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                      style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
-                    >
-                      new
-                    </span>
-                  )}
-                  <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    {new Date(e.created_at).toLocaleString()}
-                  </span>
-                </div>
-                <p className="text-sm text-white">{e.summary}</p>
-                <p className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{e.wa_id}</p>
-              </div>
-              <div className="flex shrink-0 flex-col items-end gap-2 text-sm">
-                <Link
-                  href={`/bots/${id}/chats?wa=${encodeURIComponent(e.wa_id)}`}
-                  className="font-medium transition-colors hover:underline"
-                  style={{ color: "var(--brand)" }}
-                >
-                  Open chat
-                </Link>
-                {e.status === "new" && (
-                  <button
-                    onClick={() => markHandled(e.id)}
-                    className="font-medium transition-colors hover:underline"
-                    style={{ color: "var(--text-secondary)" }}
-                  >
-                    Mark handled
-                  </button>
                 )}
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  {new Date(e.created_at).toLocaleString()}
+                </span>
               </div>
+              <p className="text-sm" style={{ color: "var(--text-primary)" }}>{e.summary}</p>
+              <p className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{e.wa_id}</p>
             </div>
+
+            {/* Actions footer. Converted → the ✓ morph; new + unconverted → the
+                full trio (row-reverse at sm+ packs them right: Mark handled ·
+                Open chat · Convert); handled-but-unconverted → Open chat only. */}
+            {e.order_id ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <Link
+                  href="/orders"
+                  data-converted-link={e.id}
+                  className="inline-flex min-h-11 items-center gap-1.5 text-[13px] font-semibold hover:underline"
+                  style={{ color: "var(--success)" }}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="m9 12 2 2 4-4" />
+                  </svg>
+                  Converted to order #{e.order_id.slice(0, 8).toUpperCase()}
+                </Link>
+                <OpenChatLink botId={id} waId={e.wa_id} />
+              </div>
+            ) : e.status === "new" ? (
+              <div className="mt-3 flex flex-wrap gap-2 pt-3 sm:flex-row-reverse" style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <button
+                  onClick={(ev) => { convertTrigger.current = ev.currentTarget; setConvertFor(e); }}
+                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 text-[13px] font-semibold text-white transition-all focus-visible:ring-4 sm:flex-none"
+                  style={{ backgroundColor: "var(--brand)", "--tw-ring-color": "var(--brand-soft)" } as React.CSSProperties}
+                >
+                  Convert to order
+                </button>
+                <OpenChatLink botId={id} waId={e.wa_id} />
+                <button
+                  onClick={() => markHandled(e.id)}
+                  className="min-h-11 px-2 text-[13px] font-medium transition-colors hover:underline"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  Mark handled
+                </button>
+              </div>
+            ) : (
+              <div className="mt-3 flex justify-end pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
+                <OpenChatLink botId={id} waId={e.wa_id} />
+              </div>
+            )}
           </div>
         ))}
       </div>
+
+      {convertFor && (
+        <ConvertOrderModal
+          event={convertFor}
+          whatsappConnected={waConnected}
+          onClose={closeConvert}
+          onCreated={convertCreated}
+        />
+      )}
     </div>
+  );
+}
+
+/* ── shared "Open chat" ghost button ─────────────────────────────────────────── */
+
+function OpenChatLink({ botId, waId }: { botId: string; waId: string }) {
+  return (
+    <Link
+      href={`/bots/${botId}/chats?wa=${encodeURIComponent(waId)}`}
+      className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-[13px] font-semibold transition-colors"
+      style={{ color: "var(--brand)", border: "1px solid var(--border)" }}
+    >
+      Open chat
+    </Link>
   );
 }

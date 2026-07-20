@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, formatINR, type Order, type OrderStatus } from "@/lib/api";
+import Link from "next/link";
+import { api, formatINR, isWhatsAppConnected, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
 
 const STATUS_FLOW: OrderStatus[] = ["pending", "confirmed", "packed", "shipped", "delivered"];
@@ -213,9 +214,20 @@ export default function Orders() {
   const [prodCat, setProdCat] = useState<Record<number, string>>({});
   const [catNames, setCatNames] = useState<string[]>([]);
 
+  // WhatsApp-connected state drives the stepper footnote's copy. Same rule as the
+  // dashboard (a real phone_number_id on a bot); indeterminate degrades to the
+  // connected copy so we never wrongly tell a connected owner to connect.
+  const [waConnected, setWaConnected] = useState<boolean | null>(null);
+  const [connectHref, setConnectHref] = useState("/setup");
+
   const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
   useEffect(() => {
     load();
+    api.listBots().then((bs) => {
+      const bot = bs.find((b) => !b.disabled) ?? bs[0];
+      setConnectHref(bot?.id ? `/bots/${bot.id}/settings` : "/setup");
+      setWaConnected(isWhatsAppConnected(bot));
+    }).catch(() => {});
     api.listCatalogue().then((ps) => {
       const m: Record<number, string> = {};
       ps.forEach((p) => { if (p.id) m[p.id] = (p.category || "").trim(); });
@@ -345,7 +357,7 @@ export default function Orders() {
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
                 <span className="max-w-full truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{o.customer_name || "Customer"}</span>
                 <Tag>{o.kind === "booking" ? "Booking" : "Order"}</Tag>
-                <Tag>{o.source}</Tag>
+                <SourceTag source={o.source} />
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span className="font-mono shrink-0" style={{ color: "var(--text-muted)" }}>#{o.id.slice(0, 8).toUpperCase()}</span>
@@ -380,9 +392,7 @@ export default function Orders() {
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
                     {selected.kind === "booking" ? "Booking" : "Order"}
                   </span>
-                  <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
-                    {selected.source}
-                  </span>
+                  <SourceTag source={selected.source} />
                 </div>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{formatDate(selected.created_at)}</p>
               </div>
@@ -454,8 +464,18 @@ export default function Orders() {
                 ) : (
                   <Stepper order={selected} updating={updating} onSet={(s) => advance(selected, s)} />
                 )}
-                <p className="mt-3 flex items-center gap-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                  <span>💬</span> Each step sends a WhatsApp update to the customer (if a number is connected).
+                <p className="mt-3 flex items-start gap-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
+                  <span aria-hidden>💬</span>
+                  {waConnected === false ? (
+                    <span>
+                      <Link href={connectHref} className="font-semibold hover:underline" style={{ color: "var(--brand)" }}>
+                        Connect WhatsApp
+                      </Link>{" "}
+                      and we&rsquo;ll update the customer at every step.
+                    </span>
+                  ) : (
+                    <span>The customer gets a WhatsApp update at each step — no extra work for you.</span>
+                  )}
                 </p>
               </div>
             </div>
@@ -543,4 +563,20 @@ function Tag({ children }: { children: React.ReactNode }) {
       {children}
     </span>
   );
+}
+
+// Humanized order-source tag: WhatsApp conversions get the success tint (they're
+// the bot's wins); website orders stay neutral.
+function SourceTag({ source }: { source: Order["source"] }) {
+  if (source === "whatsapp") {
+    return (
+      <span
+        className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+        style={{ backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }}
+      >
+        WhatsApp
+      </span>
+    );
+  }
+  return <Tag>{source === "web" ? "Website" : source}</Tag>;
 }

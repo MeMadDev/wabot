@@ -1,6 +1,9 @@
 package outbound
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseMessagesValid(t *testing.T) {
 	in := `{"messages":[
@@ -59,6 +62,32 @@ func TestParseNotifyIntent(t *testing.T) {
 		}
 		if err := msgs[0].Validate(); err != nil {
 			t.Errorf("intent %q: normalised message should validate: %v", raw, err)
+		}
+	}
+}
+
+// TestFormatInstructionsIntentRubric pins the founder-locked intent rubric that
+// feeds every bot's system prompt: the high/medium boundary is "price ask PLUS a
+// second signal", and the four worked examples must ship verbatim. A drift here
+// silently reclassifies every lead in the staff inbox.
+func TestFormatInstructionsIntentRubric(t *testing.T) {
+	got := FormatInstructions()
+
+	wantFragments := []string{
+		// wire contract: the four canonical values, unchanged
+		`"intent":"none"|"low"|"medium"|"high"`,
+		// the high/medium boundary
+		`asked a price PLUS any second signal`,
+		`"medium" = a bare price/availability ask about one SPECIFIC item, nothing more`,
+		// the four examples (the high example wraps across lines; assert its tail)
+		`"Price of the red saree?" → medium`,
+		`by Friday" → high`,
+		`"What do you sell?" → low`,
+		`"My order arrived damaged" → none`,
+	}
+	for _, frag := range wantFragments {
+		if !strings.Contains(got, frag) {
+			t.Errorf("FormatInstructions missing %q", frag)
 		}
 	}
 }
