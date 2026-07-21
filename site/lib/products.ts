@@ -176,12 +176,14 @@ export const PRODUCTS: SiteProduct[] = [
     features: ["Answers in seconds, in Hindi/Hinglish", "Takes orders & bookings", "Exact prices — never guessed"],
     included: [
       "24/7 automatic replies in Hindi, Hinglish & English",
+      "10,000 messages a month included — then just ₹100 per 1,000",
       "Answers price & product questions from your exact catalogue — never makes up a price",
       "Takes orders & bookings right inside the chat",
       "Customisable message templates — you approve the exact wording",
       "Every enquiry captured as a lead in your dashboard",
       "Order status updates sent to customers automatically",
       "Step into any conversation yourself, anytime",
+      "Marketing broadcasts to your customer list at ₹1 per template message",
     ],
   },
   {
