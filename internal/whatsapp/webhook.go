@@ -116,6 +116,23 @@ func (m InboundMessage) body() string {
 	return ""
 }
 
+// interactiveID returns the id of the tapped button/list row (interactive
+// messages only). Unlike body()'s title, the id carries stateless routing keys
+// (e.g. a catalogue "See more" cursor) we set on the outbound row. "" for text /
+// media / unknown interactive types.
+func (m InboundMessage) interactiveID() string {
+	if m.Type != "interactive" {
+		return ""
+	}
+	switch m.Interactive.Type {
+	case "button_reply":
+		return m.Interactive.ButtonReply.ID
+	case "list_reply":
+		return m.Interactive.ListReply.ID
+	}
+	return ""
+}
+
 // ParsedMessage is a flattened, easy-to-process inbound message. For non-text
 // media (voice note, photo, …) Body carries a placeholder and MediaKind names the
 // kind so the message isn't silently dropped.
@@ -129,6 +146,11 @@ type ParsedMessage struct {
 	// typed text). Such taps are mid-conversation actions and are routed to the
 	// LLM rather than re-matching keyword templates (which would loop).
 	Interactive bool
+	// InteractiveID is the id of the tapped button/list row ("" for text/media).
+	// It carries stateless routing keys (e.g. a catalogue "See more" cursor) that
+	// the title alone can't, letting the processor page the catalogue with no
+	// server-side session.
+	InteractiveID string
 	// MediaKind is the human-readable kind of a non-text inbound ("voice note",
 	// "photo", …); "" for a text/interactive message. It drives the deterministic
 	// media ack downstream.
@@ -217,6 +239,7 @@ func ParseInbound(body []byte) ([]ParsedMessage, error) {
 					Body:          body,
 					MessageID:     m.ID,
 					Interactive:   m.Type == "interactive",
+					InteractiveID: m.interactiveID(),
 					MediaKind:     kind,
 				})
 			}

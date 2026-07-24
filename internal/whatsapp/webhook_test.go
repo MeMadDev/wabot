@@ -73,6 +73,52 @@ func TestParseInbound_TextUnaffected(t *testing.T) {
 	}
 }
 
+// An interactive tap surfaces both the chosen title (Body) and the row id
+// (InteractiveID) — the id carries stateless routing keys (e.g. a catalogue
+// "See more" cursor) that the title alone can't.
+func TestParseInbound_InteractiveIDSurfaced(t *testing.T) {
+	listBody := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{
+	  "metadata":{"phone_number_id":"PNID"},
+	  "messages":[{"from":"919","id":"wamid.l","type":"interactive","interactive":{"type":"list_reply",
+	    "list_reply":{"id":"catmore_9_","title":"See more items"}}}]}}]}]}`)
+	msgs, err := ParseInbound(listBody)
+	if err != nil {
+		t.Fatalf("ParseInbound: %v", err)
+	}
+	if len(msgs) != 1 {
+		t.Fatalf("want 1 message, got %d", len(msgs))
+	}
+	m := msgs[0]
+	if m.Body != "See more items" {
+		t.Errorf("Body = %q, want the row title", m.Body)
+	}
+	if m.InteractiveID != "catmore_9_" {
+		t.Errorf("InteractiveID = %q, want the list_reply id", m.InteractiveID)
+	}
+	if !m.Interactive {
+		t.Error("list tap should be Interactive")
+	}
+
+	// A button tap surfaces its id too.
+	btnBody := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{
+	  "metadata":{"phone_number_id":"PNID"},
+	  "messages":[{"from":"919","id":"wamid.b","type":"interactive","interactive":{"type":"button_reply",
+	    "button_reply":{"id":"btn_yes","title":"Yes"}}}]}}]}]}`)
+	bmsgs, _ := ParseInbound(btnBody)
+	if len(bmsgs) != 1 || bmsgs[0].InteractiveID != "btn_yes" {
+		t.Errorf("button InteractiveID = %+v, want btn_yes", bmsgs)
+	}
+
+	// A plain text message carries no InteractiveID.
+	textBody := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{
+	  "metadata":{"phone_number_id":"PNID"},
+	  "messages":[{"from":"919","id":"wamid.t","type":"text","text":{"body":"hi"}}]}}]}]}`)
+	tmsgs, _ := ParseInbound(textBody)
+	if len(tmsgs) != 1 || tmsgs[0].InteractiveID != "" {
+		t.Errorf("text InteractiveID should be empty, got %+v", tmsgs)
+	}
+}
+
 func TestParseStatuses_FailedCarriesReason(t *testing.T) {
 	body := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{"statuses":[
 	  {"id":"wamid.failed","status":"failed","timestamp":"1","recipient_id":"91999","errors":[

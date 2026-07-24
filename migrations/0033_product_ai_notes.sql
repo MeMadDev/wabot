@@ -1,0 +1,14 @@
+-- 0033_product_ai_notes.sql — WhatsApp pillar backlog A2:
+-- split product description into public vs AI-internal.
+--
+-- Today one products.description is BOTH sent in the WhatsApp card
+-- (bot.buildProductCard) AND fed to the AI prompt (bot.productInstructions), so
+-- AI-knowledge text leaks into the customer-facing message. This adds a separate
+-- AI-only column: it feeds the prompt, is NEVER sent to the customer. The public
+-- `description` (and `details`) columns keep their existing card role, unchanged.
+--
+-- Additive + idempotent (add-column-if-not-exists, non-null with a default), so it
+-- is safe to re-run on the populated live DB. No existing row is rewritten: every
+-- current product gets ai_notes = '' (empty = "no extra AI context"), which is a
+-- no-op for the prompt. Mirrors the products.details column added in 0001_init.sql.
+alter table products add column if not exists ai_notes text not null default '';

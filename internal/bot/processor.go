@@ -64,6 +64,11 @@ type Inbound struct {
 	Body        string // text content (interactive reply title, or a media placeholder)
 	MessageID   string // upstream message id for retry dedup ("" if none)
 	Interactive bool   // a button/list tap (routed to the LLM, not templates)
+	// InteractiveID is the id of the tapped button/list row ("" for text/media or
+	// a channel with no interactive ids). It carries stateless routing keys (e.g. a
+	// catalogue "See more" cursor) the catalogueMoreGate decodes without any
+	// server-side session. Instagram leaves it empty (no behaviour change there).
+	InteractiveID string
 	// MediaKind is the human-readable kind of a non-text inbound ("voice note",
 	// "photo", …), empty for a normal text/interactive message. When set, the core
 	// sends a deterministic ack + flags for staff instead of calling the LLM.
@@ -213,12 +218,13 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 	}
 
 	p.HandleInbound(ctx, b, Inbound{
-		SenderID:    msg.From,
-		SenderName:  msg.Name,
-		Body:        msg.Body,
-		MessageID:   msg.MessageID,
-		Interactive: msg.Interactive,
-		MediaKind:   msg.MediaKind,
+		SenderID:      msg.From,
+		SenderName:    msg.Name,
+		Body:          msg.Body,
+		MessageID:     msg.MessageID,
+		Interactive:   msg.Interactive,
+		InteractiveID: msg.InteractiveID,
+		MediaKind:     msg.MediaKind,
 	}, ChannelWhatsApp, send)
 }
 
@@ -270,6 +276,13 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// Inbound media (voice note, photo, …): acknowledged deterministically and
 	// flagged for staff, never sent to the LLM (which can't read it).
 	if p.handleInboundMedia(ctx, b, in, channel, campaignID, send) {
+		return
+	}
+
+	// Catalogue "See more" tap: paged entirely in code from the cursor encoded in
+	// the row id (0 LLM tokens). Runs after the dedup insert so a Meta retry is
+	// already skipped above; a non-cursor tap falls through to the reply engine.
+	if p.catalogueMoreGate(ctx, b, in, channel, send) {
 		return
 	}
 
@@ -399,6 +412,32 @@ func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, 
 		p.convos.RecordOutbound(b.ID, in.SenderID, ack, msgID, channel)
 	}
 	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", in.SenderID)
+	return true
+}
+
+// catalogueMoreGate handles a catalogue "See more" tap deterministically: it
+// decodes the next-offset+category cursor from the tapped row id, rebuilds the
+// next catalogue page from the live catalogue, sends it, and records it — spending
+// ZERO LLM tokens (the old flow re-sent the same first 10 via the model). Returns
+// true when the tap was a cursor (fully handled); a normal tap / text message has
+// no cursor id and returns false so the caller falls through to the reply engine.
+// When the catalogue has emptied out (nothing left to page) it returns false so
+// the LLM answers instead of the customer getting silence.
+func (p *Processor) catalogueMoreGate(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
+	offset, category, ok := parseCatMoreID(in.InteractiveID)
+	if !ok {
+		return false
+	}
+	page, built := buildCataloguePage(p.loadCatalogue(b), category, offset)
+	if !built {
+		return false // catalogue emptied since the list was sent — let the LLM reply
+	}
+	if msgID, err := send(ctx, page); err != nil {
+		p.log.Error("catalogue page send failed", "error", err, "channel", channel, "to", in.SenderID)
+	} else {
+		p.convos.RecordOutbound(b.ID, in.SenderID, transcript([]outbound.Message{page}), msgID, channel)
+		p.log.Info("catalogue page sent", "bot", b.Name, "channel", channel, "from", in.SenderID, "offset", offset, "category", category)
+	}
 	return true
 }
 
@@ -540,6 +579,10 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 	msgs = dropRawImages(msgs, p.log)
 	msgs = b.expandTemplates(msgs, p.log)
 	msgs = expandProducts(msgs, prods, p.log)
+	// Deterministic backstop: strip any verbatim ai_notes span the model may have
+	// been coaxed into echoing (prompt-injection extraction) before it can reach a
+	// customer. Runs against the same catalogue used for expansion; 0 tokens.
+	msgs = scrubAINotes(msgs, prods)
 
 	// A `notify` is an internal staff signal (flagged, never sent), so a batch that
 	// expanded down to notify-only — or to nothing — leaves the customer with no

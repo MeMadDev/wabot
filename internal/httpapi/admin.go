@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -286,6 +287,12 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.TrimSpace(p.Name) == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
+		return
+	}
+	// Cap the private ai_notes to the same shared limit the bulk path enforces
+	// (and the editor's "/600" counter) so neither write path can drift.
+	if utf8.RuneCountInString(p.AINotes) > maxAINotesRunes {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("AI notes are too long (max %d characters)", maxAINotesRunes))
 		return
 	}
 	saved, err := ps.SaveProductInWorkspace(wsID, p)

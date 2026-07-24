@@ -46,6 +46,11 @@ const (
 	maxBulkDescriptionRunes = importer.MaxProductDescRunes
 )
 
+// maxAINotesRunes caps the private ai_notes field on BOTH product write paths
+// (single-save in admin.go and bulk here), matching the editor's "/600" counter.
+// It is fed to the AI prompt (trimmed further there), never shown to a customer.
+const maxAINotesRunes = 600
+
 // bulkRowError pinpoints one invalid row for the review UI.
 type bulkRowError struct {
 	Index int    `json:"index"` // position in the submitted products array
@@ -97,6 +102,7 @@ func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 		p.Price = stripUnsafeField(p.Price)
 		p.Category = stripUnsafeField(p.Category)
 		p.Description = stripUnsafeField(p.Description)
+		p.AINotes = stripUnsafeField(p.AINotes)
 		p.Kind = bot.NormalizeKind(p.Kind)
 		p.Active = true
 		if msg := validateBulkRow(*p); msg != "" {
@@ -158,6 +164,9 @@ func validateBulkRow(p bot.Product) string {
 		return fmt.Sprintf("category is too long (max %d characters)", maxBulkCategoryRunes)
 	case utf8.RuneCountInString(p.Description) > maxBulkDescriptionRunes:
 		return fmt.Sprintf("description is too long (max %d characters)", maxBulkDescriptionRunes)
+	// ai_notes shares one cap with the single-save path (scan/import leave it empty in v1).
+	case utf8.RuneCountInString(p.AINotes) > maxAINotesRunes:
+		return fmt.Sprintf("AI notes are too long (max %d characters)", maxAINotesRunes)
 	}
 	return ""
 }

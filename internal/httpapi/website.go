@@ -666,6 +666,15 @@ type storefrontProduct struct {
 	Handle string `json:"handle"`
 }
 
+// newStorefrontProduct builds the PUBLIC storefront shape for a product. It clears
+// AINotes so private seller guidance (fed only to the AI prompt) can never promote
+// into public storefront JSON — this is the ONLY place bot.Product is exposed
+// unauthenticated. The authed editor endpoint (GET /api/products) keeps the field.
+func newStorefrontProduct(p bot.Product, handle string) storefrontProduct {
+	p.AINotes = ""
+	return storefrontProduct{Product: p, Handle: handle}
+}
+
 // workspaceCatalogue loads a workspace's FULL product catalogue (all products), or nil
 // when the store can't serve products / on error. One read; callers derive what they need.
 func (s *Server) workspaceCatalogue(wsID string) []bot.Product {
@@ -719,7 +728,7 @@ func referencedProducts(cfg website.Config, all []bot.Product) []bot.Product {
 func withHandles(ps []bot.Product) []storefrontProduct {
 	out := make([]storefrontProduct, 0, len(ps))
 	for _, p := range ps {
-		out = append(out, storefrontProduct{Product: p, Handle: website.ProductHandle(p.Name, p.ID)})
+		out = append(out, newStorefrontProduct(p, website.ProductHandle(p.Name, p.ID)))
 	}
 	return out
 }
@@ -803,7 +812,7 @@ func (s *Server) publicProductPage(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "public, max-age=60")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"slug":    site.Slug,
-		"product": storefrontProduct{Product: product, Handle: canonical},
+		"product": newStorefrontProduct(product, canonical),
 		// canonicalHandle lets the SSR 301 to /product/<canonicalHandle> when the request
 		// handle's slug prefix no longer matches the product's current name.
 		"canonicalHandle": canonical,

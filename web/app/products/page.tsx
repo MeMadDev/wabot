@@ -12,7 +12,7 @@ import WatchHowChip from "@/components/onboarding/WatchHowChip";
 const UNCATEGORIZED = "Uncategorized";
 
 function blank(): Product {
-  return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", active: true, kind: "product", images: [] };
+  return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", ai_notes: "", active: true, kind: "product", images: [] };
 }
 
 export default function Products() {
@@ -316,7 +316,7 @@ export default function Products() {
                 className={`${inputCls} sm:col-span-2`}
                 style={inputStyle}
                 rows={2}
-                placeholder="Short description (AI uses this to recommend the best-fit item)"
+                placeholder="Short description — shown on the WhatsApp card & your website"
                 value={editing.description ?? ""}
                 onChange={(e) => setEditing({ ...editing, description: e.target.value })}
               />
@@ -328,6 +328,37 @@ export default function Products() {
                 value={editing.details ?? ""}
                 onChange={(e) => setEditing({ ...editing, details: e.target.value })}
               />
+
+              {/* Private AI-only knowledge — feeds the assistant's prompt, never sent to
+                  customers or shown on the website (WhatsApp pillar A2). Fenced off below a
+                  divider; INFO/blue family reads in both themes. */}
+              <div className="sm:col-span-2 border-t pt-4" style={{ borderColor: "var(--border)" }}>
+                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
+                  Private — for your assistant only
+                </p>
+                <div className="rounded-2xl p-3.5" style={{ background: "var(--info-soft)", border: "1px solid var(--info-border)" }}>
+                  <label className="block text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                    🔒 AI knowledge
+                  </label>
+                  <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+                    Only your assistant reads this to answer customer questions.{" "}
+                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Never shown to customers or on your website.</span>
+                  </p>
+                  <textarea
+                    className={`${inputCls} mt-2.5`}
+                    style={inputStyle}
+                    rows={4}
+                    placeholder="e.g. Handloom cotton, hand-block printed in Jaipur. Runs small — suggest sizing up. Hand-wash only. Restocks every 2 weeks. Owner's summer bestseller."
+                    value={editing.ai_notes ?? ""}
+                    onChange={(e) => setEditing({ ...editing, ai_notes: e.target.value })}
+                  />
+                  {(editing.ai_notes ?? "").length >= 400 && (
+                    <div className="mt-1 text-right text-[11px]" style={{ color: "var(--text-muted)" }}>
+                      {(editing.ai_notes ?? "").length} / 600
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Photos — multiple URLs (the storefront shows them as a gallery). */}

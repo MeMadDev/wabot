@@ -1,6 +1,8 @@
 package httpapi
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/memaddev/wabot/internal/bot"
@@ -106,6 +108,44 @@ func TestActiveHandlesAndWithHandles(t *testing.T) {
 	// The embedded product fields are preserved (superset JSON shape).
 	if wrapped[0].Product.ID != 1 || wrapped[0].Product.Name != "Blue Shirt" {
 		t.Errorf("withHandles dropped product fields: %+v", wrapped[0])
+	}
+}
+
+// TestStorefrontProduct_OmitsAINotes is a shipped regression for the D1 leak: the
+// PUBLIC storefront shape must never expose a product's private ai_notes, on either
+// the site products list (withHandles) or the product page (single + related, both
+// routed through newStorefrontProduct). The authed editor endpoint keeps the field.
+func TestStorefrontProduct_OmitsAINotes(t *testing.T) {
+	const secret = "PRIVATE-MARGIN-NOTE"
+	p := bot.Product{ID: 7, Name: "Serum", Description: "Public copy", AINotes: secret, Active: true}
+
+	// GET /public/site/{slug} products list — and the product-page related list,
+	// which also builds through withHandles.
+	listJSON, err := json.Marshal(withHandles([]bot.Product{p}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(listJSON), "ai_notes") || strings.Contains(string(listJSON), secret) {
+		t.Errorf("storefront list leaked ai_notes: %s", listJSON)
+	}
+	// Sanity: the PUBLIC description is still present (we dropped the right field).
+	if !strings.Contains(string(listJSON), "Public copy") {
+		t.Errorf("storefront list dropped the public description: %s", listJSON)
+	}
+
+	// GET /public/site/{slug}/product/{handle} — the single product shape.
+	pageJSON, err := json.Marshal(newStorefrontProduct(p, "serum-7"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(pageJSON), "ai_notes") || strings.Contains(string(pageJSON), secret) {
+		t.Errorf("product page leaked ai_notes: %s", pageJSON)
+	}
+
+	// The helper must clear a COPY, not mutate the caller's product (the editor
+	// still needs the note on the authed round-trip).
+	if p.AINotes != secret {
+		t.Errorf("newStorefrontProduct mutated the caller's product: %q", p.AINotes)
 	}
 }
 

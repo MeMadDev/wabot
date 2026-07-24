@@ -56,6 +56,7 @@ export interface Product {
   kind?: "product" | "service";
   images?: string[];
   details?: string;
+  ai_notes?: string; // AI-only knowledge: fed to the assistant's prompt, NEVER sent to customers or shown on the website
   stock?: string; // optional inventory: "" = untracked, "0" = sold out, "N" = "Only N left"
   variants?: VariantGroup; // optional single option group (Size/Colour/…)
   handle?: string; // storefront payload only: derived /p/<handle> product-page path (Slugify(name)-id)
