@@ -13,18 +13,20 @@
 
 ---
 
-## A. Catalogue & products
+## A. Catalogue & products — ✅ SHIPPED 2026-07-22 (commit 61a4bf4)
 
-- ⬜ **A1 — Catalogue "show more" / pagination.** Browsing the catalogue caps at the first
-  10 products (WhatsApp `MaxListRows` in [buildCatalogue](../../internal/bot/products.go#L230))
-  with no offset, so repeat "show more" asks re-send the same 10. Add paging — a "See more"
-  row / next-batch — so the customer can browse the whole catalogue.
-- ⬜ **A2 — Split product description into public vs AI-internal.** Today one
-  [`Product.Description`](../../internal/bot/products.go#L26) is both sent in the WhatsApp card
-  ([buildProductCard](../../internal/bot/products.go#L326)) **and** fed to the AI
-  ([productInstructions](../../internal/bot/products.go#L143)), so AI-knowledge text leaks into
-  the customer message. Add a separate **AI-only** field (feeds the prompt, never sent); keep the
-  public description for the card.
+- ✅ **A1 — Catalogue "show more" / pagination.** Stateless "See more" cursor row
+  (`catmore_<offset>_<b64url(category)>`) rebuilt deterministically in a processor gate — zero
+  LLM tokens. Large catalogues with 2+ categories steer to the category menu first; paging applies
+  within a category. Hostile/stale taps are safe. (Deferred: test-chat/web-widget paging.)
+- ✅ **A2 — Split product description into public vs AI-internal.** New `ai_notes` column
+  (migration 0033), fed to the AI alongside the public description (labelled PRIVATE, anti-extraction),
+  never in the WhatsApp card, stripped from the public storefront JSON, backstopped by a deterministic
+  outbound scrub. "🔒 AI knowledge" private field in the Products editor.
+- **D3 (Meera's stored prompt) still pending** — a separate live-bot `psql` rewrite to make Meera
+  aware the catalogue self-pages; do WITH the founder (never `syncbots` the live bot).
+- **Follow-ups on the board (`wa-catalogue`):** category-menu orphans (browse reachability);
+  >96-byte category name breaks paging-within-category; category page 2+ body copy.
 
 ## B. Orders & delivery lifecycle
 
