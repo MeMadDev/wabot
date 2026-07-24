@@ -28,13 +28,21 @@
 - **Follow-ups on the board (`wa-catalogue`):** category-menu orphans (browse reachability);
   >96-byte category name breaks paging-within-category; category page 2+ body copy.
 
-## B. Orders & delivery lifecycle
+## B. Orders & delivery lifecycle — ✅ SHIPPED 2026-07-25 (commit 8773726)
 
-- ⬜ **B1 — Shiprocket (+ other courier) webhook/API.** Ingest shipment status updates from
-  delivery partners; show the **order source** on each order in the Orders view.
-- ⬜ **B2 — Order lifecycle automated messages.** Confirmed → **shipped** → delivered →
-  review-ask, as editable automated WhatsApp messages (restore/upgrade what was in marketing
-  earlier). "Shipped" depends on B1 tracking.
+- ✅ **B2 — Order lifecycle automated messages.** One `sendOrderLifecycleMessage` engine
+  (migration 0035): fixes a live double-send bug + out-of-window silent failure; idempotent,
+  24h-window-routed (in-window free-form / out-of-window approved template), zero-token. Five
+  editable stages (confirmed/shipped/out_for_delivery/delivered+review/**cancelled**) in a new
+  "Order updates" screen under Broadcasts.
+- ✅ **B1 — Shiprocket courier integration** (migration 0034; built, admin-gated, **inert until a
+  Shiprocket account is connected**). `internal/delivery` package + "Approve & ship" +
+  token-verified `/webhook/shiprocket` → maps status → reuses B2 send. Order source badges +
+  shipment card + courier-aware stepper. Reviews: security PASS, code-review + qa fixed & green.
+- **Before connecting a REAL Shiprocket account:** structured buyer address (city/state) —
+  filed follow-up. Other fast-follows on the board: courier-name persistence, rate-limit re-key,
+  shared copy/Switch primitives, retire duplicate /bots/[id]/orders screen.
+- **Product decision:** STOP = blanket opt-out (silences order updates too) — founder's call, kept.
 
 ## C. Revenue integrity
 
