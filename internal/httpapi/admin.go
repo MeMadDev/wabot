@@ -127,6 +127,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 			r.Get("/delivery", s.getDeliveryAccount)
 			r.Put("/delivery", s.saveDeliveryAccount)
 			r.Delete("/delivery", s.deleteDeliveryAccount)
+			r.Post("/delivery/regenerate-webhook", s.regenerateDeliveryWebhook)
+			// "Approve & ship" an order via the connected courier (B1).
+			r.Post("/orders/{id}/ship", s.shipOrder)
 		})
 
 		// Categories — the optional, ordered top layer for products.

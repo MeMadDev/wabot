@@ -205,9 +205,9 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// The same pair updateOrderStatus fires on confirmed (a no-bot/window-closed
-	// notify is a logged skip — the order still succeeds).
-	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderStatusMessage(order))
-	go s.fireOrderAutomation(context.Background(), order)
+	// The same unified lifecycle message updateOrderStatus fires on confirmed —
+	// exactly-once, window-routed (a no-bot/window-closed send is a logged skip; the
+	// order still succeeds).
+	go s.sendOrderLifecycleMessage(context.Background(), order.WorkspaceID, order, marketing.StatusToEvent(order.Status))
 	writeJSON(w, http.StatusOK, staffOrderResp{Order: order, EnquiryEventID: linked})
 }

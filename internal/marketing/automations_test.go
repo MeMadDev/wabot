@@ -4,12 +4,14 @@ import "testing"
 
 func TestStatusToEvent(t *testing.T) {
 	cases := map[string]string{
-		"confirmed": EventOrderConfirmed,
-		"shipped":   EventOrderShipped,
-		"delivered": EventOrderDelivered,
-		"pending":   "",
-		"packed":    "",
-		"cancelled": "",
+		"confirmed":        EventOrderConfirmed,
+		"shipped":          EventOrderShipped,
+		"out_for_delivery": EventOrderOutForDelivery,
+		"delivered":        EventOrderDelivered,
+		"cancelled":        EventOrderCancelled,
+		"pending":          "",
+		"packed":           "",
+		"returned":         "",
 	}
 	for status, want := range cases {
 		if got := StatusToEvent(status); got != want {

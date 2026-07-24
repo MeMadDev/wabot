@@ -4,26 +4,42 @@ package marketing
 // a status. Default OFF — the merchant enables each event in settings and picks a
 // template. Reuses the template + send machinery; the variable source is the ORDER.
 
-// Order-event triggers (map from the order fulfilment status).
+// Order-event triggers (map from the order fulfilment status). These strings are the
+// ONE canonical event vocabulary — they key the automation config row
+// (marketing_automations.event), the exactly-once ledger (order_notifications.event),
+// and StatusToEvent below. The `order_` prefix is retained from the original M3
+// automations so existing saved rows keep matching (no read-migration needed).
+// order_out_for_delivery is new in B2; it fires only from the courier webhook (B1),
+// never from a manual status update.
 const (
-	EventOrderConfirmed = "order_confirmed"
-	EventOrderShipped   = "order_shipped"
-	EventOrderDelivered = "order_delivered"
+	EventOrderConfirmed      = "order_confirmed"
+	EventOrderShipped        = "order_shipped"
+	EventOrderOutForDelivery = "order_out_for_delivery"
+	EventOrderDelivered      = "order_delivered"
+	EventOrderCancelled      = "order_cancelled"
 )
 
-// AutomationEvents is the canonical ordered list shown in settings.
-var AutomationEvents = []string{EventOrderConfirmed, EventOrderShipped, EventOrderDelivered}
+// AutomationEvents is the canonical ordered list of customer-facing lifecycle stages
+// shown in settings (confirmed → shipped → out for delivery → delivered → cancelled).
+// returned/RTO is owner-only (no customer message) and is not listed here.
+var AutomationEvents = []string{EventOrderConfirmed, EventOrderShipped, EventOrderOutForDelivery, EventOrderDelivered, EventOrderCancelled}
 
-// StatusToEvent maps an order fulfilment status to its automation event, or "" when
-// no automation applies to that status.
+// StatusToEvent maps an order fulfilment status to its lifecycle event, or "" when no
+// customer message applies (e.g. pending/packed/returned). "out_for_delivery" arrives
+// only via the courier webhook (B1); the five mapped statuses are the customer stages
+// that message.
 func StatusToEvent(status string) string {
 	switch status {
 	case "confirmed":
 		return EventOrderConfirmed
 	case "shipped":
 		return EventOrderShipped
+	case "out_for_delivery":
+		return EventOrderOutForDelivery
 	case "delivered":
 		return EventOrderDelivered
+	case "cancelled":
+		return EventOrderCancelled
 	}
 	return ""
 }
@@ -67,15 +83,21 @@ func ResolveOrderVariables(bindings []VariableBinding, o OrderContext) []string 
 	return out
 }
 
-// Automation is one order-event → template rule for a workspace.
+// Automation is one order-event lifecycle-message rule for a workspace. It carries
+// two independent bodies: FreeformBody is the owner's editable plain-text copy sent
+// inside the 24h service window ({token} substitution, no fee); TemplateID +
+// Variables is the approved UTILITY template sent out of window ({{n}} substitution,
+// paid). An empty FreeformBody falls back to the seeded default copy (see
+// DefaultAutomationBody).
 type Automation struct {
-	WorkspaceID string            `json:"workspace_id"`
-	Event       string            `json:"event"`
-	Enabled     bool              `json:"enabled"`
-	TemplateID  string            `json:"template_id"`
-	Variables   []VariableBinding `json:"variables"`
-	CreatedAt   string            `json:"created_at,omitempty"`
-	UpdatedAt   string            `json:"updated_at,omitempty"`
+	WorkspaceID  string            `json:"workspace_id"`
+	Event        string            `json:"event"`
+	Enabled      bool              `json:"enabled"`
+	FreeformBody string            `json:"freeform_body"`
+	TemplateID   string            `json:"template_id"`
+	Variables    []VariableBinding `json:"variables"`
+	CreatedAt    string            `json:"created_at,omitempty"`
+	UpdatedAt    string            `json:"updated_at,omitempty"`
 }
 
 // AutomationStore is the automations persistence surface (Postgres).

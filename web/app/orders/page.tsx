@@ -2,10 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { api, formatINR, isWhatsAppConnected, type Order, type OrderStatus } from "@/lib/api";
+import { api, formatINR, isWhatsAppConnected, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
-
-const STATUS_FLOW: OrderStatus[] = ["pending", "confirmed", "packed", "shipped", "delivered"];
+import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLabel } from "@/components/orders/ShipmentCard";
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
 type DatePreset = "all" | "today" | "7d" | "month" | "custom";
@@ -164,15 +163,6 @@ function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: Ac
   );
 }
 
-const statusColor: Record<string, string> = {
-  pending: "var(--text-muted)",
-  confirmed: "#3b82f6",
-  packed: "#a78bfa",
-  shipped: "#7b42e5",
-  delivered: "var(--emerald)",
-  cancelled: "#ef4444",
-};
-
 const payColor: Record<string, string> = {
   paid: "var(--emerald)",
   unpaid: "var(--text-muted)",
@@ -180,9 +170,14 @@ const payColor: Record<string, string> = {
   refunded: "#7b42e5",
 };
 
-const statusLabel: Record<string, string> = {
-  pending: "Pending", confirmed: "Confirmed", packed: "Packed",
-  shipped: "Shipped", delivered: "Delivered", cancelled: "Cancelled",
+// Order source → badge label + tone. A CLOSED enum matching what the API actually emits
+// (web = storefront checkout, whatsapp = the bot, brain = the Assistant's growth loop,
+// recovery = win-back). An unknown value renders no badge (never a blank pill).
+const SOURCE_META: Record<string, { label: string; tone: "success" | "info" | "neutral" }> = {
+  web: { label: "Storefront", tone: "neutral" },
+  whatsapp: { label: "WhatsApp", tone: "success" },
+  brain: { label: "Assistant", tone: "info" },
+  recovery: { label: "Win-back", tone: "neutral" },
 };
 
 function formatDate(iso: string): string {
@@ -208,8 +203,18 @@ export default function Orders() {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | OrderStatus>("all");
   const [payFilter, setPayFilter] = useState<"all" | "paid" | "unpaid" | "failed" | "refunded">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | Order["source"]>("all");
   const [dateFilter, setDateFilter] = useState<ActiveDate>(DEFAULT_DATE);
   const [catFilter, setCatFilter] = useState<string>("all");
+
+  // Delivery connection (drives the shipment card's ready/connect states). Admin-gated
+  // server-side; a non-admin owner's request errors → treated as not connected.
+  const [delivery, setDelivery] = useState<DeliveryAccount | null>(null);
+  const [shipping, setShipping] = useState(false);
+  const [shipError, setShipError] = useState<string | null>(null);
+  // order id → the specific courier name captured from a ship response this session.
+  const [courierByOrder, setCourierByOrder] = useState<Record<string, string>>({});
+  const deliveryReady = !!delivery?.connected && !!delivery?.enabled;
   // product_id → category name (to filter orders by the category of their items)
   const [prodCat, setProdCat] = useState<Record<number, string>>({});
   const [catNames, setCatNames] = useState<string[]>([]);
@@ -234,6 +239,9 @@ export default function Orders() {
       setProdCat(m);
     }).catch(() => {});
     api.listCategories().then((cs) => setCatNames(cs.map((c) => c.name))).catch(() => {});
+    // Not connected (or 403 for a non-admin) → the shipment card shows the subtle
+    // "connect a courier" hint rather than the ship action.
+    api.getDelivery().then(setDelivery).catch(() => setDelivery(null));
   }, []);
 
   const all = orders ?? [];
@@ -244,18 +252,21 @@ export default function Orders() {
     return all.filter((o) => {
       if (statusFilter !== "all" && o.status !== statusFilter) return false;
       if (payFilter !== "all" && o.payment_status !== payFilter) return false;
+      if (sourceFilter !== "all" && o.source !== sourceFilter) return false;
       if (catFilter !== "all" && !orderInCategory(o, catFilter)) return false;
       if (!withinDate(o.created_at, dateFilter)) return false;
       if (q) {
-        const hay = `${o.customer_name} ${o.customer_phone} ${o.id} ${o.coupon_code ?? ""} ${o.items.map((i) => i.name).join(" ")}`.toLowerCase();
+        const hay = `${o.customer_name} ${o.customer_phone} ${o.id} ${o.coupon_code ?? ""} ${o.awb ?? ""} ${o.items.map((i) => i.name).join(" ")}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [all, query, statusFilter, payFilter, catFilter, dateFilter, prodCat]);
-  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || catFilter !== "all" || dateFilter.preset !== "all";
-  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setCatFilter("all"); setDateFilter(DEFAULT_DATE); };
+  }, [all, query, statusFilter, payFilter, sourceFilter, catFilter, dateFilter, prodCat]);
+  // Sources present in the data — the Source filter only shows when there's a real choice.
+  const sourcesPresent = useMemo(() => Array.from(new Set(all.map((o) => o.source))), [all]);
+  const filtersOn = !!query.trim() || statusFilter !== "all" || payFilter !== "all" || sourceFilter !== "all" || catFilter !== "all" || dateFilter.preset !== "all";
+  const clearFilters = () => { setQuery(""); setStatusFilter("all"); setPayFilter("all"); setSourceFilter("all"); setCatFilter("all"); setDateFilter(DEFAULT_DATE); };
 
   const advance = async (o: Order, status: OrderStatus) => {
     setUpdating(true);
@@ -269,6 +280,32 @@ export default function Orders() {
       setUpdating(false);
     }
   };
+
+  // Create a courier shipment. Flips the card to the shipped state on success; surfaces
+  // the server's human-readable message on failure (never raw JSON).
+  const ship = async (o: Order) => {
+    setShipping(true); setShipError(null);
+    try {
+      const res = await api.shipOrder(o.id);
+      setCourierByOrder((m) => ({ ...m, [res.order_id]: res.courier }));
+      const updated = await api.getOrder(o.id).catch(() => null);
+      setSelected(updated ?? {
+        ...o,
+        status: (res.status as OrderStatus) || "shipped",
+        awb: res.awb,
+        shipment_id: res.shipment_id,
+        tracking_url: res.tracking_url,
+        delivery_provider: o.delivery_provider || delivery?.provider || "shiprocket",
+      });
+      load();
+    } catch (e) {
+      setShipError((e as Error).message);
+    } finally {
+      setShipping(false);
+    }
+  };
+
+  const openOrder = (o: Order) => { setShipError(null); setSelected(o); };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
@@ -319,6 +356,19 @@ export default function Orders() {
               { value: "refunded", label: "Refunded", count: count((o) => o.payment_status === "refunded") },
             ]}
           />
+          {sourcesPresent.length >= 2 && (
+            <FilterDropdown
+              label="Source" value={sourceFilter} onChange={setSourceFilter}
+              options={[
+                { value: "all" as "all" | Order["source"], label: "All" },
+                ...sourcesPresent.map((s) => ({
+                  value: s as "all" | Order["source"],
+                  label: SOURCE_META[s]?.label ?? s,
+                  count: count((o) => o.source === s),
+                })),
+              ]}
+            />
+          )}
           {catNames.length > 0 && (
             <FilterDropdown
               label="Category" value={catFilter} onChange={setCatFilter}
@@ -349,7 +399,7 @@ export default function Orders() {
         {filtered.map((o) => (
           <button
             key={o.id}
-            onClick={() => setSelected(o)}
+            onClick={() => openOrder(o)}
             className="flex w-full items-center gap-4 rounded-2xl p-4 text-left transition-all hover:opacity-90"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
           >
@@ -363,6 +413,14 @@ export default function Orders() {
                 <span className="font-mono shrink-0" style={{ color: "var(--text-muted)" }}>#{o.id.slice(0, 8).toUpperCase()}</span>
                 <span className="truncate">{o.items.map((it) => `${it.qty}× ${it.name}`).join(", ")}</span>
               </div>
+              {o.awb && (
+                <div className="mt-1 flex items-center gap-1 overflow-hidden text-xs" style={{ color: "var(--text-muted)" }}>
+                  <span aria-hidden className="shrink-0">🚚</span>
+                  <span className="truncate whitespace-nowrap">
+                    {courierName(o, courierByOrder[o.id])} · {statusLabel[o.status] ?? o.status} · #{o.awb}
+                  </span>
+                </div>
+              )}
             </div>
             <div className="text-right shrink-0">
               <div className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{formatINR(o.amount)}</div>
@@ -454,15 +512,31 @@ export default function Orders() {
                 </div>
               </div>
 
+              {/* Shipment (courier) — sits between Items and Fulfilment */}
+              <ShipmentCard
+                order={selected}
+                connected={deliveryReady}
+                courier={courierName(selected, courierByOrder[selected.id])}
+                shipping={shipping}
+                error={shipError}
+                onShip={() => ship(selected)}
+              />
+
               {/* Fulfilment timeline */}
               <div>
                 <p className="mb-3 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Fulfilment</p>
-                {selected.status === "cancelled" ? (
-                  <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(239,68,68,0.1)", color: "#f87171", border: "1px solid rgba(239,68,68,0.2)" }}>
-                    This order was cancelled.
+                {selected.status === "cancelled" || selected.status === "returned" ? (
+                  <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)", border: "1px solid var(--danger-border)" }}>
+                    {selected.status === "returned" ? "This order was returned." : "This order was cancelled."}
                   </div>
                 ) : (
-                  <Stepper order={selected} updating={updating} onSet={(s) => advance(selected, s)} />
+                  <Stepper
+                    order={selected}
+                    updating={updating}
+                    hasCourier={!!selected.awb}
+                    courier={courierName(selected, courierByOrder[selected.id])}
+                    onSet={(s) => advance(selected, s)}
+                  />
                 )}
                 <p className="mt-3 flex items-start gap-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
                   <span aria-hidden>💬</span>
@@ -482,7 +556,7 @@ export default function Orders() {
 
             {/* Footer actions */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
-              {selected.status !== "cancelled" && selected.status !== "delivered" ? (
+              {selected.status !== "cancelled" && selected.status !== "delivered" && selected.status !== "returned" ? (
                 <button onClick={() => { if (confirm("Cancel this order? The customer will be notified.")) advance(selected, "cancelled"); }} disabled={updating} className="text-sm font-medium text-red-400 disabled:opacity-40">
                   Cancel order
                 </button>
@@ -490,68 +564,6 @@ export default function Orders() {
               <button onClick={() => setSelected(null)} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Close</button>
             </div>
         </Modal>
-      )}
-    </div>
-  );
-}
-
-/* ── Fulfilment stepper ───────────────────────────────────────────────────────
-   A visual timeline (Pending → Confirmed → Packed → Shipped → Delivered) with a
-   clear primary "Mark as <next>" action, plus tap-a-step to jump. */
-function Stepper({ order, updating, onSet }: { order: Order; updating: boolean; onSet: (s: OrderStatus) => void }) {
-  const current = STATUS_FLOW.indexOf(order.status as OrderStatus);
-  const next = current >= 0 && current < STATUS_FLOW.length - 1 ? STATUS_FLOW[current + 1] : null;
-  return (
-    <div>
-      <div className="flex items-start">
-        {STATUS_FLOW.map((s, i) => {
-          const done = i <= current;
-          const isCurrent = i === current;
-          return (
-            <div key={s} className="relative flex flex-1 flex-col items-center">
-              {/* connector from the previous circle's centre to this one */}
-              {i > 0 && (
-                <span
-                  className="absolute h-0.5 top-[19px] sm:top-[15px]"
-                  style={{ left: "-50%", right: "50%", backgroundColor: i <= current ? statusColor[s] : "var(--border)" }}
-                />
-              )}
-              <button
-                onClick={() => !updating && i !== current && onSet(s)}
-                disabled={updating || isCurrent}
-                title={isCurrent ? "Current status" : `Mark as ${statusLabel[s]}`}
-                className="relative z-10 grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full text-xs font-bold transition-all"
-                style={{
-                  backgroundColor: done ? statusColor[s] : "var(--bg-card)",
-                  color: done ? "#fff" : "var(--text-muted)",
-                  border: `2px solid ${done ? statusColor[s] : "var(--border)"}`,
-                  boxShadow: isCurrent ? `0 0 0 4px ${statusColor[s]}33` : "none",
-                  cursor: updating || isCurrent ? "default" : "pointer",
-                }}
-              >
-                {i < current ? "✓" : i + 1}
-              </button>
-              <span className="mt-2 text-center text-[10px] font-medium leading-tight" style={{ color: done ? "var(--text-primary)" : "var(--text-muted)" }}>
-                {statusLabel[s]}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-      {next && (
-        <button
-          onClick={() => onSet(next)}
-          disabled={updating}
-          className="mt-4 w-full rounded-xl py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50"
-          style={{ backgroundColor: statusColor[next] }}
-        >
-          {updating ? "Updating…" : `Mark as ${statusLabel[next]} →`}
-        </button>
-      )}
-      {!next && (
-        <div className="mt-4 rounded-xl py-2.5 text-center text-sm font-semibold" style={{ backgroundColor: "rgba(16,185,129,0.1)", color: "var(--emerald)" }}>
-          🎉 Order delivered
-        </div>
       )}
     </div>
   );
@@ -565,18 +577,19 @@ function Tag({ children }: { children: React.ReactNode }) {
   );
 }
 
-// Humanized order-source tag: WhatsApp conversions get the success tint (they're
-// the bot's wins); website orders stay neutral.
+// Order-source badge — a CLOSED enum (SOURCE_META). WhatsApp conversions get the success
+// tint (the bot's wins), courier-synced orders the info tint, the rest neutral. An
+// unknown source renders nothing — never a blank pill.
 function SourceTag({ source }: { source: Order["source"] }) {
-  if (source === "whatsapp") {
-    return (
-      <span
-        className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-        style={{ backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }}
-      >
-        WhatsApp
-      </span>
-    );
-  }
-  return <Tag>{source === "web" ? "Website" : source}</Tag>;
+  const meta = SOURCE_META[source];
+  if (!meta) return null;
+  if (meta.tone === "neutral") return <Tag>{meta.label}</Tag>;
+  const c = meta.tone === "success"
+    ? { bg: "var(--success-soft)", fg: "var(--success)", bd: "var(--success-border)" }
+    : { bg: "var(--info-soft)", fg: "var(--info)", bd: "var(--info-border)" };
+  return (
+    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: c.bg, color: c.fg, border: `1px solid ${c.bd}` }}>
+      {meta.label}
+    </span>
+  );
 }

@@ -21,6 +21,12 @@ const (
 // AppBaseURL, which falls back to this when APP_BASE_URL is unset.
 const DefaultAppBaseURL = "https://app.smartseller.in"
 
+// DefaultPublicBaseURL is the backend's own public origin (Render). It is where
+// third parties (e.g. the Shiprocket courier webhook) POST callbacks — distinct
+// from the CRM origin. PublicBaseURL falls back to this when PUBLIC_BASE_URL is
+// unset, so the delivery webhook URL surfaced to owners is correct in production.
+const DefaultPublicBaseURL = "https://wabot-2v0w.onrender.com"
+
 // Config holds all process-level settings. In Phase 0 the WhatsApp token is a
 // single test-number token; in Phase 1 tokens move per-number into the DB.
 type Config struct {
@@ -125,6 +131,15 @@ type Config struct {
 	// AppBaseURL is the public CRM origin used in customer-facing links the
 	// backend sends over WhatsApp (review-ask landing, etc.). No trailing slash.
 	AppBaseURL string
+
+	// PublicBaseURL is the backend's own public origin, used to build the courier
+	// (Shiprocket) webhook URL shown to owners. No trailing slash. Defaults to
+	// DefaultPublicBaseURL when PUBLIC_BASE_URL is unset.
+	PublicBaseURL string
+
+	// DeliveryProvider selects the courier aggregator adapter (default shiprocket).
+	// Unknown values fall back to the default adapter (delivery.New).
+	DeliveryProvider string
 }
 
 // Load reads configuration from the environment, applying defaults and
@@ -171,6 +186,8 @@ func Load() (Config, error) {
 		RazorpayWebhookSecret: strings.TrimSpace(os.Getenv("RAZORPAY_WEBHOOK_SECRET")),
 		MarketingRatePaise:    getenvInt("MARKETING_MSG_RATE_PAISE", 0), // ≤0 => server default
 		AppBaseURL:            strings.TrimRight(getenv("APP_BASE_URL", DefaultAppBaseURL), "/"),
+		PublicBaseURL:         strings.TrimRight(getenv("PUBLIC_BASE_URL", DefaultPublicBaseURL), "/"),
+		DeliveryProvider:      getenv("DELIVERY_PROVIDER", "shiprocket"),
 	}
 
 	var missing []string

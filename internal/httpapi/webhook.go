@@ -16,6 +16,7 @@ import (
 	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/customer"
+	"github.com/memaddev/wabot/internal/delivery"
 	"github.com/memaddev/wabot/internal/devflow"
 	"github.com/memaddev/wabot/internal/importer"
 	"github.com/memaddev/wabot/internal/instagram"
@@ -57,8 +58,19 @@ type Server struct {
 	activation           *activation.Emitter // onboarding activation funnel (website-v4 S7); nil => file mode, no-op
 	marketingRatePaise   int                 // assumed marketing-template fee for Smart Send savings (0 => default)
 	appBaseURL           string              // public CRM origin for customer-facing links ("" => config.DefaultAppBaseURL)
+	publicBaseURL        string              // backend's own public origin for the courier webhook URL ("" => config.DefaultPublicBaseURL)
+	delivery             delivery.Provider   // courier (Shiprocket) adapter for "approve & ship" + webhook status map (nil => default)
 	log                  *slog.Logger
 }
+
+// SetPublicBaseURL records the backend's own public origin (PUBLIC_BASE_URL) used
+// to build the courier webhook URL surfaced to owners. Empty falls back to the
+// production default (see Server.deliveryWebhookURL).
+func (s *Server) SetPublicBaseURL(u string) { s.publicBaseURL = u }
+
+// SetDeliveryProvider attaches the courier aggregator adapter (Shiprocket).
+// nil leaves the ship path + webhook using a lazily-built default (deliveryProvider).
+func (s *Server) SetDeliveryProvider(p delivery.Provider) { s.delivery = p }
 
 // SetAppBaseURL records the public CRM origin (APP_BASE_URL) used to build
 // customer-facing links sent over WhatsApp. Empty falls back to the production
@@ -187,6 +199,13 @@ func (s *Server) Router() http.Handler {
 	// the signed state recovers + trusts the workspace). Registered at the top
 	// level (not under /api) because no bearer token is present on the redirect.
 	r.Get("/instagram/callback", s.instagramCallback)
+
+	// Courier (Shiprocket) status webhook (WhatsApp pillar B1). Public + unauth
+	// (a courier presents no bearer): the per-workspace webhook token in the
+	// request verifies it, and the AWB in the payload maps to the workspace's
+	// order. Inert (404) until a workspace connects a delivery account. Mirrors
+	// the top-level /webhook/instagram registration.
+	r.Post("/webhook/shiprocket", s.shiprocketWebhook)
 
 	// Management API for the configuration UI (authed).
 	r.Route("/api", s.adminRoutes)

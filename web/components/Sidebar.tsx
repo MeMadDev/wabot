@@ -480,6 +480,7 @@ export default function Sidebar() {
           <SubNavItem href="/website/discounts" label="Discounts" />
           {/* Payments + Delivery: partner integrations, admin-only in the initial phase. */}
           {isAdmin && <SubNavItem href="/payments" label="Payments" />}
+          {isAdmin && <SubNavItem href="/delivery" label="Delivery" />}
         </NavSection>
 
         {/* Reviews — Google reputation collection via QR */}

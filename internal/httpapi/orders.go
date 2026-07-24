@@ -15,6 +15,7 @@ import (
 	"github.com/memaddev/wabot/internal/activation"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/config"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/website"
 )
@@ -617,12 +618,10 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	// Built synchronously (r.Context() dies with the handler); sent detached.
-	notifyText := s.orderStatusNotification(r.Context(), order)
-	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, notifyText)
-	// Marketing automation (M3): if the merchant enabled a template for this status,
-	// fire it too (default off; best-effort, never blocks the status update).
-	go s.fireOrderAutomation(context.Background(), order)
+	// One unified, window-routed, exactly-once lifecycle message (B2) — replaces the
+	// old double-fire. Detached: never blocks the status update. Statuses with no
+	// customer stage (pending/packed/cancelled) map to "" and send nothing.
+	go s.sendOrderLifecycleMessage(context.Background(), order.WorkspaceID, order, marketing.StatusToEvent(order.Status))
 	writeJSON(w, http.StatusOK, order)
 }
 
@@ -634,7 +633,7 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 // order flow.
 func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
 	phone = strings.TrimSpace(phone)
-	if phone == "" || text == "" {
+	if phone == "" || text == "" || s.processor == nil {
 		return
 	}
 	bots, err := s.store.ListByWorkspace(wsID)
@@ -668,25 +667,6 @@ func orderPaidMessage(o bot.Order) string {
 		firstName(o.CustomerName), noun, formatINR(o.Amount))
 }
 
-// reviewAskText prefixes the review-landing link on a delivered notification.
-const reviewAskText = "\n\nEnjoyed it? Tap to rate us — it takes 10 seconds: "
-
-// orderStatusNotification builds the customer WhatsApp text for a status change.
-// Only a DELIVERED order carries the review-ask link, and only when the
-// workspace's review landing would actually serve (the same resolveLanding +
-// Enabled gate the public page 404s on — never send a link that dead-ends).
-func (s *Server) orderStatusNotification(ctx context.Context, o bot.Order) string {
-	msg := orderStatusMessage(o)
-	if o.Status != "delivered" {
-		return msg
-	}
-	_, landing, ok := s.resolveLanding(ctx, o.WorkspaceID)
-	if !ok || !landing.Enabled {
-		return msg
-	}
-	return msg + reviewAskText + s.appBase() + "/review/" + o.WorkspaceID
-}
-
 // appBase returns the CRM origin for customer-facing links; unwired (tests, dev)
 // falls back to the production default.
 func (s *Server) appBase() string {
@@ -694,24 +674,6 @@ func (s *Server) appBase() string {
 		return u
 	}
 	return config.DefaultAppBaseURL
-}
-
-func orderStatusMessage(o bot.Order) string {
-	label := map[string]string{
-		"confirmed": "is confirmed ✅",
-		"packed":    "is packed 📦",
-		"shipped":   "is on its way 🚚",
-		"delivered": "has been delivered 🎉",
-		"cancelled": "has been cancelled",
-	}[o.Status]
-	if label == "" {
-		label = "has been updated to: " + o.Status
-	}
-	noun := "order"
-	if o.Kind == "booking" {
-		noun = "booking"
-	}
-	return fmt.Sprintf("Hi %s, your %s %s", firstName(o.CustomerName), noun, label)
 }
 
 func firstName(name string) string {

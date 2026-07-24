@@ -1,0 +1,236 @@
+package httpapi
+
+import (
+	"context"
+	"strings"
+
+	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/marketing"
+)
+
+// Order-lifecycle messaging (WhatsApp pillar B2). ONE unified, window-routed,
+// exactly-once, zero-LLM send replaces the old double-fire (notifyCustomer's
+// hard-coded free-form + fireOrderAutomation's template). It is called by the
+// order-status endpoint and the staff-order confirm today, and is designed for the
+// courier webhook (B1) to reuse as-is — pass the resolved event and it does the rest.
+
+// sendOrderLifecycleMessage sends a customer's order-lifecycle update for an event
+// (order_confirmed / order_shipped / order_out_for_delivery / order_delivered).
+// Best-effort + detached: it never blocks or fails the order flow. Idempotent per
+// (order, event); routes to free-form in the 24h window or the approved template out
+// of it; honours opt-out; substitutes deterministic {tokens} with no LLM.
+func (s *Server) sendOrderLifecycleMessage(ctx context.Context, wsID string, order bot.Order, event string) {
+	s.deliverOrderLifecycle(ctx, wsID, order, event, serverLifecycleTransport{s})
+}
+
+// orderLifecycleTransport is the send seam, so the idempotency + window-routing logic
+// in deliverOrderLifecycle is unit-testable without a live WhatsApp client. *Server
+// wires the real free-form (ManualReply) and approved-template paths.
+type orderLifecycleTransport interface {
+	freeform(ctx context.Context, wsID, phone, text string)
+	template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation)
+}
+
+type serverLifecycleTransport struct{ s *Server }
+
+func (t serverLifecycleTransport) freeform(ctx context.Context, wsID, phone, text string) {
+	t.s.notifyCustomer(ctx, wsID, phone, text)
+}
+
+func (t serverLifecycleTransport) template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation) {
+	t.s.sendOrderTemplate(ctx, wsID, order, auto)
+}
+
+// deliverOrderLifecycle is the testable core: claim exactly-once, honour opt-out,
+// resolve the owner's automation, and route by the 24h window. tx performs the actual
+// send.
+func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order bot.Order, event string, tx orderLifecycleTransport) {
+	if event == "" || strings.TrimSpace(order.CustomerPhone) == "" {
+		return
+	}
+	phone := order.CustomerPhone
+
+	// 1. Exactly-once. Claim BEFORE any send so a re-fired courier webhook or a
+	// re-saved status can never double-send. No ledger (file mode) → no guard, dev only.
+	if led, ok := s.store.(marketing.OrderNotificationLedger); ok {
+		claimed, err := led.ClaimOrderNotification(order.ID, event)
+		if err != nil {
+			s.log.Warn("order lifecycle ledger claim failed", "event", event, "order", order.ID, "error", err)
+			return
+		}
+		if !claimed {
+			return // already sent for this (order, event)
+		}
+	}
+
+	// 2. Opt-out (STOP) suppresses every lifecycle message.
+	if oo, ok := s.store.(marketing.OptOutStore); ok {
+		if status, _, err := oo.MarketingOptInStatus(wsID, phone); err == nil && status == string(marketing.OptedOut) {
+			s.log.Info("order lifecycle skip: contact opted out", "event", event, "order", order.ID)
+			return
+		}
+	}
+
+	// 3. Resolve the owner's automation (editable copy + optional approved template).
+	// An unconfigured event defaults ON with the seeded copy, so a workspace that never
+	// opened the editor still gets the message; a saved row can switch a stage off.
+	auto := marketing.Automation{WorkspaceID: wsID, Event: event}
+	if as, ok := s.marketingAutomationStore(); ok {
+		if a, err := as.GetMarketingAutomation(wsID, event); err == nil {
+			auto = a
+		}
+	}
+	if !lifecycleEnabled(auto) {
+		return
+	}
+
+	// 4. Window route. In window → the owner's free-form copy (no fee). Out of window →
+	// the approved UTILITY template (paid); never free-form (Meta disallows it out of
+	// window). No approved template out of window → a logged skip, not a fallback.
+	if s.orderContactInWindow(wsID, phone) {
+		body := strings.TrimSpace(auto.FreeformBody)
+		if body == "" {
+			body = marketing.DefaultAutomationBody(event, orderNoun(order))
+		}
+		text := marketing.RenderLifecycleBody(body, s.lifecycleTokens(ctx, wsID, order, body))
+		if strings.TrimSpace(text) == "" {
+			return
+		}
+		tx.freeform(ctx, wsID, phone, text)
+		return
+	}
+	if auto.TemplateID == "" {
+		s.log.Info("order lifecycle skip: outside 24h window and no approved template", "event", event, "order", order.ID)
+		return
+	}
+	tx.template(ctx, wsID, order, auto)
+}
+
+// lifecycleEnabled reports whether an order-lifecycle event should send. An unsaved
+// event (the store's zero-value default leaves updated_at empty) defaults ON — that
+// preserves the always-sent status update for owners who never open the editor; a
+// saved row is honoured, so an owner can turn a stage off.
+func lifecycleEnabled(a marketing.Automation) bool {
+	if a.UpdatedAt == "" {
+		return true
+	}
+	return a.Enabled
+}
+
+// orderContactInWindow reports whether the customer is inside the 24h free-form window
+// (reuses the campaign Smart Send window check). With no window capability (file mode)
+// or no connected number it assumes in-window — a best-effort free-form attempt, whose
+// only downside on a genuinely-closed window is a logged send failure (never a wrong
+// fee), matching the pre-B2 behaviour.
+func (s *Server) orderContactInWindow(wsID, phone string) bool {
+	conn, ok := s.marketingConn()
+	ws, ok2 := s.store.(marketing.WindowStore)
+	if !ok || !ok2 {
+		return true
+	}
+	phoneNumberID, _, _, connected := conn.MarketingCreds(wsID)
+	if !connected {
+		return true
+	}
+	in, err := ws.InWindowPhones(wsID, phoneNumberID, []string{phone})
+	if err != nil {
+		s.log.Warn("order lifecycle window check failed — assuming in window", "workspace", wsID, "error", err)
+		return true
+	}
+	return in[phone]
+}
+
+// lifecycleTokens builds the deterministic {token} → value map for a lifecycle body.
+// Every value is pre-formatted by code (money as a ₹ string) — the LLM never sees it.
+// review_link + store_name are resolved only when the body references them (they cost
+// a query/API call); tracking_link is always present so its line drops cleanly.
+func (s *Server) lifecycleTokens(ctx context.Context, wsID string, order bot.Order, body string) map[string]string {
+	v := map[string]string{
+		marketing.TokenCustomerName: firstName(order.CustomerName),
+		marketing.TokenOrderNumber:  orderNumber(order),
+		marketing.TokenAmount:       formatINR(order.Amount),
+		// Populated by "approve & ship" (B1): a shipped order carries its courier
+		// tracking URL. Empty (unshipped) → the {tracking_link} line drops cleanly.
+		marketing.TokenTrackingLink: order.TrackingURL,
+	}
+	if strings.Contains(body, "{"+marketing.TokenReviewLink+"}") {
+		v[marketing.TokenReviewLink] = s.reviewLinkFor(ctx, wsID)
+	}
+	if strings.Contains(body, "{"+marketing.TokenStoreName+"}") {
+		v[marketing.TokenStoreName] = s.storeNameFor(wsID)
+	}
+	return v
+}
+
+// reviewLinkFor returns the review-landing URL when the workspace's Reviews landing
+// would actually serve (the same resolveLanding + Enabled gate the public page 404s
+// on), else "" so the review-ask line drops — never link a dead-end.
+func (s *Server) reviewLinkFor(ctx context.Context, wsID string) string {
+	_, landing, ok := s.resolveLanding(ctx, wsID)
+	if !ok || !landing.Enabled {
+		return ""
+	}
+	return s.appBase() + "/review/" + wsID
+}
+
+// storeNameFor resolves the {store_name} token from the workspace name ("" when
+// unavailable).
+func (s *Server) storeNameFor(wsID string) string {
+	if wss, ok := s.store.(bot.WorkspaceStore); ok {
+		if ws, err := wss.GetWorkspace(wsID); err == nil {
+			return ws.Name
+		}
+	}
+	return ""
+}
+
+// orderNumber is the short, upper-cased order reference used in customer messages.
+func orderNumber(o bot.Order) string {
+	id := o.ID
+	if len(id) > 8 {
+		id = id[:8]
+	}
+	return strings.ToUpper(id)
+}
+
+// orderNoun is "booking" for a service booking, else "order".
+func orderNoun(o bot.Order) string {
+	if o.Kind == "booking" {
+		return "booking"
+	}
+	return "order"
+}
+
+// sendOrderTemplate sends an automation's approved UTILITY template for an order (the
+// out-of-window path). It no-ops with a logged skip when the template is missing,
+// unapproved, or the number isn't connected. Fills {{n}} body params from the order.
+func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation) {
+	ms, ok := s.marketingStore()
+	conn, ok2 := s.marketingConn()
+	client := s.waClient()
+	if !ok || !ok2 || client == nil || auto.TemplateID == "" {
+		return
+	}
+	tpl, err := ms.GetMarketingTemplate(wsID, auto.TemplateID)
+	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
+		s.log.Info("order lifecycle skip: template unavailable or unapproved", "event", auto.Event, "order", order.ID)
+		return
+	}
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	if !connected {
+		return
+	}
+	octx := marketing.OrderContext{
+		CustomerName: order.CustomerName,
+		OrderNumber:  orderNumber(order),
+		Amount:       formatINR(order.Amount),
+		Status:       order.Status,
+	}
+	msg := buildBaseTemplateMessage(templateMetaName(tpl), tpl.Language, tpl)
+	msg.BodyParams = marketing.ResolveOrderVariables(auto.Variables, octx)
+	if _, serr := client.SendTemplate(ctx, token, phoneNumberID, order.CustomerPhone, msg); serr != nil {
+		s.log.Warn("order lifecycle template send failed", "event", auto.Event, "order", order.ID, "error", serr)
+		return
+	}
+	s.log.Info("order lifecycle template sent", "event", auto.Event, "order", order.ID)
+}

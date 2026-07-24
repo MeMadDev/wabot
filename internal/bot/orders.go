@@ -58,8 +58,16 @@ type Order struct {
 	// Brain and reminders read it; IST wall-clock bucketing ("weekday afternoon")
 	// must derive from `at time zone 'Asia/Kolkata'`, never the raw UTC value.
 	ScheduledAt *time.Time `json:"scheduled_at,omitempty"`
-	CreatedAt   string     `json:"created_at"`
-	UpdatedAt   string     `json:"updated_at"`
+	// Courier shipment fields, populated by "approve & ship" (B1). Empty until an
+	// order is shipped. DeliveryProvider doubles as the order's fulfilment source
+	// shown in the Orders view; TrackingURL feeds the {tracking_link} lifecycle
+	// token so the shipped/out-for-delivery message links the customer to tracking.
+	DeliveryProvider string `json:"delivery_provider,omitempty"`
+	ShipmentID       string `json:"shipment_id,omitempty"`
+	AWB              string `json:"awb,omitempty"`
+	TrackingURL      string `json:"tracking_url,omitempty"`
+	CreatedAt        string `json:"created_at"`
+	UpdatedAt        string `json:"updated_at"`
 }
 
 // OrderStore is the order persistence surface the API depends on (Postgres only).
@@ -164,7 +172,9 @@ func (s *PostgresStore) DecrementStockForOrder(wsID string, items []OrderItem) e
 }
 
 // OrderStatuses is the canonical fulfilment progression (also validates updates).
-var OrderStatuses = []string{"pending", "confirmed", "packed", "shipped", "delivered", "cancelled"}
+// out_for_delivery + returned are courier-driven (B1): a delivery-partner webhook
+// advances a shipment through them. returned is owner-only (no customer message).
+var OrderStatuses = []string{"pending", "confirmed", "packed", "shipped", "out_for_delivery", "delivered", "returned", "cancelled"}
 
 // ValidOrderStatus reports whether s is a known fulfilment status.
 func ValidOrderStatus(s string) bool {
@@ -300,6 +310,7 @@ func (s *PostgresStore) UpdateOrderStatus(wsID, id, status string) (Order, error
 const orderSelect = `select id::text, workspace_id::text, source, kind, customer_name, customer_phone,
 	customer_addr, coalesce(customer_id::text,''), note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
 	subtotal, discount, delivery_fee, tax, tax_label, coupon_code, scheduled_at,
+	delivery_provider, shipment_id, awb, tracking_url,
 	created_at, updated_at from orders`
 
 func scanOrder(row pgx.Row) (Order, error) {
@@ -311,7 +322,7 @@ func scanOrder(row pgx.Row) (Order, error) {
 	if err := row.Scan(&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
 		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &o.Subtotal, &o.Discount, &o.DeliveryFee, &o.Tax, &o.TaxLabel, &o.CouponCode,
-		&o.ScheduledAt, &created, &updated); err != nil {
+		&o.ScheduledAt, &o.DeliveryProvider, &o.ShipmentID, &o.AWB, &o.TrackingURL, &created, &updated); err != nil {
 		return Order{}, err
 	}
 	if len(items) > 0 {

@@ -363,50 +363,33 @@ func (f *repFake) SetReputationApproved(_, _ string, _ bool) error              
 func (f *repFake) SetReputationHandled(_, _ string, _ bool) error                 { return nil }
 func (f *repFake) ApprovedReviews(_ string, _ int) ([]reputation.Response, error) { return nil, nil }
 
-func TestOrderStatusNotificationReviewAsk(t *testing.T) {
-	order := func(status string) bot.Order {
-		return bot.Order{WorkspaceID: "wsA", Status: status, Kind: "order", CustomerName: "Asha"}
-	}
-
-	t.Run("delivered + enabled carries the link", func(t *testing.T) {
+func TestReviewLinkFor(t *testing.T) {
+	t.Run("enabled landing returns the review URL", func(t *testing.T) {
 		s := staffServer(&repFake{fakeStore: &fakeStore{}, enabled: true})
-		msg := s.orderStatusNotification(context.Background(), order("delivered"))
-		want := reviewAskText + "https://app.smartseller.in/review/wsA"
-		if !strings.HasSuffix(msg, want) {
-			t.Errorf("message %q missing review ask %q", msg, want)
+		if got := s.reviewLinkFor(context.Background(), "wsA"); got != "https://app.smartseller.in/review/wsA" {
+			t.Errorf("got %q, want the review URL", got)
 		}
 	})
 
-	t.Run("delivered + disabled has no link", func(t *testing.T) {
+	t.Run("disabled landing returns empty (no dead-end link)", func(t *testing.T) {
 		s := staffServer(&repFake{fakeStore: &fakeStore{}, enabled: false})
-		msg := s.orderStatusNotification(context.Background(), order("delivered"))
-		if strings.Contains(msg, "/review/") {
-			t.Errorf("disabled landing must never be linked: %q", msg)
+		if got := s.reviewLinkFor(context.Background(), "wsA"); got != "" {
+			t.Errorf("disabled landing must not link: %q", got)
 		}
 	})
 
-	t.Run("shipped never carries the link", func(t *testing.T) {
-		s := staffServer(&repFake{fakeStore: &fakeStore{}, enabled: true})
-		msg := s.orderStatusNotification(context.Background(), order("shipped"))
-		if strings.Contains(msg, "/review/") {
-			t.Errorf("only delivered may ask for a review: %q", msg)
-		}
-	})
-
-	t.Run("no reputation store has no link", func(t *testing.T) {
+	t.Run("no reputation store returns empty", func(t *testing.T) {
 		s := quietServer(&fakeStore{})
-		msg := s.orderStatusNotification(context.Background(), order("delivered"))
-		if strings.Contains(msg, "/review/") {
-			t.Errorf("a store without the Reviews pillar must not link: %q", msg)
+		if got := s.reviewLinkFor(context.Background(), "wsA"); got != "" {
+			t.Errorf("a store without Reviews must not link: %q", got)
 		}
 	})
 
 	t.Run("APP_BASE_URL override is used, trailing slash trimmed", func(t *testing.T) {
 		s := staffServer(&repFake{fakeStore: &fakeStore{}, enabled: true})
 		s.SetAppBaseURL("https://staging.example.com/")
-		msg := s.orderStatusNotification(context.Background(), order("delivered"))
-		if !strings.HasSuffix(msg, "https://staging.example.com/review/wsA") {
-			t.Errorf("override base not applied: %q", msg)
+		if got := s.reviewLinkFor(context.Background(), "wsA"); got != "https://staging.example.com/review/wsA" {
+			t.Errorf("override base not applied: %q", got)
 		}
 	})
 }

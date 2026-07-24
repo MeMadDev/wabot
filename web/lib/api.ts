@@ -320,12 +320,20 @@ export interface CampaignAnalytics {
   replies_tracked_from: string | null;
 }
 
-export type AutomationEvent = "order_confirmed" | "order_shipped" | "order_delivered";
+// The 5 order-lifecycle stages, IN ORDER (mirrors the backend seed). Each stage is an
+// automated WhatsApp message; unconfigured stages come back enabled with a seeded default
+// freeform_body (the copy customers already get today).
+export type AutomationEvent =
+  | "order_confirmed" | "order_shipped" | "order_out_for_delivery" | "order_delivered" | "order_cancelled";
 export interface Automation {
   workspace_id: string;
   event: AutomationEvent;
   enabled: boolean;
-  template_id: string;
+  // The message we send. Carries inline tokens ({customer_name} {order_number} {amount}
+  // {tracking_link} {store_name} {review_link}) the server resolves at send time. Covers
+  // the in-window (24h) free-form send; a template is only needed outside that window.
+  freeform_body: string;
+  template_id: string; // optional approved template for out-of-window sends ("" = none)
   variables: VariableBinding[];
   created_at?: string;
   updated_at?: string;
@@ -896,11 +904,15 @@ export interface OrderItem {
   qty: number;
   kind: "product" | "service";
 }
-export type OrderStatus = "pending" | "confirmed" | "packed" | "shipped" | "delivered" | "cancelled";
+export type OrderStatus =
+  | "pending" | "confirmed" | "packed" | "shipped" | "out_for_delivery" | "delivered" | "cancelled" | "returned";
 export interface Order {
   id: string;
   workspace_id: string;
-  source: "web" | "whatsapp";
+  // What created the order: web = storefront checkout, whatsapp = the bot (staff-created
+  // orders are also stamped whatsapp), brain = the Assistant's growth loop, recovery =
+  // win-back. The courier only advances status — it never creates an order.
+  source: "web" | "whatsapp" | "brain" | "recovery";
   kind: "order" | "booking";
   customer_name: string;
   customer_phone: string;
@@ -919,6 +931,13 @@ export interface Order {
   payment_status: "unpaid" | "paid" | "failed" | "refunded";
   payment_provider: string;
   payment_ref: string;
+  // Delivery (B1) — set once a courier shipment is created. Absent on orders with no
+  // shipment. The specific courier NAME is NOT persisted here — it comes back only on
+  // the ship response (see api.shipOrder / ShipResult).
+  delivery_provider?: string;
+  shipment_id?: string;
+  awb?: string;
+  tracking_url?: string;
   created_at: string;
   updated_at: string;
 }
@@ -937,6 +956,37 @@ export interface PayIntent {
   amount: number;
   currency: string;
   params?: Record<string, unknown>;
+}
+
+// ── Delivery (B1) — courier connection (Shiprocket) ───────────────────────────
+export interface DeliveryPickup {
+  pickup_location: string; // the pickup-address nickname registered in Shiprocket
+  length?: number;  // optional default package dimensions (cm)
+  breadth?: number;
+  height?: number;
+  weight?: number;  // optional default package weight (kg)
+}
+// DeliveryAccount is the owner-facing view of a workspace's courier connection.
+// No secrets — the Shiprocket API-user password is write-only. webhook_url/token are
+// present only when connected.
+export interface DeliveryAccount {
+  provider: string; // "shiprocket"
+  enabled: boolean;
+  connected: boolean;
+  pickup: DeliveryPickup;
+  webhook_url?: string;
+  webhook_token?: string;
+}
+// ShipResult is the POST /api/orders/{id}/ship response — a freshly created courier
+// shipment. `courier` is the specific carrier Shiprocket assigned and is returned
+// HERE only (it is not persisted on the Order).
+export interface ShipResult {
+  order_id: string;
+  awb: string;
+  courier: string;
+  shipment_id: string;
+  tracking_url: string;
+  status: string;
 }
 
 // formatINR renders paise as ₹ with Indian digit grouping. Paise are shown only
@@ -1361,6 +1411,15 @@ export const api = {
   testPaymentAccount: () => req<{ ok: boolean; message?: string }>(`/api/payments/test`, { method: "POST" }),
   deletePaymentAccount: () => req<void>(`/api/payments`, { method: "DELETE" }),
 
+  // Delivery — per-workspace courier connection (Shiprocket). Admin-gated server-side.
+  // saveDelivery connects + enables the account; email/password are write-only.
+  getDelivery: () => req<DeliveryAccount>(`/api/delivery`),
+  saveDelivery: (body: { email: string; password: string; pickup: DeliveryPickup }) =>
+    req<DeliveryAccount>(`/api/delivery`, { method: "PUT", body: JSON.stringify(body) }),
+  deleteDelivery: () => req<void>(`/api/delivery`, { method: "DELETE" }),
+  regenerateDeliveryWebhook: () =>
+    req<{ webhook_url: string; webhook_token: string }>(`/api/delivery/regenerate-webhook`, { method: "POST" }),
+
   // Reviews pillar — Google reputation collection via QR. API resource is
   // "reputation" (the CRM label stays "Reviews"); /api/reviews is product reviews.
   getReputation: () => req<ReputationConfigResp>(`/api/reputation/config`),
@@ -1770,8 +1829,10 @@ export const api = {
 
   // ── Marketing — automations (M3) ────────────────────────────────────────────
   listAutomations: () => req<Automation[]>("/api/marketing/automations"),
-  saveAutomation: (event: string, body: { enabled: boolean; template_id: string; variables: VariableBinding[] }) =>
-    req<Automation>(`/api/marketing/automations/${event}`, { method: "PUT", body: JSON.stringify(body) }),
+  saveAutomation: (
+    event: string,
+    body: { enabled: boolean; freeform_body: string; template_id?: string; variables?: VariableBinding[] },
+  ) => req<Automation>(`/api/marketing/automations/${event}`, { method: "PUT", body: JSON.stringify(body) }),
   // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
   // true means the seller attests these contacts opted in (→ imported opted_in).
   importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {
@@ -1858,6 +1919,9 @@ export const api = {
   getOrder: (id: string) => req<Order>(`/api/orders/${id}`),
   updateOrderStatus: (id: string, status: OrderStatus) =>
     req<Order>(`/api/orders/${id}/status`, { method: "PUT", body: JSON.stringify({ status }) }),
+  // Create a courier shipment for a confirmed/packed order (B1). On failure the server
+  // returns a human-readable message — surface it, never raw JSON.
+  shipOrder: (id: string) => req<ShipResult>(`/api/orders/${id}/ship`, { method: "POST" }),
 
   // ── Customers ("Customer 360") — one customer, one timeline (authed) ─────────
   listCustomers: () => req<CustomerSummary[]>("/api/customers"),

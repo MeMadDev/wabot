@@ -16,6 +16,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/config"
+	"github.com/memaddev/wabot/internal/delivery"
 	"github.com/memaddev/wabot/internal/devflow"
 	"github.com/memaddev/wabot/internal/httpapi"
 	"github.com/memaddev/wabot/internal/instagram"
@@ -229,6 +230,11 @@ func main() {
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
 	srv.SetMarketingRate(cfg.MarketingRatePaise)       // Smart Send savings estimate rate
 	srv.SetAppBaseURL(cfg.AppBaseURL)                  // customer-facing link origin (review-ask)
+	srv.SetPublicBaseURL(cfg.PublicBaseURL)            // backend origin for the courier webhook URL
+	// Courier aggregator (Shiprocket) for "approve & ship" + status webhook (B1).
+	// Inert until a workspace connects a delivery account with real credentials.
+	srv.SetDeliveryProvider(delivery.New(cfg.DeliveryProvider))
+	log.Info("delivery provider", "provider", cfg.DeliveryProvider)
 	// Instagram pillar (DEV-002): OAuth connect + DM webhook. Gated on config —
 	// when the IG env is absent the connect endpoints + webhook are inert. The IG
 	// client carries no default token (per-workspace tokens are passed per send).

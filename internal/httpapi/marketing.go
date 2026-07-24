@@ -8,10 +8,10 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
-	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
@@ -1168,22 +1168,45 @@ func (s *Server) listAutomations(w http.ResponseWriter, r *http.Request) {
 	out := make([]marketing.Automation, 0, len(marketing.AutomationEvents))
 	for _, ev := range marketing.AutomationEvents {
 		if a, found := byEvent[ev]; found {
-			out = append(out, a)
+			out = append(out, withDefaultBody(a))
 		} else {
-			out = append(out, marketing.Automation{WorkspaceID: wsID, Event: ev, Enabled: false, Variables: []marketing.VariableBinding{}})
+			// Unconfigured lifecycle stages are ON by default with the seeded copy —
+			// the editor reflects the message the customer actually receives today.
+			out = append(out, marketing.Automation{
+				WorkspaceID: wsID, Event: ev, Enabled: true,
+				FreeformBody: marketing.DefaultAutomationBody(ev, "order"),
+				Variables:    []marketing.VariableBinding{},
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-type automationReq struct {
-	Enabled    bool                        `json:"enabled"`
-	TemplateID string                      `json:"template_id"`
-	Variables  []marketing.VariableBinding `json:"variables"`
+// withDefaultBody fills a saved automation's empty free-form copy with the seeded
+// default so the editor always shows editable text (an empty stored body means "use
+// the default" at send time; the API surfaces what that default is).
+func withDefaultBody(a marketing.Automation) marketing.Automation {
+	if strings.TrimSpace(a.FreeformBody) == "" {
+		a.FreeformBody = marketing.DefaultAutomationBody(a.Event, "order")
+	}
+	return a
 }
 
-// saveAutomation upserts one event's automation. When enabling, the chosen template
-// must be approved and its variable count must match the bindings.
+// maxAutomationBody caps an owner's free-form lifecycle copy (well under WhatsApp's
+// text limit; leaves room for token expansion).
+const maxAutomationBody = 1024
+
+type automationReq struct {
+	Enabled      bool                        `json:"enabled"`
+	FreeformBody string                      `json:"freeform_body"`
+	TemplateID   string                      `json:"template_id"`
+	Variables    []marketing.VariableBinding `json:"variables"`
+}
+
+// saveAutomation upserts one lifecycle event's automation: the owner's editable
+// free-form copy (sent in the 24h window) plus an OPTIONAL approved template (sent out
+// of window). A template, when attached, must be approved and its variable count must
+// match the bindings; the free-form copy needs no template.
 func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 	as, ok := s.marketingAutomationStore()
 	ms, ok2 := s.marketingStore()
@@ -1208,11 +1231,12 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if body.Enabled {
-		if body.TemplateID == "" {
-			writeErr(w, http.StatusBadRequest, errors.New("pick a template to enable this automation"))
-			return
-		}
+	body.FreeformBody = strings.TrimSpace(body.FreeformBody)
+	if utf8.RuneCountInString(body.FreeformBody) > maxAutomationBody {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("message is too long (max %d characters)", maxAutomationBody))
+		return
+	}
+	if body.TemplateID != "" {
 		tpl, err := ms.GetMarketingTemplate(wsID, body.TemplateID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, errors.New("template not found"))
@@ -1228,56 +1252,12 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := as.SaveMarketingAutomation(wsID, marketing.Automation{
-		Event: event, Enabled: body.Enabled, TemplateID: body.TemplateID, Variables: body.Variables,
+		Event: event, Enabled: body.Enabled, FreeformBody: body.FreeformBody,
+		TemplateID: body.TemplateID, Variables: body.Variables,
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	a, _ := as.GetMarketingAutomation(wsID, event)
-	writeJSON(w, http.StatusOK, a)
-}
-
-// fireOrderAutomation sends the enabled UTILITY template for an order's new status
-// (if any). Best-effort + detached — never blocks or fails the status update.
-func (s *Server) fireOrderAutomation(ctx context.Context, order bot.Order) {
-	event := marketing.StatusToEvent(order.Status)
-	if event == "" {
-		return
-	}
-	as, ok := s.marketingAutomationStore()
-	ms, ok2 := s.marketingStore()
-	conn, ok3 := s.marketingConn()
-	client := s.waClient()
-	if !ok || !ok2 || !ok3 || client == nil || order.CustomerPhone == "" {
-		return
-	}
-	auto, err := as.GetMarketingAutomation(order.WorkspaceID, event)
-	if err != nil || !auto.Enabled || auto.TemplateID == "" {
-		return
-	}
-	tpl, err := ms.GetMarketingTemplate(order.WorkspaceID, auto.TemplateID)
-	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
-		return
-	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(order.WorkspaceID)
-	if !connected {
-		return
-	}
-	orderNo := order.ID
-	if len(orderNo) > 8 {
-		orderNo = orderNo[:8]
-	}
-	octx := marketing.OrderContext{
-		CustomerName: order.CustomerName,
-		OrderNumber:  strings.ToUpper(orderNo),
-		Amount:       formatINR(order.Amount),
-		Status:       order.Status,
-	}
-	msg := buildBaseTemplateMessage(templateMetaName(tpl), tpl.Language, tpl)
-	msg.BodyParams = marketing.ResolveOrderVariables(auto.Variables, octx)
-	if _, serr := client.SendTemplate(ctx, token, phoneNumberID, order.CustomerPhone, msg); serr != nil {
-		s.log.Warn("order automation send failed", "event", event, "order", order.ID, "error", serr)
-		return
-	}
-	s.log.Info("order automation sent", "event", event, "order", order.ID)
+	writeJSON(w, http.StatusOK, withDefaultBody(a))
 }

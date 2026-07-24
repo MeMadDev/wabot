@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-// Broadcasts — the workspace-scoped WhatsApp template broadcast area. Two tabs only:
-// Campaigns (send an approved template to opted-in contacts) and Templates (author +
-// submit templates for Meta approval). Nav lives under the WhatsApp section in Sidebar.tsx.
+// Broadcasts — the workspace-scoped WhatsApp template broadcast area. Tabs: Campaigns
+// (send an approved template to opted-in contacts), Templates (author + submit templates
+// for Meta approval), and Order updates (the per-stage order-lifecycle auto-messages).
+// Nav lives under the WhatsApp section in Sidebar.tsx.
 const TABS = [
   { href: "/broadcasts/campaigns", label: "Campaigns" },
   { href: "/broadcasts/templates", label: "Templates" },
+  { href: "/broadcasts/automations", label: "Order updates" },
 ];
 
 export default function BroadcastsLayout({ children }: { children: React.ReactNode }) {

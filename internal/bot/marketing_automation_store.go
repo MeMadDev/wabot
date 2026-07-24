@@ -14,13 +14,13 @@ import (
 // PostgresStore implements marketing.AutomationStore — order-event automations (M3).
 var _ marketing.AutomationStore = (*PostgresStore)(nil)
 
-const marketingAutomationCols = `workspace_id::text, event, enabled, coalesce(template_id::text,''), variables, created_at, updated_at`
+const marketingAutomationCols = `workspace_id::text, event, enabled, freeform_body, coalesce(template_id::text,''), variables, created_at, updated_at`
 
 func scanAutomation(row interface{ Scan(...any) error }) (marketing.Automation, error) {
 	var a marketing.Automation
 	var vars []byte
 	var created, updated time.Time
-	if err := row.Scan(&a.WorkspaceID, &a.Event, &a.Enabled, &a.TemplateID, &vars, &created, &updated); err != nil {
+	if err := row.Scan(&a.WorkspaceID, &a.Event, &a.Enabled, &a.FreeformBody, &a.TemplateID, &vars, &created, &updated); err != nil {
 		return marketing.Automation{}, err
 	}
 	if len(vars) > 0 {
@@ -63,10 +63,11 @@ func (s *PostgresStore) GetMarketingAutomation(wsID, event string) (marketing.Au
 
 func (s *PostgresStore) SaveMarketingAutomation(wsID string, a marketing.Automation) error {
 	_, err := s.pool.Exec(context.Background(),
-		`insert into marketing_automations (workspace_id, event, enabled, template_id, variables)
-		 values ($1,$2,$3,$4,$5)
+		`insert into marketing_automations (workspace_id, event, enabled, freeform_body, template_id, variables)
+		 values ($1,$2,$3,$4,$5,$6)
 		 on conflict (workspace_id, event) do update set
-		   enabled=excluded.enabled, template_id=excluded.template_id, variables=excluded.variables`,
-		wsID, a.Event, a.Enabled, nullUUID(a.TemplateID), marshalBindings(a.Variables))
+		   enabled=excluded.enabled, freeform_body=excluded.freeform_body,
+		   template_id=excluded.template_id, variables=excluded.variables`,
+		wsID, a.Event, a.Enabled, a.FreeformBody, nullUUID(a.TemplateID), marshalBindings(a.Variables))
 	return err
 }
