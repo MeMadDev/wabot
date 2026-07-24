@@ -282,9 +282,12 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 ## Current live bindings (Supabase `bots` table)
 
-**Verified 2026-06-28 against the live DB (the binding moved — earlier docs were stale):**
-- `smartseller-assistant` → **1226521677202641** (the CURRENT live/ACTIVE bot; the **Meta reviewer**
+**Verified 2026-07-22 against the live DB (the binding moved again — earlier docs were stale):**
+- `smartseller-assistant` → **1149377144936210** (the CURRENT live/ACTIVE bot; the **Meta reviewer**
   `smartseller.service@gmail.com` depends on this — do NOT disrupt it). Workspace `9a1345fa-…`.
+  (Was `1226521677202641` per the 2026-06-28 check; re-bound to `1149377144936210` by 2026-07-22.)
+- `sahil-garments` → **1200864849780392** — a second bound number, workspace `dd2a6c56-…` (a real
+  onboarded number → treat with live-bot care; no unsolicited real sends without founder go-ahead).
 - `indian-blocks-print`, `indian-blocks-print-2`, `glow-salon` → **no `phone_number_id`** (number-less now).
 - One WhatsApp number = one bot. The earlier "indian-blocks-print → 909170012289535" binding is **no longer current**.
 - To move the test number to another bot: set its `phone_number_id` in the editor (and clear the current
