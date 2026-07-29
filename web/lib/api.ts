@@ -372,6 +372,10 @@ export interface ConversationSummary {
   count: number;
   needs_attention?: boolean;
   note?: string;
+  // Media (E6): the last message's media type/name, so the list can show a placeholder
+  // ("🖼 Photo" / "📎 <file>") when a media message's body is empty. Absent for text.
+  media_type?: "image" | "document";
+  media_name?: string;
 }
 
 export interface StoredMessage {
@@ -380,6 +384,20 @@ export interface StoredMessage {
   status?: string; // outbound: sent | delivered | read | failed
   error_reason?: string; // why a failed message failed (Meta)
   created_at: string;
+  // Media (E6): present only on image/document messages; plain-text messages omit
+  // all five, so an existing text bubble renders byte-identically.
+  media_type?: "image" | "document";
+  media_url?: string; // hosted URL of the sent/received file
+  media_name?: string; // original filename (documents)
+  media_size?: number; // bytes
+  media_mime?: string;
+}
+
+// MediaSendError carries the HTTP status + optional server error code so the chat
+// panel can map a friendly message (backlog H1). Thrown by replyConversationMedia.
+export interface MediaSendError extends Error {
+  status?: number;
+  code?: string;
 }
 
 // PauseState is the per-conversation auto-reply switch. bot_paused = a human took
@@ -1026,14 +1044,21 @@ export type CustomerSummary = {
   needs_attention: boolean;
   last_activity: string;
 };
+// One entry in the customer's key-events timeline (mirrors the Go CustomerEvent — Go is
+// the authority). The timeline is KEY EVENTS ONLY, newest first (no per-message dump).
+export type CustomerEventKind = "order" | "enquiry" | "review" | "feedback" | "first_contact";
 export type CustomerEvent = {
-  at: string;
-  kind: "order" | "message_in" | "message_out" | "review" | "feedback";
+  at: string; // RFC3339
+  kind: CustomerEventKind;
   text: string;
+  // `meta` is a plain string (matches the backend): for kind="order" it's the order id
+  // (links back to `orders`); for kind="enquiry" it's the buying intent
+  // ("none"|"low"|"medium"|"high"|""); empty for the other kinds.
   meta?: string;
 };
 export type CustomerProfile = {
   phone: string;
+  bot_id?: string; // owning WhatsApp bot for the in-app chat deep link; "" for web/IG-only contacts
   name: string;
   email?: string;
   opt_in_status?: string;
@@ -1041,7 +1066,9 @@ export type CustomerProfile = {
   channels: string[];
   orders: Order[];
   total_spent: number;
-  messages: StoredMessage[];
+  message_count: number; // persisted messages on this profile (replaces the dropped `messages` array)
+  first_seen?: string; // RFC3339, first message exchanged (channel first-contact)
+  last_message?: StoredMessage | null; // most-recent message preview (one row, not the thread)
   reputation?: { id: string; rating: number; route: string; review_text?: string; feedback?: string; contact?: string; created_at: string }[];
   timeline: CustomerEvent[];
 };
@@ -1347,6 +1374,45 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  // Upload + send a file (image/document) in one call. Returns a StoredMessage for the
+  // optimistic bubble. On failure throws a MediaSendError carrying `.status` (HTTP) and
+  // `.code` (server error code, when present) so the caller maps a friendly message.
+  replyConversationMedia: async (
+    botId: string,
+    waId: string,
+    file: File,
+    kind: "image" | "document",
+    caption?: string,
+  ): Promise<StoredMessage> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("kind", kind);
+    if (caption) fd.append("caption", caption);
+    const { data } = await supabase.auth.getSession();
+    const token = data.session?.access_token;
+    const res = await fetch(`${API_BASE}/api/bots/${botId}/conversations/${waId}/media`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: fd,
+    });
+    if (!res.ok) {
+      let code: string | undefined;
+      let message = `HTTP ${res.status}`;
+      try {
+        const b = await res.json();
+        if (b?.code) code = b.code;
+        if (b?.message) message = b.message;
+        else if (b?.error) message = b.error;
+      } catch {
+        /* non-JSON error body */
+      }
+      const err: MediaSendError = new Error(message);
+      err.status = res.status;
+      err.code = code;
+      throw err;
+    }
+    return res.json() as Promise<StoredMessage>;
+  },
   // Pause / resume the AI for a SINGLE conversation (wa-golive item 2). resume_minutes
   // is accepted but not yet wired server-side — the auto-resume is a fixed 12h.
   setConversationPause: (botId: string, waId: string, paused: boolean, resumeMinutes?: number) =>

@@ -3,26 +3,25 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
-import { api, type ConversationSummary, type Product, type StoredMessage } from "@/lib/api";
+import { api, type ConversationSummary, type Product } from "@/lib/api";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
-
-function StatusTick({ status, reason }: { status?: string; reason?: string }) {
-  switch (status) {
-    case "read":
-      return <span className="text-sky-400" title="Read">✓✓</span>;
-    case "delivered":
-      return <span style={{ color: "var(--wa-chat-time)" }} title="Delivered">✓✓</span>;
-    case "failed":
-      return (
-        <span className="cursor-help text-red-400" title={reason ? `Failed: ${reason}` : "Failed"}>⚠</span>
-      );
-    case "sent":
-      return <span style={{ color: "var(--wa-chat-time)" }} title="Sent">✓</span>;
-    default:
-      return null;
-  }
-}
+import {
+  bubbleTime,
+  DOC_MAX,
+  DocGlyph,
+  ERR_TOO_LARGE,
+  ERR_UNSUPPORTED_TYPE,
+  formatBytes,
+  friendlyMediaError,
+  IMAGE_MAX,
+  IMAGE_TYPES,
+  MediaBubble,
+  mediaPlaceholder,
+  StatusTick,
+  type ThreadMessage,
+  WINDOW_MS,
+} from "./media";
 
 // WhatsApp's default avatar for an unsaved contact: a person silhouette on a
 // neutral circle (theme-aware via --wa-chat-avatar).
@@ -40,13 +39,9 @@ function Avatar({ size = 40 }: { size?: number }) {
   );
 }
 
-/* ── WhatsApp-style time formatting ──────────────────────────────────────── */
+/* ── WhatsApp-style time formatting (bubbleTime lives in ./media) ─────────── */
 
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
-
-function bubbleTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-}
 
 // Conversation-list timestamp: time today, "Yesterday", else a short date.
 function listTime(iso: string): string {
@@ -177,7 +172,7 @@ export default function Conversations() {
   const { id } = useParams<{ id: string }>();
   const [convos, setConvos] = useState<ConversationSummary[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
-  const [messages, setMessages] = useState<StoredMessage[]>([]);
+  const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
@@ -186,8 +181,16 @@ export default function Conversations() {
   const endRef = useRef<HTMLDivElement>(null);
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
-  const [picker, setPicker] = useState<null | "replies" | "products">(null);
+  const [picker, setPicker] = useState<null | "replies" | "products" | "media">(null);
   const pickerRef = useRef<HTMLDivElement>(null);
+  // Media compose (E6): one pending attachment at a time; the pre-send guard error; the
+  // lightbox target; the in-flight/failed uploads keyed by localId (kept for retry) plus
+  // a set of live object URLs to revoke.
+  const [attach, setAttach] = useState<null | { file: File; kind: "image" | "document"; url?: string }>(null);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [lightbox, setLightbox] = useState<string | null>(null);
+  const pendingMediaRef = useRef<Map<string, { file: File; kind: "image" | "document"; caption: string; url?: string }>>(new Map());
+  const objectUrlsRef = useRef<Set<string>>(new Set());
   const [query, setQuery] = useState("");
   const [needsOnly, setNeedsOnly] = useState(false);
   const [source, setSource] = useState<"all" | "whatsapp" | "web" | "instagram">("all");
@@ -233,12 +236,13 @@ export default function Conversations() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (picker) setPicker(null);
+      if (lightbox) setLightbox(null);
+      else if (picker) setPicker(null);
       else if (fullScreen) setFullScreen(false);
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [picker, fullScreen]);
+  }, [picker, fullScreen, lightbox]);
 
   // Full-screen chat: lock the page behind the overlay.
   useEffect(() => {
@@ -317,10 +321,14 @@ export default function Conversations() {
 
   useEffect(() => {
     // Reset per-thread pause + feedback so state never bleeds across conversations;
-    // loadMessages then sets the real values from the server.
+    // loadMessages then sets the real values from the server. A half-composed attachment
+    // belongs to the previous chat — drop it so a photo never lands on the wrong customer.
     setSystemChip(null);
     setBotPaused(false);
     setPausedAt(undefined);
+    setAttach((prev) => { revokeUrl(prev?.url); return null; });
+    setAttachError(null);
+    setPicker(null);
     if (active) loadMessages(active);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, active]);
@@ -345,6 +353,110 @@ export default function Conversations() {
     }, 60_000);
     return () => clearInterval(iv);
   }, [botPaused, pausedAt]);
+
+  // Object-URL lifecycle: every local preview URL is tracked so it's revoked on send
+  // success, on replace/remove, and on unmount (no leaks).
+  const makeObjectUrl = (f: File) => {
+    const u = URL.createObjectURL(f);
+    objectUrlsRef.current.add(u);
+    return u;
+  };
+  const revokeUrl = (u?: string) => {
+    if (!u) return;
+    URL.revokeObjectURL(u);
+    objectUrlsRef.current.delete(u);
+  };
+  useEffect(() => {
+    const urls = objectUrlsRef.current;
+    return () => urls.forEach((u) => URL.revokeObjectURL(u));
+  }, []);
+
+  // Pick a file: client-side type/size guard with the friendly hints BEFORE upload (the
+  // server re-enforces). Choosing another replaces the current one.
+  const onPick = (kind: "image" | "document", file: File) => {
+    setPicker(null);
+    setAttachError(null);
+    if (kind === "image") {
+      if (!IMAGE_TYPES.includes(file.type)) return setAttachError(ERR_UNSUPPORTED_TYPE);
+      if (file.size > IMAGE_MAX) return setAttachError(ERR_TOO_LARGE);
+    } else {
+      if (file.type !== "application/pdf") return setAttachError(ERR_UNSUPPORTED_TYPE);
+      if (file.size > DOC_MAX) return setAttachError(ERR_TOO_LARGE);
+    }
+    setAttach((prev) => {
+      revokeUrl(prev?.url);
+      return { file, kind, url: kind === "image" ? makeObjectUrl(file) : undefined };
+    });
+  };
+
+  const removeAttach = () => {
+    setAttach((prev) => { revokeUrl(prev?.url); return null; });
+    setAttachError(null);
+  };
+
+  // Upload + send one attachment (also the retry path). Renders an optimistic outbound
+  // bubble, then swaps in the real StoredMessage on 200 or marks it failed (tap-to-retry).
+  const runMediaSend = async (localId: string) => {
+    if (!active) return;
+    const pend = pendingMediaRef.current.get(localId);
+    if (!pend) return;
+    setSending(true);
+    setMessages((ms) => {
+      if (ms.some((m) => m.localId === localId)) {
+        return ms.map((m) =>
+          m.localId === localId ? { ...m, pending: true, status: "sent", error_reason: undefined } : m,
+        );
+      }
+      const optimistic: ThreadMessage = {
+        direction: "out",
+        body: pend.caption,
+        status: "sent",
+        created_at: new Date().toISOString(),
+        media_type: pend.kind,
+        media_url: pend.url,
+        media_name: pend.file.name,
+        media_size: pend.file.size,
+        media_mime: pend.file.type,
+        localId,
+        pending: true,
+      };
+      return [...ms, optimistic];
+    });
+    try {
+      const real = await api.replyConversationMedia(id, active, pend.file, pend.kind, pend.caption || undefined);
+      setMessages((ms) => ms.map((m) => (m.localId === localId ? { ...real, localId } : m)));
+      revokeUrl(pend.url);
+      pendingMediaRef.current.delete(localId);
+      loadConvos();
+    } catch (e) {
+      const msg = friendlyMediaError(e);
+      setMessages((ms) =>
+        ms.map((m) => (m.localId === localId ? { ...m, pending: false, status: "failed", error_reason: msg } : m)),
+      );
+    } finally {
+      setSending(false);
+    }
+  };
+
+  // Send the docked attachment. Images carry the textarea as their caption; documents
+  // never do. Object-URL ownership moves into the pending map (revoked on success).
+  const sendMedia = () => {
+    if (!active || !attach || sending) return;
+    const { file, kind, url } = attach;
+    const caption = kind === "image" ? reply.trim() : "";
+    const localId = `m-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    pendingMediaRef.current.set(localId, { file, kind, caption, url });
+    setAttach(null);
+    if (kind === "image") setReply("");
+    setAttachError(null);
+    runMediaSend(localId);
+  };
+
+  // The composer's primary action: send the attachment if one is docked, else the text.
+  const onSend = () => {
+    if (attach) sendMedia();
+    else sendReply();
+  };
 
   const sendReply = async () => {
     if (!active || !reply.trim()) return;
@@ -444,6 +556,16 @@ export default function Conversations() {
 
   const hasInserts = quickReplies.length > 0 || products.length > 0;
 
+  // The 24-hour attach affordance is offered only while the window is open — i.e. the
+  // customer's last inbound message was within 24h (the server still re-enforces on send).
+  let inWindow = false;
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].direction === "in") {
+      inWindow = Date.now() - new Date(messages[i].created_at).getTime() < WINDOW_MS;
+      break;
+    }
+  }
+
   return (
     <div className="space-y-4">
       <WatchHowChip step="inbox" />
@@ -460,13 +582,45 @@ export default function Conversations() {
         </div>
       )}
 
-      {convos && convos.length > 0 && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
-          {/* Contacts list — full width on mobile; hidden once a chat is open */}
+      {convos && convos.length > 0 && (() => {
+          /* Contacts list — full width on mobile; hidden once a chat is open. In
+             full-screen it becomes the WhatsApp-Web left column: a clamped-width
+             pane with its own scroll and its own exit-full-screen header. */
+          const listPanel = (
           <div
-            className={`${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`}
-            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70dvh" }}
+            className={
+              fullScreen
+                ? `${active ? "hidden md:flex" : "flex"} w-full flex-col overflow-hidden md:w-[clamp(320px,32%,440px)]`
+                : `${active ? "hidden lg:flex" : "flex"} flex-col rounded-2xl overflow-hidden`
+            }
+            style={
+              fullScreen
+                ? { height: "100dvh", backgroundColor: "var(--bg-card)", borderRight: "1px solid var(--border)" }
+                : { backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70dvh" }
+            }
           >
+            {fullScreen && (
+              <div
+                className="flex items-center justify-between px-3 py-1.5"
+                style={{ borderBottom: "1px solid var(--border-soft)" }}
+              >
+                <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                  Chats
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setFullScreen(false)}
+                  title="Exit full screen"
+                  aria-label="Exit full screen"
+                  className="grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10"
+                  style={{ color: "var(--text-secondary)" }}
+                >
+                  <svg className="h-[18px] w-[18px]" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 9L4 4m5 5V5m0 4H5m10 0l5-5m-5 5V5m0 4h4M9 15l-5 5m5-5v4m0-4H5m10 0l5 5m-5-5v4m0-4h4" />
+                  </svg>
+                </button>
+              </div>
+            )}
             {/* Search + refresh + filters */}
             <div className="space-y-2 p-2" style={{ borderBottom: "1px solid var(--border-soft)" }}>
               <div className="flex gap-2">
@@ -580,7 +734,9 @@ export default function Conversations() {
                       className="truncate text-xs"
                       style={{ color: c.needs_attention && c.note ? "#5448d9" : "var(--text-muted)" }}
                     >
-                      {c.needs_attention && c.note ? c.note : c.last_message}
+                      {c.needs_attention && c.note
+                        ? c.note
+                        : c.last_message || mediaPlaceholder(c.media_type, c.media_name)}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
                       <ChannelChip waId={c.wa_id} />
@@ -598,22 +754,25 @@ export default function Conversations() {
             ))}
             </div>
           </div>
+          );
 
-          {/* Thread — styled as WhatsApp itself (wallpaper, tails, date chips);
-              theme-aware via the --wa-chat-* vars. Full-screen mode covers the
-              whole viewport for a WhatsApp-Web-like reading/reply surface. It
-              renders through a PORTAL to <body>: the bot layout's fade-up
-              animation leaves a transform on an ancestor, which would otherwise
-              become the containing block for this fixed overlay (trapping it
-              under the sidebar and clipping it to the content column). */}
-          {(() => {
+          /* Thread — styled as WhatsApp itself (wallpaper, tails, date chips);
+             theme-aware via the --wa-chat-* vars. In full-screen it is the right
+             pane of the two-pane WhatsApp-Web overlay (flex-1, min 360px); in-page
+             it is the grid's right cell. The overlay renders through a PORTAL to
+             <body> in full-screen: the bot layout's fade-up animation leaves a
+             transform on an ancestor that would otherwise become the containing
+             block for the fixed overlay (trapping it under the sidebar / clipping
+             it to the content column). */
           const threadPanel = (
           <div
-            className={`${active ? "flex" : "hidden lg:flex"} flex-col overflow-hidden ${
-              fullScreen && active ? "fixed inset-0 z-[100]" : "rounded-2xl"
-            }`}
+            className={
+              fullScreen
+                ? `${active ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col overflow-hidden md:min-w-[360px]`
+                : `${active ? "flex" : "hidden lg:flex"} flex-col overflow-hidden rounded-2xl`
+            }
             style={
-              fullScreen && active
+              fullScreen
                 ? { height: "100dvh", backgroundColor: "var(--wa-chat-wall)" }
                 : { height: "70dvh", border: "1px solid var(--border)" }
             }
@@ -640,8 +799,8 @@ export default function Conversations() {
                   style={{ backgroundColor: "var(--wa-chat-panel)" }}
                 >
                   <button
-                    onClick={() => { setActive(null); setFullScreen(false); }}
-                    className="grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 lg:hidden"
+                    onClick={() => setActive(null)}
+                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 ${fullScreen ? "md:hidden" : "lg:hidden"}`}
                     style={{ color: "var(--wa-chat-text-2)" }}
                     aria-label="Back to chats"
                   >
@@ -723,28 +882,45 @@ export default function Conversations() {
                           </div>
                         )}
                         <div className={`flex ${out ? "justify-end" : "justify-start"} ${firstOfGroup && !newDay ? "mt-3" : "mt-[3px]"}`}>
-                          <div
-                            className={`wa-bubble max-w-[80%] whitespace-pre-wrap px-2.5 py-1.5 text-sm lg:max-w-[65%] ${
-                              out ? "wa-out" : "wa-in"
-                            } ${
-                              firstOfGroup
-                                ? out
-                                  ? "wa-tail-out rounded-lg rounded-tr-none"
-                                  : "wa-tail-in rounded-lg rounded-tl-none"
-                                : "rounded-lg"
-                            }`}
-                          >
-                            {m.body}
-                            {out && m.status === "failed" && m.error_reason && (
-                              <div className="mt-1 text-[10px] text-red-400">
-                                ⚠ Not delivered: {m.error_reason}
+                          {(() => {
+                            const media = !!m.media_type;
+                            const isImage = m.media_type === "image";
+                            const failed = out && m.status === "failed";
+                            const retry = failed && media && m.localId ? () => runMediaSend(m.localId!) : undefined;
+                            const openImg =
+                              isImage && m.media_url && !m.pending && !failed ? () => setLightbox(m.media_url!) : undefined;
+                            const clickable = retry ?? openImg;
+                            return (
+                              <div
+                                onClick={clickable}
+                                title={retry ? "Tap to retry" : undefined}
+                                className={`wa-bubble whitespace-pre-wrap text-sm ${
+                                  isImage ? "max-w-[78%] p-1" : "max-w-[80%] px-2.5 py-1.5 lg:max-w-[65%]"
+                                } ${out ? "wa-out" : "wa-in"} ${
+                                  firstOfGroup
+                                    ? out
+                                      ? "wa-tail-out rounded-lg rounded-tr-none"
+                                      : "wa-tail-in rounded-lg rounded-tl-none"
+                                    : "rounded-lg"
+                                } ${m.pending ? "opacity-70" : ""} ${clickable ? "cursor-pointer" : ""}`}
+                              >
+                                {media ? (
+                                  <MediaBubble m={m} />
+                                ) : (
+                                  <>
+                                    {m.body}
+                                    {failed && m.error_reason && (
+                                      <div className="mt-1 text-[10px] text-red-400">⚠ Not delivered: {m.error_reason}</div>
+                                    )}
+                                    <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]" style={{ color: "var(--wa-chat-time)" }}>
+                                      <span>{bubbleTime(m.created_at)}</span>
+                                      {out && <StatusTick status={m.status} reason={m.error_reason} />}
+                                    </div>
+                                  </>
+                                )}
                               </div>
-                            )}
-                            <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]" style={{ color: "var(--wa-chat-time)" }}>
-                              <span>{bubbleTime(m.created_at)}</span>
-                              {out && <StatusTick status={m.status} reason={m.error_reason} />}
-                            </div>
-                          </div>
+                            );
+                          })()}
                         </div>
                       </div>
                     );
@@ -769,6 +945,57 @@ export default function Conversations() {
                       className="absolute bottom-full left-2 right-2 z-10 mb-1 overflow-hidden rounded-xl shadow-2xl sm:left-3 sm:right-auto sm:w-96"
                       style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
                     >
+                      {picker === "media" ? (
+                        <div>
+                          <label
+                            className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left transition-all hover:opacity-80"
+                            style={{ borderBottom: "1px solid var(--border-soft)" }}
+                          >
+                            <span
+                              className="grid h-10 w-10 shrink-0 place-items-center rounded-lg"
+                              style={{ backgroundColor: "var(--wa-green-bg)", color: "var(--wa-green)" }}
+                            >
+                              <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
+                                <rect x="3" y="5" width="18" height="14" rx="2" />
+                                <circle cx="9" cy="10" r="1.6" />
+                                <path strokeLinecap="round" strokeLinejoin="round" d="M5 19l5-5 3 3 3-4 3 4" />
+                              </svg>
+                            </span>
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>Photo</span>
+                              <span className="block text-xs" style={{ color: "var(--text-muted)" }}>JPG or PNG · up to 5 MB</span>
+                            </span>
+                            <input
+                              type="file"
+                              accept="image/jpeg,image/png"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) onPick("image", f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                          <label className="flex w-full cursor-pointer items-center gap-3 px-3 py-3 text-left transition-all hover:opacity-80">
+                            <DocGlyph size={40} />
+                            <span className="min-w-0">
+                              <span className="block text-sm font-medium" style={{ color: "var(--text-primary)" }}>Document</span>
+                              <span className="block text-xs" style={{ color: "var(--text-muted)" }}>PDF · up to 16 MB</span>
+                            </span>
+                            <input
+                              type="file"
+                              accept="application/pdf"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                if (f) onPick("document", f);
+                                e.target.value = "";
+                              }}
+                            />
+                          </label>
+                        </div>
+                      ) : (
+                        <>
                       {quickReplies.length > 0 && products.length > 0 && (
                         <div className="flex" style={{ borderBottom: "1px solid var(--border-soft)" }}>
                           {([["replies", "⚡ Quick replies"], ["products", "🛍 Products"]] as const).map(([key, label]) => (
@@ -821,6 +1048,54 @@ export default function Conversations() {
                             </button>
                           ))}
                       </div>
+                        </>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Pre-send guard error — friendly hint before any upload. */}
+                  {attachError && (
+                    <div
+                      className="px-3 py-2 text-xs"
+                      style={{ backgroundColor: "var(--wa-chat-panel)", borderBottom: "1px solid var(--border-soft)", color: "var(--danger)" }}
+                    >
+                      {attachError}
+                    </div>
+                  )}
+
+                  {/* Pre-send preview chip — one attachment at a time, docked above the input. */}
+                  {attach && (
+                    <div
+                      className="flex items-center gap-3 px-3 py-2"
+                      style={{ backgroundColor: "var(--wa-chat-panel)", borderBottom: "1px solid var(--border-soft)" }}
+                    >
+                      {attach.kind === "image" ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={attach.url} alt="Attachment preview" className="h-16 w-16 shrink-0 rounded-lg object-cover" />
+                      ) : (
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <DocGlyph size={40} />
+                          <span className="min-w-0">
+                            <span className="block truncate text-sm" style={{ color: "var(--wa-chat-text)" }}>{attach.file.name}</span>
+                            <span className="block text-xs" style={{ color: "var(--wa-chat-text-2)" }}>PDF · {formatBytes(attach.file.size)}</span>
+                          </span>
+                        </span>
+                      )}
+                      <span className="min-w-0 flex-1 truncate text-xs" style={{ color: "var(--wa-chat-text-2)" }}>
+                        {attach.kind === "image" ? "Add a caption below, then send." : "Ready to send."}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={removeAttach}
+                        aria-label="Remove attachment"
+                        title="Remove attachment"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/10"
+                        style={{ color: "var(--wa-chat-text-2)" }}
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+                        </svg>
+                      </button>
                     </div>
                   )}
 
@@ -832,15 +1107,31 @@ export default function Conversations() {
                       <button
                         type="button"
                         onClick={() =>
-                          setPicker((p) => (p ? null : quickReplies.length > 0 ? "replies" : "products"))
+                          setPicker((p) => (p === "replies" || p === "products" ? null : quickReplies.length > 0 ? "replies" : "products"))
                         }
                         title="Insert a quick reply or product"
                         aria-label="Insert a quick reply or product"
-                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-transform hover:bg-black/10 ${picker ? "rotate-45" : ""}`}
+                        className={`grid h-11 w-11 shrink-0 place-items-center rounded-full transition-transform hover:bg-black/10 ${picker === "replies" || picker === "products" ? "rotate-45" : ""}`}
                         style={{ color: "var(--wa-chat-text-2)" }}
                       >
                         <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
                           <path strokeLinecap="round" d="M12 5v14M5 12h14" />
+                        </svg>
+                      </button>
+                    )}
+                    {/* Attach — WhatsApp threads only, and only while the 24h window is
+                        open (server re-enforces both). */}
+                    {canReply(active) && inWindow && (
+                      <button
+                        type="button"
+                        onClick={() => setPicker((p) => (p === "media" ? null : "media"))}
+                        title="Attach a photo or document"
+                        aria-label="Attach a photo or document"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/10"
+                        style={{ color: picker === "media" ? "var(--wa-chat-send)" : "var(--wa-chat-text-2)" }}
+                      >
+                        <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M21.44 11.05l-9.19 9.19a5 5 0 01-7.07-7.07l9.19-9.19a3 3 0 014.24 4.24l-9.2 9.19a1 1 0 01-1.41-1.41l8.49-8.49" />
                         </svg>
                       </button>
                     )}
@@ -851,16 +1142,16 @@ export default function Conversations() {
                       onKeyDown={(e) => {
                         if (e.key === "Enter" && !e.shiftKey) {
                           e.preventDefault();
-                          sendReply();
+                          onSend();
                         }
                       }}
-                      placeholder="Type a message"
+                      placeholder={attach?.kind === "image" ? "Add a caption…" : "Type a message"}
                       className="max-h-32 min-h-11 flex-1 resize-none rounded-lg px-3.5 py-2.5 text-sm focus:outline-none"
                       style={{ backgroundColor: "var(--wa-chat-input)", color: "var(--wa-chat-text)" }}
                     />
                     <button
-                      onClick={sendReply}
-                      disabled={sending || !reply.trim()}
+                      onClick={onSend}
+                      disabled={sending || (!attach && !reply.trim())}
                       title="Send"
                       aria-label="Send"
                       className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-all hover:opacity-90 disabled:opacity-40"
@@ -910,12 +1201,28 @@ export default function Conversations() {
             )}
           </div>
           );
-          return fullScreen && active && typeof document !== "undefined"
-            ? createPortal(threadPanel, document.body)
-            : threadPanel;
-          })()}
-        </div>
-      )}
+
+          // Full-screen: a single WhatsApp-Web overlay — list column + thread pane,
+          // portalled to <body> to escape the layout's transformed ancestor.
+          if (fullScreen && typeof document !== "undefined") {
+            return createPortal(
+              <div
+                className="fixed inset-0 z-[100] flex"
+                style={{ height: "100dvh", backgroundColor: "var(--wa-chat-wall)" }}
+              >
+                {listPanel}
+                {threadPanel}
+              </div>,
+              document.body,
+            );
+          }
+          return (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[300px_1fr]">
+              {listPanel}
+              {threadPanel}
+            </div>
+          );
+      })()}
 
       {convos && convos.length > 0 && (
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
@@ -926,6 +1233,35 @@ export default function Conversations() {
             : "Replies send via WhatsApp. You can reply within 24h of the customer's last message (WhatsApp policy)."}
         </p>
       )}
+
+      {/* Image lightbox — portalled to <body> (escapes the layout's transformed
+          ancestor); × / Esc / backdrop-click close, the image itself does not. */}
+      {lightbox && typeof document !== "undefined" &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-black/85 p-4"
+            onClick={() => setLightbox(null)}
+          >
+            <button
+              type="button"
+              onClick={() => setLightbox(null)}
+              aria-label="Close"
+              className="absolute right-4 top-4 grid h-11 w-11 place-items-center rounded-full text-white transition-colors hover:bg-white/10"
+            >
+              <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+              </svg>
+            </button>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={lightbox}
+              alt="Photo"
+              className="max-h-[92vh] max-w-[94vw] rounded-lg object-contain"
+              onClick={(e) => e.stopPropagation()}
+            />
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

@@ -64,6 +64,15 @@ func (s *ConversationStore) RecordOutbound(botID, waID, body, _, _ string) {
 	s.appendLocked(botID, waID, llm.RoleAssistant, body)
 }
 
+// RecordOutboundMedia records an outbound media message; file mode keeps only the
+// placeholder body in history (it has no inbox to render media). Postgres persists
+// the media columns.
+func (s *ConversationStore) RecordOutboundMedia(botID, waID, body, _, _, _, _, _, _ string, _ int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.appendLocked(botID, waID, llm.RoleAssistant, body)
+}
+
 // UpdateStatus is a no-op in memory.
 func (s *ConversationStore) UpdateStatus(_, _, _ string) {}
 

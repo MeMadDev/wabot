@@ -230,3 +230,35 @@ func TestManualReply_NonWhatsAppPeer_TypedErrorNoSend(t *testing.T) {
 		}
 	}
 }
+
+// ManualReplyMedia mirrors ManualReply's channel guard: a web/ig peer short-circuits
+// with the typed error BEFORE any send (p.sender is nil — reaching SendAs would panic)
+// and records nothing.
+func TestManualReplyMedia_NonWhatsAppPeer_TypedErrorNoSend(t *testing.T) {
+	for _, peer := range []string{"web:sess-1", "ig:17890000001"} {
+		convos := newFakeConvos()
+		p := quietProcessor(convos) // sender is nil
+		err := p.ManualReplyMedia(context.Background(), "bot-1", "PNID", peer,
+			MediaKindDocument, "https://x.com/a.pdf", "a.pdf", 1024, "application/pdf", "")
+		if !errors.Is(err, ErrChannelNotReplyable) {
+			t.Errorf("peer %q: got %v, want ErrChannelNotReplyable", peer, err)
+		}
+		if len(convos.outbound) != 0 {
+			t.Errorf("peer %q: media recorded on a non-replyable channel", peer)
+		}
+	}
+}
+
+// An unknown media kind is rejected before any send (nil sender proves it).
+func TestManualReplyMedia_UnknownKind_Errors(t *testing.T) {
+	convos := newFakeConvos()
+	p := quietProcessor(convos) // sender is nil
+	err := p.ManualReplyMedia(context.Background(), "bot-1", "PNID", "919000000000",
+		"sticker", "https://x.com/a.bin", "a.bin", 10, "application/octet-stream", "")
+	if err == nil {
+		t.Fatal("want an error for an unsupported media kind")
+	}
+	if len(convos.outbound) != 0 {
+		t.Errorf("nothing should be recorded for an unsupported kind")
+	}
+}

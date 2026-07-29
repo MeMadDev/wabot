@@ -34,6 +34,19 @@ func (m Message) BuildPayload(to string) (map[string]any, error) {
 		}
 		base["image"] = img
 
+	case TypeDocument:
+		base["type"] = "document"
+		doc := map[string]any{"filename": m.DocumentFilename}
+		if m.DocumentID != "" {
+			doc["id"] = m.DocumentID // uploaded media (Meta needn't fetch the URL)
+		} else {
+			doc["link"] = m.DocumentLink
+		}
+		if m.DocumentCaption != "" {
+			doc["caption"] = m.DocumentCaption
+		}
+		base["document"] = doc
+
 	case TypeButtons:
 		buttons := make([]map[string]any, 0, len(m.Buttons))
 		for _, b := range m.Buttons {

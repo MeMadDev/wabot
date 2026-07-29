@@ -25,28 +25,45 @@ type CustomerSummary struct {
 	LastActivity   string   `json:"last_activity"` // RFC3339, max across sources
 }
 
-// CustomerProfile is the full 360 view for one customer.
+// CustomerProfile is the full 360 view for one customer. The chat thread itself is
+// NOT carried here — the conversation panel owns that; the 360 page needs only a
+// lightweight digest (count + latest preview + the owning bot for the in-app deep
+// link) plus the key-events timeline.
 type CustomerProfile struct {
-	Phone       string                `json:"phone"`
-	Name        string                `json:"name"`
-	Email       string                `json:"email,omitempty"`
-	OptInStatus string                `json:"opt_in_status,omitempty"`
-	Tags        []string              `json:"tags,omitempty"`
-	Channels    []string              `json:"channels"`
-	Orders      []Order               `json:"orders"`
-	TotalSpent  int64                 `json:"total_spent"`
-	Messages    []StoredMessage       `json:"messages"`             // WhatsApp conversation
-	Reputation  []reputation.Response `json:"reputation,omitempty"` // matched by phone in `contact`
-	Timeline    []CustomerEvent       `json:"timeline"`             // merged, newest first
+	Phone        string                `json:"phone"`
+	BotID        string                `json:"bot_id,omitempty"`       // owning bot of the most-recent WhatsApp message → /bots/{bot_id}/chats?wa=<digits>; empty for web/IG-only contacts
+	Name         string                `json:"name"`
+	Email        string                `json:"email,omitempty"`
+	OptInStatus  string                `json:"opt_in_status,omitempty"`
+	Tags         []string              `json:"tags,omitempty"`
+	Channels     []string              `json:"channels"`
+	Orders       []Order               `json:"orders"`
+	TotalSpent   int64                 `json:"total_spent"`
+	MessageCount int                   `json:"message_count"`          // persisted messages on this profile
+	FirstSeen    string                `json:"first_seen,omitempty"`   // RFC3339, first message exchanged (channel first-contact)
+	LastMessage  *StoredMessage        `json:"last_message,omitempty"` // most-recent message preview (one row, not the thread)
+	Reputation   []reputation.Response `json:"reputation,omitempty"`   // matched by phone in `contact`
+	Timeline     []CustomerEvent       `json:"timeline"`               // key events only, newest first
 }
 
 // CustomerEvent is one entry in the unified activity timeline.
 type CustomerEvent struct {
 	At   string `json:"at"`   // RFC3339
-	Kind string `json:"kind"` // order | message_in | message_out | review | feedback
+	Kind string `json:"kind"` // see the EventKind* taxonomy
 	Text string `json:"text"`
 	Meta string `json:"meta,omitempty"`
 }
+
+// EventKind* is the single taxonomy for CustomerEvent.Kind, shared by the timeline
+// builder and the frontend renderer. Only key events land in the timeline now — the
+// per-message dump was dropped.
+const (
+	EventKindOrder        = "order"
+	EventKindEnquiry      = "enquiry"
+	EventKindReview       = "review"
+	EventKindFeedback     = "feedback"
+	EventKindFirstContact = "first_contact"
+)
 
 // parseTS parses an RFC3339-ish timestamp; zero time on failure (so it sorts last).
 func parseTS(s string) time.Time {

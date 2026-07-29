@@ -286,3 +286,47 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   color: var(--wa-chat-chip-text);
   box-shadow: 0 1px 0.5px rgba(11, 20, 26, 0.13);
 }
+
+/* ── Media bubbles (E6) ───────────────────────────────────────────────────
+   An image sits in a fixed-aspect box with a shimmer placeholder so the wall
+   never reflows while it loads; the <img> paints over the shimmer once ready.
+   Reuses the shared `shimmer` keyframe. */
+.wa-img-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background-color: var(--wa-chat-input);
+}
+.wa-img-box::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(134, 150, 160, 0.18), transparent);
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.wa-img-box > img {
+  position: relative; /* paints above the shimmer */
+  z-index: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .wa-img-box::before { animation: none; }
+}
+
+/* Time + tick overlaid on a captionless image, on a subtle bottom gradient scrim
+   so the light-on-photo text stays legible on any picture. */
+.wa-media-meta {
+  position: absolute;
+  right: 6px;
+  bottom: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 8px 4px 0 12px;
+  border-radius: 0 0 0.5rem 0;
+  color: #ffffff;
+  font-size: 10px;
+  line-height: 1;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}

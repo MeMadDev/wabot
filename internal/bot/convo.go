@@ -19,6 +19,13 @@ type ConvoLog interface {
 	// RecordOutbound stores a message we sent on the given channel, tagged with
 	// its WhatsApp id so later delivery/read status updates can be matched to it.
 	RecordOutbound(botID, waID, body, waMessageID, channel string)
+	// RecordOutboundMedia stores an outbound media message (staff sent an image or
+	// PDF from the inbox). It persists the same columns as RecordOutbound plus the
+	// media metadata (kind is "image"|"document", url is our stored public copy,
+	// name is the filename, size is bytes, mime is the content type). body is a
+	// short placeholder (e.g. "📎 report.pdf") so readers that ignore the media
+	// columns still show something.
+	RecordOutboundMedia(botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaMime string, mediaSize int64)
 	// UpdateStatus records sent|delivered|read|failed for a sent message; reason
 	// carries Meta's failure explanation (empty unless status == "failed").
 	UpdateStatus(waMessageID, status, reason string)
@@ -80,6 +87,13 @@ type StoredMessage struct {
 	Status      string `json:"status,omitempty"`       // outbound: sent|delivered|read|failed
 	ErrorReason string `json:"error_reason,omitempty"` // why a failed message failed (Meta)
 	CreatedAt   string `json:"created_at"`
+	// Media (staff-sent image/PDF). MediaType is ""|"image"|"document"; "" means a
+	// plain text message and the fields below are empty (unchanged behaviour).
+	MediaType string `json:"media_type,omitempty"`
+	MediaURL  string `json:"media_url,omitempty"`  // our stored public copy of the file
+	MediaName string `json:"media_name,omitempty"` // original filename (document card)
+	MediaSize int64  `json:"media_size,omitempty"` // bytes (for "PDF · 1.2 MB")
+	MediaMime string `json:"media_mime,omitempty"` // e.g. image/jpeg, application/pdf
 }
 
 // ConversationSummary is one contact's thread for a bot (dashboard list).
@@ -92,6 +106,11 @@ type ConversationSummary struct {
 	Note           string `json:"note,omitempty"`      // summary of why it's flagged
 	BotPaused      bool   `json:"bot_paused"`          // staff paused the AI on this thread
 	PausedAt       string `json:"paused_at,omitempty"` // RFC3339 when the pause was set
+	// Media of the LAST message (empty for a text last-message, so the list shows
+	// last_message as today). The list derives a "📷 Photo"/"📄 file.pdf" preview from
+	// these instead of a placeholder body.
+	MediaType string `json:"media_type,omitempty"` // ""|image|document
+	MediaName string `json:"media_name,omitempty"` // filename (document card)
 }
 
 // Event is an order or enquiry surfaced for staff.

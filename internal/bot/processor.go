@@ -177,6 +177,50 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	return nil
 }
 
+// Media kinds a staff member can send from the inbox, mirroring the messages
+// media_type enum (” text | image | document). The image caption is optional;
+// documents carry no caption in v1.
+const (
+	MediaKindImage    = "image"
+	MediaKindDocument = "document"
+)
+
+// ManualReplyMedia sends a staff-uploaded image or PDF (already stored at `url`, a
+// public https link we host) to a customer, records it with its media metadata,
+// marks the conversation handled, and pauses the bot on that thread — exactly like
+// ManualReply, but for a media bubble. The file is delivered by LINK (WhatsApp
+// fetches our stored copy), so no media-id upload is needed. Non-WhatsApp peers
+// (web widget, Instagram DM) short-circuit with ErrChannelNotReplyable.
+func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, to, kind, url, filename string, size int64, mime, caption string) error {
+	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
+		return ErrChannelNotReplyable
+	}
+	var msg outbound.Message
+	var body string
+	switch kind {
+	case MediaKindImage:
+		// body carries the real caption (empty when none) — the panel derives the
+		// bubble + contacts-list preview from media_type + media_name, not a placeholder.
+		msg = outbound.Image(url, caption)
+		body = caption
+	case MediaKindDocument:
+		msg = outbound.Document(url, filename, "") // no document caption in v1
+		body = ""
+	default:
+		return fmt.Errorf("unsupported media kind %q", kind)
+	}
+	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, msg)
+	if err != nil {
+		return err
+	}
+	p.convos.RecordOutboundMedia(botID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
+	p.convos.SetHandled(botID, to)
+	if err := p.convos.SetPaused(botID, to, true); err != nil {
+		p.log.Error("pause on manual media reply failed", "bot", botID, "to", to, "error", err)
+	}
+	return nil
+}
+
 // Handle processes a single inbound WhatsApp message end to end. It is now a thin
 // adapter over the channel-generic HandleInbound core: it resolves the bot by the
 // receiving phone_number_id, maps the WhatsApp parsed message onto the neutral

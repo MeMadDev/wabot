@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -73,6 +74,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/conversations", s.listConversations)
 		r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 		r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+		// Staff send an image (JPEG/PNG ≤5MB) or a PDF (≤16MB) from the panel. Multipart;
+		// everything is re-validated server-side (the client's type/size hints are UX only).
+		r.Post("/bots/{id}/conversations/{waId}/media", s.replyConversationMedia)
 		// Per-conversation bot pause (staff take-over): pause/resume the AI on one
 		// thread without disabling the whole bot.
 		r.Put("/bots/{id}/conversations/{waId}/pause", s.pauseConversation)
@@ -676,17 +680,159 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		// answer 409 with an honest, channel-accurate message (stable `code` for the
 		// UI to switch on) instead of a misleading 502 from a Meta call we never made.
 		if errors.Is(err, bot.ErrChannelNotReplyable) {
-			msg := "This visitor chatted on your website widget — you can't reply here yet."
-			if strings.HasPrefix(waID, "ig:") {
-				msg = "This is an Instagram DM — you can't reply from here yet."
-			}
-			writeJSON(w, http.StatusConflict, map[string]string{"code": "channel_not_replyable", "message": msg})
+			writeChannelNotReplyable(w, waID)
 			return
 		}
-		writeErr(w, http.StatusBadGateway, err)
+		// Human-readable send errors (no raw Graph JSON) — 24h-window etc. (H1).
+		status, msg := friendlySendError(err)
+		writeJSON(w, status, map[string]string{"message": msg})
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// maxMediaUpload bounds a media reply request body — the larger per-kind cap (16MB
+// PDF) plus multipart slack; the exact per-kind limit is enforced once the kind is known.
+const maxMediaUpload = maxDocUpload
+
+// replyConversationMedia sends a staff-uploaded image (JPEG/PNG ≤5MB) or PDF (≤16MB)
+// to a customer from the panel. Multipart: file + kind (image|document) + optional
+// caption (images only — no document caption in v1). The bytes are validated + stored
+// server-side (magic-byte sniff, real size cap) so a client hint can never widen the
+// gate; the stored copy is then sent by link and persisted with its media columns, and
+// the thread is handled + paused exactly like a text reply.
+func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	if s.uploads == nil || !s.uploads.Enabled() {
+		writeErr(w, http.StatusNotImplemented, errors.New("media sending is not configured"))
+		return
+	}
+	wsID := workspaceFromCtx(r.Context())
+	waID := chi.URLParam(r, "waId")
+
+	// Refuse a non-WhatsApp peer (web widget / Instagram DM) BEFORE uploading anything,
+	// so a file that can never be sent doesn't leave an orphaned object in storage.
+	if !isWhatsAppReplyable(waID) {
+		writeChannelNotReplyable(w, waID)
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxMediaUpload+(1<<16))
+	if err := r.ParseMultipartForm(maxMediaUpload); err != nil {
+		writeErr(w, http.StatusRequestEntityTooLarge, errors.New("file too large (images up to 5MB, PDFs up to 16MB)"))
+		return
+	}
+	kind := strings.TrimSpace(r.FormValue("kind"))
+	caption := strings.TrimSpace(r.FormValue("caption"))
+	file, hdr, err := r.FormFile("file")
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, errors.New("please choose a file to send"))
+		return
+	}
+	defer file.Close()
+
+	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	defer cancel()
+
+	var res uploadResult
+	switch kind {
+	case bot.MediaKindImage:
+		if utf8.RuneCountInString(caption) > outbound.MaxCaption {
+			writeErr(w, http.StatusBadRequest, errors.New("caption is too long"))
+			return
+		}
+		data, ok := readCapped(w, file, maxUpload, errImageTooBig)
+		if !ok {
+			return
+		}
+		res, err = s.storeImageBytes(ctx, wsID, data, hdr.Filename)
+	case bot.MediaKindDocument:
+		caption = "" // no document caption in v1
+		data, ok := readCapped(w, file, maxDocUpload, errDocTooBig)
+		if !ok {
+			return
+		}
+		res, err = s.storeDocumentBytes(ctx, wsID, data, hdr.Filename)
+	default:
+		writeErr(w, http.StatusBadRequest, errors.New("unsupported media type — send an image or a PDF"))
+		return
+	}
+	if err != nil {
+		s.writeStoreErr(w, wsID, err)
+		return
+	}
+
+	if err := s.processor.ManualReplyMedia(ctx, cfg.ID, cfg.PhoneNumberID, waID, kind, res.URL, res.Name, res.Size, res.Mime, caption); err != nil {
+		if errors.Is(err, bot.ErrChannelNotReplyable) {
+			writeChannelNotReplyable(w, waID) // defensive: the pre-upload check already caught this
+			return
+		}
+		status, msg := friendlySendError(err)
+		writeJSON(w, status, map[string]string{"message": msg})
+		return
+	}
+
+	// Echo the stored message so the panel renders the bubble optimistically without a
+	// refetch. Body carries the real caption (images) or "" (documents) — matching what
+	// ManualReplyMedia persisted; the panel derives the preview from media_type + media_name.
+	writeJSON(w, http.StatusOK, bot.StoredMessage{
+		Direction: "out",
+		Body:      caption,
+		Status:    "sent",
+		CreatedAt: time.Now().Format(time.RFC3339),
+		MediaType: kind,
+		MediaURL:  res.URL,
+		MediaName: res.Name,
+		MediaSize: res.Size,
+		MediaMime: res.Mime,
+	})
+}
+
+// isWhatsAppReplyable reports whether a conversation peer can be replied to over
+// WhatsApp. Web-widget ("web:") and Instagram DM ("ig:") peers cannot — mirroring the
+// prefix guard in bot.ManualReply / ManualReplyMedia.
+func isWhatsAppReplyable(waID string) bool {
+	return !strings.HasPrefix(waID, "web:") && !strings.HasPrefix(waID, "ig:")
+}
+
+// writeChannelNotReplyable answers 409 with the stable code + a channel-accurate
+// message for a peer with no WhatsApp reply path. Shared by the text + media replies.
+func writeChannelNotReplyable(w http.ResponseWriter, waID string) {
+	msg := "This visitor chatted on your website widget — you can't reply here yet."
+	if strings.HasPrefix(waID, "ig:") {
+		msg = "This is an Instagram DM — you can't reply from here yet."
+	}
+	writeJSON(w, http.StatusConflict, map[string]string{"code": "channel_not_replyable", "message": msg})
+}
+
+// readCapped reads at most max bytes from an uploaded file; if the file exceeds max it
+// writes tooBig (413) and returns ok=false. Keeps the per-kind size gate in one place.
+func readCapped(w http.ResponseWriter, file io.Reader, max int, tooBig error) ([]byte, bool) {
+	data, err := io.ReadAll(io.LimitReader(file, int64(max)+1))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errUploadRead)
+		return nil, false
+	}
+	if len(data) > max {
+		writeErr(w, http.StatusRequestEntityTooLarge, tooBig)
+		return nil, false
+	}
+	return data, true
+}
+
+// friendlySendError turns a WhatsApp send failure into a human status + message,
+// never leaking raw Graph API JSON (backlog H1). The 24-hour service window is the
+// common case: Meta rejects a free-form send outside it, which we surface clearly.
+func friendlySendError(err error) (int, string) {
+	e := strings.ToLower(err.Error())
+	if strings.Contains(e, "131047") || strings.Contains(e, "24 hours") ||
+		strings.Contains(e, "re-engagement") || strings.Contains(e, "outside the allowed window") {
+		return http.StatusConflict, "This chat is outside WhatsApp's 24-hour reply window, so you can't send a file right now — the customer needs to message you again first."
+	}
+	return http.StatusBadGateway, "Couldn't send the file just now — please try again."
 }
 
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {

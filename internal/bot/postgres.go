@@ -584,6 +584,17 @@ func (s *PostgresStore) RecordOutbound(botID, waID, body, waMessageID, channel s
 		botID, waID, body, waMessageID, channel)
 }
 
+// RecordOutboundMedia stores an outbound media message (staff sent an image or
+// PDF), persisting the media columns (0036) alongside the standard fields so the
+// thread renders a real image/document bubble that survives a reload.
+func (s *PostgresStore) RecordOutboundMedia(botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaMime string, mediaSize int64) {
+	_, _ = s.pool.Exec(context.Background(),
+		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status,channel,
+		   media_type,media_url,media_name,media_size,media_mime)
+		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5,$6,$7,$8,$9,$10)`,
+		botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaSize, mediaMime)
+}
+
 // ReservePublicSlot atomically increments today's public message count and
 // returns the new value (so an over-cap request is rejected before the LLM).
 func (s *PostgresStore) ReservePublicSlot(botID string) (int, error) {
@@ -828,6 +839,10 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		`select m.wa_id, count(*) as cnt, max(m.created_at) as last_at,
 		    (select body from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
 		     order by created_at desc, id desc limit 1) as last_body,
+		    coalesce((select media_type from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
+		     order by created_at desc, id desc limit 1),'') as last_media_type,
+		    coalesce((select media_name from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
+		     order by created_at desc, id desc limit 1),'') as last_media_name,
 		    exists(select 1 from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new') as needs_attention,
 		    coalesce((select summary from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new'
 		              order by created_at desc limit 1),'') as note,
@@ -846,7 +861,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		var c ConversationSummary
 		var lastAt time.Time
 		var pausedAt *time.Time
-		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.NeedsAttention, &c.Note, &c.BotPaused, &pausedAt); err != nil {
+		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.MediaType, &c.MediaName, &c.NeedsAttention, &c.Note, &c.BotPaused, &pausedAt); err != nil {
 			return nil, err
 		}
 		c.LastAt = lastAt.Format(time.RFC3339)
@@ -861,7 +876,10 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 // ConversationMessages returns the full thread for one contact (oldest first).
 func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessage, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select direction, body, coalesce(status,''), coalesce(error_reason,''), created_at from messages
+		`select direction, body, coalesce(status,''), coalesce(error_reason,''), created_at,
+		   coalesce(media_type,''), coalesce(media_url,''), coalesce(media_name,''),
+		   coalesce(media_size,0), coalesce(media_mime,'')
+		 from messages
 		 where bot_id=$1 and wa_id=$2 order by created_at asc, id asc limit 500`,
 		botID, waID)
 	if err != nil {
@@ -872,7 +890,8 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 	for rows.Next() {
 		var m StoredMessage
 		var at time.Time
-		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &m.ErrorReason, &at); err != nil {
+		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &m.ErrorReason, &at,
+			&m.MediaType, &m.MediaURL, &m.MediaName, &m.MediaSize, &m.MediaMime); err != nil {
 			return nil, err
 		}
 		m.CreatedAt = at.Format(time.RFC3339)

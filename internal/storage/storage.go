@@ -108,6 +108,8 @@ func extFromType(ct string) string {
 		return ".png"
 	case "image/webp":
 		return ".webp"
+	case "application/pdf":
+		return ".pdf"
 	default:
 		return ".jpg"
 	}

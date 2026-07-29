@@ -74,6 +74,9 @@ func (s *igCommentStore) RecordInbound(_, _, _, messageID, _, _ string) bool {
 func (s *igCommentStore) RecordOutbound(_, _, body, _, _ string) {
 	s.outbound = append(s.outbound, body)
 }
+func (s *igCommentStore) RecordOutboundMedia(_, _, body, _, _, _, _, _, _ string, _ int64) {
+	s.outbound = append(s.outbound, body)
+}
 
 // --- bot.Store (only ListByWorkspace matters; the rest satisfy the interface) ---
 

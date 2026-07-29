@@ -15,12 +15,13 @@ import (
 type Type string
 
 const (
-	TypeText      Type = "text"
-	TypeImage     Type = "image"
-	TypeButtons   Type = "buttons"   // interactive reply buttons (max 3)
-	TypeList      Type = "list"      // interactive list (max 10 rows total)
-	TypeTemplate  Type = "template"  // indirection: substitute a stored template by name (expanded before send)
-	TypeNotify    Type = "notify"    // internal: flags the conversation for staff; never sent to WhatsApp
+	TypeText       Type = "text"
+	TypeImage      Type = "image"
+	TypeDocument   Type = "document"   // a file (PDF) sent by public link or uploaded media id
+	TypeButtons    Type = "buttons"    // interactive reply buttons (max 3)
+	TypeList       Type = "list"       // interactive list (max 10 rows total)
+	TypeTemplate   Type = "template"   // indirection: substitute a stored template by name (expanded before send)
+	TypeNotify     Type = "notify"     // internal: flags the conversation for staff; never sent to WhatsApp
 	TypeCatalogue  Type = "catalogue"  // indirection: server builds a list from the bot's products (optionally one category)
 	TypeProduct    Type = "product"    // indirection: server builds a card from one product (by name)
 	TypeCategories Type = "categories" // indirection: server lists the product categories to tap
@@ -40,6 +41,7 @@ const (
 	MaxRowDesc      = 72
 	MaxSectionTitle = 24
 	MaxRowID        = 200
+	MaxDocFilename  = 240 // document filename shown to the recipient (Cloud API cap)
 )
 
 // Button is one interactive reply button.
@@ -75,6 +77,14 @@ type Message struct {
 	ImageID      string
 	ImageCaption string
 
+	// document (e.g. a PDF): send by public link (DocumentLink) OR by an uploaded
+	// media id (DocumentID). DocumentFilename is the name shown to the recipient;
+	// DocumentCaption is optional.
+	DocumentLink     string
+	DocumentID       string
+	DocumentFilename string
+	DocumentCaption  string
+
 	// buttons / list share BodyText as the prompt shown above the controls
 	BodyText string
 	Buttons  []Button  // TypeButtons
@@ -104,6 +114,12 @@ func Image(link, caption string) Message {
 	return Message{Type: TypeImage, ImageLink: link, ImageCaption: caption}
 }
 
+// Document builds a document (e.g. PDF) message from an https link, with the
+// filename shown to the recipient and an optional caption.
+func Document(link, filename, caption string) Message {
+	return Message{Type: TypeDocument, DocumentLink: link, DocumentFilename: filename, DocumentCaption: caption}
+}
+
 // Validate enforces the WhatsApp limits for the message's type and returns a
 // descriptive error if the payload would be rejected.
 func (m Message) Validate() error {
@@ -124,6 +140,22 @@ func (m Message) Validate() error {
 		}
 		if len(m.ImageCaption) > MaxCaption {
 			return fmt.Errorf("image: caption %d exceeds max %d", len(m.ImageCaption), MaxCaption)
+		}
+	case TypeDocument:
+		// Either an uploaded media id or a public https link is required.
+		if m.DocumentID == "" {
+			if err := validateHTTPSURL(m.DocumentLink); err != nil {
+				return fmt.Errorf("document: %w", err)
+			}
+		}
+		if strings.TrimSpace(m.DocumentFilename) == "" {
+			return fmt.Errorf("document: filename is required")
+		}
+		if len(m.DocumentFilename) > MaxDocFilename {
+			return fmt.Errorf("document: filename %d exceeds max %d", len(m.DocumentFilename), MaxDocFilename)
+		}
+		if len(m.DocumentCaption) > MaxCaption {
+			return fmt.Errorf("document: caption %d exceeds max %d", len(m.DocumentCaption), MaxCaption)
 		}
 	case TypeButtons:
 		if err := validateBodyText(m.BodyText); err != nil {

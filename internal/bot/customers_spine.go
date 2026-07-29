@@ -80,7 +80,7 @@ func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfi
 	if phone == "" {
 		phone = rawPhone
 	}
-	prof := CustomerProfile{Phone: phone, Orders: []Order{}, Messages: []StoredMessage{}, Timeline: []CustomerEvent{}}
+	prof := CustomerProfile{Phone: phone, Orders: []Order{}, Timeline: []CustomerEvent{}}
 
 	p, err := scanProfileRow(s.pool.QueryRow(context.Background(), profileSelectByPhone, wsID, phone))
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -96,9 +96,10 @@ func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfi
 	if err := s.appendProfileOrders(&prof, p.ID); err != nil {
 		return prof, err
 	}
-	if err := s.appendProfileMessages(&prof, p.ID); err != nil {
+	if err := s.appendMessageDigest(&prof, p.ID); err != nil {
 		return prof, err
 	}
+	s.appendProfileEnquiries(&prof, p.ID)
 	s.appendProfileReputation(&prof, p.ID)
 
 	// opt-in status + tags + name fallback from the marketing contact.
@@ -151,7 +152,7 @@ func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid string) e
 		}
 		prof.Timeline = append(prof.Timeline, CustomerEvent{
 			At:   o.CreatedAt,
-			Kind: "order",
+			Kind: EventKindOrder,
 			Text: fmt.Sprintf("Order · ₹%d · %s", o.Amount/100, o.Status),
 			Meta: o.ID,
 		})
@@ -159,29 +160,99 @@ func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid string) e
 	return rows.Err()
 }
 
-func (s *PostgresStore) appendProfileMessages(prof *CustomerProfile, pid string) error {
-	rows, err := s.pool.Query(context.Background(),
+// appendMessageDigest attaches the lightweight message summary — a count, the
+// first-contact timestamp (+ a timeline marker), the single most-recent message as a
+// preview, and the owning bot of the most-recent WhatsApp message (for the in-app
+// chat deep link). It deliberately does NOT pull the thread: the conversation panel
+// owns that, and the 360 page only needs the digest. Every read is filtered by
+// customer_profile_id (covered by messages_profile_idx) — no full scan, no new index.
+func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid string) error {
+	ctx := context.Background()
+
+	// Count + first contact in one cheap aggregate.
+	var count int
+	var firstSeen *time.Time
+	if err := s.pool.QueryRow(ctx,
+		`select count(*)::int, min(created_at) from messages where customer_profile_id=$1`, pid,
+	).Scan(&count, &firstSeen); err != nil {
+		return err
+	}
+	prof.MessageCount = count
+	if firstSeen != nil {
+		prof.FirstSeen = firstSeen.Format(time.RFC3339)
+		prof.Timeline = append(prof.Timeline, CustomerEvent{
+			At: prof.FirstSeen, Kind: EventKindFirstContact, Text: "First contact",
+		})
+	}
+
+	// Most-recent message → a one-row preview (any channel).
+	var lm StoredMessage
+	var at time.Time
+	err := s.pool.QueryRow(ctx,
 		`select direction, body, coalesce(status,''), coalesce(error_reason,''), created_at
-		   from messages where customer_profile_id=$1 order by created_at asc, id asc limit 500`, pid)
+		   from messages where customer_profile_id=$1 order by created_at desc, id desc limit 1`, pid,
+	).Scan(&lm.Direction, &lm.Body, &lm.Status, &lm.ErrorReason, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // no messages on this profile
+	}
 	if err != nil {
 		return err
 	}
+	lm.CreatedAt = at.Format(time.RFC3339)
+	prof.LastMessage = &lm
+
+	// Owning bot of the most-recent WhatsApp message → in-app chat deep link.
+	// Left empty for a web/IG-only contact (the frontend then hides the link).
+	var botID string
+	err = s.pool.QueryRow(ctx,
+		`select bot_id from messages
+		  where customer_profile_id=$1 and channel='whatsapp'
+		  order by created_at desc, id desc limit 1`, pid,
+	).Scan(&botID)
+	switch {
+	case err == nil:
+		prof.BotID = botID
+	case errors.Is(err, pgx.ErrNoRows):
+		// no WhatsApp message — no deep link
+	default:
+		return err
+	}
+	return nil
+}
+
+// appendProfileEnquiries adds the staff-notify enquiry events (the "customer asked
+// about X" buying signals) to the timeline — previously missing from the 360 view.
+// Events carry no customer_profile_id, so they bridge to the profile through its
+// (bot_id, wa_id) conversations, the same join ListCustomersByWorkspace uses for
+// needs-attention. Only kind='enquiry' is taken: order-kind events are already
+// represented via the orders table (appendProfileOrders), so pulling them here would
+// double up. Best-effort — a query error just yields no enquiry rows.
+func (s *PostgresStore) appendProfileEnquiries(prof *CustomerProfile, pid string) {
+	rows, err := s.pool.Query(context.Background(),
+		`select e.summary, coalesce(e.intent,''), e.created_at
+		   from events e
+		  where e.kind='enquiry'
+		    and (e.bot_id, e.wa_id) in (
+		        select distinct m.bot_id, m.wa_id from messages m where m.customer_profile_id=$1)
+		  order by e.created_at desc
+		  limit 50`, pid)
+	if err != nil {
+		return
+	}
 	defer rows.Close()
 	for rows.Next() {
-		var m StoredMessage
+		var summary, intent string
 		var at time.Time
-		if err := rows.Scan(&m.Direction, &m.Body, &m.Status, &m.ErrorReason, &at); err != nil {
-			return err
+		if err := rows.Scan(&summary, &intent, &at); err != nil {
+			return
 		}
-		m.CreatedAt = at.Format(time.RFC3339)
-		prof.Messages = append(prof.Messages, m)
-		kind := "message_in"
-		if m.Direction == "out" {
-			kind = "message_out"
+		if summary == "" {
+			summary = "Enquiry"
 		}
-		prof.Timeline = append(prof.Timeline, CustomerEvent{At: m.CreatedAt, Kind: kind, Text: m.Body})
+		prof.Timeline = append(prof.Timeline, CustomerEvent{
+			At: at.Format(time.RFC3339), Kind: EventKindEnquiry, Text: summary, Meta: intent,
+		})
 	}
-	return rows.Err()
 }
 
 func (s *PostgresStore) appendProfileReputation(prof *CustomerProfile, pid string) {
@@ -198,9 +269,9 @@ func (s *PostgresStore) appendProfileReputation(prof *CustomerProfile, pid strin
 	}
 	for _, rp := range reps {
 		prof.Reputation = append(prof.Reputation, rp)
-		kind, text := "review", rp.ReviewText
+		kind, text := EventKindReview, rp.ReviewText
 		if rp.Route == "feedback" {
-			kind, text = "feedback", rp.Feedback
+			kind, text = EventKindFeedback, rp.Feedback
 		}
 		prof.Timeline = append(prof.Timeline, CustomerEvent{
 			At:   rp.CreatedAt,

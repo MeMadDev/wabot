@@ -70,6 +70,9 @@ func (f *fakeConvos) RecordInbound(botID, waID, body, msgID, channel, campaignID
 func (f *fakeConvos) RecordOutbound(botID, waID, body, msgID, channel string) {
 	f.outbound = append(f.outbound, recordedOutbound{botID, waID, body, msgID, channel})
 }
+func (f *fakeConvos) RecordOutboundMedia(botID, waID, body, msgID, channel, _, _, _, _ string, _ int64) {
+	f.outbound = append(f.outbound, recordedOutbound{botID, waID, body, msgID, channel})
+}
 func (f *fakeConvos) UpdateStatus(string, string, string) {}
 func (f *fakeConvos) Flag(botID, waID, kind, note, intent, campaignID string) {
 	f.flags = append(f.flags, recordedFlag{botID, waID, kind, note, intent, campaignID})

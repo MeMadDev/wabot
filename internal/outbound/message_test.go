@@ -18,6 +18,13 @@ func TestValidate(t *testing.T) {
 		{"image https", Image("https://x.com/a.jpg", "cap"), true},
 		{"image http rejected", Image("http://x.com/a.jpg", ""), false},
 		{"image no scheme", Image("x.com/a.jpg", ""), false},
+		{"document https+filename", Document("https://x.com/a.pdf", "menu.pdf", ""), true},
+		{"document with caption", Document("https://x.com/a.pdf", "menu.pdf", "cap"), true},
+		{"document by media id", Message{Type: TypeDocument, DocumentID: "123", DocumentFilename: "menu.pdf"}, true},
+		{"document http rejected", Document("http://x.com/a.pdf", "menu.pdf", ""), false},
+		{"document no filename", Document("https://x.com/a.pdf", "  ", ""), false},
+		{"document filename too long", Document("https://x.com/a.pdf", strings.Repeat("x", MaxDocFilename+1), ""), false},
+		{"document caption too long", Document("https://x.com/a.pdf", "menu.pdf", strings.Repeat("x", MaxCaption+1)), false},
 		{"buttons ok", Message{Type: TypeButtons, BodyText: "pick", Buttons: []Button{{ID: "a", Title: "A"}}}, true},
 		{"buttons too many", Message{Type: TypeButtons, BodyText: "pick", Buttons: []Button{{ID: "a", Title: "A"}, {ID: "b", Title: "B"}, {ID: "c", Title: "C"}, {ID: "d", Title: "D"}}}, false},
 		{"buttons dup id", Message{Type: TypeButtons, BodyText: "pick", Buttons: []Button{{ID: "a", Title: "A"}, {ID: "a", Title: "B"}}}, false},
@@ -42,6 +49,43 @@ func TestListRowCap(t *testing.T) {
 	m := Message{Type: TypeList, BodyText: "b", ListCTA: "go", Sections: []Section{{Rows: rows}}}
 	if err := m.Validate(); err == nil {
 		t.Errorf("expected error for %d rows", len(rows))
+	}
+}
+
+func TestBuildPayloadDocument(t *testing.T) {
+	// Send-by-link: the payload nests link + filename (+ caption) under "document".
+	p, err := Document("https://x.com/menu.pdf", "menu.pdf", "hi").BuildPayload("123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p["type"] != "document" {
+		t.Fatalf("type = %v, want document", p["type"])
+	}
+	doc, _ := p["document"].(map[string]any)
+	if doc["link"] != "https://x.com/menu.pdf" {
+		t.Errorf("link = %v, want the https url", doc["link"])
+	}
+	if doc["filename"] != "menu.pdf" {
+		t.Errorf("filename = %v, want menu.pdf", doc["filename"])
+	}
+	if doc["caption"] != "hi" {
+		t.Errorf("caption = %v, want hi", doc["caption"])
+	}
+	if _, hasID := doc["id"]; hasID {
+		t.Errorf("link send must not carry a media id: %v", doc)
+	}
+
+	// Send-by-id: no link, id present.
+	p2, err := Message{Type: TypeDocument, DocumentID: "media-1", DocumentFilename: "a.pdf"}.BuildPayload("123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc2, _ := p2["document"].(map[string]any)
+	if doc2["id"] != "media-1" {
+		t.Errorf("id = %v, want media-1", doc2["id"])
+	}
+	if _, hasLink := doc2["link"]; hasLink {
+		t.Errorf("id send must not carry a link: %v", doc2)
 	}
 }
 
