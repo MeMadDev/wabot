@@ -69,19 +69,19 @@
 - ⬜ **E2 — Sidebar hot-lead count badge.**
 - ⬜ **E3 — List-level pause badge** (show when a conversation's bot is paused, from the list).
 - ⬜ **E4 — Unify top-level Orders with bot Leads** into one inbox (IA cleanup).
-- ⬜ **E5 — Full-screen = two-pane WhatsApp Web layout.** Today the full-screen button blows up
-  a single thread. Make it the real WhatsApp Web experience: contacts list on the left, selected
-  chat on the right, both visible at once.
-- ⬜ **E6 — Staff can send media from the panel.** Replies are text-only today (+ quick-reply /
-  product chips). Add sending images, PDFs/documents, etc. *(Outbound images already exist in the
-  engine; PDF/document sending was deferred earlier, so this includes building document outbound.)*
-- ⬜ **E7 — "Message →" button opens the in-app conversation panel, not external WhatsApp.** On
-  the customer profile, Message currently sends you out to WhatsApp web/app. Route it to our own
-  conversation panel focused on that contact via the existing `?wa=<contact>` deep link.
-- ⬜ **E8 — Rethink the customer Activity timeline (heavy query + duplication).** It fetches
-  **all** of a customer's messages (heavy) and duplicates the conversation panel. Trim to a
-  lightweight recent-activity / key-events view (orders, enquiries, first contact) and send the
-  owner to the full thread via the conversation panel (E7).
+- ✅ **E5 — Full-screen = two-pane WhatsApp Web layout** (SHIPPED 2026-07-29, commit 3b1ac79).
+  Contacts left, thread right; single-pane on mobile. Layout refactor only.
+- ✅ **E6 — Staff can send media from the panel.** Images (JPG/PNG ≤5MB) + PDFs (≤16MB); new
+  TypeDocument outbound + send-by-link + PDF upload path (magic-byte sniff, forced application/pdf,
+  sanitised filename); media reply endpoint; migration 0036 (media columns) so bubbles survive
+  reload; generic MediaBubble + lightbox (D1-ready). ⚠️ **Fast-follow: staff-media files sit at a
+  permanent public URL — harden with signed URLs / Meta upload before heavy real-customer use.**
+- ✅ **E7 — "Message" button opens the in-app conversation panel** (via `/bots/{botId}/chats?wa=`);
+  disabled when no WhatsApp bot; secondary "Open in WhatsApp app" link kept.
+- ✅ **E8 — Lighter customer Activity timeline.** No more 500-message pull; message count + key-events
+  (orders, enquiries [new], reviews, first contact, last-message) + "Open full chat". No migration.
+- **Reviews:** security PASS, code-review + qa fix-then-ship (all fixed). Fast-follows on the board:
+  PII-URL retention, upload rate-limit + orphan GC, text-reply friendly errors (done).
 
 ## F. Campaign loop follow-ups
 
