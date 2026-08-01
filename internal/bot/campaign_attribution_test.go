@@ -402,7 +402,7 @@ func TestPostgresCampaignAttributionLive(t *testing.T) {
 	s.RecordInbound(botID, "919333333333", "unattributed", wamid(), "whatsapp", "")
 
 	s.Flag(botID, phone, "enquiry", "wants kurtas", "high", campNew)
-	s.Flag(botID, phone, "enquiry", "asked again", "medium", campNew) // same contact — distinct
+	s.Flag(botID, phone, "enquiry", "asked again", "medium", campNew) // same contact — merges into the open enquiry, still one distinct lead
 	s.Flag(botID, "919222222222", "enquiry", "just browsing", "none", campNew)
 	s.Flag(botID, "919222222222", "enquiry", "paused-thread note", "", campNew)
 	s.Flag(botID, "919333333333", "order", "an order, not an enquiry", "high", campNew)

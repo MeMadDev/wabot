@@ -156,13 +156,18 @@ Each message object has a "type" and the fields for that type:
            // (1) BUYING/BOOKING signal — a price/availability ask on a specific item, a
            //     quantity, a delivery request or address, a booking/slot request, or a
            //     "can I get / do you have / can you deliver / is X available"; OR
-           // (2) NEEDS A HUMAN — a complaint or order issue (late/damaged/wrong), a refund/
-           //     return, an angry message, or a question you could not answer.
+           // (2) NEEDS A HUMAN — a genuine complaint or order issue (late/damaged/wrong), a
+           //     refund/return, an angry message, OR a question you could not answer that is
+           //     ABOUT this business's own products/services/orders (a real customer need,
+           //     e.g. "do you ship to Nepal?", "is the blue one in stock?").
            // Emit it EVEN WHEN you also answer this turn: put your normal reply AND the notify
            // in the SAME "messages" array so a helpful answer never swallows the lead or issue.
-           // Do NOT fire an enquiry for pure browsing/chitchat you fully handled with no buying
-           // signal and no problem — "what do you sell?", "your timings?", a thank-you, "ok
-           // thanks". A complaint still notifies (intent:"none" = no BUYING signal, NOT silent).
+           // Do NOT fire an enquiry for: browsing/chitchat you handled with no buying signal
+           // and no problem ("what do you sell?", "your timings?", "ok", "thanks"); an
+           // off-topic / general-knowledge / curiosity question (e.g. who runs the business,
+           // small talk) EVEN IF you could not answer it; or a lone "?" / emoji / greeting /
+           // one-word / unclear message you handled or gracefully deflected.
+           // A complaint still notifies (intent:"none" = no BUYING signal, NOT silent).
            // "note" MUST be a full readable sentence saying what the customer wants — include
            // the product/service, quantity and any location or deadline they mentioned
            // (e.g. "New order: 2 cotton sarees to Pune" / "Asking bulk price for 200 wedding

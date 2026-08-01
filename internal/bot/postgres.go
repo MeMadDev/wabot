@@ -638,11 +638,48 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 // Flag records an order/enquiry event for staff attention. intent is persisted
 // only when it is a canonical value (defence at the write boundary — the parser
 // already normalises, but manual callers shouldn't be able to store junk).
+//
+// Enquiries are deduped one-open-per-contact: rather than insert a fresh row for
+// every off-topic/unclear turn (three "who is founder?"-style messages produced
+// three leads live), an existing OPEN (status='new') enquiry for (bot_id, wa_id)
+// is UPDATED in place — the newest note wins, intent keeps the HIGHER of old/new,
+// a campaign is adopted only if the row had none, and created_at is bumped so the
+// merged lead resurfaces at the top of the inbox. Orders never dedupe (each is a
+// distinct transaction). The UPDATE ... RETURNING keeps the merge a single
+// round-trip and closes the check-then-act race on that path; a true miss falls
+// through to the insert.
 func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string) {
 	if kind != "order" {
 		kind = "enquiry"
 	}
 	intent = outbound.NormalizeIntent(intent)
+	if kind == "enquiry" {
+		var id int64
+		err := s.pool.QueryRow(context.Background(),
+			`update events set
+			     summary = $3,
+			     intent = case
+			         when (case intent when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end)
+			              >= (case $4 when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end)
+			         then intent else $4 end,
+			     campaign_id = coalesce(campaign_id, nullif($5,'')::uuid),
+			     created_at = now()
+			 where id = (
+			     select id from events
+			     where bot_id=$1 and wa_id=$2 and kind='enquiry' and status='new'
+			     order by created_at desc
+			     limit 1
+			 )
+			 returning id`,
+			botID, waID, note, intent, campaignID).Scan(&id)
+		if err == nil {
+			return // merged into the existing open enquiry
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return // real error: don't double-write by falling through to insert
+		}
+		// No open enquiry for this contact — fall through and insert a fresh one.
+	}
 	_, _ = s.pool.Exec(context.Background(),
 		`insert into events (bot_id,wa_id,kind,summary,intent,campaign_id)
 		 values ($1,$2,$3,$4,$5,nullif($6,'')::uuid)`,

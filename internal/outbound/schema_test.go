@@ -107,15 +107,20 @@ func TestFormatInstructionsEmissionGuidance(t *testing.T) {
 		`a price/availability ask on a specific item`,
 		`a booking/slot request`,
 		`"can I get / do you have / can you deliver / is X available"`,
-		// condition 2: needs-a-human / complaint still emits an enquiry
-		`a complaint or order issue (late/damaged/wrong)`,
+		// condition 2: needs-a-human / complaint still emits an enquiry, but an
+		// unanswered question only when it is about THIS business's own catalogue
+		// (an off-topic curiosity question the bot can't answer must NOT over-fire)
+		`complaint or order issue (late/damaged/wrong)`,
+		`ABOUT this business's own products/services/orders`,
 		`A complaint still notifies (intent:"none" = no BUYING signal, NOT silent)`,
 		// emit BOTH the reply and the notify in the same turn
 		`Emit it EVEN WHEN you`,
 		`put your normal reply AND the notify`,
-		// don't over-emit on browse/chitchat with no signal and no problem
-		`pure browsing/chitchat you fully handled`,
+		// don't over-emit on browse/chitchat with no signal and no problem, nor on
+		// off-topic / curiosity questions the bot merely deflected
 		`"what do you sell?", "your timings?"`,
+		`off-topic / general-knowledge / curiosity question`,
+		`EVEN IF you could not answer it`,
 	}
 	for _, frag := range wantFragments {
 		if !strings.Contains(got, frag) {
