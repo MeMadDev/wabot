@@ -146,11 +146,13 @@ func main() {
 	var products bot.ProductLister
 	var tokens bot.TokenProvider
 	var optOut marketing.OptOutStore
+	var profiles bot.ProfileResolver
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		convos = pg
 		products = pg
 		tokens = pg
 		optOut = pg
+		profiles = pg
 		log.Info("conversation log", "backend", "postgres")
 		// Entitlement lifecycle (PRODUCTS_PLAN S5): advance lapses on boot, then
 		// hourly. active→past_due at period end, past_due→canceled after grace.
@@ -181,7 +183,7 @@ func main() {
 	}
 	log.Info("per-bot token encryption", "enabled", bot.EncryptionEnabled())
 
-	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, optOut, log)
+	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, optOut, profiles, log)
 
 	var keyFunc jwt.Keyfunc
 	if cfg.SupabaseURL == "" {

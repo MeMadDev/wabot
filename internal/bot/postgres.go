@@ -481,10 +481,11 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		`select
 		   count(*) filter (where e.kind='order'),
 		   count(*) filter (where e.kind='enquiry'),
-		   count(*) filter (where e.status='new')
+		   count(*) filter (where e.status='new'),
+		   count(*) filter (where e.intent='high' and e.status='new')
 		 from events e join bots b on b.id=e.bot_id
 		 where b.workspace_id=$1`, wsID).
-		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply, &st.HotLeads)
 
 	// Commerce orders (storefront checkout — web + WhatsApp) for this workspace.
 	// Counts ALL orders so the dashboard matches the /orders page exactly.
@@ -741,12 +742,18 @@ func (s *PostgresStore) SetPaused(botID, waID string, paused bool) error {
 // Events lists recent orders/enquiries for a bot. Open events rank first, and
 // within them higher buying-intent first (hot leads at the top), then newest.
 func (s *PostgresStore) Events(botID string) ([]Event, error) {
+	// See Conversations for why this joins customer_profiles on the bot's own
+	// workspace_id + the wa_id directly, never via messages.customer_profile_id.
 	rows, err := s.pool.Query(context.Background(),
-		`select id, wa_id, kind, summary, intent, status, order_id::text, created_at from events
-		 where bot_id=$1
-		 order by (status='new') desc,
-		          case intent when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end desc,
-		          created_at desc
+		`select e.id, e.wa_id, e.kind, e.summary, e.intent, e.status, e.order_id::text, e.created_at,
+		    coalesce(cp.name, '') as customer_name
+		 from events e
+		 left join bots b on b.id = e.bot_id
+		 left join customer_profiles cp on cp.workspace_id = b.workspace_id and cp.phone_normalized = e.wa_id
+		 where e.bot_id=$1
+		 order by (e.status='new') desc,
+		          case e.intent when 'high' then 3 when 'medium' then 2 when 'low' then 1 else 0 end desc,
+		          e.created_at desc
 		 limit 200`, botID)
 	if err != nil {
 		return nil, err
@@ -756,7 +763,7 @@ func (s *PostgresStore) Events(botID string) ([]Event, error) {
 	for rows.Next() {
 		var e Event
 		var at time.Time
-		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &e.OrderID, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &e.OrderID, &at, &e.Name); err != nil {
 			return nil, err
 		}
 		e.CreatedAt = at.Format(time.RFC3339)
@@ -872,6 +879,12 @@ func (s *PostgresStore) History(botID, waID string) []llm.Message {
 
 // Conversations lists each contact's thread for a bot (most recent first).
 func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, error) {
+	// The customer_profiles join is scoped to the bot's own workspace (never via
+	// messages.customer_profile_id, which is only ever stamped by the one-time
+	// backfill and goes stale for anything inserted since) and matched on the
+	// normalized phone directly — a WhatsApp wa_id is already in the same digits
+	// form ResolveProfile stores, so no re-normalization is needed here. A
+	// web/instagram wa_id simply matches no row (LEFT JOIN), same as today.
 	rows, err := s.pool.Query(context.Background(),
 		`select m.wa_id, count(*) as cnt, max(m.created_at) as last_at,
 		    (select body from messages m2 where m2.bot_id=$1 and m2.wa_id=m.wa_id
@@ -883,11 +896,14 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		    exists(select 1 from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new') as needs_attention,
 		    coalesce((select summary from events e where e.bot_id=$1 and e.wa_id=m.wa_id and e.status='new'
 		              order by created_at desc limit 1),'') as note,
-		    coalesce(cs.bot_paused, false) as bot_paused, cs.paused_at
+		    coalesce(cs.bot_paused, false) as bot_paused, cs.paused_at,
+		    coalesce(cp.name, '') as customer_name
 		 from messages m
 		 left join conversation_state cs on cs.bot_id=$1 and cs.wa_id=m.wa_id
+		 left join bots b on b.id = m.bot_id
+		 left join customer_profiles cp on cp.workspace_id = b.workspace_id and cp.phone_normalized = m.wa_id
 		 where m.bot_id=$1 and m.channel <> 'instagram_comment'
-		 group by m.wa_id, cs.bot_paused, cs.paused_at
+		 group by m.wa_id, cs.bot_paused, cs.paused_at, cp.name
 		 order by needs_attention desc, last_at desc`, botID)
 	if err != nil {
 		return nil, err
@@ -898,7 +914,7 @@ func (s *PostgresStore) Conversations(botID string) ([]ConversationSummary, erro
 		var c ConversationSummary
 		var lastAt time.Time
 		var pausedAt *time.Time
-		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.MediaType, &c.MediaName, &c.NeedsAttention, &c.Note, &c.BotPaused, &pausedAt); err != nil {
+		if err := rows.Scan(&c.WaID, &c.Count, &lastAt, &c.LastMessage, &c.MediaType, &c.MediaName, &c.NeedsAttention, &c.Note, &c.BotPaused, &pausedAt, &c.Name); err != nil {
 			return nil, err
 		}
 		c.LastAt = lastAt.Format(time.RFC3339)

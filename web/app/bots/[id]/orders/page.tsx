@@ -6,6 +6,7 @@ import Link from "next/link";
 import Alert from "@/components/Alert";
 import ConvertOrderModal from "@/components/orders/ConvertOrderModal";
 import { api, isWhatsAppConnected, type BotEvent } from "@/lib/api";
+import { contactPrimaryLabel } from "@/lib/customerDisplay";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
 
@@ -428,6 +429,11 @@ export default function Orders() {
       orderCount: all.filter((e) => e.kind === "order").length,
       enquiryCount: all.filter((e) => e.kind === "enquiry").length,
       highCount: all.filter((e) => e.intent === "high").length,
+      // Hot leads (E2): open, high-intent events — the SAME predicate the
+      // dashboard/sidebar's hot_leads stat uses server-side (intent='high' AND
+      // status='new'). Must stay filtered to unhandled leads, or this pill and
+      // the sidebar badge show two different numbers for "hot leads".
+      hotLeadsCount: all.filter((e) => e.intent === "high" && e.status === "new").length,
       mediumCount: all.filter((e) => e.intent === "medium").length,
       lowCount: all.filter((e) => e.intent === "low").length,
       noneCount: all.filter((e) => e.intent === "none").length,
@@ -454,14 +460,18 @@ export default function Orders() {
         className="relative rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
-        {/* Hot leads — the star of the page. A prominent one-tap toggle that filters
-            to customers the bot flagged ready-to-buy (drives the same intent state as
-            the Intent dropdown, so they stay in sync). Leads the filter bar. */}
+        {/* Hot leads — the star of the page. A prominent one-tap toggle to the same
+            (intent=high, status=new) set the badge counts, so the number on the pill
+            always matches what clicking it reveals. */}
         <button
-          onClick={() => setIntentFilter((v) => (v === "high" ? "all" : "high"))}
+          onClick={() => {
+            const active = intentFilter === "high" && statusFilter === "new";
+            setIntentFilter(active ? "all" : "high");
+            setStatusFilter(active ? "all" : "new");
+          }}
           className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-semibold transition-all select-none"
           style={
-            intentFilter === "high"
+            intentFilter === "high" && statusFilter === "new"
               ? { backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)", color: "var(--danger)" }
               : { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }
           }
@@ -471,12 +481,12 @@ export default function Orders() {
           <span
             className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
             style={
-              intentFilter === "high"
+              intentFilter === "high" && statusFilter === "new"
                 ? { backgroundColor: "var(--danger-border)", color: "var(--danger)" }
                 : { backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }
             }
           >
-            {counts.highCount}
+            {counts.hotLeadsCount}
           </span>
         </button>
 
@@ -617,7 +627,12 @@ export default function Orders() {
                 </span>
               </div>
               <p className="text-sm" style={{ color: "var(--text-primary)" }}>{e.summary}</p>
-              <p className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{e.wa_id}</p>
+              {/* Same helper the chats page uses (E1): a saved name, else a
+                  channel-appropriate label — never a web:/ig: id run through
+                  phone formatting, which would look like a real number. */}
+              <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+                {contactPrimaryLabel(e.wa_id, e.name)}
+              </p>
             </div>
 
             {/* Actions footer. Converted → the ✓ morph; new + unconverted → the

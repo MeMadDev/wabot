@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product } from "@/lib/api";
+import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import {
@@ -82,6 +83,17 @@ function formatRemaining(ms: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+// Shared two-bar pause glyph, used by PausePill (thread header) and the list row's
+// PausedChip so both indicators stay visually identical.
+function PauseIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  );
+}
+
 // The auto-reply pill. Its own solid chip bg so it reads on both wallpapers. Full
 // pill (label + countdown) ≥768px and always in full-screen; a 44px icon-only touch
 // target on a phone in the in-page panel. Tap toggles immediately — no confirm.
@@ -121,10 +133,7 @@ function PausePill({
       <path strokeLinecap="round" d="M12 3a9 9 0 109 9" />
     </svg>
   ) : paused ? (
-    <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <rect x="6" y="5" width="4" height="14" rx="1" />
-      <rect x="14" y="5" width="4" height="14" rx="1" />
-    </svg>
+    <PauseIcon className="h-3.5 w-3.5 shrink-0" />
   ) : (
     <span
       className="h-2 w-2 shrink-0 rounded-full animate-pulse-dot"
@@ -504,13 +513,12 @@ export default function Conversations() {
 
   // Three kinds of contact, distinguished by the wa_id prefix: WhatsApp users (the
   // bare number), web-widget visitors ("web:<uuid>") and Instagram DMs ("ig:<id>").
-  // Show each with a friendly label + source so the owner can tell them apart and filter.
-  const isWeb = (waId: string) => waId.startsWith("web:");
-  const isInstagram = (waId: string) => waId.startsWith("ig:");
-  const displayName = (waId: string) =>
-    isWeb(waId) ? `Web visitor · ${waId.slice(4, 10)}`
-    : isInstagram(waId) ? `Instagram · ${waId.slice(3)}`
-    : waId;
+  // isWeb/isInstagram + the id→label mapping live in lib/customerDisplay (shared
+  // with the Leads page + the thread header) so every screen agrees on how a
+  // web/ig id is shown — never run through formatPhone, which would fabricate
+  // something that looks like a real dialable number.
+  const isWeb = isWebId;
+  const isInstagram = isInstagramId;
   // A "WhatsApp" contact is anything that isn't a tagged web/IG conversation.
   const channelOf = (waId: string) => (isWeb(waId) ? "web" : isInstagram(waId) ? "instagram" : "whatsapp");
 
@@ -522,6 +530,22 @@ export default function Conversations() {
     isWeb(waId) ? "Web chat · one-way (can't message back)"
     : isInstagram(waId) ? "Instagram · read-only here"
     : "WhatsApp · 24-hour reply window";
+
+  // Icon-only pause indicator for the list row (E3): pause state was previously
+  // visible only after opening a thread; surfacing it in the list lets an owner
+  // scanning the sidebar tell which chats they're personally handling. A static
+  // span (not a button — it sits inside the row's own <button>), reusing
+  // PausePill's paused tint + glyph so the two stay visually consistent.
+  const PausedChip = () => (
+    <span
+      className="grid h-4 w-4 shrink-0 place-items-center rounded-full"
+      style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+      title="You're handling this chat — AI replies are paused"
+      aria-label="You're handling this chat — AI replies are paused"
+    >
+      <PauseIcon className="h-2.5 w-2.5" />
+    </span>
+  );
 
   const ChannelChip = ({ waId }: { waId: string }) => (
     <span
@@ -537,15 +561,22 @@ export default function Conversations() {
   );
 
   const q = query.trim().toLowerCase();
+  // Match the identifier normalized on both sides (strip spaces/"+") so typing
+  // what's actually on screen — a formatted "+91 98765 43210" — matches the raw
+  // digit id it's rendered from, in addition to matching against the name.
+  const qDigits = q.replace(/[\s+]/g, "");
   const visibleConvos = (convos ?? [])
     .filter((c) => (source === "all" ? true : channelOf(c.wa_id) === source))
     .filter((c) => !needsOnly || c.needs_attention) // "Needs reply" actually filters now
-    .filter(
-      (c) =>
-        !q ||
-        c.wa_id.toLowerCase().includes(q) ||
-        (c.last_message ?? "").toLowerCase().includes(q),
-    )
+    .filter((c) => {
+      if (!q) return true;
+      const waNorm = c.wa_id.toLowerCase().replace(/[\s+]/g, "");
+      return (
+        (c.name ?? "").toLowerCase().includes(q) ||
+        waNorm.includes(qDigits) ||
+        (c.last_message ?? "").toLowerCase().includes(q)
+      );
+    })
     .sort((a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
 
   // Counts for the filter chips.
@@ -553,6 +584,10 @@ export default function Conversations() {
   const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
   const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
   const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
+  // The open thread's own summary row, so the header can show the saved name
+  // (the messages/pause fetch doesn't carry it).
+  const activeConvo = active ? (convos ?? []).find((c) => c.wa_id === active) : undefined;
+  const activeName = activeConvo?.name;
 
   const hasInserts = quickReplies.length > 0 || products.length > 0;
 
@@ -635,7 +670,7 @@ export default function Conversations() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search by number…"
+                    placeholder="Search by name or number…"
                     className="w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none"
                     style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
                   />
@@ -723,7 +758,7 @@ export default function Conversations() {
                       className="truncate text-sm font-medium"
                       style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
                     >
-                      {displayName(c.wa_id)}
+                      {contactPrimaryLabel(c.wa_id, c.name)}
                     </span>
                     <span className="shrink-0 text-[11px] tabular-nums" style={{ color: c.needs_attention ? "var(--wa-green)" : "var(--text-muted)" }}>
                       {listTime(c.last_at)}
@@ -739,6 +774,7 @@ export default function Conversations() {
                         : c.last_message || mediaPlaceholder(c.media_type, c.media_name)}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
+                      {c.bot_paused && canReply(c.wa_id) && <PausedChip />}
                       <ChannelChip waId={c.wa_id} />
                       {c.needs_attention && (
                         <span
@@ -811,10 +847,13 @@ export default function Conversations() {
                   <Avatar size={36} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold" style={{ color: "var(--wa-chat-text)" }}>
-                      {displayName(active)}
+                      {contactPrimaryLabel(active, activeName)}
                     </div>
+                    {/* Once we know a name, the identifier (phone/channel label)
+                        moves down here as secondary detail instead of the generic
+                        channel description. */}
                     <div className="truncate text-[11px]" style={{ color: "var(--wa-chat-text-2)" }}>
-                      {subline(active)}
+                      {activeName ? identifierLabel(active) : subline(active)}
                     </div>
                   </div>
                   {/* Auto-reply pill — only for two-way WhatsApp threads (the AI answers

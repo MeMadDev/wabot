@@ -372,10 +372,18 @@ export interface ConversationSummary {
   count: number;
   needs_attention?: boolean;
   note?: string;
+  // Friendly name (E1): the WhatsApp push name, folded into the customer's spine
+  // profile server-side. Absent until the customer has sent at least one message
+  // with a name attached — screens must fall back to the identifier.
+  name?: string;
   // Media (E6): the last message's media type/name, so the list can show a placeholder
   // ("🖼 Photo" / "📎 <file>") when a media message's body is empty. Absent for text.
   media_type?: "image" | "document";
   media_name?: string;
+  // Pause state (E3): staff took over this thread — mirrors PauseState below so the
+  // list row can show the same pill glyph/tint the opened thread already renders.
+  bot_paused?: boolean;
+  paused_at?: string;
 }
 
 export interface StoredMessage {
@@ -443,6 +451,9 @@ export interface DashboardStats {
   commerce_orders: number; // real storefront/checkout orders (web + WhatsApp)
   enquiries: number;
   needs_reply: number;
+  // Open (status="new"), high-buying-intent events — customers the bot flagged
+  // as ready to buy who haven't been handled yet (E2).
+  hot_leads?: number;
   tokens: number;
   cost: number; // estimated ₹
   recent: RecentConversation[];
@@ -495,6 +506,8 @@ export interface TestTurn {
 export interface BotEvent {
   id: number;
   wa_id: string;
+  // Friendly name (E1), same source as ConversationSummary.name.
+  name?: string;
   kind: "order" | "enquiry";
   summary: string;
   /** Buying-intent signal the bot attached when flagging; absent/"" = unclassified (older events). */

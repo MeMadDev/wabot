@@ -43,7 +43,7 @@ func mediaServer(t *testing.T, up storage.Uploader) *Server {
 		t.Fatalf("seed: %v", err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	proc := bot.NewProcessor(nil, nil, nil, nil, nil, nil, nil, log)
+	proc := bot.NewProcessor(nil, nil, nil, nil, nil, nil, nil, nil, log)
 	return &Server{store: fs, processor: proc, uploads: up, log: log}
 }
 
