@@ -67,10 +67,25 @@
 
 ## E. Owner CRM experience
 
-- ⬜ **E1 — Friendly customer names on Leads rows** (shows the raw number today).
-- ⬜ **E2 — Sidebar hot-lead count badge.**
-- ⬜ **E3 — List-level pause badge** (show when a conversation's bot is paused, from the list).
-- ⬜ **E4 — Unify top-level Orders with bot Leads** into one inbox (IA cleanup).
+- ✅ **E1 — Friendly customer names on Leads rows** (SHIPPED 2026-08-02, commit 5ddc27e). The
+  WhatsApp push name is now folded into `customer_profiles` on inbound (best-effort, never
+  overwrites an existing name) and joined into Conversations/Events; Conversations, thread header,
+  and Leads rows show the name (or a channel-labeled/formatted-phone fallback — never a raw digit
+  blob, and never a fabricated-looking phone number for Instagram/web-widget contacts) via a shared
+  `contactPrimaryLabel` helper (`web/lib/customerDisplay.ts`).
+- ✅ **E2 — Sidebar hot-lead count badge** (SHIPPED 2026-08-02, commit 5ddc27e). `intent='high' AND
+  status='new'` count, danger-toned, on the Leads sub-nav item + collapsed-rail dot; the Leads
+  page's own "🔥 Hot leads" pill uses the identical predicate so the two numbers always agree.
+- ✅ **E3 — List-level pause badge** (SHIPPED 2026-08-02, commit 5ddc27e). Icon-only pill on
+  conversation list rows when the bot is paused, reusing the thread header's `PausePill` tint/glyph.
+- ⬜ **E4 — Unify top-level Orders with bot Leads** into one inbox (IA cleanup). **Scoped, deferred**:
+  Orders (`orders` table, real commerce) and Leads (`events` table, bot-flagged pre-sale signals)
+  are genuinely different lifecycle data, already cross-linked; a hard merge risks destabilizing the
+  large two-pane inbox (E5-E8) and is blocked by the nav/routes freeze. Do the lighter version later
+  — a reverse link from an Order back to its originating lead/chat (missing today) + a "N leads
+  waiting" pill, not a structural merge.
+- Also fixed along the way: `Sidebar.tsx` had hardcoded orange Tailwind classes clashing with the
+  actual indigo `--brand` token used everywhere else — swapped to the token.
 - ✅ **E5 — Full-screen = two-pane WhatsApp Web layout** (SHIPPED 2026-07-29, commit 3b1ac79).
   Contacts left, thread right; single-pane on mobile. Layout refactor only.
 - ✅ **E6 — Staff can send media from the panel.** Images (JPG/PNG ≤5MB) + PDFs (≤16MB); new
@@ -97,6 +112,11 @@
 - ⬜ **G2 — botgen preview-job TTL reaper** (preview_ready jobs never expire).
 - ⬜ **G3 — FK-race NULL-stamp retry** in `RecordInbound` (campaign attribution).
 - ⬜ **G4 — `bots.workspace_id` schema drift** (migration 0001 nullable vs prod NOT NULL).
+- ⬜ **G6 — `messages.customer_profile_id` never stamped live.** Only the one-time `BackfillProfiles`
+  job ever sets it; `RecordInbound`/`RecordOutbound` don't touch it, so every message sent since that
+  backfill is silently unlinked from the customer spine — degrading `/customers` conversation counts
+  and `needs_attention`, and likely the Brain snapshot too. Found while scoping E1 (2026-08-02); E1's
+  own joins deliberately avoid this column and go via `phone_normalized` instead.
 - ⬜ **G5 — processor.go refactor** (541 lines — split for maintainability).
 
 ## H. Error handling & messaging (CRM-wide)
