@@ -376,6 +376,10 @@ export interface ConversationSummary {
   // ("🖼 Photo" / "📎 <file>") when a media message's body is empty. Absent for text.
   media_type?: "image" | "document";
   media_name?: string;
+  // Pause state (E3): staff took over this thread — mirrors PauseState below so the
+  // list row can show the same pill glyph/tint the opened thread already renders.
+  bot_paused?: boolean;
+  paused_at?: string;
 }
 
 export interface StoredMessage {

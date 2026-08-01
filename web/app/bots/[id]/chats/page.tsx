@@ -523,6 +523,25 @@ export default function Conversations() {
     : isInstagram(waId) ? "Instagram · read-only here"
     : "WhatsApp · 24-hour reply window";
 
+  // Icon-only pause indicator for the list row (E3): pause state was previously
+  // visible only after opening a thread; surfacing it in the list lets an owner
+  // scanning the sidebar tell which chats they're personally handling. A static
+  // span (not a button — it sits inside the row's own <button>), reusing
+  // PausePill's paused tint + glyph so the two stay visually consistent.
+  const PausedChip = () => (
+    <span
+      className="grid h-4 w-4 shrink-0 place-items-center rounded-full"
+      style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+      title="You're handling this chat — AI replies are paused"
+      aria-label="You're handling this chat — AI replies are paused"
+    >
+      <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+        <rect x="6" y="5" width="4" height="14" rx="1" />
+        <rect x="14" y="5" width="4" height="14" rx="1" />
+      </svg>
+    </span>
+  );
+
   const ChannelChip = ({ waId }: { waId: string }) => (
     <span
       className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
@@ -739,6 +758,7 @@ export default function Conversations() {
                         : c.last_message || mediaPlaceholder(c.media_type, c.media_name)}
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5">
+                      {c.bot_paused && canReply(c.wa_id) && <PausedChip />}
                       <ChannelChip waId={c.wa_id} />
                       {c.needs_attention && (
                         <span

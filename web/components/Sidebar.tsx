@@ -197,17 +197,26 @@ function NavItem({
       style={active ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : {}}
       onClick={locked && !lockedHref ? (e) => e.preventDefault() : undefined}
     >
-      <span className={`relative ${active ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500 group-hover:text-slate-300"}`}>
+      <span
+        className={`relative ${locked ? "text-slate-600" : active ? "" : "text-slate-500 group-hover:text-slate-300"}`}
+        style={active ? { color: "var(--brand)" } : {}}
+      >
         {icon}
         {/* collapsed rail: badge becomes a dot on the icon */}
         {badge && !locked && (
-          <span className={`absolute -right-1 -top-1 hidden h-2 w-2 rounded-full bg-orange-500 ${collapsed ? "lg:block" : ""}`} />
+          <span
+            className={`absolute -right-1 -top-1 hidden h-2 w-2 rounded-full ${collapsed ? "lg:block" : ""}`}
+            style={{ backgroundColor: "var(--brand)" }}
+          />
         )}
       </span>
       <span className={`flex-1 ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
       {locked && <span className={collapsed ? "lg:hidden" : ""}><IconLock /></span>}
       {badge && !locked && (
-        <span className={`rounded-full bg-orange-500 text-white text-[10px] font-bold px-1.5 py-0.5 min-w-[18px] text-center ${collapsed ? "lg:hidden" : ""}`}>
+        <span
+          className={`rounded-full text-white text-[10px] font-bold px-1.5 py-0.5 min-w-[18px] text-center ${collapsed ? "lg:hidden" : ""}`}
+          style={{ backgroundColor: "var(--brand)" }}
+        >
           {badge}
         </span>
       )}
@@ -240,17 +249,24 @@ function SubNavItem({
       onClick={locked ? (e) => e.preventDefault() : undefined}
       className={`flex items-center gap-2.5 pl-10 pr-3 py-3 lg:py-2 rounded-lg text-sm transition-all duration-150 ${
         active
-          ? "text-orange-400 font-medium"
+          ? "font-medium"
           : locked
           ? "text-slate-700 cursor-not-allowed"
           : "text-slate-500 hover:text-slate-200"
       }`}
+      style={active ? { color: "var(--brand)" } : {}}
     >
-      <span className={`w-1 h-1 rounded-full shrink-0 ${active ? "bg-orange-400" : "bg-slate-700"}`} />
+      <span
+        className={`w-1 h-1 rounded-full shrink-0 ${active ? "" : "bg-slate-700"}`}
+        style={active ? { backgroundColor: "var(--brand)" } : {}}
+      />
       <span className="flex-1">{label}</span>
       {locked && <IconLock />}
       {badge && !locked && (
-        <span className="rounded-full bg-orange-500/20 text-orange-400 text-[10px] font-semibold px-1.5 py-0.5">
+        <span
+          className="rounded-full text-[10px] font-semibold px-1.5 py-0.5"
+          style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
+        >
           {badge}
         </span>
       )}
@@ -310,14 +326,17 @@ function NavSection({
           collapsed ? "lg:justify-center lg:gap-0 lg:px-0" : ""
         } ${
           isActivePath
-            ? "text-orange-400"
+            ? ""
             : locked
             ? "text-slate-600 cursor-not-allowed"
             : "text-slate-400 hover:text-white hover:bg-white/5"
         }`}
-        style={isActivePath ? { backgroundColor: "var(--brand-soft)" } : {}}
+        style={isActivePath ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : {}}
       >
-        <span className={isActivePath ? "text-orange-400" : locked ? "text-slate-600" : "text-slate-500"}>
+        <span
+          className={isActivePath ? "" : locked ? "text-slate-600" : "text-slate-500"}
+          style={isActivePath ? { color: "var(--brand)" } : {}}
+        >
           {icon}
         </span>
         <span className={`flex-1 text-left ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
