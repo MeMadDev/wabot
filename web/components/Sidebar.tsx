@@ -559,7 +559,7 @@ export default function Sidebar() {
               <SubNavItem
                 href={`/bots/${botId}/chats`}
                 label="Conversations"
-                badge={needsReply > 0 ? String(needsReply) : undefined}
+                badge={needsReply > 0 ? capBadge(needsReply) : undefined}
               />
               <SubNavItem
                 href={`/bots/${botId}/orders`}

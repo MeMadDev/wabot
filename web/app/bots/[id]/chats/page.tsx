@@ -83,6 +83,17 @@ function formatRemaining(ms: number): string {
   return m === 0 ? `${h}h` : `${h}h ${m}m`;
 }
 
+// Shared two-bar pause glyph, used by PausePill (thread header) and the list row's
+// PausedChip so both indicators stay visually identical.
+function PauseIcon({ className }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="currentColor" aria-hidden>
+      <rect x="6" y="5" width="4" height="14" rx="1" />
+      <rect x="14" y="5" width="4" height="14" rx="1" />
+    </svg>
+  );
+}
+
 // The auto-reply pill. Its own solid chip bg so it reads on both wallpapers. Full
 // pill (label + countdown) ≥768px and always in full-screen; a 44px icon-only touch
 // target on a phone in the in-page panel. Tap toggles immediately — no confirm.
@@ -122,10 +133,7 @@ function PausePill({
       <path strokeLinecap="round" d="M12 3a9 9 0 109 9" />
     </svg>
   ) : paused ? (
-    <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-      <rect x="6" y="5" width="4" height="14" rx="1" />
-      <rect x="14" y="5" width="4" height="14" rx="1" />
-    </svg>
+    <PauseIcon className="h-3.5 w-3.5 shrink-0" />
   ) : (
     <span
       className="h-2 w-2 shrink-0 rounded-full animate-pulse-dot"
@@ -535,10 +543,7 @@ export default function Conversations() {
       title="You're handling this chat — AI replies are paused"
       aria-label="You're handling this chat — AI replies are paused"
     >
-      <svg className="h-2.5 w-2.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden>
-        <rect x="6" y="5" width="4" height="14" rx="1" />
-        <rect x="14" y="5" width="4" height="14" rx="1" />
-      </svg>
+      <PauseIcon className="h-2.5 w-2.5" />
     </span>
   );
 

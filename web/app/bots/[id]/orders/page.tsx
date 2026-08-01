@@ -460,14 +460,18 @@ export default function Orders() {
         className="relative rounded-2xl px-4 py-3 flex items-center gap-3 flex-wrap"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
-        {/* Hot leads — the star of the page. A prominent one-tap toggle that filters
-            to customers the bot flagged ready-to-buy (drives the same intent state as
-            the Intent dropdown, so they stay in sync). Leads the filter bar. */}
+        {/* Hot leads — the star of the page. A prominent one-tap toggle to the same
+            (intent=high, status=new) set the badge counts, so the number on the pill
+            always matches what clicking it reveals. */}
         <button
-          onClick={() => setIntentFilter((v) => (v === "high" ? "all" : "high"))}
+          onClick={() => {
+            const active = intentFilter === "high" && statusFilter === "new";
+            setIntentFilter(active ? "all" : "high");
+            setStatusFilter(active ? "all" : "new");
+          }}
           className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-semibold transition-all select-none"
           style={
-            intentFilter === "high"
+            intentFilter === "high" && statusFilter === "new"
               ? { backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)", color: "var(--danger)" }
               : { backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-secondary)" }
           }
@@ -477,7 +481,7 @@ export default function Orders() {
           <span
             className="text-xs font-bold px-2 py-0.5 rounded-full tabular-nums"
             style={
-              intentFilter === "high"
+              intentFilter === "high" && statusFilter === "new"
                 ? { backgroundColor: "var(--danger-border)", color: "var(--danger)" }
                 : { backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }
             }
