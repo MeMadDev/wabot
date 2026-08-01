@@ -229,12 +229,17 @@ function SubNavItem({
   href,
   label,
   badge,
+  badgeTone = "brand",
   locked,
   exact,
 }: {
   href: string;
   label: string;
   badge?: string;
+  // "brand" = the ambient orange used for "needs reply" etc; "danger" = a
+  // visually distinct red for something that needs urgent attention (hot leads),
+  // so the two badge kinds never look like the same signal.
+  badgeTone?: "brand" | "danger";
   locked?: boolean;
   exact?: boolean;
 }) {
@@ -265,7 +270,11 @@ function SubNavItem({
       {badge && !locked && (
         <span
           className="rounded-full text-[10px] font-semibold px-1.5 py-0.5"
-          style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
+          style={
+            badgeTone === "danger"
+              ? { backgroundColor: "var(--danger-soft)", color: "var(--danger)" }
+              : { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
+          }
         >
           {badge}
         </span>
@@ -282,6 +291,13 @@ function NavSection({
   activePrefix,
   locked,
   lockedHref,
+  // A section's badge lives on its children (e.g. the "Leads" sub-item's count),
+  // which are hidden entirely on the collapsed icon-only rail — so without this,
+  // a collapsed WhatsApp icon would give no hint that something inside needs
+  // attention. `dot` surfaces that as a small indicator on the icon itself,
+  // same pattern as NavItem's collapsed badge dot.
+  dot,
+  dotTone = "brand",
   children,
 }: {
   icon: React.ReactNode;
@@ -290,6 +306,8 @@ function NavSection({
   activePrefix?: string | string[];
   locked?: boolean;
   lockedHref?: string;
+  dot?: boolean;
+  dotTone?: "brand" | "danger";
   children?: React.ReactNode;
 }) {
   const pathname = usePathname();
@@ -334,10 +352,16 @@ function NavSection({
         style={isActivePath ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : {}}
       >
         <span
-          className={isActivePath ? "" : locked ? "text-slate-600" : "text-slate-500"}
+          className={`relative ${isActivePath ? "" : locked ? "text-slate-600" : "text-slate-500"}`}
           style={isActivePath ? { color: "var(--brand)" } : {}}
         >
           {icon}
+          {dot && !locked && (
+            <span
+              className={`absolute -right-1 -top-1 hidden h-2 w-2 rounded-full ${collapsed ? "lg:block" : ""}`}
+              style={{ backgroundColor: dotTone === "danger" ? "var(--danger)" : "var(--brand)" }}
+            />
+          )}
         </span>
         <span className={`flex-1 text-left ${collapsed ? "lg:hidden" : ""}`}>{label}</span>
         <span className={collapsed ? "lg:hidden" : ""}>{locked ? <IconLock /> : <IconChevron open={!!open} />}</span>
@@ -356,6 +380,10 @@ export default function Sidebar() {
   const [email, setEmail] = useState<string | null>(null);
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [needsReply, setNeedsReply] = useState(0);
+  // Open, high-buying-intent leads (E2) — same predicate as the Leads page's own
+  // "🔥 Hot leads" pill (intent='high' AND status='new'), so the two numbers
+  // never disagree.
+  const [hotLeads, setHotLeads] = useState(0);
   const [theme, setTheme] = useState<"dark" | "light">("light");
   const [isAdmin, setIsAdmin] = useState(false);
   // Owned pillars (test or active). null = still loading (don't lock yet, avoids a flash).
@@ -387,7 +415,10 @@ export default function Sidebar() {
       setEmail(session?.user?.email ?? null)
     );
     loadBots();
-    api.dashboardStats().then((s) => setNeedsReply(s.needs_reply ?? 0)).catch(() => {});
+    api.dashboardStats().then((s) => {
+      setNeedsReply(s.needs_reply ?? 0);
+      setHotLeads(s.hot_leads ?? 0);
+    }).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     loadOwned();
     // Re-fetch entitlements when they change (seed at signup / paid go-live), and the
@@ -433,6 +464,8 @@ export default function Sidebar() {
   const botId = bot?.id;
   // Lock a pillar only once entitlements have loaded (owned !== null) and it's absent.
   const locked = (sku: string) => owned !== null && !owned.has(sku);
+  // Cap a sidebar count badge so a busy inbox never blows out the pill's width.
+  const capBadge = (n: number) => (n > 99 ? "99+" : String(n));
 
   const Mark = <BrandMark className="h-8 w-8 shrink-0" />;
 
@@ -510,7 +543,16 @@ export default function Sidebar() {
         </NavSection>
 
         {/* WhatsApp — owns the bot-scoped tabs AND the workspace-scoped /broadcasts area. */}
-        <NavSection icon={<IconWhatsApp />} label="WhatsApp" defaultOpen={!locked("whatsapp")} activePrefix={["/bots", "/broadcasts"]} locked={locked("whatsapp")} lockedHref="/billing">
+        <NavSection
+          icon={<IconWhatsApp />}
+          label="WhatsApp"
+          defaultOpen={!locked("whatsapp")}
+          activePrefix={["/bots", "/broadcasts"]}
+          locked={locked("whatsapp")}
+          lockedHref="/billing"
+          dot={needsReply > 0 || hotLeads > 0}
+          dotTone={hotLeads > 0 ? "danger" : "brand"}
+        >
           {botId ? (
             <>
               <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
@@ -519,7 +561,12 @@ export default function Sidebar() {
                 label="Conversations"
                 badge={needsReply > 0 ? String(needsReply) : undefined}
               />
-              <SubNavItem href={`/bots/${botId}/orders`} label="Leads" />
+              <SubNavItem
+                href={`/bots/${botId}/orders`}
+                label="Leads"
+                badge={hotLeads > 0 ? capBadge(hotLeads) : undefined}
+                badgeTone="danger"
+              />
               <SubNavItem href="/broadcasts" label="Broadcasts" />
               <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />

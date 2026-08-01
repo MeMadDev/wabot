@@ -6,6 +6,7 @@ import Link from "next/link";
 import Alert from "@/components/Alert";
 import ConvertOrderModal from "@/components/orders/ConvertOrderModal";
 import { api, isWhatsAppConnected, type BotEvent } from "@/lib/api";
+import { contactPrimaryLabel } from "@/lib/customerDisplay";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
 
@@ -428,6 +429,11 @@ export default function Orders() {
       orderCount: all.filter((e) => e.kind === "order").length,
       enquiryCount: all.filter((e) => e.kind === "enquiry").length,
       highCount: all.filter((e) => e.intent === "high").length,
+      // Hot leads (E2): open, high-intent events — the SAME predicate the
+      // dashboard/sidebar's hot_leads stat uses server-side (intent='high' AND
+      // status='new'). Must stay filtered to unhandled leads, or this pill and
+      // the sidebar badge show two different numbers for "hot leads".
+      hotLeadsCount: all.filter((e) => e.intent === "high" && e.status === "new").length,
       mediumCount: all.filter((e) => e.intent === "medium").length,
       lowCount: all.filter((e) => e.intent === "low").length,
       noneCount: all.filter((e) => e.intent === "none").length,
@@ -476,7 +482,7 @@ export default function Orders() {
                 : { backgroundColor: "var(--bg-card)", color: "var(--text-muted)" }
             }
           >
-            {counts.highCount}
+            {counts.hotLeadsCount}
           </span>
         </button>
 
@@ -617,7 +623,12 @@ export default function Orders() {
                 </span>
               </div>
               <p className="text-sm" style={{ color: "var(--text-primary)" }}>{e.summary}</p>
-              <p className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{e.wa_id}</p>
+              {/* Same helper the chats page uses (E1): a saved name, else a
+                  channel-appropriate label — never a web:/ig: id run through
+                  phone formatting, which would look like a real number. */}
+              <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
+                {contactPrimaryLabel(e.wa_id, e.name)}
+              </p>
             </div>
 
             {/* Actions footer. Converted → the ✓ morph; new + unconverted → the

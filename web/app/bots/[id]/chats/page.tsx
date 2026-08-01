@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product } from "@/lib/api";
+import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import {
@@ -504,13 +505,12 @@ export default function Conversations() {
 
   // Three kinds of contact, distinguished by the wa_id prefix: WhatsApp users (the
   // bare number), web-widget visitors ("web:<uuid>") and Instagram DMs ("ig:<id>").
-  // Show each with a friendly label + source so the owner can tell them apart and filter.
-  const isWeb = (waId: string) => waId.startsWith("web:");
-  const isInstagram = (waId: string) => waId.startsWith("ig:");
-  const displayName = (waId: string) =>
-    isWeb(waId) ? `Web visitor · ${waId.slice(4, 10)}`
-    : isInstagram(waId) ? `Instagram · ${waId.slice(3)}`
-    : waId;
+  // isWeb/isInstagram + the id→label mapping live in lib/customerDisplay (shared
+  // with the Leads page + the thread header) so every screen agrees on how a
+  // web/ig id is shown — never run through formatPhone, which would fabricate
+  // something that looks like a real dialable number.
+  const isWeb = isWebId;
+  const isInstagram = isInstagramId;
   // A "WhatsApp" contact is anything that isn't a tagged web/IG conversation.
   const channelOf = (waId: string) => (isWeb(waId) ? "web" : isInstagram(waId) ? "instagram" : "whatsapp");
 
@@ -556,15 +556,22 @@ export default function Conversations() {
   );
 
   const q = query.trim().toLowerCase();
+  // Match the identifier normalized on both sides (strip spaces/"+") so typing
+  // what's actually on screen — a formatted "+91 98765 43210" — matches the raw
+  // digit id it's rendered from, in addition to matching against the name.
+  const qDigits = q.replace(/[\s+]/g, "");
   const visibleConvos = (convos ?? [])
     .filter((c) => (source === "all" ? true : channelOf(c.wa_id) === source))
     .filter((c) => !needsOnly || c.needs_attention) // "Needs reply" actually filters now
-    .filter(
-      (c) =>
-        !q ||
-        c.wa_id.toLowerCase().includes(q) ||
-        (c.last_message ?? "").toLowerCase().includes(q),
-    )
+    .filter((c) => {
+      if (!q) return true;
+      const waNorm = c.wa_id.toLowerCase().replace(/[\s+]/g, "");
+      return (
+        (c.name ?? "").toLowerCase().includes(q) ||
+        waNorm.includes(qDigits) ||
+        (c.last_message ?? "").toLowerCase().includes(q)
+      );
+    })
     .sort((a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
 
   // Counts for the filter chips.
@@ -572,6 +579,10 @@ export default function Conversations() {
   const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
   const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
   const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
+  // The open thread's own summary row, so the header can show the saved name
+  // (the messages/pause fetch doesn't carry it).
+  const activeConvo = active ? (convos ?? []).find((c) => c.wa_id === active) : undefined;
+  const activeName = activeConvo?.name;
 
   const hasInserts = quickReplies.length > 0 || products.length > 0;
 
@@ -654,7 +665,7 @@ export default function Conversations() {
                   <input
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Search by number…"
+                    placeholder="Search by name or number…"
                     className="w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none"
                     style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
                   />
@@ -742,7 +753,7 @@ export default function Conversations() {
                       className="truncate text-sm font-medium"
                       style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
                     >
-                      {displayName(c.wa_id)}
+                      {contactPrimaryLabel(c.wa_id, c.name)}
                     </span>
                     <span className="shrink-0 text-[11px] tabular-nums" style={{ color: c.needs_attention ? "var(--wa-green)" : "var(--text-muted)" }}>
                       {listTime(c.last_at)}
@@ -831,10 +842,13 @@ export default function Conversations() {
                   <Avatar size={36} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-semibold" style={{ color: "var(--wa-chat-text)" }}>
-                      {displayName(active)}
+                      {contactPrimaryLabel(active, activeName)}
                     </div>
+                    {/* Once we know a name, the identifier (phone/channel label)
+                        moves down here as secondary detail instead of the generic
+                        channel description. */}
                     <div className="truncate text-[11px]" style={{ color: "var(--wa-chat-text-2)" }}>
-                      {subline(active)}
+                      {activeName ? identifierLabel(active) : subline(active)}
                     </div>
                   </div>
                   {/* Auto-reply pill — only for two-way WhatsApp threads (the AI answers
