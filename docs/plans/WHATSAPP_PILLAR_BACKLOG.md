@@ -59,9 +59,11 @@
   today. Add voice transcription + image vision so the bot can actually respond to them.
 - ⬜ **D2 — Generation quality.** Content sites still produce fabricated `buy_url`s;
   captioned-media captions get dropped on product calls. Tighten both.
-- ⬜ **D3 — Update Meera's prompt.** Refresh the live assistant's system prompt. ⚠️ Use the
-  targeted `psql` procedure, never `syncbots` on the live bot. Best sequenced **with A1/A2/D2**
-  so the prompt is rewritten once with all changes baked in.
+- ✅ **D3 — Update Meera's prompt** (SHIPPED 2026-08-02, commit 87e9c28). Meera is the SmartSeller
+  *sales* assistant (A1/A2 didn't apply). Refreshed prompt + templates: broadcasts now live inside
+  WhatsApp AI, "Marketing" → "Ads coming soon", richer WhatsApp story (orders/delivery/media/broadcasts),
+  and the WhatsApp message allowance (10k/mo, ₹100/1,000, ₹1/template). Applied via a validated targeted
+  UPDATE (safety cols proven unchanged), never `syncbots`. See [[project_meera_assistant]].
 
 ## E. Owner CRM experience
 
