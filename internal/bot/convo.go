@@ -98,7 +98,10 @@ type StoredMessage struct {
 
 // ConversationSummary is one contact's thread for a bot (dashboard list).
 type ConversationSummary struct {
-	WaID           string `json:"wa_id"`
+	WaID string `json:"wa_id"`
+	// Name is the contact's spine customer_profiles.name (WhatsApp push name,
+	// order/import/review data — whichever was recorded first), "" when unknown.
+	Name           string `json:"name,omitempty"`
 	LastMessage    string `json:"last_message"`
 	LastAt         string `json:"last_at"`
 	Count          int    `json:"count"`
@@ -115,8 +118,10 @@ type ConversationSummary struct {
 
 // Event is an order or enquiry surfaced for staff.
 type Event struct {
-	ID      int64  `json:"id"`
-	WaID    string `json:"wa_id"`
+	ID   int64  `json:"id"`
+	WaID string `json:"wa_id"`
+	// Name is the contact's spine customer_profiles.name, "" when unknown.
+	Name    string `json:"name,omitempty"`
 	Kind    string `json:"kind"` // order | enquiry
 	Summary string `json:"summary"`
 	Intent  string `json:"intent,omitempty"` // none|low|medium|high ("" = unclassified)
@@ -160,17 +165,20 @@ type RecentConversation struct {
 
 // DashboardStats are platform-wide totals shown on the main dashboard.
 type DashboardStats struct {
-	Bots           int                  `json:"bots"`
-	ActiveBots     int                  `json:"active_bots"`
-	Conversations  int                  `json:"conversations"`
-	Products       int                  `json:"products"`
-	Orders         int                  `json:"orders"`          // WhatsApp bot-flagged order events
-	CommerceOrders int                  `json:"commerce_orders"` // real storefront/checkout orders (web + WhatsApp) from the orders table
-	Enquiries      int                  `json:"enquiries"`
-	NeedsReply     int                  `json:"needs_reply"`
-	Tokens         int                  `json:"tokens"`
-	Cost           float64              `json:"cost"` // estimated ₹
-	Recent         []RecentConversation `json:"recent"`
+	Bots           int `json:"bots"`
+	ActiveBots     int `json:"active_bots"`
+	Conversations  int `json:"conversations"`
+	Products       int `json:"products"`
+	Orders         int `json:"orders"`          // WhatsApp bot-flagged order events
+	CommerceOrders int `json:"commerce_orders"` // real storefront/checkout orders (web + WhatsApp) from the orders table
+	Enquiries      int `json:"enquiries"`
+	NeedsReply     int `json:"needs_reply"`
+	// HotLeads counts open (status='new') events with intent='high' — the same
+	// predicate the Leads page's "hot" filter uses.
+	HotLeads int                  `json:"hot_leads"`
+	Tokens   int                  `json:"tokens"`
+	Cost     float64              `json:"cost"` // estimated ₹
+	Recent   []RecentConversation `json:"recent"`
 }
 
 // DashboardReader supplies the cross-bot aggregate stats. Only the Postgres

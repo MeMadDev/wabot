@@ -23,7 +23,7 @@ func guardServer(cs *fakeCampaignStore, tpl marketing.Template) *Server {
 		fakeStore: &fakeStore{}, fakeCampaignStore: cs,
 		templates: map[string]marketing.Template{"t1": tpl}, pnid: "pn1", connected: true,
 	}
-	proc := bot.NewProcessor(nil, nil, whatsapp.NewClient("tok"), nil, nil, nil, nil, quiet)
+	proc := bot.NewProcessor(nil, nil, whatsapp.NewClient("tok"), nil, nil, nil, nil, nil, quiet)
 	return &Server{store: store, processor: proc, log: quiet}
 }
 

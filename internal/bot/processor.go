@@ -92,6 +92,14 @@ type TokenProvider interface {
 	BotAccessToken(botID string) (string, error)
 }
 
+// ProfileResolver upserts the spine profile (customer_profiles) for a channel
+// identity, folding in a newly observed name/email without overwriting one
+// already on file (see applyProfileMerge). PostgresStore implements it; nil in
+// file mode (profile linkage skipped).
+type ProfileResolver interface {
+	ResolveProfile(wsID, rawPhone, email, name, channel string) (Profile, error)
+}
+
 type Processor struct {
 	registry *Registry
 	llm      llm.Provider
@@ -100,6 +108,7 @@ type Processor struct {
 	products ProductLister         // nil in file mode
 	tokens   TokenProvider         // nil in file mode (always global token)
 	optOut   marketing.OptOutStore // nil in file mode (STOP → opt-out skipped)
+	profiles ProfileResolver       // nil in file mode (spine name linkage skipped)
 	log      *slog.Logger
 }
 
@@ -109,10 +118,10 @@ type Processor struct {
 func (p *Processor) Sender() *whatsapp.Client { return p.sender }
 
 // NewProcessor wires the dependencies needed to handle a message. products,
-// tokens, and optOut may be nil (file mode has no product catalogue, per-bot
-// tokens, or marketing contact store).
-func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, optOut marketing.OptOutStore, log *slog.Logger) *Processor {
-	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, tokens: tokens, optOut: optOut, log: log}
+// tokens, optOut, and profiles may be nil (file mode has no product catalogue,
+// per-bot tokens, marketing contact store, or customer spine).
+func NewProcessor(reg *Registry, provider llm.Provider, sender *whatsapp.Client, convos ConvoLog, products ProductLister, tokens TokenProvider, optOut marketing.OptOutStore, profiles ProfileResolver, log *slog.Logger) *Processor {
+	return &Processor{registry: reg, llm: provider, sender: sender, convos: convos, products: products, tokens: tokens, optOut: optOut, profiles: profiles, log: log}
 }
 
 // botToken resolves the bot's own WhatsApp token, or "" to fall back to the
@@ -299,6 +308,12 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		return
 	}
 
+	// Friendly customer name: fold the WhatsApp push name into the spine profile.
+	// Best-effort and side-effect-safe — ResolveProfile only fills a blank name
+	// (never overwrites one already on file from orders/import/reviews), so this
+	// can never clobber better data with a noisier display name.
+	p.resolveCustomerName(b, in, channel)
+
 	// Marketing opt-out: a WhatsApp "STOP" (English/Hindi) auto-unsubscribes the
 	// sender and confirms it, never reaching the AI. Kept first so opt-out (a
 	// compliance duty) fires even on a paused thread. Return-early + side-effect-safe.
@@ -363,6 +378,26 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		types = append(types, string(m.Type))
 	}
 	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", in.SenderID, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+}
+
+// resolveCustomerName folds a WhatsApp push name into the spine profile
+// (customer_profiles), so the CRM shows a human name instead of a bare phone
+// number wherever it joins the profile in. WhatsApp-only (channel-generic
+// callers like Instagram resolve their own phone-less identity separately),
+// skipped when there's no name to add, no workspace, or no profile store
+// (file mode). Best-effort: any error is logged and swallowed — a spine
+// linkage failure must never block or alter the reply.
+func (p *Processor) resolveCustomerName(b *Bot, in Inbound, channel string) {
+	if channel != ChannelWhatsApp || b.WorkspaceID == "" || p.profiles == nil {
+		return
+	}
+	name := strings.TrimSpace(in.SenderName)
+	if name == "" {
+		return
+	}
+	if _, err := p.profiles.ResolveProfile(b.WorkspaceID, in.SenderID, "", name, channel); err != nil {
+		p.log.Warn("resolve customer name failed", "bot", b.Name, "error", err)
+	}
 }
 
 // handleStopKeyword auto-unsubscribes a WhatsApp sender who texts a STOP keyword
