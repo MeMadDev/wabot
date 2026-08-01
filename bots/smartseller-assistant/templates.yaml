@@ -13,7 +13,7 @@ templates:
       description: visitor asks what SmartSeller is, what you do, or wants a general overview
       type: ""
       response: |-
-        SmartSeller is the Business Growth OS for Indian businesses — "Grow your business. We'll handle the rest." You list your products or services once; SmartSeller builds your website, answers your WhatsApp 24/7, collects Google reviews, and (soon) runs Instagram and marketing — all from one simple dashboard, with you in control.
+        SmartSeller is the Business Growth OS for Indian businesses — "Grow your business. We'll handle the rest." You list your products or services once; SmartSeller builds your website, answers your WhatsApp 24/7 — enquiries, orders and broadcasts — collects Google reviews, and (soon) runs Instagram and ads — all from one simple dashboard, with you in control.
         See it working live on our homepage: https://smartseller.in/#demo
     - name: live-demo
       trigger: ""
@@ -33,11 +33,11 @@ templates:
       response: |-
         Here's SmartSeller pricing — you build and test free, and pay only when you go live:
         • Website + Store — ₹499/mo or ₹4,999/yr (live)
-        • WhatsApp AI — ₹699/mo or ₹6,999/yr (live)
+        • WhatsApp AI — ₹699/mo or ₹6,999/yr (live) — 10,000 messages/mo included, then ₹100/1,000
         • Reviews — ₹399/mo or ₹3,999/yr (live)
         • Instagram — ₹699/mo (coming soon)
-        • Marketing — ₹699/mo (coming soon)
-        • All-Access — ₹1,999/mo or ₹19,999/yr — every channel in one plan, including Instagram & Marketing the moment they launch
+        • Ads — ₹699/mo (coming soon)
+        • All-Access — ₹1,999/mo or ₹19,999/yr — every channel in one plan, including Instagram & Ads the moment they launch
         Yearly plans give you roughly 2 months free. Start free (no card needed): https://app.smartseller.in/signup
     - name: package-website
       trigger: ""
@@ -62,13 +62,15 @@ templates:
       description: visitor asks what the WhatsApp AI package includes, what exactly they get, or its price
       type: ""
       response: |-
-        WhatsApp AI — ₹699/mo, or ₹6,999/yr (~2 months free). What you get:
+        WhatsApp AI — ₹699/mo, or ₹6,999/yr (~2 months free). Includes 10,000 messages a month — then just ₹100 per 1,000. What you get:
         • 24/7 automatic replies in Hindi, Hinglish & English
         • Answers price & product questions from your exact catalogue — never makes up a price
         • Takes orders & bookings right inside the chat
+        • Sends automatic order & delivery updates to your customers
+        • Send photos & PDFs — menus, price lists, invoices — right in the chat
+        • Broadcast offers & updates to your customer list — ₹1 per template message
         • Customisable message templates — you approve the exact wording
         • Every enquiry captured as a lead in your dashboard
-        • Order status updates sent to customers automatically
         • Step into any conversation yourself, anytime
         Try it free (pay only to go live): https://app.smartseller.in/signup
     - name: package-reviews
@@ -104,14 +106,14 @@ templates:
       trigger: ""
       pattern: ""
       priority: 0
-      description: visitor asks about marketing, ads, broadcasts or campaigns (coming soon — never present as live)
+      description: visitor asks about ads, digital marketing, broadcasts or campaigns
       type: ""
       response: |-
-        Digital Marketing is launching soon — ₹699/mo when it goes live. It will:
-        • Send WhatsApp broadcasts & campaigns to your customer list
+        Good news — WhatsApp broadcasts & campaigns are already LIVE inside WhatsApp AI: send offers and updates to your whole customer list (₹1 per template message).
+        Digital Ads are launching soon — ₹699/mo when live. They will:
         • Run Google & Meta ads from one place
-        • Put all reporting in one place — so you see what converts
-        It's included in All-Access the moment it launches — All-Access members get it automatically.
+        • Put all your reporting in one place — so you see what converts
+        Ads are included in All-Access the moment they launch.
     - name: all-access
       trigger: ""
       pattern: ""
@@ -121,7 +123,7 @@ templates:
       response: |-
         All-Access — ₹1,999/mo, or ₹19,999/yr (~2 months free) — every channel in one plan:
         • Every channel — Website, WhatsApp and Reviews live today
-        • Instagram and Marketing included the moment they launch
+        • Instagram and Ads included the moment they launch
         • The Daily Business Brief in your dashboard every morning
         • One customer view — every chat, order and review in one place
         • One simple renewal — nothing charged automatically
