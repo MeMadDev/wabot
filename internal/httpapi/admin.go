@@ -695,6 +695,10 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 // PDF) plus multipart slack; the exact per-kind limit is enforced once the kind is known.
 const maxMediaUpload = maxDocUpload
 
+// mediaReplyRL throttles staff media sends per workspace — same order of magnitude as
+// the other authed multipart-upload endpoints (importScanRL, bulkProductsRL).
+var mediaReplyRL = newRateLimiter(20, time.Minute)
+
 // replyConversationMedia sends a staff-uploaded image (JPEG/PNG ≤5MB) or PDF (≤16MB)
 // to a customer from the panel. Multipart: file + kind (image|document) + optional
 // caption (images only — no document caption in v1). The bytes are validated + stored
@@ -712,6 +716,11 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 	}
 	wsID := workspaceFromCtx(r.Context())
 	waID := chi.URLParam(r, "waId")
+
+	if !mediaReplyRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many media sends — try again in a minute"))
+		return
+	}
 
 	// Refuse a non-WhatsApp peer (web widget / Instagram DM) BEFORE uploading anything,
 	// so a file that can never be sent doesn't leave an orphaned object in storage.
