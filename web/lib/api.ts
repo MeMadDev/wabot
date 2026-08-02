@@ -1012,6 +1012,19 @@ export interface DeliveryAccount {
   webhook_url?: string;
   webhook_token?: string;
 }
+// ── Connections — connect an external store (v1: WooCommerce) ────────────────
+// A StoreConnection is the owner-facing view of a workspace's external-store link.
+// No secrets — the WooCommerce consumer_secret is write-only (never returned).
+// imported_count / last_import_at are server-derived, read-only in the UI.
+export interface StoreConnection {
+  platform: string; // "woocommerce"
+  connected: boolean;
+  site_url: string;
+  status: string; // "ok" | "error" | "importing" | "" (not connected)
+  last_validated_at?: string;
+  last_import_at?: string;
+  imported_count: number;
+}
 // ShipResult is the POST /api/orders/{id}/ship response — a freshly created courier
 // shipment. `courier` is the specific carrier Shiprocket assigned and is returned
 // HERE only (it is not persisted on the Order).
@@ -1502,6 +1515,16 @@ export const api = {
   deleteDelivery: () => req<void>(`/api/delivery`, { method: "DELETE" }),
   regenerateDeliveryWebhook: () =>
     req<{ webhook_url: string; webhook_token: string }>(`/api/delivery/regenerate-webhook`, { method: "POST" }),
+
+  // Connections — connect an external store so it feeds the shared catalogue.
+  // consumer_secret is write-only; never returned by the API. Errors carry an
+  // HTTP status (400/502/429/409) the UI maps to a friendly message.
+  listConnections: () => req<{ connections: StoreConnection[] }>(`/api/connections`),
+  connectWoocommerce: (body: { site_url: string; consumer_key: string; consumer_secret: string }) =>
+    req<StoreConnection>(`/api/connections/woocommerce/connect`, { method: "POST", body: JSON.stringify(body) }),
+  importWoocommerce: () =>
+    req<{ imported: number }>(`/api/connections/woocommerce/import`, { method: "POST" }),
+  disconnectWoocommerce: () => req<void>(`/api/connections/woocommerce`, { method: "DELETE" }),
 
   // Reviews pillar — Google reputation collection via QR. API resource is
   // "reputation" (the CRM label stays "Reviews"); /api/reviews is product reviews.
