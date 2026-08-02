@@ -90,6 +90,25 @@ func TestReplyConversationMedia_Authz(t *testing.T) {
 	}
 }
 
+// The per-workspace limiter closes the abuse hole on repeated staff media sends —
+// mirrors TestScanEndpointAcceptsAndRateLimits' pattern for the same rateLimiter type.
+// A dedicated workspace key avoids tripping on other tests' calls in this file. Uses
+// a file that fails the magic-byte sniff (415) so requests never reach a real send —
+// the limiter check runs before that validation, so it's still exercised each call.
+func TestReplyConversationMedia_RateLimit(t *testing.T) {
+	up := &fakeUploader{enabled: true}
+	s := mediaServer(t, up)
+	for i := 0; i < 25; i++ {
+		w := httptest.NewRecorder()
+		r := mediaReq("ws-media-rl", map[string]string{"id": "b1", "waId": "919000000000"}, "document", "", "evil.pdf", []byte("not a pdf"))
+		s.replyConversationMedia(w, r)
+		if w.Code == http.StatusTooManyRequests {
+			return // limiter engaged
+		}
+	}
+	t.Fatal("rate limiter never engaged after 25 media sends in one window")
+}
+
 // With storage unconfigured the endpoint reports 501 (graceful degradation), never a crash.
 func TestReplyConversationMedia_NotConfigured(t *testing.T) {
 	s := mediaServer(t, &fakeUploader{enabled: false})
