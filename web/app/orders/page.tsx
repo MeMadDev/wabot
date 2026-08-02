@@ -310,7 +310,9 @@ export default function Orders() {
   const openOrder = (o: Order) => {
     setShipError(null);
     setSelected(o);
-    api.getOrder(o.id).then(setSelected).catch(() => {});
+    api.getOrder(o.id)
+      .then((full) => setSelected((cur) => (cur?.id === o.id ? full : cur)))
+      .catch(() => {});
   };
 
   return (

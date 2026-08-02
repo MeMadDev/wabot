@@ -226,4 +226,66 @@ func TestConvertEnquiryEventLive(t *testing.T) {
 			t.Errorf("kind='order' rows went %d → %d; an order source must never spawn a second order event", before, after)
 		}
 	})
+
+	t.Run("GetOrderSourceLead: reverse lookup, both source kinds, tenancy, not-found", func(t *testing.T) {
+		enqOrder, err := s.CreateOrder(Order{
+			WorkspaceID: wsID, Source: "whatsapp", Kind: "order",
+			CustomerName: "Priya", CustomerPhone: "919876500004",
+			Items: []OrderItem{{ProductID: 1, Name: "Kurta", Qty: 1, AmountEach: 50000}},
+			Amount: 50000, Subtotal: 50000, Currency: "INR", PaymentProvider: "manual",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		evID := newEvent("enquiry", "")
+		if err := s.ConvertEnquiryEvent(wsID, evID, enqOrder); err != nil {
+			t.Fatal(err)
+		}
+		botGot, waGot, err := s.GetOrderSourceLead(wsID, enqOrder.ID)
+		if err != nil {
+			t.Fatalf("enquiry-source lookup: %v", err)
+		}
+		if botGot != botID || waGot != "9198000" {
+			t.Errorf("enquiry-source lookup = (%q,%q), want (%q,%q)", botGot, waGot, botID, "9198000")
+		}
+
+		ordOrder, err := s.CreateOrder(Order{
+			WorkspaceID: wsID, Source: "whatsapp", Kind: "order",
+			CustomerName: "Rahul", CustomerPhone: "919876500005",
+			Items: []OrderItem{{ProductID: 1, Name: "Kurta", Qty: 1, AmountEach: 50000}},
+			Amount: 50000, Subtotal: 50000, Currency: "INR", PaymentProvider: "manual",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ordEvID := newEvent("order", "")
+		if err := s.ConvertEnquiryEvent(wsID, ordEvID, ordOrder); err != nil {
+			t.Fatal(err)
+		}
+		botGot, waGot, err = s.GetOrderSourceLead(wsID, ordOrder.ID)
+		if err != nil {
+			t.Fatalf("order-source lookup: %v", err)
+		}
+		if botGot != botID || waGot != "9198000" {
+			t.Errorf("order-source lookup = (%q,%q), want (%q,%q)", botGot, waGot, botID, "9198000")
+		}
+
+		if _, _, err := s.GetOrderSourceLead(otherWS, enqOrder.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("cross-workspace lookup: err=%v, want ErrNotFound", err)
+		}
+
+		// order has no linked event at all — must read as "no source lead", not a failure.
+		unlinked, err := s.CreateOrder(Order{
+			WorkspaceID: wsID, Source: "whatsapp", Kind: "order",
+			CustomerName: "Vikram", CustomerPhone: "919876500006",
+			Items: []OrderItem{{ProductID: 1, Name: "Kurta", Qty: 1, AmountEach: 50000}},
+			Amount: 50000, Subtotal: 50000, Currency: "INR", PaymentProvider: "manual",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := s.GetOrderSourceLead(wsID, unlinked.ID); !errors.Is(err, ErrNotFound) {
+			t.Errorf("no-link lookup: err=%v, want ErrNotFound", err)
+		}
+	})
 }
