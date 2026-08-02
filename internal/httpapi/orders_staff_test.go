@@ -37,6 +37,9 @@ type staffOrderFake struct {
 	kinds     map[int64]string
 	linked    map[int64]string
 	converted []int64
+	// sourceLead maps an order id to the [botID, waID] of the lead it converted
+	// from — bot.OrderSourceLookup (E4-lighter). Absent = no source lead.
+	sourceLead map[string][2]string
 }
 
 func (f *staffOrderFake) ListProductsByWorkspace(wsID string) ([]bot.Product, error) {
@@ -115,6 +118,19 @@ func (f *staffOrderFake) ConvertEnquiryEvent(wsID string, id int64, order bot.Or
 	f.linked[id] = order.ID
 	f.converted = append(f.converted, id)
 	return nil
+}
+
+// bot.OrderSourceLookup
+func (f *staffOrderFake) GetOrderSourceLead(wsID, orderID string) (string, string, error) {
+	o, err := f.GetOrderInWorkspace(wsID, orderID)
+	if err != nil {
+		return "", "", err
+	}
+	lead, ok := f.sourceLead[o.ID]
+	if !ok {
+		return "", "", bot.ErrNotFound
+	}
+	return lead[0], lead[1], nil
 }
 
 func newStaffOrderFake() *staffOrderFake {
@@ -390,6 +406,59 @@ func TestReviewLinkFor(t *testing.T) {
 		s.SetAppBaseURL("https://staging.example.com/")
 		if got := s.reviewLinkFor(context.Background(), "wsA"); got != "https://staging.example.com/review/wsA" {
 			t.Errorf("override base not applied: %q", got)
+		}
+	})
+}
+
+// TestGetOrderSourceLink covers the E4-lighter reverse link on GET /api/orders/{id}:
+// present when the order converted from a lead, silently absent (not an error)
+// when it didn't, and never leaked across workspaces.
+func TestGetOrderSourceLink(t *testing.T) {
+	f := newStaffOrderFake()
+	f.created = []bot.Order{
+		{ID: "ord-linked", WorkspaceID: "wsA"},
+		{ID: "ord-direct", WorkspaceID: "wsA"},
+	}
+	f.sourceLead = map[string][2]string{"ord-linked": {"bot1", "919800011122"}}
+	s := staffServer(f)
+
+	t.Run("order with a source lead includes it", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		s.getOrder(w, reqWithParams("GET", map[string]string{"id": "ord-linked"}, "wsA", ""))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+		}
+		var got struct {
+			SourceBotID string `json:"source_bot_id"`
+			SourceWaID  string `json:"source_wa_id"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		if got.SourceBotID != "bot1" || got.SourceWaID != "919800011122" {
+			t.Errorf("source = (%q,%q), want (bot1,919800011122)", got.SourceBotID, got.SourceWaID)
+		}
+	})
+
+	t.Run("order with no source lead omits the fields, not an error", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		s.getOrder(w, reqWithParams("GET", map[string]string{"id": "ord-direct"}, "wsA", ""))
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "source_bot_id") {
+			t.Errorf("direct order must omit source_bot_id: %s", w.Body.String())
+		}
+	})
+
+	t.Run("cross-workspace read of a linked order is 404, no leak", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		s.getOrder(w, reqWithParams("GET", map[string]string{"id": "ord-linked"}, "wsB", ""))
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("status = %d, want 404: %s", w.Code, w.Body.String())
+		}
+		if strings.Contains(w.Body.String(), "bot1") {
+			t.Errorf("cross-workspace response leaked the source lead: %s", w.Body.String())
 		}
 	})
 }

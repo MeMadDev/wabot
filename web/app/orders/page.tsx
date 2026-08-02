@@ -305,7 +305,15 @@ export default function Orders() {
     }
   };
 
-  const openOrder = (o: Order) => { setShipError(null); setSelected(o); };
+  // Open instantly with the list row's data, then fill in detail-only fields
+  // (currently just the source lead link) once the full record loads.
+  const openOrder = (o: Order) => {
+    setShipError(null);
+    setSelected(o);
+    api.getOrder(o.id)
+      .then((full) => setSelected((cur) => (cur?.id === o.id ? full : cur)))
+      .catch(() => {});
+  };
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
@@ -484,6 +492,15 @@ export default function Orders() {
                 </div>
                 {selected.customer_addr && <p className="mt-2 text-xs" style={{ color: "var(--text-secondary)" }}>📍 {selected.customer_addr}</p>}
                 {selected.note && <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>📝 {selected.note}</p>}
+                {selected.source_bot_id && selected.source_wa_id && (
+                  <Link
+                    href={`/bots/${selected.source_bot_id}/chats?wa=${encodeURIComponent(selected.source_wa_id)}`}
+                    className="mt-2 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                    style={{ color: "var(--brand)" }}
+                  >
+                    View original conversation
+                  </Link>
+                )}
               </div>
 
               {/* Items */}
