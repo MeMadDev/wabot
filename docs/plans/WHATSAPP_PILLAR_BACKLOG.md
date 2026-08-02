@@ -78,12 +78,16 @@
   page's own "🔥 Hot leads" pill uses the identical predicate so the two numbers always agree.
 - ✅ **E3 — List-level pause badge** (SHIPPED 2026-08-02, commit 5ddc27e). Icon-only pill on
   conversation list rows when the bot is paused, reusing the thread header's `PausePill` tint/glyph.
-- ⬜ **E4 — Unify top-level Orders with bot Leads** into one inbox (IA cleanup). **Scoped, deferred**:
-  Orders (`orders` table, real commerce) and Leads (`events` table, bot-flagged pre-sale signals)
-  are genuinely different lifecycle data, already cross-linked; a hard merge risks destabilizing the
-  large two-pane inbox (E5-E8) and is blocked by the nav/routes freeze. Do the lighter version later
-  — a reverse link from an Order back to its originating lead/chat (missing today) + a "N leads
-  waiting" pill, not a structural merge.
+- 🟡 **E4 — Unify top-level Orders with bot Leads** into one inbox (IA cleanup). Hard merge
+  **scoped, deferred**: orders (`orders` table, real commerce) and leads (`events` table, bot-flagged
+  pre-sale signals) are genuinely different lifecycle data, already cross-linked; a full merge risks
+  destabilizing the large two-pane inbox (E5-E8) and is blocked by the nav/routes freeze. **Lighter
+  version SHIPPED 2026-08-02 (commit eea78af, migration 0037):** reverse link from an Order back to
+  its originating lead/chat — `GET /api/orders/{id}` now optionally returns `source_bot_id`/
+  `source_wa_id` (no new migration needed, `events.order_id` from migration 0032 was already
+  bidirectionally queryable, just needed an index), surfaced as a "View original conversation" link
+  in the order detail modal. Still open: a "N leads waiting" pill on the Orders screen, and the
+  structural merge itself once the nav freeze lifts.
 - Also fixed along the way: `Sidebar.tsx` had hardcoded orange Tailwind classes clashing with the
   actual indigo `--brand` token used everywhere else — swapped to the token.
 - ✅ **E5 — Full-screen = two-pane WhatsApp Web layout** (SHIPPED 2026-07-29, commit 3b1ac79).
@@ -97,8 +101,12 @@
   disabled when no WhatsApp bot; secondary "Open in WhatsApp app" link kept.
 - ✅ **E8 — Lighter customer Activity timeline.** No more 500-message pull; message count + key-events
   (orders, enquiries [new], reviews, first contact, last-message) + "Open full chat". No migration.
-- **Reviews:** security PASS, code-review + qa fix-then-ship (all fixed). Fast-follows on the board:
-  PII-URL retention, upload rate-limit + orphan GC, text-reply friendly errors (done).
+- **Reviews:** security PASS, code-review + qa fix-then-ship (all fixed). Fast-follows: **upload
+  rate-limit SHIPPED 2026-08-02 (commit eea78af)** — 20/workspace/min on the media-reply endpoint,
+  matching `importScanRL`/`bulkProductsRL`. Still open: **PII-URL retention** (staff-media files sit
+  at a permanent public URL — harden with signed URLs / Meta upload before heavy real-customer use;
+  its own reviewed backend+security slice, not started), **orphan GC** (bundle with G2, not started).
+  Text-reply friendly errors done.
 
 ## F. Campaign loop follow-ups
 
