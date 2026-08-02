@@ -56,6 +56,11 @@ type Product struct {
 	// present the storefront makes the customer pick one; each option can override
 	// the price/stock. Empty group = a plain product (unchanged).
 	Variants VariantGroup `json:"variants,omitempty"`
+	// ExternalSource / ExternalID tag a product imported from a connected external
+	// platform (e.g. "woocommerce" + the Woo product id) so a re-import UPSERTs the
+	// same row instead of duplicating it. Empty = a SmartSeller-native product.
+	ExternalSource string `json:"external_source,omitempty"`
+	ExternalID     string `json:"external_id,omitempty"`
 }
 
 // VariantGroup is one option group for a product (Size, Colour, Weight, …).

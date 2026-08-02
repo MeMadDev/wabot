@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -1030,6 +1031,22 @@ func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) 
 // Workspace-owned rows carry no bot_id (it stays NULL).
 func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product, error) {
 	ctx := context.Background()
+	if p.ID == 0 && strings.TrimSpace(p.ExternalSource) != "" {
+		// Idempotent re-import: upsert on the external identity so a second import
+		// of the same source product updates its row instead of duplicating it. On
+		// conflict we refresh only the source-derived fields and leave owner-set
+		// state (active, position, ai_notes, buy_url) untouched.
+		err := s.pool.QueryRow(ctx,
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,external_source,external_id)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+			 on conflict (workspace_id, external_source, external_id) where external_source <> ''
+			 do update set name=excluded.name, description=excluded.description, price=excluded.price,
+			   image_url=excluded.image_url, category=excluded.category, kind=excluded.kind,
+			   images=excluded.images, mrp=excluded.mrp, stock=excluded.stock
+			 returning id`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.ExternalSource, p.ExternalID).Scan(&p.ID)
+		return p, err
+	}
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
 			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes)

@@ -118,6 +118,14 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Put("/reputation/{id}/approve", s.setReputationApproved)
 		r.Put("/reputation/{id}/handled", s.setReputationHandled)
 
+		// Platform connections — connect an external store (WooCommerce now) and
+		// import its catalogue into the shared products catalogue (slice 1: no
+		// webhooks / no order-stock sync). Workspace-scoped.
+		r.Get("/connections", s.getConnections)
+		r.Post("/connections/woocommerce/connect", s.connectWooCommerce)
+		r.Post("/connections/woocommerce/import", s.importWooCommerce)
+		r.Delete("/connections/woocommerce", s.disconnectWooCommerce)
+
 		// Payments (+ Delivery, when added) — partner integrations, ADMIN-ONLY in
 		// the initial phase. Remove s.adminGate to open to all sellers later
 		// (one toggle — PAYMENTS_DELIVERY_PLAN §B4).
