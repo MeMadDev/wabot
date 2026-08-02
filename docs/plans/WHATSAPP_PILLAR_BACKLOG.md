@@ -137,7 +137,30 @@
      auth failures, network/timeouts, validation) to clear, actionable text, with a safe generic
      fallback for anything unmapped. Never expose `fbtrace_id` / stack / JSON.
 
+## I. Platform connections (Shopify, Shiprocket, WooCommerce, …)
+
+- ⬜ **I1 — Research pass per platform.** Before any build: what does each platform's API actually
+  offer (product/catalogue sync, order sync, inventory, webhooks, auth model — OAuth app vs API
+  key), and what a merchant would realistically want SmartSeller to do with it (pull their existing
+  catalogue in? push WhatsApp orders out? two-way sync?). Cover **Shopify**, **WooCommerce**, and
+  **Shiprocket** (note: Shiprocket is already integrated for *courier/delivery* — theme B1 — this is
+  about whether a broader connection is wanted, e.g. catalogue/order sync, not just shipment
+  tracking; scope the delta, don't re-do B1). Add other candidate platforms as they come up. Output:
+  a short platform-by-platform capability + effort note, not code — this gates everything below.
+- ⬜ **I2 — Connections sub-tab under WhatsApp.** A new CRM screen (under the WhatsApp workspace,
+  alongside the existing sub-tabs) listing available platform connections, connect/disconnect state
+  per workspace, and per-connection settings once connected. Needs a product-designer pass once I1's
+  research narrows the actual capability set (the UI shouldn't promise sync features a platform's
+  API can't do).
+- ⬜ **I3 — Pluggable connector architecture.** The backend system behind the tab: a generic
+  connector interface so each platform plugs in independently (mirrors existing patterns in this
+  codebase — `payment.Provider`, `reputation.Connector`), workspace-scoped encrypted credential
+  storage (reuse the existing `access_token` AES-256-GCM pattern from Phase B's WhatsApp connect),
+  and whatever sync/webhook jobs the researched capabilities require. Scope and sequence this only
+  after I1 — the shape of "one connector interface" depends on what's actually common across
+  Shopify/WooCommerce/Shiprocket-broader vs what's platform-specific.
+
 ---
 
-**Total: 25 items across 8 themes.** Next step: pick the first item by priority and run it
+**Total: 28 items across 9 themes.** Next step: pick the first item by priority and run it
 through the dev-flow board (scope → build → review).
