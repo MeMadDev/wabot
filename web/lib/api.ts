@@ -971,6 +971,10 @@ export interface Order {
   tracking_url?: string;
   created_at: string;
   updated_at: string;
+  // Set only when this order was staff-converted from a chat lead (E4-lighter);
+  // absent for the common case of a direct storefront/WhatsApp purchase.
+  source_bot_id?: string;
+  source_wa_id?: string;
 }
 // PaymentAccount is the owner-facing view of a workspace's gateway connection
 // (no secrets — they're write-only).

@@ -576,6 +576,15 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, orders)
 }
 
+// orderDetail adds the originating lead's bot + WhatsApp contact when one exists
+// (E4-lighter: the reverse of the events→order link). Most orders have none —
+// SourceBotID/SourceWaID stay empty and are omitted from the JSON.
+type orderDetail struct {
+	bot.Order
+	SourceBotID string `json:"source_bot_id,omitempty"`
+	SourceWaID  string `json:"source_wa_id,omitempty"`
+}
+
 func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 	os, ok := s.orderStore()
 	if !ok {
@@ -588,7 +597,13 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, order)
+	detail := orderDetail{Order: order}
+	if lookup, ok := s.store.(bot.OrderSourceLookup); ok {
+		if botID, waID, err := lookup.GetOrderSourceLead(wsID, order.ID); err == nil {
+			detail.SourceBotID, detail.SourceWaID = botID, waID
+		}
+	}
+	writeJSON(w, http.StatusOK, detail)
 }
 
 type updateOrderStatusReq struct {

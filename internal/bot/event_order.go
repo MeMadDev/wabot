@@ -105,6 +105,40 @@ func (s *PostgresStore) ConvertEnquiryEvent(wsID string, eventID int64, order Or
 	return tx.Commit(ctx)
 }
 
+// OrderSourceLookup finds the chat lead (event) an order was converted from —
+// the reverse of EnquiryConverter.ConvertEnquiryEvent, so an order detail view
+// can link back to the originating conversation. Optional: the API type-asserts
+// for it and omits the link when unsupported (file mode) or when the order has
+// no source lead (the common case — most orders are direct purchases, not
+// staff-converted enquiries).
+type OrderSourceLookup interface {
+	// GetOrderSourceLead returns the bot + WhatsApp contact of the event that
+	// converted into orderID, tenancy-guarded through the owning bot's
+	// workspace. ErrNotFound means "no source lead", not a failure.
+	GetOrderSourceLead(wsID, orderID string) (botID, waID string, err error)
+}
+
+var _ OrderSourceLookup = (*PostgresStore)(nil)
+
+// GetOrderSourceLead reads the events.order_id link written by ConvertEnquiryEvent
+// in reverse. Both rows a conversion can stamp (the original event and, for an
+// enquiry source, the attribution event) share the same bot_id/wa_id, so the
+// earliest match is enough.
+func (s *PostgresStore) GetOrderSourceLead(wsID, orderID string) (string, string, error) {
+	var botID, waID string
+	err := s.pool.QueryRow(context.Background(),
+		`select e.bot_id, e.wa_id from events e join bots b on b.id = e.bot_id
+		 where e.order_id = $1 and b.workspace_id = $2
+		 order by e.created_at asc limit 1`, orderID, wsID).Scan(&botID, &waID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", ErrNotFound
+		}
+		return "", "", err
+	}
+	return botID, waID, nil
+}
+
 // orderEventSummary renders the staff-facing attribution line. The amount is
 // pre-formatted to rupees — event summaries reach LLM prompts (the Brain), and
 // raw paise there is the known 100× bug class.
