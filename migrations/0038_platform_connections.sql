@@ -25,7 +25,8 @@ create table if not exists platform_connections (
     site_url          text        not null default '',   -- the merchant's store URL
     credentials_enc   text        not null default '',   -- AES-256-GCM {consumer_key, consumer_secret}
     status            text        not null default 'disconnected',
-    enabled           boolean     not null default true,
+    enabled           boolean     not null default true,  -- reserved for the slice-2 sync enable/disable toggle
+
     last_validated_at timestamptz,
     last_import_at    timestamptz,
     created_at        timestamptz not null default now(),
