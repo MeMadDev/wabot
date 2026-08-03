@@ -20,6 +20,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/safehttp"
 )
 
 // Platform ids.
@@ -160,31 +162,11 @@ func NormalizeSiteURL(raw string) (string, error) {
 		return "", ErrInvalidURL
 	}
 	// If the host is an IP literal, block private/loopback/link-local ranges now.
-	if ip := net.ParseIP(host); ip != nil && isBlockedIP(ip) {
+	// A hostname that RESOLVES to a blocked address is caught at dial time by the
+	// safehttp guard (which also defeats DNS rebinding).
+	if ip := net.ParseIP(host); ip != nil && safehttp.IsBlockedIP(ip) {
 		return "", ErrBlockedHost
 	}
 	origin := "https://" + u.Host // u.Host keeps an explicit port if present
 	return origin, nil
-}
-
-// isBlockedIP reports whether an IP is one we must never let the server connect
-// to: loopback, RFC1918 private + IPv6 ULA (fc00::/7), link-local unicast
-// (169.254.0.0/16 incl. the 169.254.169.254 cloud-metadata endpoint, and
-// fe80::/10), link-local + interface-local multicast, the unspecified address,
-// and any multicast. IPv4-in-IPv6 is unwrapped first so a mapped literal can't
-// slip past the IPv4 checks.
-func isBlockedIP(ip net.IP) bool {
-	if ip == nil {
-		return true
-	}
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsInterfaceLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
 }

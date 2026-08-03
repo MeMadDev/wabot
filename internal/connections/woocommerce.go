@@ -7,12 +7,12 @@ import (
 	"fmt"
 	"html"
 	"io"
-	"net"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/memaddev/wabot/internal/safehttp"
 )
 
 // wooProductsPath is the ONLY path this connector ever requests. We build every
@@ -27,17 +27,25 @@ type wooCommerce struct {
 }
 
 func newWooCommerce() *wooCommerce {
-	return &wooCommerce{httpc: guardedClient()}
+	return &wooCommerce{httpc: safehttp.Client(httpTimeout)}
 }
 
 func (w *wooCommerce) Platform() string { return PlatformWooCommerce }
 
-// Validate confirms the store URL + API keys by fetching a single product. Any
-// failure is returned as a generic connections error (never the raw HTTP body or
-// the merchant's credentials).
+// Validate confirms the store URL + API keys by fetching a single product AND
+// that the body parses as the WooCommerce products JSON array — so a catch-all
+// landing page or WordPress homepage that returns 200 HTML is rejected here at
+// connect time, not later at import. Any failure is a generic connections error
+// (never the raw HTTP body or the merchant's credentials).
 func (w *wooCommerce) Validate(ctx context.Context, c Credentials) error {
-	_, err := w.fetchPage(ctx, c, 1, 1)
-	return err
+	raw, err := w.fetchPage(ctx, c, 1, 1)
+	if err != nil {
+		return err
+	}
+	if _, err := decodeProducts(raw); err != nil {
+		return err
+	}
+	return nil
 }
 
 // ImportProducts pulls one page of the catalogue. cursor is the page number as a
@@ -52,9 +60,9 @@ func (w *wooCommerce) ImportProducts(ctx context.Context, c Credentials, cursor 
 	if err != nil {
 		return ImportPage{}, err
 	}
-	var wps []wooProduct
-	if err := json.Unmarshal(raw, &wps); err != nil {
-		return ImportPage{}, errors.New("connections: unexpected store response")
+	wps, err := decodeProducts(raw)
+	if err != nil {
+		return ImportPage{}, err
 	}
 	items := make([]Item, 0, len(wps))
 	for _, wp := range wps {
@@ -102,6 +110,18 @@ func (w *wooCommerce) fetchPage(ctx context.Context, c Credentials, page, perPag
 	return body, nil
 }
 
+// decodeProducts parses a WooCommerce products-endpoint body as the JSON array
+// both Validate and ImportProducts expect. A non-array body (an HTML homepage, a
+// catch-all landing page, a JSON error object) is rejected with a generic error,
+// so a non-Woo URL fails at connect time rather than silently "connecting".
+func decodeProducts(raw []byte) ([]wooProduct, error) {
+	var wps []wooProduct
+	if err := json.Unmarshal(raw, &wps); err != nil {
+		return nil, errors.New("connections: that URL did not return a WooCommerce store response")
+	}
+	return wps, nil
+}
+
 // wooProduct is the subset of a WooCommerce product JSON we map.
 type wooProduct struct {
 	ID           int64  `json:"id"`
@@ -118,9 +138,9 @@ type wooProduct struct {
 }
 
 // toItem maps a Woo product to the neutral Item. The Woo numeric id becomes the
-// re-import key; price is formatted to a rupees display string; description is
-// stripped of HTML; the first image URL is passed through as-is; stock becomes a
-// display string ("" untracked, "0" sold out, else the quantity).
+// re-import key; price is formatted to a rupees display string; name and
+// description are stripped of HTML; the first image URL is passed through as-is;
+// stock becomes a display string ("" untracked, "0" sold out, else the quantity).
 func (wp wooProduct) toItem() Item {
 	img := ""
 	if len(wp.Images) > 0 {
@@ -128,7 +148,7 @@ func (wp wooProduct) toItem() Item {
 	}
 	return Item{
 		ExternalID:  strconv.FormatInt(wp.ID, 10),
-		Name:        clip(wp.Name, maxTextLen),
+		Name:        clip(stripHTML(wp.Name), maxTextLen),
 		Price:       formatPrice(firstNonEmpty(wp.Price, wp.RegularPrice)),
 		Description: clip(stripHTML(firstNonEmpty(wp.ShortDesc, wp.Description)), maxTextLen),
 		ImageURL:    img,
@@ -183,57 +203,4 @@ func clip(s string, max int) string {
 		return strings.TrimSpace(string(r[:max]))
 	}
 	return s
-}
-
-// ── SSRF-guarded HTTP client ────────────────────────────────────────────────
-
-// guardedClient builds the HTTP client used for every outbound store call. Two
-// SSRF defences, both enforced on EVERY connection (including redirect hops):
-//   - guardedDialer re-checks the ACTUAL resolved IP at dial time (defeats DNS
-//     rebinding — a hostname that resolves to a private IP is refused when the
-//     socket connects, not merely when the URL is parsed).
-//   - CheckRedirect refuses a redirect to a different host or a non-https scheme,
-//     so the store can't 30x us onto an internal target.
-func guardedClient() *http.Client {
-	dialer := &net.Dialer{Timeout: dialTimeout}
-	transport := &http.Transport{
-		Proxy:                 nil, // never honour *_PROXY env (would bypass the guard)
-		DialContext:           guardedDialContext(dialer),
-		ForceAttemptHTTP2:     true,
-		MaxIdleConns:          10,
-		IdleConnTimeout:       30 * httpTimeout,
-		TLSHandshakeTimeout:   dialTimeout,
-		ExpectContinueTimeout: dialTimeout,
-	}
-	return &http.Client{
-		Timeout:   httpTimeout,
-		Transport: transport,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= 5 {
-				return errors.New("too many redirects")
-			}
-			if req.URL.Scheme != "https" || req.URL.Host != via[0].URL.Host {
-				return ErrBlockedHost
-			}
-			return nil
-		},
-	}
-}
-
-// guardedDialContext returns a DialContext that rejects the connection if the
-// address being dialled resolves to a blocked IP. Control runs after DNS
-// resolution with the concrete "ip:port", so it validates the real peer.
-func guardedDialContext(d *net.Dialer) func(context.Context, string, string) (net.Conn, error) {
-	d.Control = func(_, address string, _ syscall.RawConn) error {
-		host, _, err := net.SplitHostPort(address)
-		if err != nil {
-			return ErrBlockedHost
-		}
-		ip := net.ParseIP(host)
-		if ip == nil || isBlockedIP(ip) {
-			return ErrBlockedHost
-		}
-		return nil
-	}
-	return d.DialContext
 }

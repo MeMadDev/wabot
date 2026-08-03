@@ -123,6 +123,39 @@ func TestWooProduct_ToItem_StockAndPriceFallbacks(t *testing.T) {
 	}
 }
 
+func TestWooProduct_ToItem_StripsNameHTML(t *testing.T) {
+	// An imported name carrying markup (or an injected <script>) must store as
+	// clean plain text, same as the description path.
+	wp := wooProduct{ID: 9, Name: "Kurta <script>alert(1)</script> &amp; Set"}
+	got := wp.toItem()
+	if got.Name != "Kurta alert(1) & Set" {
+		t.Errorf("Name = %q, want stripped plain text", got.Name)
+	}
+}
+
+func TestDecodeProducts(t *testing.T) {
+	// A JSON array (what Validate + ImportProducts require) parses.
+	items, err := decodeProducts([]byte(`[{"id":1,"name":"A"}]`))
+	if err != nil || len(items) != 1 {
+		t.Fatalf("array body: got %d items err=%v", len(items), err)
+	}
+	// An empty array is a legitimately-connected empty store.
+	if _, err := decodeProducts([]byte(`[]`)); err != nil {
+		t.Errorf("empty array: unexpected error %v", err)
+	}
+	// A 200 HTML page (WordPress homepage / catch-all landing page) is rejected —
+	// this is the body Validate now guards against at connect time.
+	for _, body := range []string{
+		"<!doctype html><html><body>Welcome</body></html>",
+		`{"error":"not found"}`, // a JSON object, not the products array
+		"",
+	} {
+		if _, err := decodeProducts([]byte(body)); err == nil {
+			t.Errorf("decodeProducts(%q) = nil error, want rejection", body)
+		}
+	}
+}
+
 func TestNew_UnsupportedPlatform(t *testing.T) {
 	if _, err := New("shopify"); err == nil {
 		t.Error("New(shopify) = nil error, want unsupported")

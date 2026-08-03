@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/safehttp"
 )
 
 // maxMediaBytes caps how much we'll download+upload for an image (WhatsApp's
@@ -44,7 +45,10 @@ func (c *Client) UploadMediaFromURL(ctx context.Context, token, phoneNumberID, s
 	// negotiate on Accept and would return webp/avif if we advertised them — which
 	// WhatsApp rejects. Forcing jpeg/png makes the CDN serve a sendable image.
 	req.Header.Set("Accept", "image/jpeg,image/png")
-	resp, err := c.http.Do(req)
+	// SSRF guard: the source URL is merchant/arbitrary, so fetch it through the
+	// hardened client (dial-time private-IP check + no cross-host/downgrade
+	// redirects). The Graph upload below stays on the plain client (trusted host).
+	resp, err := c.fetchHTTP.Do(req)
 	if err != nil {
 		return "", err
 	}
@@ -120,11 +124,19 @@ type Client struct {
 	token string
 	appID string // Meta App ID — for resumable upload of media-header template samples
 	http  *http.Client
+	// fetchHTTP fetches merchant/arbitrary image URLs for UploadMediaFromURL. It
+	// is SSRF-guarded (dial-time IP check + no cross-host/downgrade redirects);
+	// the Graph API send path deliberately keeps the plain http client above.
+	fetchHTTP *http.Client
 }
 
 // NewClient builds a Cloud API client using a Graph API access token.
 func NewClient(token string) *Client {
-	return &Client{token: token, http: &http.Client{Timeout: 15 * time.Second}}
+	return &Client{
+		token:     token,
+		http:      &http.Client{Timeout: 15 * time.Second},
+		fetchHTTP: safehttp.Client(15 * time.Second),
+	}
 }
 
 // SetAppID sets the Meta App ID used by the Resumable Upload API (media-header
