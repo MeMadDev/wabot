@@ -1020,7 +1020,7 @@ export interface StoreConnection {
   platform: string; // "woocommerce"
   connected: boolean;
   site_url: string;
-  status: string; // "ok" | "error" | "importing" | "" (not connected)
+  status: string; // "connected" | "disconnected"
   last_validated_at?: string;
   last_import_at?: string;
   imported_count: number;

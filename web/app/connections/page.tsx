@@ -118,11 +118,11 @@ export default function Connections() {
 /* ── WooCommerce card ───────────────────────────────────────────────────────── */
 function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged: () => Promise<void> }) {
   const connected = !!conn?.connected;
-  const syncPaused = connected && conn?.status === "error";
+  const hasImported = (conn?.imported_count ?? 0) > 0;
 
-  // "form" is shown either on a first-time connect (user taps Connect store) or when
-  // reconnecting a paused store. Otherwise we show the summary (connected) or the
-  // collapsed value line (not connected).
+  // "form" is shown either on a first-time connect (user taps Connect store) or when a
+  // connected merchant taps Edit connection to update rotated keys. Otherwise we show
+  // the summary (connected) or the collapsed value line (not connected).
   const [showForm, setShowForm] = useState(false);
 
   const [siteUrl, setSiteUrl] = useState(conn?.site_url ?? "");
@@ -184,11 +184,9 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
     }
   };
 
-  const pill = syncPaused
-    ? { bg: "var(--danger-soft)", color: "var(--danger)", label: "Connection issue" }
-    : connected
-      ? { bg: "var(--success-soft)", color: "var(--success)", label: "Connected ✓" }
-      : { bg: "var(--bg-hover)", color: "var(--text-muted)", label: "Not connected" };
+  const pill = connected
+    ? { bg: "var(--success-soft)", color: "var(--success)", label: "Connected ✓" }
+    : { bg: "var(--bg-hover)", color: "var(--text-muted)", label: "Not connected" };
 
   return (
     <div className="rounded-2xl p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -205,14 +203,6 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
           {pill.label}
         </span>
       </div>
-
-      {/* Sync-paused banner (previously connected, now failing) */}
-      {syncPaused && !showForm && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5 text-sm" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>
-          <span className="flex-1">Syncing paused — we can&apos;t reach your store right now.</span>
-          <button onClick={openForm} className="font-semibold underline underline-offset-2">Reconnect</button>
-        </div>
-      )}
 
       {/* CONNECTED SUMMARY */}
       {connected && !showForm && (
@@ -234,26 +224,40 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             </dd>
           </dl>
 
-          {!syncPaused && (
-            <p className="flex items-center gap-2 text-xs font-medium" style={{ color: importing ? "var(--text-muted)" : "var(--success)" }}>
-              {importing ? (
-                <><Spinner /> Importing your products…</>
-              ) : (
-                <>In sync</>
-              )}
+          {importing ? (
+            <p className="flex items-center gap-2 text-xs font-medium" style={{ color: "var(--text-muted)" }}>
+              <Spinner /> Importing your products…
+            </p>
+          ) : hasImported ? (
+            <p className="flex items-center gap-2 text-xs font-medium" style={{ color: "var(--success)" }}>
+              In sync
+            </p>
+          ) : (
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Almost there — import your products to power your WhatsApp catalogue, website and replies.
             </p>
           )}
 
-          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--emerald)" : "var(--danger)" }}>{msg.text}</p>}
+          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--success)" : "var(--danger)" }}>{msg.text}</p>}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               onClick={reimport}
               disabled={importing || busy}
+              className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50"
+              style={hasImported
+                ? { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+                : { backgroundColor: "var(--brand)" }}
+            >
+              {importing ? "Importing…" : hasImported ? "Re-import products" : "Import products"}
+            </button>
+            <button
+              onClick={openForm}
+              disabled={busy || importing}
               className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all disabled:opacity-50"
               style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
             >
-              {importing ? "Importing…" : "Re-import products"}
+              Edit connection
             </button>
             <button
               onClick={disconnect}
@@ -271,7 +275,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
       {!connected && !showForm && (
         <div className="space-y-4">
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>Paste your store&apos;s API keys and we&apos;ll pull your catalogue in.</p>
-          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--emerald)" : "var(--danger)" }}>{msg.text}</p>}
+          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--success)" : "var(--danger)" }}>{msg.text}</p>}
           <button
             onClick={openForm}
             className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
@@ -319,7 +323,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>Stored encrypted. We never show it again after saving.</p>
           </Labeled>
 
-          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--emerald)" : "var(--danger)" }}>{msg.text}</p>}
+          {msg && <p className="text-sm" style={{ color: msg.ok ? "var(--success)" : "var(--danger)" }}>{msg.text}</p>}
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
