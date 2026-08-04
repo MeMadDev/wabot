@@ -38,6 +38,13 @@ function IconCustomers() {
     </svg>
   );
 }
+function IconConnections() {
+  return (
+    <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 6.5l4 4m-9 3l-2 2a3 3 0 004 4l2-2m1-9l2-2a3 3 0 014 4l-2 2m-7 3l4-4" />
+    </svg>
+  );
+}
 function IconReviews() {
   return (
     <svg className="w-4.5 h-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -525,14 +532,16 @@ export default function Sidebar() {
             Non-exact so the /customers/[phone] profile keeps the nav highlighted. */}
         <NavItem href="/customers" icon={<IconCustomers />} label="Customers" />
 
+        {/* Connections — the connector hub: link an external store (products/orders)
+            + a courier (delivery). Top-level + ungated: it feeds WhatsApp, Website AND
+            fulfilment, so it must not be locked behind any single pillar's plan. */}
+        <NavItem href="/connector" icon={<IconConnections />} label="Connections" />
+
         {/* Website (Phase G1) */}
-        <NavSection icon={<IconWebsite />} label="Website" activePrefix={["/website", "/connector"]} locked={locked("website")} lockedHref="/billing">
+        <NavSection icon={<IconWebsite />} label="Website" activePrefix={["/website"]} locked={locked("website")} lockedHref="/billing">
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
           <SubNavItem href="/website/discounts" label="Discounts" />
-          {/* Connections — connect an external store (products) + a courier (delivery).
-              Reachable for any merchant, WhatsApp bot or not. */}
-          <SubNavItem href="/connector" label="Connections" />
           {/* Payments: partner integration, admin-only in the initial phase. */}
           {isAdmin && <SubNavItem href="/payments" label="Payments" />}
         </NavSection>

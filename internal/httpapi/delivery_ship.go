@@ -16,7 +16,7 @@ import (
 )
 
 // "Approve & ship" (WhatsApp pillar B1): the owner books a courier for an order.
-// Admin-gated (initial rollout) + workspace-scoped. It resolves the workspace's
+// Self-serve (on the Connector hub) + workspace-scoped. It resolves the workspace's
 // courier credentials, creates the shipment, assigns an AWB, persists the AWB +
 // tracking URL on the order, advances it to `shipped`, and fires the customer's
 // shipped lifecycle message through the SAME window-routed, exactly-once, zero-LLM
@@ -34,6 +34,12 @@ var pincodeRE = regexp.MustCompile(`\b\d{6}\b`)
 // a genuine bulk-shipping burst.
 var shipRL = newRateLimiter(30, time.Minute)
 
+// shipGuard serialises "approve & ship" per order so two concurrent requests for
+// the SAME order (a double-click / double-submit) can't both pass the not-yet-shipped
+// check and book two real courier shipments. Keyed by order id; different orders ship
+// in parallel. In-process is sufficient on the single-instance deployment.
+var shipGuard = &importGuard{m: map[string]bool{}}
+
 // shipOrder creates the courier shipment for an order and returns the AWB +
 // tracking URL.
 func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
@@ -49,7 +55,15 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many ship requests — try again in a minute"))
 		return
 	}
-	order, err := os.GetOrderInWorkspace(wsID, chi.URLParam(r, "id"))
+	orderID := chi.URLParam(r, "id")
+	// Serialise concurrent ships of the same order so a double-submit can't book two
+	// real shipments (the not-yet-shipped check below is not atomic with CreateShipment).
+	if !shipGuard.acquire(wsID + ":" + orderID) {
+		writeErr(w, http.StatusConflict, errors.New("this order is already being shipped — please wait a moment"))
+		return
+	}
+	defer shipGuard.release(wsID + ":" + orderID)
+	order, err := os.GetOrderInWorkspace(wsID, orderID)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, errors.New("order not found"))
 		return

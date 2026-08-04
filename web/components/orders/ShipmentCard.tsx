@@ -137,7 +137,7 @@ export function ShipmentCard({ order, connected, courier, shipping, error, onShi
   const state = shipmentCardState(order, connected);
   if (!state) return null;
 
-  // (c) delivery not connected — a subtle, non-warning nudge to the Delivery page.
+  // (c) delivery not connected — a subtle, non-warning nudge to the Connections page.
   if (state === "connect") {
     return (
       <Link href="/connector" className="flex items-center gap-2 rounded-xl px-4 py-3 text-xs transition-all hover:opacity-90" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>

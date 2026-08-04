@@ -461,8 +461,12 @@ function ShiprocketCard() {
       const a = await api.getDelivery();
       setAcc(a);
       applyPickup(a.pickup);
-    } catch {
-      // A never-connected workspace has no account yet — treat as not connected.
+    } catch (e) {
+      // A never-connected workspace (404/no account) is the expected empty state —
+      // treat as not connected. A real failure (500/network) is surfaced, not hidden
+      // behind a misleading connect form.
+      const status = (e as { status?: number })?.status;
+      if (status && status !== 404) setMsg({ ok: false, text: "Couldn't load your delivery connection — refresh to try again." });
     } finally {
       setLoaded(true);
     }
