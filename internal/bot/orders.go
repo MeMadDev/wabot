@@ -66,8 +66,15 @@ type Order struct {
 	ShipmentID       string `json:"shipment_id,omitempty"`
 	AWB              string `json:"awb,omitempty"`
 	TrackingURL      string `json:"tracking_url,omitempty"`
-	CreatedAt        string `json:"created_at"`
-	UpdatedAt        string `json:"updated_at"`
+	// External-platform provenance (0039), set only for orders SYNCED from a
+	// connected store (v1: WooCommerce). ExternalSource is the platform id (empty =
+	// a SmartSeller-native order); ExternalID is that platform's order id (the sync
+	// upsert key); ExternalStatus is the raw platform status kept verbatim.
+	ExternalSource string `json:"external_source,omitempty"`
+	ExternalID     string `json:"external_id,omitempty"`
+	ExternalStatus string `json:"external_status,omitempty"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 }
 
 // OrderStore is the order persistence surface the API depends on (Postgres only).
@@ -234,7 +241,8 @@ func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	o.CreatedAt = at.Format(time.RFC3339)
 	o.UpdatedAt = o.CreatedAt
 	// Unified spine: link this order to the one customer profile (best-effort).
-	s.linkOrderProfile(o)
+	// A native order carries no email, so pass "".
+	s.linkOrderProfile(o, "")
 	return o, nil
 }
 
@@ -311,6 +319,7 @@ const orderSelect = `select id::text, workspace_id::text, source, kind, customer
 	customer_addr, coalesce(customer_id::text,''), note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
 	subtotal, discount, delivery_fee, tax, tax_label, coupon_code, scheduled_at,
 	delivery_provider, shipment_id, awb, tracking_url,
+	external_source, external_id, external_status,
 	created_at, updated_at from orders`
 
 func scanOrder(row pgx.Row) (Order, error) {
@@ -322,7 +331,8 @@ func scanOrder(row pgx.Row) (Order, error) {
 	if err := row.Scan(&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
 		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &o.Subtotal, &o.Discount, &o.DeliveryFee, &o.Tax, &o.TaxLabel, &o.CouponCode,
-		&o.ScheduledAt, &o.DeliveryProvider, &o.ShipmentID, &o.AWB, &o.TrackingURL, &created, &updated); err != nil {
+		&o.ScheduledAt, &o.DeliveryProvider, &o.ShipmentID, &o.AWB, &o.TrackingURL,
+		&o.ExternalSource, &o.ExternalID, &o.ExternalStatus, &created, &updated); err != nil {
 		return Order{}, err
 	}
 	if len(items) > 0 {
