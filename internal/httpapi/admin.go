@@ -127,22 +127,27 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/connections/woocommerce/sync-orders", s.syncWooCommerceOrders)
 		r.Delete("/connections/woocommerce", s.disconnectWooCommerce)
 
-		// Payments (+ Delivery, when added) — partner integrations, ADMIN-ONLY in
-		// the initial phase. Remove s.adminGate to open to all sellers later
-		// (one toggle — PAYMENTS_DELIVERY_PLAN §B4).
+		// Delivery (Shiprocket logistics aggregator) — SELF-SERVE on the Connector
+		// hub, workspace-scoped. Every handler derives its workspace from
+		// requireWorkspace (never the request body) and reads orders via
+		// GetOrderInWorkspace. shipOrder is per-workspace rate-limited (shipRL)
+		// because it books a real, paid courier shipment.
+		r.Get("/delivery", s.getDeliveryAccount)
+		r.Put("/delivery", s.saveDeliveryAccount)
+		r.Delete("/delivery", s.deleteDeliveryAccount)
+		r.Post("/delivery/regenerate-webhook", s.regenerateDeliveryWebhook)
+		// "Approve & ship" an order via the connected courier (B1).
+		r.Post("/orders/{id}/ship", s.shipOrder)
+
+		// Payments — partner integration, ADMIN-ONLY in the initial phase. Remove
+		// s.adminGate to open to all sellers later (one toggle —
+		// PAYMENTS_DELIVERY_PLAN §B4).
 		r.Group(func(r chi.Router) {
 			r.Use(s.adminGate)
 			r.Get("/payments", s.getPaymentAccount)
 			r.Put("/payments", s.savePaymentAccount)
 			r.Post("/payments/test", s.testPaymentAccount)
 			r.Delete("/payments", s.deletePaymentAccount)
-			// Delivery (logistics aggregator) — same admin-only group.
-			r.Get("/delivery", s.getDeliveryAccount)
-			r.Put("/delivery", s.saveDeliveryAccount)
-			r.Delete("/delivery", s.deleteDeliveryAccount)
-			r.Post("/delivery/regenerate-webhook", s.regenerateDeliveryWebhook)
-			// "Approve & ship" an order via the connected courier (B1).
-			r.Post("/orders/{id}/ship", s.shipOrder)
 		})
 
 		// Categories — the optional, ordered top layer for products.
@@ -205,9 +210,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 	})
 }
 
-// adminGate restricts a route group to admin users — used for partner
-// integrations (payments/delivery) during the initial, admin-only rollout.
-// Removing `.Use(s.adminGate)` opens the group to all sellers (one toggle).
+// adminGate restricts a route group to admin users — used for the payments
+// partner integration during its initial, admin-only rollout (delivery is now
+// self-serve). Removing `.Use(s.adminGate)` opens the group to all sellers.
 func (s *Server) adminGate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isAdminFromCtx(r.Context()) {

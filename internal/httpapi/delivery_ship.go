@@ -29,6 +29,11 @@ const deliveryTrackingBase = "https://shiprocket.co/tracking/"
 // pincodeRE matches an Indian 6-digit PIN inside a free-text address.
 var pincodeRE = regexp.MustCompile(`\b\d{6}\b`)
 
+// shipRL bounds "approve & ship" per workspace — now self-serve, each call books
+// a real, paid courier shipment, so it needs abuse protection. 30/min still clears
+// a genuine bulk-shipping burst.
+var shipRL = newRateLimiter(30, time.Minute)
+
 // shipOrder creates the courier shipment for an order and returns the AWB +
 // tracking URL.
 func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
@@ -38,6 +43,10 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || !ok3 || wsID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("delivery is unavailable"))
+		return
+	}
+	if !shipRL.allow(wsID) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("too many ship requests — try again in a minute"))
 		return
 	}
 	order, err := os.GetOrderInWorkspace(wsID, chi.URLParam(r, "id"))

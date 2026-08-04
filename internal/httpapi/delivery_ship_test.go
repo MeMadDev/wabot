@@ -168,6 +168,29 @@ func TestShipOrderSuccessPersists(t *testing.T) {
 	}
 }
 
+// TestShipOrderRateLimit asserts the per-workspace limiter engages — self-serve,
+// each call books a real, paid courier shipment. Mirrors
+// TestReplyConversationMedia_RateLimit; a dedicated workspace key avoids tripping on
+// other tests' shipOrder calls, and the limiter check runs before the order lookup,
+// so an unresolvable order still exercises it each call.
+func TestShipOrderRateLimit(t *testing.T) {
+	f := connectedFake(shippableOrder())
+	s := shipServer(f, &fakeDeliveryProvider{})
+	for i := 0; i < 31; i++ {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/api/orders/ship-rl/ship", nil)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("id", "ship-rl")
+		ctx := context.WithValue(req.Context(), chi.RouteCtxKey, rctx)
+		ctx = context.WithValue(ctx, ctxKeyWorkspace, "ws-ship-rl")
+		s.shipOrder(rec, req.WithContext(ctx))
+		if rec.Code == http.StatusTooManyRequests {
+			return // limiter engaged
+		}
+	}
+	t.Fatal("rate limiter never engaged after 31 ship requests in one window")
+}
+
 // TestShipOrderAlreadyShipped is idempotent at the top: an order with an AWB
 // returns the existing shipment without calling the courier.
 func TestShipOrderAlreadyShipped(t *testing.T) {
