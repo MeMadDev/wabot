@@ -34,7 +34,6 @@ const (
 	maxRespBytes  = 4 << 20 // cap a products-page response we read into memory
 	maxTextLen    = 2000    // cap a mapped name/description
 	httpTimeout   = 20 * time.Second
-	dialTimeout   = 10 * time.Second
 	importPerPage = 50 // products fetched per import page
 )
 
