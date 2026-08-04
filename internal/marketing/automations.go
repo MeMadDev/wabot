@@ -24,6 +24,16 @@ const (
 // returned/RTO is owner-only (no customer message) and is not listed here.
 var AutomationEvents = []string{EventOrderConfirmed, EventOrderShipped, EventOrderOutForDelivery, EventOrderDelivered, EventOrderCancelled}
 
+// IsAutomationEvent reports whether event is one of the canonical lifecycle stages.
+func IsAutomationEvent(event string) bool {
+	for _, ev := range AutomationEvents {
+		if ev == event {
+			return true
+		}
+	}
+	return false
+}
+
 // StatusToEvent maps an order fulfilment status to its lifecycle event, or "" when no
 // customer message applies (e.g. pending/packed/returned). "out_for_delivery" arrives
 // only via the courier webhook (B1); the five mapped statuses are the customer stages

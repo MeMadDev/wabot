@@ -339,6 +339,16 @@ export interface Automation {
   updated_at?: string;
 }
 
+// One curated, ready-to-edit order-update message for a lifecycle stage. `name` doubles
+// as the draft id echoed back on create; `body` carries {token} chips; `description` is
+// the one-line "when to use this" shown in the picker.
+export interface LifecycleDraft {
+  name: string;
+  label: string;
+  body: string;
+  description: string;
+}
+
 // ── Smart audiences (Brain campaign loop) ────────────────────────────────────
 // The 4 backend segments (internal/marketing/segments.go is the authority). The ids are
 // the contract; titles/descriptions mirror the backend's owner-facing copy. ONE const the
@@ -1939,6 +1949,17 @@ export const api = {
     event: string,
     body: { enabled: boolean; freeform_body: string; template_id?: string; variables?: VariableBinding[] },
   ) => req<Automation>(`/api/marketing/automations/${event}`, { method: "PUT", body: JSON.stringify(body) }),
+  // Curated order-update draft library, keyed by lifecycle event (2–3 drafts each).
+  listAutomationDrafts: () => req<Record<AutomationEvent, LifecycleDraft[]>>("/api/marketing/automations/drafts"),
+  // Convert an (edited) draft to a UTILITY template, submit it to Meta for approval, and
+  // link it to the event's automation in one step. Returns the pending template + the
+  // updated automation. Errors throw an Error carrying `.status` + the server `.error`
+  // message (mapped to friendly copy by the caller).
+  createAutomationTemplate: (event: string, body: { name?: string; body: string; draft_id?: string }) =>
+    req<{ automation: Automation; template: MarketingTemplate }>(
+      `/api/marketing/automations/${event}/template`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
   // CSV import — multipart, so it bypasses req() (which forces JSON). `consent`
   // true means the seller attests these contacts opted in (→ imported opted_in).
   importContacts: async (file: File, consent: boolean): Promise<ContactImportResult> => {

@@ -70,6 +70,9 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	// Automations (M3) — order-event → template. Default off; toggled in settings.
 	r.Get("/marketing/automations", s.listAutomations)
 	r.Put("/marketing/automations/{event}", s.saveAutomation)
+	// Order-updates draft library + one-tap create→submit→link an approved template.
+	r.Get("/marketing/automations/drafts", s.listAutomationDrafts)
+	r.Post("/marketing/automations/{event}/template", s.createAutomationTemplate)
 }
 
 // marketingAutomationStore returns the automations persistence if supported.
@@ -1216,13 +1219,7 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	event := chi.URLParam(r, "event")
-	valid := false
-	for _, ev := range marketing.AutomationEvents {
-		if ev == event {
-			valid = true
-		}
-	}
-	if !valid {
+	if !marketing.IsAutomationEvent(event) {
 		writeErr(w, http.StatusBadRequest, errors.New("unknown automation event"))
 		return
 	}

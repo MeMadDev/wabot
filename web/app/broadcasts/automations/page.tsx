@@ -1,22 +1,26 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
+import TokenTextarea from "@/components/broadcasts/TokenTextarea";
+import OrderTemplateModal from "@/components/broadcasts/OrderTemplateModal";
+import { BODY_MAX, FREEFORM_TOKENS, resolveTokens } from "@/components/broadcasts/orderTokens";
 import {
   api,
   type Automation,
   type AutomationEvent,
+  type LifecycleDraft,
   type MarketingTemplate,
   type MarketingConnection,
   type TemplateStatus,
+  type VariableBinding,
+  type VariableKind,
 } from "@/lib/api";
 
-const MAX = 1024; // freeform_body cap (mirrors the backend validator)
-
 // The 5 order-lifecycle stages, IN backend order. `when` = the one-line "when this sends"
-// caption; `note` = a stage-specific honesty note (shown in the editor).
+// caption; `note` = a stage-specific honesty note (shown in the free-form editor).
 const STAGES: { event: AutomationEvent; icon: string; label: string; when: string; note?: string }[] = [
   { event: "order_confirmed", icon: "✅", label: "Order confirmed", when: "The moment a customer places an order." },
   {
@@ -31,41 +35,44 @@ const STAGES: { event: AutomationEvent; icon: string; label: string; when: strin
   { event: "order_cancelled", icon: "❌", label: "Cancelled", when: "When an order is cancelled." },
 ];
 
-// The closed token set the copy can use. The server resolves each at send time.
-const TOKENS: { token: string; label: string }[] = [
-  { token: "{customer_name}", label: "Customer name" },
-  { token: "{order_number}", label: "Order number" },
-  { token: "{amount}", label: "Amount" },
-  { token: "{tracking_link}", label: "Tracking link" },
-  { token: "{store_name}", label: "Store name" },
-  { token: "{review_link}", label: "Review link" },
-];
-
-// Sample values used only to render the WhatsApp preview (never sent).
-const SAMPLE: Record<string, string> = {
-  "{customer_name}": "Aarav",
-  "{order_number}": "1042",
-  "{amount}": "₹1,299",
-  "{tracking_link}": "track.smartseller.in/o/1042",
-  "{store_name}": "Aria Store",
-  "{review_link}": "g.page/r/review",
-};
-
-function resolveTokens(body: string): string {
-  return body.replace(/\{(customer_name|order_number|amount|tracking_link|store_name|review_link)\}/g, (m) => SAMPLE[m] ?? m);
-}
-
 // Mirrors the templates page STATUS_META (same theme tokens — the CSS vars are the shared source).
 const STATUS_META: Record<TemplateStatus, { label: string; color: string; bg: string }> = {
   draft: { label: "Draft", color: "var(--text-muted)", bg: "var(--bg-hover)" },
-  pending: { label: "Pending", color: "var(--warn)", bg: "var(--warn-soft)" },
+  pending: { label: "In review", color: "var(--warn)", bg: "var(--warn-soft)" },
   approved: { label: "Approved", color: "var(--success)", bg: "var(--success-soft)" },
   rejected: { label: "Rejected", color: "var(--danger)", bg: "var(--danger-soft)" },
 };
 
+// tokenForKind / reverseBody turn a Meta {{n}} body back into editable {token} copy using
+// the automation's ordered bindings, so an existing (draft/rejected) template reopens as
+// copy — the owner never sees {{1}}. Unknown bindings are left as-is (won't happen for a
+// curated order template, which only uses the closed token set).
+function tokenForKind(kind: VariableKind): string {
+  switch (kind) {
+    case "customer_name":
+    case "name":
+      return "{customer_name}";
+    case "order_number":
+      return "{order_number}";
+    case "amount":
+      return "{amount}";
+    case "literal":
+      return "{store_name}";
+    default:
+      return "";
+  }
+}
+function reverseBody(body: string, bindings: VariableBinding[]): string {
+  return body.replace(/\{\{\s*(\d+)\s*\}\}/g, (m, n) => {
+    const b = bindings[Number(n) - 1];
+    return (b ? tokenForKind(b.kind) : "") || m;
+  });
+}
+
 export default function Automations() {
   const [automations, setAutomations] = useState<Automation[] | null>(null);
   const [templates, setTemplates] = useState<MarketingTemplate[]>([]);
+  const [drafts, setDrafts] = useState<Partial<Record<AutomationEvent, LifecycleDraft[]>>>({});
   const [conn, setConn] = useState<MarketingConnection | null>(null);
   const [botId, setBotId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -73,6 +80,7 @@ export default function Automations() {
   useEffect(() => {
     api.listAutomations().then(setAutomations).catch((e) => setError((e as Error).message));
     api.listTemplates().then(setTemplates).catch(() => {});
+    api.listAutomationDrafts().then(setDrafts).catch(() => {});
     api.getMarketingConnection().then(setConn).catch(() => {});
     api.listBots()
       .then((bots) => setBotId((bots.find((b) => !b.disabled) ?? bots[0])?.id ?? null))
@@ -88,6 +96,14 @@ export default function Automations() {
 
   const applySaved = (saved: Automation) =>
     setAutomations((prev) => (prev ?? []).map((a) => (a.event === saved.event ? saved : a)));
+  const upsertTemplate = (t: MarketingTemplate) =>
+    setTemplates((prev) => [t, ...prev.filter((x) => x.id !== t.id)]);
+  const onCreated = (r: { automation: Automation; template: MarketingTemplate }) => {
+    applySaved(r.automation);
+    upsertTemplate(r.template);
+  };
+
+  const connectHref = botId ? `/bots/${botId}/settings` : "/setup";
 
   return (
     <div className="space-y-6">
@@ -103,7 +119,7 @@ export default function Automations() {
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
       {conn && !conn.connected && (
-        <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: botId ? `/bots/${botId}/settings` : "/setup" }}>
+        <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: connectHref }}>
           Connect a WhatsApp number first (WhatsApp → Configuration) so these updates actually send. You can still edit the copy here.
         </Alert>
       )}
@@ -127,8 +143,13 @@ export default function Automations() {
                 meta={meta}
                 automation={a}
                 template={a.template_id ? templates.find((t) => t.id === a.template_id) : undefined}
+                drafts={drafts[meta.event] ?? []}
+                connectHref={connectHref}
                 isLast={i === STAGES.length - 1}
                 onSaved={applySaved}
+                onTemplateUpsert={upsertTemplate}
+                onTemplatesReplace={setTemplates}
+                onCreated={onCreated}
               />
             );
           })}
@@ -140,26 +161,36 @@ export default function Automations() {
 
 /* ── One lifecycle stage ──────────────────────────────────────────────────── */
 function StageCard({
-  meta, automation, template, isLast, onSaved,
+  meta, automation, template, drafts, connectHref, isLast,
+  onSaved, onTemplateUpsert, onTemplatesReplace, onCreated,
 }: {
   meta: (typeof STAGES)[number];
   automation: Automation;
   template?: MarketingTemplate;
+  drafts: LifecycleDraft[];
+  connectHref: string;
   isLast: boolean;
   onSaved: (a: Automation) => void;
+  onTemplateUpsert: (t: MarketingTemplate) => void;
+  onTemplatesReplace: (list: MarketingTemplate[]) => void;
+  onCreated: (r: { automation: Automation; template: MarketingTemplate }) => void;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [body, setBody] = useState(automation.freeform_body);
   const [busy, setBusy] = useState(false);
   const [toggling, setToggling] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const taRef = useRef<HTMLTextAreaElement>(null);
+
+  // Out-of-window template state.
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalPrefill, setModalPrefill] = useState<{ body: string; name: string } | null>(null);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [statusErr, setStatusErr] = useState<string | null>(null);
+  const [viewOpen, setViewOpen] = useState(false);
 
   const enabled = automation.enabled;
-  const preview = resolveTokens(expanded ? body : automation.freeform_body);
-  const firstLine = preview.split("\n").find((l) => l.trim()) ?? "No message set.";
-  const over = body.length > MAX;
+  const firstLine = (resolveTokens(automation.freeform_body).split("\n").find((l) => l.trim())) ?? "No message set.";
+  const over = body.length > BODY_MAX;
   const canSave = body.trim().length > 0 && !over && body !== automation.freeform_body;
 
   const persist = async (patch: { enabled: boolean; freeform_body: string }) => {
@@ -189,15 +220,126 @@ function StageCard({
   const openEditor = () => { setBody(automation.freeform_body); setErr(null); setExpanded(true); };
   const cancel = () => { setBody(automation.freeform_body); setErr(null); setExpanded(false); };
 
-  const insert = (token: string) => {
-    setMenuOpen(false);
-    const ta = taRef.current;
-    if (!ta) { setBody((b) => b + token); return; }
-    const start = ta.selectionStart ?? body.length;
-    const end = ta.selectionEnd ?? body.length;
-    const next = body.slice(0, start) + token + body.slice(end);
-    setBody(next);
-    requestAnimationFrame(() => { ta.focus(); const pos = start + token.length; ta.setSelectionRange(pos, pos); });
+  // Modal openers.
+  const openPicker = () => { setModalPrefill(null); setModalOpen(true); };
+  const openEdit = () => {
+    if (template) setModalPrefill({ body: reverseBody(template.body, automation.variables), name: template.name });
+    else setModalPrefill(null);
+    setModalOpen(true);
+  };
+
+  // Status actions.
+  const submitExisting = async () => {
+    if (!template) return;
+    setStatusBusy(true); setStatusErr(null);
+    try { onTemplateUpsert(await api.submitTemplate(template.id)); }
+    catch (e) { setStatusErr((e as Error).message); }
+    finally { setStatusBusy(false); }
+  };
+  const checkStatus = async () => {
+    setStatusBusy(true); setStatusErr(null);
+    try { onTemplatesReplace(await api.syncTemplates()); }
+    catch (e) { setStatusErr((e as Error).message); }
+    finally { setStatusBusy(false); }
+  };
+
+  const renderStatus = (compact: boolean) => {
+    const hasTemplate = !!automation.template_id;
+    const st: TemplateStatus | "none" = hasTemplate ? (template?.meta_status ?? "draft") : "none";
+
+    const pill =
+      hasTemplate ? <DeliveryBadge template={template} /> : (
+        <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
+          Not set up
+        </span>
+      );
+
+    let line = "";
+    let actions: { label: string; run: () => void; primary?: boolean }[] = [];
+    switch (st) {
+      case "none":
+        line = "WhatsApp needs an approved template to reach a customer after 24 hours.";
+        actions = [{ label: "Set up a template", run: openPicker, primary: true }];
+        break;
+      case "draft":
+        line = "Saved as a draft — not submitted yet.";
+        actions = [{ label: "Continue", run: openEdit, primary: true }, { label: "Submit for approval", run: submitExisting }];
+        break;
+      case "pending":
+        line = "WhatsApp is reviewing this — usually within a day.";
+        actions = [{ label: statusBusy ? "Checking…" : "Check status", run: checkStatus }];
+        break;
+      case "approved":
+        line = "Sends automatically once the 24-hour window closes.";
+        actions = [{ label: viewOpen ? "Hide" : "View", run: () => setViewOpen((v) => !v) }, { label: "Replace", run: openPicker }];
+        break;
+      case "rejected":
+        line = template?.meta_reject_reason
+          ? `WhatsApp couldn’t approve this: ${template.meta_reject_reason}`
+          : "WhatsApp couldn’t approve this template.";
+        actions = [{ label: "Edit & resubmit", run: openEdit, primary: true }, { label: "Pick a different draft", run: openPicker }];
+        break;
+    }
+
+    if (compact) {
+      // "View" only reveals the inline preview inside the expanded card, so it's a no-op
+      // when collapsed — approved needs no compact action (the pill already reassures).
+      const primary = st === "approved" ? undefined : (actions.find((a) => a.primary) ?? actions[0]);
+      return (
+        <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+          <span className="shrink-0" style={{ color: "var(--text-muted)" }}>After 24h:</span>
+          {pill}
+          {primary && (
+            <button
+              onClick={primary.run}
+              disabled={statusBusy}
+              className="inline-flex min-h-11 items-center font-semibold underline disabled:opacity-50"
+              style={{ color: "var(--brand)" }}
+            >
+              {primary.label} →
+            </button>
+          )}
+        </div>
+      );
+    }
+
+    return (
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2">{pill}</div>
+        <p className="text-xs leading-relaxed" style={{ color: st === "rejected" ? "var(--danger)" : "var(--text-muted)" }}>{line}</p>
+        {statusErr && <Alert variant="error" size="sm" dismissible onDismiss={() => setStatusErr(null)}>{statusErr}</Alert>}
+        <div className="flex flex-wrap gap-2">
+          {actions.map((a) => (
+            <button
+              key={a.label}
+              onClick={a.run}
+              disabled={statusBusy}
+              className={`min-h-11 rounded-lg px-3 text-xs font-semibold disabled:opacity-50 ${a.primary ? "text-white" : ""}`}
+              style={
+                a.primary
+                  ? { backgroundColor: "var(--brand)" }
+                  : { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+              }
+            >
+              {a.label}
+            </button>
+          ))}
+        </div>
+        {viewOpen && st === "approved" && template && (
+          <div className="rounded-xl p-4" style={{ backgroundColor: "#0B141A" }}>
+            <TemplatePreview
+              headerFormat={template.header_format ?? ""}
+              headerText={template.header ?? ""}
+              headerMediaURL={template.header_media_url ?? ""}
+              body={template.body}
+              samples={template.variable_samples ?? []}
+              footer={template.footer ?? ""}
+              buttons={template.buttons ?? []}
+            />
+          </div>
+        )}
+      </div>
+    );
   };
 
   return (
@@ -221,10 +363,7 @@ function StageCard({
         <div className="p-4">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{meta.label}</h2>
-                <DeliveryBadge template={template} hasTemplate={!!automation.template_id} />
-              </div>
+              <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{meta.label}</h2>
               <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{meta.when}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -241,117 +380,105 @@ function StageCard({
             </div>
           </div>
 
-          {/* Collapsed preview — first line of the resolved copy. */}
+          {/* Collapsed: first line of the resolved copy + compact out-of-window status. */}
           {!expanded && (
-            <p className="mt-2 truncate text-sm" style={{ color: "var(--text-muted)" }}>{firstLine}</p>
+            <>
+              <p className="mt-2 truncate text-sm" style={{ color: "var(--text-muted)" }}>{firstLine}</p>
+              {renderStatus(true)}
+            </>
           )}
         </div>
 
-        {/* Expanded editor */}
+        {/* Expanded editor — TWO labelled blocks. */}
         {expanded && (
-          <div className="border-t px-4 py-4 space-y-4" style={{ borderColor: "var(--border)" }}>
+          <div className="border-t px-4 py-4 space-y-5" style={{ borderColor: "var(--border)" }}>
             {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
-            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
-              {/* Left: message editor */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Message</label>
-                  <div className="flex items-center gap-2">
-                    <div className="relative">
-                      <button
-                        onClick={() => setMenuOpen((o) => !o)}
-                        className="rounded-md px-2 py-0.5 text-xs font-semibold"
-                        style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
-                      >
-                        + Insert
-                      </button>
-                      {menuOpen && (
-                        <>
-                          <div className="fixed inset-0 z-20" onClick={() => setMenuOpen(false)} aria-hidden />
-                          <div
-                            className="absolute right-0 z-30 mt-1 w-52 overflow-hidden rounded-xl py-1 shadow-lg"
-                            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-                          >
-                            {TOKENS.map((t) => (
-                              <button
-                                key={t.token}
-                                onClick={() => insert(t.token)}
-                                className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs hover:opacity-80"
-                                style={{ color: "var(--text-secondary)" }}
-                              >
-                                <span>{t.label}</span>
-                                <span className="font-mono text-[10px]" style={{ color: "var(--text-muted)" }}>{t.token}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </>
-                      )}
-                    </div>
-                    <span className="text-[11px] tabular-nums" style={{ color: over ? "var(--danger)" : "var(--text-muted)" }}>{body.length}/{MAX}</span>
-                  </div>
-                </div>
-                <textarea
-                  ref={taRef}
-                  value={body}
-                  onChange={(e) => setBody(e.target.value)}
-                  rows={6}
-                  maxLength={MAX + 100}
-                  placeholder="Hi {customer_name}, your order {order_number} is confirmed…"
-                  className="w-full rounded-xl px-3 py-2 text-sm outline-none"
-                  style={{ backgroundColor: "var(--bg-hover)", border: `1px solid ${over ? "var(--danger)" : "var(--border)"}`, color: "var(--text-primary)", resize: "vertical" }}
-                />
-                {meta.note && <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{meta.note}</p>}
-                <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                  Sent free when the customer messaged in the last 24 hours. Outside that window, WhatsApp needs an approved template —{" "}
-                  <Link href="/broadcasts/templates" className="font-semibold underline" style={{ color: "var(--brand)" }}>use a template</Link>.
+
+            {/* Block A — in-window free-form */}
+            <section className="space-y-3">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+                  When you’re already chatting (last 24h)
+                </h3>
+                <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  Sent free when the customer messaged in the last 24 hours.
                 </p>
               </div>
-
-              {/* Right: live WhatsApp preview */}
-              <div className="rounded-xl p-4" style={{ backgroundColor: "#0B141A" }}>
-                <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
-                <TemplatePreview headerFormat="" headerText="" headerMediaURL="" body={resolveTokens(body)} samples={[]} footer="" buttons={[]} />
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[1fr_260px]">
+                <div className="space-y-2">
+                  <TokenTextarea
+                    id={`freeform-${automation.event}`}
+                    value={body}
+                    onChange={setBody}
+                    tokens={FREEFORM_TOKENS}
+                    placeholder="Hi {customer_name}, your order {order_number} is confirmed…"
+                  />
+                  {meta.note && <p className="text-[11px] leading-relaxed" style={{ color: "var(--text-muted)" }}>{meta.note}</p>}
+                </div>
+                <div className="rounded-xl p-4" style={{ backgroundColor: "#0B141A" }}>
+                  <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
+                  <TemplatePreview headerFormat="" headerText="" headerMediaURL="" body={resolveTokens(body)} samples={[]} footer="" buttons={[]} />
+                </div>
               </div>
-            </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  onClick={cancel}
+                  className="rounded-lg px-4 py-2 text-sm font-medium"
+                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={save}
+                  disabled={busy || !canSave}
+                  className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  style={{ backgroundColor: "var(--brand)" }}
+                >
+                  {busy ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </section>
 
-            <div className="flex items-center justify-end gap-2">
-              <button
-                onClick={cancel}
-                className="rounded-lg px-4 py-2 text-sm font-medium"
-                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={save}
-                disabled={busy || !canSave}
-                className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
-                style={{ backgroundColor: "var(--brand)" }}
-              >
-                {busy ? "Saving…" : "Save"}
-              </button>
-            </div>
+            {/* Block B — out-of-window template */}
+            <section className="space-y-3 rounded-xl p-4" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--text-secondary)" }}>
+                  When it’s been longer than 24h
+                </h3>
+                <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>
+                  WhatsApp only allows a pre-approved template outside the 24-hour window — set one up so no update goes unsent.
+                </p>
+              </div>
+              {renderStatus(false)}
+            </section>
           </div>
         )}
       </div>
+
+      {modalOpen && (
+        <OrderTemplateModal
+          stageLabel={meta.label}
+          event={automation.event}
+          drafts={drafts}
+          freeformBody={automation.freeform_body}
+          initialBody={modalPrefill?.body}
+          initialName={modalPrefill?.name}
+          connectHref={connectHref}
+          onClose={() => setModalOpen(false)}
+          onCreated={(res) => { setModalOpen(false); onCreated(res); }}
+        />
+      )}
     </div>
   );
 }
 
-// DeliveryBadge — honest transport indicator. Default free-form; a set template shows its
-// Meta status in the same colours as the Templates page.
-function DeliveryBadge({ template, hasTemplate }: { template?: MarketingTemplate; hasTemplate: boolean }) {
-  if (hasTemplate) {
-    const m = template ? STATUS_META[template.meta_status] : STATUS_META.draft;
-    return (
-      <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>
-        Template: {m.label}
-      </span>
-    );
-  }
+// DeliveryBadge — the out-of-window template's Meta status, in the same colours as the
+// Templates page (reuses STATUS_META).
+function DeliveryBadge({ template }: { template?: MarketingTemplate }) {
+  const m = template ? STATUS_META[template.meta_status] : STATUS_META.draft;
   return (
-    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
-      Free-form
+    <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>
+      Template: {m.label}
     </span>
   );
 }
