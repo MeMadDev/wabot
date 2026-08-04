@@ -176,9 +176,32 @@
   security-auditor (light) all SHIP; nits fixed. **Slice 2b DEFERRED** (dev-flow `f24e88eb`): the bot
   **"where's my order" auto-answer** (deterministic phone→profile→orders lookup, token-frugal — the
   rest of the founder's "tell about the order details"); bidirectional status push (SmartSeller→Woo);
-  a real-time HMAC-signed order **webhook** (security-auditor mandatory then). **Open decision
-  (founder):** connector self-serve vs admin-gated. **v1.5:** Shopify connector (start its OAuth app
-  review in parallel).
+  a real-time HMAC-signed order **webhook** (security-auditor mandatory then).
+- ✅ **Shiprocket in the Connector hub — SHIPPED 2026-08-04 (commit 97f9a35).** Founder: "Shiprocket
+  we have to add in this." The existing Shiprocket delivery integration (courier connect + ship +
+  webhook, previously a separate **admin-only** `/delivery` page) is now a **self-serve** card inside
+  the Connector page: routes flipped `adminGate` → `requireWorkspace`, a per-workspace rate-limit + an
+  in-process per-order single-flight guard added to the real-money "Approve & ship" action, the
+  standalone `/delivery` page retired, and the **Connections nav item promoted to a top-level ungated
+  item** (it feeds WhatsApp + Website + delivery, so it must not be locked behind any one pillar's
+  plan). Reviews: security-auditor **PASS** (tenancy holds, creds encrypted/write-only, ship
+  rate-limited+idempotent, payments still admin-gated), code + qa SHIP-with-fixes. **This resolves the
+  earlier open "connector self-serve vs admin-gated" decision → self-serve** (storefronts + delivery).
+- **Connector roadmap (founder-directed, 2026-08-04):**
+  - **Wix — BUILT & SHELVED** on branch `wa-connector-wix` (backend generalization: field-map
+    credentials + `/api/connections/{platform}/...` routes + a connector registry/catalog; a Wix
+    products+orders adapter to the live dev.wix.com API). Founder did **not** approve shipping it yet;
+    ready to merge when approved (one known fix: the generic connect handler must merge stored creds on
+    a blank-secret edit).
+  - **Review-gated — "list, do later"** (each needs the platform's own multi-week review before it can
+    ship): **Shopify** (Partner OAuth review), **Amazon SP-API** (AWS/IAM + PII approval), **Flipkart
+    Seller** (Seller-Hub approval), **Google Business Profile** (Google sensitive-scope verification).
+  - **Different-shape, queued (not approved):** **Zoho Books** (GST invoicing + contacts — top Indian
+    accounting need, own interface not products/orders), **Calendly / Google Calendar** (bookings).
+  - **Deferred / low value:** **Dukaan** (highest India payoff but only an unofficial Postman-collection
+    API — needs a real store + spec to build reliably), **BigCommerce** (trivial once the generalization
+    lands, low India payoff). **Excluded (no usable merchant API):** Vyapar/Tally/Khatabook/myBillBook,
+    Meesho/Myntra/Fresha/MioSalon/Zenoti/Bikayi, Squarespace, Instamojo.
 
 ---
 
