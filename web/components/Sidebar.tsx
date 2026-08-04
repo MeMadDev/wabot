@@ -547,7 +547,7 @@ export default function Sidebar() {
           icon={<IconWhatsApp />}
           label="WhatsApp"
           defaultOpen={!locked("whatsapp")}
-          activePrefix={["/bots", "/broadcasts", "/connections"]}
+          activePrefix={["/bots", "/broadcasts", "/connector"]}
           locked={locked("whatsapp")}
           lockedHref="/billing"
           dot={needsReply > 0 || hotLeads > 0}
@@ -569,7 +569,7 @@ export default function Sidebar() {
               />
               <SubNavItem href="/broadcasts" label="Broadcasts" />
               <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
-              <SubNavItem href="/connections" label="Connections" />
+              <SubNavItem href="/connector" label="Connector" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
           ) : (
