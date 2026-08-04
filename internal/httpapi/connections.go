@@ -206,7 +206,7 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 // those guarantees. Advances last_order_sync_at to the newest order-modified time seen.
 func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.connectionStore()
-	os, oko := s.store.(bot.ExternalOrderStore)
+	eos, oko := s.store.(bot.ExternalOrderStore)
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !oko || wsID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("connections are unavailable"))
@@ -233,6 +233,7 @@ func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 
 	synced := 0
+	moreRemain := false
 	var maxModified time.Time
 	cursor := connections.OrderSyncCursor(since)
 	for page := 0; page < maxImportPages; page++ {
@@ -242,7 +243,7 @@ func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, eo := range pageResult.Orders {
-			if _, err := os.CreateExternalOrder(externalToOrder(wsID, eo), eo.BuyerEmail); err != nil {
+			if _, err := eos.CreateExternalOrder(externalToOrder(wsID, eo), eo.BuyerEmail); err != nil {
 				writeErr(w, http.StatusInternalServerError, errors.New("could not save synced orders"))
 				return
 			}
@@ -255,13 +256,18 @@ func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 		cursor = pageResult.NextCursor
+		if page == maxImportPages-1 { // exhausted the page cap with a full page still pending
+			moreRemain = true
+		}
 	}
 	// Advance the cursor only when we actually saw a newer order — an empty sync leaves
-	// it untouched so no order is ever skipped.
+	// it untouched so no order is ever skipped. Rewind one second so an order modified in
+	// the same second as the high-water-mark is re-fetched next run (the upsert dedups it),
+	// closing a same-second skip window regardless of WooCommerce's modified_after boundary.
 	if maxModified.After(since) {
-		_ = cs.MarkOrderSynced(wsID, connections.PlatformWooCommerce, maxModified)
+		_ = cs.MarkOrderSynced(wsID, connections.PlatformWooCommerce, maxModified.Add(-time.Second))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"synced": synced})
+	writeJSON(w, http.StatusOK, map[string]any{"synced": synced, "more": moreRemain})
 }
 
 // externalToOrder maps a neutral synced order onto a bot.Order for CreateExternalOrder.

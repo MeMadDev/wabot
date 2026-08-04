@@ -33,10 +33,13 @@ func (w *wooCommerce) FetchOrders(ctx context.Context, c Credentials, cursor str
 	}
 	orders := make([]ExternalOrder, 0, len(wos))
 	for _, wo := range wos {
+		if isSkippableWooStatus(wo.Status) { // abandoned-checkout / draft / trash — not real orders
+			continue
+		}
 		orders = append(orders, wo.toExternalOrder())
 	}
 	next := ""
-	if len(wos) == importPerPage { // a full page => there may be more
+	if len(wos) == importPerPage { // a full raw page => there may be more (skips don't shrink the cursor)
 		next = encodeOrderCursor(since, page+1)
 	}
 	return OrderPage{Orders: orders, NextCursor: next}, nil
@@ -149,6 +152,19 @@ func (wo wooOrder) toExternalOrder() ExternalOrder {
 		Amount:         decimalToMinor(wo.Total),
 		Items:          items,
 		ModifiedAt:     parseWooTime(wo.DateModifiedGMT),
+	}
+}
+
+// isSkippableWooStatus reports whether a WooCommerce order is a not-yet-an-order
+// draft that shouldn't clutter the merchant's inbox: abandoned Store-API checkouts
+// (checkout-draft), CPT drafts (draft/auto-draft), and trashed orders. Real
+// unpaid-but-placed orders (pending, on-hold) are kept.
+func isSkippableWooStatus(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "checkout-draft", "draft", "auto-draft", "trash":
+		return true
+	default:
+		return false
 	}
 }
 

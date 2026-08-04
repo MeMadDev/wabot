@@ -103,6 +103,21 @@ func TestMapWooStatus(t *testing.T) {
 	}
 }
 
+func TestIsSkippableWooStatus(t *testing.T) {
+	skip := []string{"checkout-draft", "draft", "auto-draft", "trash", "CHECKOUT-DRAFT", " trash "}
+	keep := []string{"processing", "completed", "pending", "on-hold", "cancelled", "refunded", "failed", ""}
+	for _, s := range skip {
+		if !isSkippableWooStatus(s) {
+			t.Errorf("isSkippableWooStatus(%q) = false, want true (draft/trash must be skipped)", s)
+		}
+	}
+	for _, s := range keep {
+		if isSkippableWooStatus(s) {
+			t.Errorf("isSkippableWooStatus(%q) = true, want false (real order must be kept)", s)
+		}
+	}
+}
+
 func TestOrderCursorRoundTrip(t *testing.T) {
 	since := time.Date(2026, 7, 30, 11, 22, 33, 0, time.UTC)
 	// OrderSyncCursor pins the lower bound at page 1.

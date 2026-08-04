@@ -20,8 +20,6 @@ import (
 // path, so a merchant-supplied URL can never steer the server at an arbitrary endpoint.
 const wooProductsPath = "/wp-json/wc/v3/products"
 
-// importPerPage (in connections.go) doubles as the orders-per-page.
-
 // wooCommerce is the WooCommerce adapter. stdlib net/http only (no SDK), per repo
 // convention. It holds a single SSRF-guarded HTTP client reused across calls.
 type wooCommerce struct {

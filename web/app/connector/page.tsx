@@ -188,7 +188,9 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
     try {
       const r = await api.syncWoocommerceOrders();
       setMsg({ ok: true, text: r.synced > 0
-        ? `Synced ${r.synced} order${r.synced === 1 ? "" : "s"} into your Orders inbox ✓`
+        ? (r.more
+            ? `Synced ${r.synced} orders — more remain, click Sync again to continue`
+            : `Synced ${r.synced} order${r.synced === 1 ? "" : "s"} into your Orders inbox ✓`)
         : "You're all caught up — no new orders to sync ✓" });
     } catch (e) {
       setMsg({ ok: false, text: orderSyncError(e) });
@@ -302,7 +304,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             <div>
               <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Sync orders</p>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                Pull your store&apos;s orders into your <b>Orders</b> inbox and add their customers to your customer list.
+                Pull your store&apos;s orders into your <b>Orders</b> inbox and add customers with a phone number to your customer list.
                 Syncing past orders does not message anyone — your customers won&apos;t get any WhatsApp notifications from this.
               </p>
             </div>
