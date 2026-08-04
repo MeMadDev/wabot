@@ -160,12 +160,25 @@
   private/loopback/link-local/metadata/CGNAT, https-only, redirect-guarded) protects both the
   connector's fetch AND — fixed here — the pre-existing `UploadMediaFromURL` sink the bulk import
   feeds. Reviews: code-review + qa-blackbox + security-auditor all SHIP-with-fixes; fixes applied +
-  SSRF fix security-re-verified PASS. **Slice 2 (deferred):** order pull (webhook → CRM →
-  migration-0035 lifecycle messaging) + order push to WooCommerce + stock sync into
-  `DecrementStockForOrder`; the `enabled` column + stable `external_id` are reserved for it.
-  **Open decision (founder):** connections are self-serve (any workspace user); `delivery`/`payments`
-  were admin-gated at initial rollout — kept self-serve since merchant store-connect is the point and
-  the connector passed security. **v1.5:** Shopify connector (start its OAuth app review in parallel).
+  SSRF fix security-re-verified PASS. **Renamed "Connections" → "Connector"** (label + `/connector`
+  route) 2026-08-04 (commit b239cb8).
+- ✅ **I2/I3 SLICE 2 — order sync + customer enrichment — SHIPPED 2026-08-04 (commit ab8b29c,
+  migration 0039).** The connector's real purpose per the founder: not just product import but
+  **orders**. "Sync orders now" polls WooCommerce for orders modified since the last sync (through the
+  same `safehttp` SSRF-guarded client, **no webhook = no new public surface**) → upserts them into the
+  existing `orders` table (tagged `external_source`/`external_id`, migration 0039, idempotent) → they
+  show in the Orders inbox with Woo status mapped onto SmartSeller's vocabulary → each buyer enriches
+  the unified customer spine via `ResolveProfile` (now carrying email). **Critical safety property
+  (verified two ways + against the live DB): syncing historical orders NEVER sends WhatsApp lifecycle
+  messages** — `CreateExternalOrder` never calls the send engine AND pre-seeds the `order_notifications`
+  ledger for every stage; it also skips `DecrementStockForOrder` (Woo owns stock) and
+  `activation.FirstOrder`; draft/abandoned-checkout orders are filtered out. Reviews: code + qa +
+  security-auditor (light) all SHIP; nits fixed. **Slice 2b DEFERRED** (dev-flow `f24e88eb`): the bot
+  **"where's my order" auto-answer** (deterministic phone→profile→orders lookup, token-frugal — the
+  rest of the founder's "tell about the order details"); bidirectional status push (SmartSeller→Woo);
+  a real-time HMAC-signed order **webhook** (security-auditor mandatory then). **Open decision
+  (founder):** connector self-serve vs admin-gated. **v1.5:** Shopify connector (start its OAuth app
+  review in parallel).
 
 ---
 
