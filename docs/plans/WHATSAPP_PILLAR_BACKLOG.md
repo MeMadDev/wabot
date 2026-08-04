@@ -139,26 +139,33 @@
 
 ## I. Platform connections (Shopify, Shiprocket, WooCommerce, …)
 
-- ⬜ **I1 — Research pass per platform.** Before any build: what does each platform's API actually
-  offer (product/catalogue sync, order sync, inventory, webhooks, auth model — OAuth app vs API
-  key), and what a merchant would realistically want SmartSeller to do with it (pull their existing
-  catalogue in? push WhatsApp orders out? two-way sync?). Cover **Shopify**, **WooCommerce**, and
-  **Shiprocket** (note: Shiprocket is already integrated for *courier/delivery* — theme B1 — this is
-  about whether a broader connection is wanted, e.g. catalogue/order sync, not just shipment
-  tracking; scope the delta, don't re-do B1). Add other candidate platforms as they come up. Output:
-  a short platform-by-platform capability + effort note, not code — this gates everything below.
-- ⬜ **I2 — Connections sub-tab under WhatsApp.** A new CRM screen (under the WhatsApp workspace,
-  alongside the existing sub-tabs) listing available platform connections, connect/disconnect state
-  per workspace, and per-connection settings once connected. Needs a product-designer pass once I1's
-  research narrows the actual capability set (the UI shouldn't promise sync features a platform's
-  API can't do).
-- ⬜ **I3 — Pluggable connector architecture.** The backend system behind the tab: a generic
-  connector interface so each platform plugs in independently (mirrors existing patterns in this
-  codebase — `payment.Provider`, `reputation.Connector`), workspace-scoped encrypted credential
-  storage (reuse the existing `access_token` AES-256-GCM pattern from Phase B's WhatsApp connect),
-  and whatever sync/webhook jobs the researched capabilities require. Scope and sequence this only
-  after I1 — the shape of "one connector interface" depends on what's actually common across
-  Shopify/WooCommerce/Shiprocket-broader vs what's platform-specific.
+- ✅ **I1 — Research pass per platform** (DONE 2026-08-02). Verdict: **WooCommerce first** (merchant
+  self-generates a Consumer Key/Secret in their own WP admin → zero platform review, exact shape of
+  the Shiprocket credential flow; full bidirectional product/order/stock REST APIs). **Shopify =
+  v1.5 fast-follow** (higher payoff but its public-app OAuth path needs Shopify's own app review,
+  ~1-2 wk, same class as the Meta reviews). **Wix** deprioritized (OAuth-only, ~15-day review, lower
+  SMB prevalence). **Etsy excluded** (marketplace not storefront — Etsy owns checkout, no push-back;
+  niche craft audience). **Magento / Amazon / Flipkart** excluded (enterprise / separate
+  "sell on marketplaces" initiative). **Shiprocket confirmed courier-only** — it's a fulfillment
+  layer, not a storefront; the one narrow future add is COD-remittance + NDR action APIs (logistics,
+  not catalogue/order sync). Full report on dev-flow ticket `fbcb71a1` (`wa-platform-connections`).
+- 🟡 **I2/I3 — Connections tab + connector architecture — SLICE 1 SHIPPED 2026-08-04 (commit 3ed9257,
+  migration 0038).** New `internal/connections` leaf package (`Connector` interface mirroring
+  `reputation.Connector`/`payment.Provider`), a WooCommerce adapter, workspace-scoped
+  `platform_connections` table with AES-256-GCM-encrypted credentials (reused the Phase-B
+  `encryptSecret`), and a new **Connections sub-tab under WhatsApp** (`/connections`) where a merchant
+  pastes their store URL + keys → live-validate → one-time catalogue **import** into the shared
+  `products` table (tagged `external_source='woocommerce'`, idempotent re-import upsert). Security:
+  a shared `internal/safehttp` SSRF guard (dial-time resolved-IP re-check defeats DNS rebind, blocks
+  private/loopback/link-local/metadata/CGNAT, https-only, redirect-guarded) protects both the
+  connector's fetch AND — fixed here — the pre-existing `UploadMediaFromURL` sink the bulk import
+  feeds. Reviews: code-review + qa-blackbox + security-auditor all SHIP-with-fixes; fixes applied +
+  SSRF fix security-re-verified PASS. **Slice 2 (deferred):** order pull (webhook → CRM →
+  migration-0035 lifecycle messaging) + order push to WooCommerce + stock sync into
+  `DecrementStockForOrder`; the `enabled` column + stable `external_id` are reserved for it.
+  **Open decision (founder):** connections are self-serve (any workspace user); `delivery`/`payments`
+  were admin-gated at initial rollout — kept self-serve since merchant store-connect is the point and
+  the connector passed security. **v1.5:** Shopify connector (start its OAuth app review in parallel).
 
 ---
 
