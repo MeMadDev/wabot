@@ -526,13 +526,15 @@ export default function Sidebar() {
         <NavItem href="/customers" icon={<IconCustomers />} label="Customers" />
 
         {/* Website (Phase G1) */}
-        <NavSection icon={<IconWebsite />} label="Website" activePrefix="/website" locked={locked("website")} lockedHref="/billing">
+        <NavSection icon={<IconWebsite />} label="Website" activePrefix={["/website", "/connector"]} locked={locked("website")} lockedHref="/billing">
           <SubNavItem href="/website" label="Overview" />
           <SubNavItem href="/website/editor" label="Design / Editor" />
           <SubNavItem href="/website/discounts" label="Discounts" />
-          {/* Payments + Delivery: partner integrations, admin-only in the initial phase. */}
+          {/* Connections — connect an external store (products) + a courier (delivery).
+              Reachable for any merchant, WhatsApp bot or not. */}
+          <SubNavItem href="/connector" label="Connections" />
+          {/* Payments: partner integration, admin-only in the initial phase. */}
           {isAdmin && <SubNavItem href="/payments" label="Payments" />}
-          {isAdmin && <SubNavItem href="/delivery" label="Delivery" />}
         </NavSection>
 
         {/* Reviews — Google reputation collection via QR */}
@@ -547,7 +549,7 @@ export default function Sidebar() {
           icon={<IconWhatsApp />}
           label="WhatsApp"
           defaultOpen={!locked("whatsapp")}
-          activePrefix={["/bots", "/broadcasts", "/connector"]}
+          activePrefix={["/bots", "/broadcasts"]}
           locked={locked("whatsapp")}
           lockedHref="/billing"
           dot={needsReply > 0 || hotLeads > 0}
@@ -569,7 +571,6 @@ export default function Sidebar() {
               />
               <SubNavItem href="/broadcasts" label="Broadcasts" />
               <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
-              <SubNavItem href="/connector" label="Connector" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
           ) : (

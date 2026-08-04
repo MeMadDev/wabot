@@ -140,7 +140,7 @@ export function ShipmentCard({ order, connected, courier, shipping, error, onShi
   // (c) delivery not connected — a subtle, non-warning nudge to the Delivery page.
   if (state === "connect") {
     return (
-      <Link href="/delivery" className="flex items-center gap-2 rounded-xl px-4 py-3 text-xs transition-all hover:opacity-90" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
+      <Link href="/connector" className="flex items-center gap-2 rounded-xl px-4 py-3 text-xs transition-all hover:opacity-90" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
         <span aria-hidden className="shrink-0">🚚</span>
         <span className="min-w-0">Connect a courier to auto-create labels + track on WhatsApp</span>
         <span aria-hidden className="ml-auto shrink-0 font-semibold" style={{ color: "var(--brand)" }}>→</span>
