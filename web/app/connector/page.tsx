@@ -35,6 +35,18 @@ function importError(e: unknown): string {
       return "We couldn't import your products right now. Please try again.";
   }
 }
+function orderSyncError(e: unknown): string {
+  switch (statusOf(e)) {
+    case 400:
+      return "Connect your store first, then sync your orders.";
+    case 409:
+      return "A sync is already running — give it a moment to finish.";
+    case 502:
+      return "We couldn't reach your store to sync orders. Check it's online and try again.";
+    default:
+      return "We couldn't sync your orders right now. Please try again.";
+  }
+}
 
 // Relative time ("2 hours ago") for the last-import line; the ISO string is the title.
 function relTime(iso?: string): string {
@@ -130,6 +142,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
   const [secret, setSecret] = useState("");
   const [busy, setBusy] = useState(false);
   const [importing, setImporting] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Keep the URL field in step with the loaded connection (e.g. on Reconnect).
@@ -167,6 +180,20 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
       setMsg({ ok: false, text: importError(e) });
     } finally {
       setImporting(false);
+    }
+  };
+
+  const syncOrders = async () => {
+    setSyncing(true); setMsg(null);
+    try {
+      const r = await api.syncWoocommerceOrders();
+      setMsg({ ok: true, text: r.synced > 0
+        ? `Synced ${r.synced} order${r.synced === 1 ? "" : "s"} into your Orders inbox ✓`
+        : "You're all caught up — no new orders to sync ✓" });
+    } catch (e) {
+      setMsg({ ok: false, text: orderSyncError(e) });
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -243,7 +270,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <button
               onClick={reimport}
-              disabled={importing || busy}
+              disabled={importing || syncing || busy}
               className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-50"
               style={hasImported
                 ? { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
@@ -253,7 +280,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             </button>
             <button
               onClick={openForm}
-              disabled={busy || importing}
+              disabled={busy || importing || syncing}
               className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all disabled:opacity-50"
               style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
             >
@@ -261,11 +288,39 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             </button>
             <button
               onClick={disconnect}
-              disabled={busy || importing}
+              disabled={busy || importing || syncing}
               className="ml-auto inline-flex min-h-11 items-center text-xs font-medium disabled:opacity-50 sm:min-h-0"
               style={{ color: "var(--danger)" }}
             >
               Disconnect
+            </button>
+          </div>
+
+          {/* ORDER SYNC — pull website orders into the Orders inbox (separate from the
+              product import above; never messages the customer). */}
+          <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+            <div>
+              <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Sync orders</p>
+              <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-muted)" }}>
+                Pull your store&apos;s orders into your <b>Orders</b> inbox and add their customers to your customer list.
+                Syncing past orders does not message anyone — your customers won&apos;t get any WhatsApp notifications from this.
+              </p>
+            </div>
+
+            {syncing && (
+              <p className="flex items-center gap-2 text-xs font-medium" style={{ color: "var(--text-muted)" }}>
+                <Spinner /> Syncing your orders…
+              </p>
+            )}
+
+            <button
+              onClick={syncOrders}
+              disabled={syncing || importing || busy}
+              className="inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all hover:opacity-90 disabled:opacity-50"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            >
+              {syncing && <Spinner />}
+              {syncing ? "Syncing…" : "Sync orders now"}
             </button>
           </div>
         </div>
