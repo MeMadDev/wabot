@@ -1534,6 +1534,8 @@ export const api = {
     req<StoreConnection>(`/api/connections/woocommerce/connect`, { method: "POST", body: JSON.stringify(body) }),
   importWoocommerce: () =>
     req<{ imported: number }>(`/api/connections/woocommerce/import`, { method: "POST" }),
+  syncWoocommerceOrders: () =>
+    req<{ synced: number; more?: boolean }>(`/api/connections/woocommerce/sync-orders`, { method: "POST" }),
   disconnectWoocommerce: () => req<void>(`/api/connections/woocommerce`, { method: "DELETE" }),
 
   // Reviews pillar — Google reputation collection via QR. API resource is

@@ -247,12 +247,17 @@ func isUniqueViolation(err error) bool {
 // next touch repairs it) and NEVER fails the underlying write. The customer record
 // still works; only the convenience link is skipped. ---
 
-func (s *PostgresStore) linkOrderProfile(o Order) {
+// linkOrderProfile folds the buyer into the one customer profile and back-links the
+// order's customer_profile_id. email is the buyer's email observed with the order —
+// "" for a native web/WhatsApp order (which carries no email), the buyer's address
+// for an externally-synced order (WooCommerce). A phone that won't normalize →
+// ErrNoPhone → the FK is left null (repaired later); the order write is never failed.
+func (s *PostgresStore) linkOrderProfile(o Order, email string) {
 	ch := "website"
 	if o.Source == "whatsapp" {
 		ch = "whatsapp"
 	}
-	p, err := s.ResolveProfile(o.WorkspaceID, o.CustomerPhone, "", o.CustomerName, ch)
+	p, err := s.ResolveProfile(o.WorkspaceID, o.CustomerPhone, email, o.CustomerName, ch)
 	if err != nil {
 		return // ErrNoPhone or transient — leave FK null
 	}

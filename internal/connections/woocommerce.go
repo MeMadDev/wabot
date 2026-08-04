@@ -15,9 +15,9 @@ import (
 	"github.com/memaddev/wabot/internal/safehttp"
 )
 
-// wooProductsPath is the ONLY path this connector ever requests. We build every
-// request from the validated origin + this fixed path, so a merchant-supplied
-// URL can never steer the server at an arbitrary endpoint.
+// wooProductsPath is the ONLY path this file requests (the orders path is in
+// woocommerce_orders.go). We build every request from the validated origin + a fixed
+// path, so a merchant-supplied URL can never steer the server at an arbitrary endpoint.
 const wooProductsPath = "/wp-json/wc/v3/products"
 
 // wooCommerce is the WooCommerce adapter. stdlib net/http only (no SDK), per repo

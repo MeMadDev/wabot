@@ -46,6 +46,11 @@ func (g *importGuard) release(wsID string) {
 
 var wooImportGuard = &importGuard{m: map[string]bool{}}
 
+// wooSyncGuard is the order-sync counterpart of wooImportGuard: one in-flight order
+// poll per workspace (a separate guard so an order sync and a catalogue import don't
+// block each other, but neither can be run concurrently with itself).
+var wooSyncGuard = &importGuard{m: map[string]bool{}}
+
 // connectionStore returns the platform-connection store, or false in file mode.
 func (s *Server) connectionStore() (connections.Store, bool) {
 	cs, ok := s.store.(connections.Store)
@@ -193,6 +198,108 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 		_ = s.registry.Reload()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"imported": imported})
+}
+
+// syncWooCommerceOrders polls the connected store for orders modified since the last
+// sync and upserts each into the orders table (+ enriches the customer spine). Never
+// sends a lifecycle message and never mis-fires activation — CreateExternalOrder owns
+// those guarantees. Advances last_order_sync_at to the newest order-modified time seen.
+func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
+	cs, ok := s.connectionStore()
+	eos, oko := s.store.(bot.ExternalOrderStore)
+	wsID := workspaceFromCtx(r.Context())
+	if !ok || !oko || wsID == "" {
+		writeErr(w, http.StatusBadRequest, errors.New("connections are unavailable"))
+		return
+	}
+	creds, connected := cs.GetCredentials(wsID, connections.PlatformWooCommerce)
+	if !connected {
+		writeErr(w, http.StatusBadRequest, errors.New("connect your store first"))
+		return
+	}
+	if !wooSyncGuard.acquire(wsID) {
+		writeErr(w, http.StatusConflict, errors.New("an order sync is already running"))
+		return
+	}
+	defer wooSyncGuard.release(wsID)
+
+	conn, err := connections.New(connections.PlatformWooCommerce)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("connections are unavailable"))
+		return
+	}
+	since, _ := cs.LastOrderSyncAt(wsID, connections.PlatformWooCommerce)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	defer cancel()
+
+	synced := 0
+	moreRemain := false
+	var maxModified time.Time
+	cursor := connections.OrderSyncCursor(since)
+	for page := 0; page < maxImportPages; page++ {
+		pageResult, err := conn.FetchOrders(ctx, creds, cursor)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, errors.New("could not sync orders from your store — try again"))
+			return
+		}
+		for _, eo := range pageResult.Orders {
+			if _, err := eos.CreateExternalOrder(externalToOrder(wsID, eo), eo.BuyerEmail); err != nil {
+				writeErr(w, http.StatusInternalServerError, errors.New("could not save synced orders"))
+				return
+			}
+			synced++
+			if eo.ModifiedAt.After(maxModified) {
+				maxModified = eo.ModifiedAt
+			}
+		}
+		if pageResult.NextCursor == "" {
+			break
+		}
+		cursor = pageResult.NextCursor
+		if page == maxImportPages-1 { // exhausted the page cap with a full page still pending
+			moreRemain = true
+		}
+	}
+	// Advance the cursor only when we actually saw a newer order — an empty sync leaves
+	// it untouched so no order is ever skipped. Rewind one second so an order modified in
+	// the same second as the high-water-mark is re-fetched next run (the upsert dedups it),
+	// closing a same-second skip window regardless of WooCommerce's modified_after boundary.
+	if maxModified.After(since) {
+		_ = cs.MarkOrderSynced(wsID, connections.PlatformWooCommerce, maxModified.Add(-time.Second))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"synced": synced, "more": moreRemain})
+}
+
+// externalToOrder maps a neutral synced order onto a bot.Order for CreateExternalOrder.
+// Source is "website" (the storefront channel — no new channel invented); the buyer
+// email travels separately to CreateExternalOrder for spine enrichment (orders carry
+// no email column).
+func externalToOrder(wsID string, eo connections.ExternalOrder) bot.Order {
+	items := make([]bot.OrderItem, 0, len(eo.Items))
+	for _, li := range eo.Items {
+		items = append(items, bot.OrderItem{
+			Name:       li.Name,
+			Qty:        li.Qty,
+			AmountEach: li.UnitAmount,
+			Kind:       "product",
+		})
+	}
+	return bot.Order{
+		WorkspaceID:    wsID,
+		Source:         "website",
+		Kind:           "order",
+		CustomerName:   eo.BuyerName,
+		CustomerPhone:  eo.BuyerPhone,
+		CustomerAddr:   eo.BuyerAddress,
+		Items:          items,
+		Amount:         eo.Amount,
+		Currency:       eo.Currency,
+		Status:         eo.Status,
+		PaymentStatus:  eo.PaymentStatus,
+		ExternalSource: connections.PlatformWooCommerce,
+		ExternalID:     eo.ExternalID,
+		ExternalStatus: eo.ExternalStatus,
+	}
 }
 
 // disconnectWooCommerce deletes the connection row; imported products stay.

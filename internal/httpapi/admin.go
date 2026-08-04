@@ -124,6 +124,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/connections", s.getConnections)
 		r.Post("/connections/woocommerce/connect", s.connectWooCommerce)
 		r.Post("/connections/woocommerce/import", s.importWooCommerce)
+		r.Post("/connections/woocommerce/sync-orders", s.syncWooCommerceOrders)
 		r.Delete("/connections/woocommerce", s.disconnectWooCommerce)
 
 		// Payments (+ Delivery, when added) — partner integrations, ADMIN-ONLY in

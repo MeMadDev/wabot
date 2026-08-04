@@ -3,9 +3,11 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/memaddev/wabot/internal/connections"
 )
 
@@ -138,4 +140,33 @@ func (s *PostgresStore) ImportedCount(wsID, source string) (int, error) {
 	err := s.pool.QueryRow(context.Background(),
 		`select count(*) from products where workspace_id=$1 and external_source=$2`, wsID, source).Scan(&n)
 	return n, err
+}
+
+// LastOrderSyncAt returns the order-sync poll cursor for a platform — the zero time
+// when a sync has never run (no row, or a NULL cursor) so the first sync pulls all
+// orders.
+func (s *PostgresStore) LastOrderSyncAt(wsID, platform string) (time.Time, error) {
+	var at *time.Time
+	err := s.pool.QueryRow(context.Background(),
+		`select last_order_sync_at from platform_connections where workspace_id=$1 and platform=$2`,
+		wsID, platform).Scan(&at)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return time.Time{}, nil
+		}
+		return time.Time{}, err
+	}
+	if at == nil {
+		return time.Time{}, nil
+	}
+	return *at, nil
+}
+
+// MarkOrderSynced advances the order-sync poll cursor to the newest order-modified
+// timestamp seen in a successful sync.
+func (s *PostgresStore) MarkOrderSynced(wsID, platform string, at time.Time) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update platform_connections set last_order_sync_at=$3, updated_at=now()
+		   where workspace_id=$1 and platform=$2`, wsID, platform, at)
+	return err
 }
