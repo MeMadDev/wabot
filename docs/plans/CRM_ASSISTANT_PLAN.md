@@ -1,6 +1,10 @@
 # CRM_ASSISTANT_PLAN.md — a smarter Brain + an in-CRM Hinglish assistant
 
-**Status:** 🟡 PROPOSED (2026-11-21) — research done, awaiting founder go-ahead on §5.
+**Status:** 🟢 A1 SHIPPED (2026-11-21) — Meera in the CRM, read-only. Founder decisions: name **Meera**;
+reply in the user's language (English / Hindi / Hinglish); read-only first; order A1 → B1+B3 → B2+B4 → A2.
+Code: `internal/assistant` (engine + `kb.md`), `internal/httpapi/assistant.go` (tools, endpoint, limits),
+`web/components/MeeraAssistant.tsx`. Live check: `GEMINI_API_KEY=… go test -run TestLiveMeera -v ./internal/assistant/`.
+**Next: B1 + B3** (bot-health snapshot + setup-first brief).
 **Scope:** Phase 1 = WhatsApp only. Everything here advises on / explains the WhatsApp product;
 other pillars are "coming soon" (`intel.LaunchedPillars`).
 

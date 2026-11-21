@@ -26,14 +26,21 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 >   packs of 1,000 = ₹100** (CRM popup / admin top-up); at the limit the bot stops replying. Each
 >   business pays Meta directly for conversations. Details: PHASE1_LAUNCH §4.2.
 > - **Instagram App Review not submitted.** Rank on Google, Website, Connector, Brain: not in Phase 1.
-> - **Phase 1 pricing:** WhatsApp AI **₹999/month** (autopay) or **₹2,499 for 3 months** (one-time,
->   `product_pricing.quarterly_paise`); no yearly plan; every other product **Coming soon** (never hidden).
+> - **Phase 1 pricing:** WhatsApp AI **₹999/month** (autopay) · **₹2,499 / 3 months** · **₹8,999 / year**
+>   (one-time). The price book stores each plan's TOTAL (`monthly_paise`, `quarterly_paise`,
+>   `annual_paise`; `yearly_paise` is legacy/unused); per-month + savings are derived (`products.Product`,
+>   `web/lib/pricing.ts`, `site/lib/products.ts`). Bots quote prices via `{{price.<sku>.<field>}}` tokens
+>   filled from the price book on every reply (`internal/bot/price_tokens.go`) — so an `/admin/pricing`
+>   edit reaches the CRM, website and Meera within a minute. Other products **Coming soon** (never hidden).
+> - **Meera in the CRM** (`internal/assistant`, `POST /api/assistant/chat`, `MeeraAssistant.tsx`): read-only
+>   helper, replies in the user's language, 6 workspace-bound lookup tools, CRM knowledge in
+>   `internal/assistant/kb.md` (keep it in sync with the product), links limited to CRM pages.
 >   Meta bills template fees to the business's own WhatsApp account (`MetaBillingNote`). The Brain /
 >   Daily Brief advises on WhatsApp only (`intel.LaunchedPillars`). AI calls have a daily per-workspace
 >   budget (`ai_usage`, `bot.AIDailyLimit`).
-> - Latest migration **0043** (`0043_phase1_golive_data.sql` = one-time data: grandfathered live bots,
->   Phase 1 price book, Meera's copy — **never edit it**). `main` had 0001–0039; `rank-on-google`
->   (unmerged, not Phase 1) owns 0040/0041 — next free number is **0044**.
+> - Latest migration **0044**. 0043/0044 are one-time data migrations (grandfathered live bots, price
+>   book, Meera's copy) — **never edit them**. `rank-on-google` (unmerged, not Phase 1) owns 0040/0041 —
+>   next free number is **0045**.
 >   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-08-04.
 > - Background work is panic-safe + drained on shutdown (`internal/safego`); CI in `.github/workflows/ci.yml`.
 
@@ -148,7 +155,7 @@ web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,pr
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             THE single schema source: numbered, additive, idempotent *.sql files
-                        (0001–0039, 0042, 0043; rank-on-google owns 0040/0041; next free 0044), embedded via embed.go and ALL applied in
+                        (0001–0039, 0042–0044; rank-on-google owns 0040/0041; next free 0045), embedded via embed.go and ALL applied in
                         order on boot by PostgresStore.Migrate (schema_migrations records name+hash;
                         an EDITED file re-runs next boot — add a new file instead). Two files share 0006 (both apply; don't
                         renumber); 0021 is unused. Verified 2026-11-21 to migrate cleanly from an

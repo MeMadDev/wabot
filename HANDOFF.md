@@ -42,7 +42,11 @@ Postgres 16; `web` build green. Table of changes in PHASE1_LAUNCH §2.
 daily AI budget on every AI feature + Test chat abuse caps, Brain advises WhatsApp only, migration
 0043 (grandfather live bots + price book + Meera's WhatsApp-only copy). Pushed to `main`.
 
-**NEXT:** check the deploy (boot log, Meera on the site widget, /billing shows ₹999 / ₹2,499) →
+**Later the same day:** 3 plans (₹999/mo · ₹2,499/3 mo · ₹8,999/yr) stored as totals with per-month
+prices everywhere; Meera's prices are live tokens from the price book (migration 0044); **Meera in the CRM
+v1** (read-only assistant, CRM_ASSISTANT_PLAN A1). Next build: B1 + B3 (Brain bot-health + setup-first brief).
+
+**NEXT:** check the deploy (boot log, Meera on the site widget + "Ask Meera" in the CRM, /billing plans) →
 review grandfathered workspaces in /admin → set Razorpay keys + webhook → second real number gate
 (§5) → onboard pilots. Design for the Brain upgrade + CRM assistant: docs/plans/CRM_ASSISTANT_PLAN.md.
 

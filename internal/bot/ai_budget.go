@@ -19,6 +19,7 @@ const (
 	AIImportScan    = "import_scan"
 	AIReviewSuggest = "review_suggest"
 	AIBrief         = "brief"
+	AIAssistant     = "assistant"
 )
 
 // aiDailyLimits: [not live, live]. "Live" = an active WhatsApp (or all_access) plan,
@@ -31,6 +32,7 @@ var aiDailyLimits = map[string][2]int{
 	AIImportScan:    {20, 60},
 	AIReviewSuggest: {150, 300},
 	AIBrief:         {12, 24},
+	AIAssistant:     {60, 200},
 }
 
 // AIDailyLimit returns today's allowance for a feature.

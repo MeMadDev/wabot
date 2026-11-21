@@ -7,6 +7,7 @@ import ProductBootstrap from "@/components/ProductBootstrap";
 import PaywallModal from "@/components/PaywallModal";
 import RenewBanner from "@/components/RenewBanner";
 import MessageLimitModal from "@/components/MessageLimitModal";
+import MeeraAssistant from "@/components/MeeraAssistant";
 import SetupGuide from "@/components/onboarding/SetupGuide";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
@@ -77,6 +78,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <RenewBanner />
             <MessageLimitModal />
             <SetupGuide />
+            <MeeraAssistant />
             {children}
           </AuthGuard>
         </main>

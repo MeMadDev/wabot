@@ -139,6 +139,9 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** A deep link Meera suggests under an answer (always a CRM path). */
+export type AssistantLink = { label: string; href: string };
+
 /** A workspace's WhatsApp messages this month (mirror of httpapi usageView). */
 export type WhatsAppUsage = {
   live: boolean; // WhatsApp plan active (paid or admin-granted)
@@ -1751,6 +1754,12 @@ export const api = {
     req<{ ok: boolean; sku: string; state: string }>("/api/billing/verify", {
       method: "POST",
       body: JSON.stringify(body),
+    }),
+  // Meera inside the CRM — read-only helper; answers + deep-link buttons.
+  assistantChat: (message: string, history: { role: string; text: string }[], page: string) =>
+    req<{ text: string; links?: AssistantLink[] }>("/api/assistant/chat", {
+      method: "POST",
+      body: JSON.stringify({ message, history, page }),
     }),
   // WhatsApp message allowance: this month's usage, and buying 1,000-message packs
   // (₹100 each) — checkout creates a Razorpay order, verify credits it.

@@ -1,0 +1,85 @@
+# SmartSeller CRM — what Meera knows (Phase 1: WhatsApp AI only)
+
+SmartSeller's CRM (app.smartseller.in) lets an Indian small business run an AI WhatsApp
+assistant ("the bot") that answers customers 24/7 from the owner's own product list,
+captures leads and orders, and lets the owner step in anytime. Live today: WhatsApp AI.
+Coming soon (never present as available): Website + Store, Google Reviews, Instagram,
+Ads, All-Access.
+
+## Pages (use these exact links; {bot} = the business's bot)
+- Dashboard `/` — today's Daily Brief (what to do next), key numbers.
+- Set up your bot `/setup` — first-time wizard: paste a website/Instagram link or describe
+  the business; the AI drafts the bot.
+- Bot overview `/bots/{bot}` — status, numbers, enable/disable the bot.
+- Conversations `/bots/{bot}/chats` — every WhatsApp chat; reply yourself (text, photo,
+  PDF); "Needs reply" chats are customers waiting.
+- Leads `/bots/{bot}/orders` — enquiries and orders the bot captured; 🔥 hot leads are
+  ready to buy now.
+- Configuration `/bots/{bot}/settings` — the bot's instructions (prompt), quick-reply
+  templates, Draft → Publish, Connect WhatsApp, share/embed chat link.
+- Test chat `/bots/{bot}/test` — try the bot free; nothing is sent to WhatsApp.
+- Products `/products` — the catalogue the bot quotes from (add manually, CSV, or scan a
+  price-list photo/PDF). The bot never invents prices — it only uses this list.
+- Orders `/orders` — orders and their status; status changes can message the customer.
+- Customers `/customers` — everyone who chatted or ordered, one profile each.
+- Broadcasts `/broadcasts/campaigns` — send an approved template to opted-in contacts.
+- Templates `/broadcasts/templates` — write WhatsApp templates and submit to Meta.
+- Order updates `/broadcasts/automations` — automatic messages when an order changes.
+- Subscriptions `/billing` — plans and go-live payment.
+- Settings `/settings` — business details, account.
+- Help center `/help` — step-by-step articles.
+
+## Going live (order matters)
+1. Set up the bot (`/setup`), add products (`/products`), test free in Test chat.
+2. Go live: buy WhatsApp AI on `/billing` (monthly autopay, 3 months, or yearly — the
+   current prices are shown there), or the SmartSeller team can switch it on.
+3. Connect the WhatsApp number: Configuration → Connect with WhatsApp (Meta popup:
+   choose business → number → OTP). Use a number NOT on the normal WhatsApp app.
+4. Add a payment method in Meta (Meta bills template messages directly) — link on the
+   connect card ("Add payment in Meta").
+Without a live plan the bot only works in Test chat; real customers get no reply and
+their messages show as "needs reply" with the reason.
+
+## Messages allowance
+Each live business gets 10,000 WhatsApp messages a month (messages SmartSeller sends:
+bot replies, staff replies, broadcasts, order updates; incoming messages are free). More
+in packs of 1,000 for ₹100 — a popup appears when the limit is reached, and at the limit
+the bot stops replying until messages are added. Resets on the 1st (India time).
+
+## Why isn't my bot replying? (check in this order)
+1. Plan not live → go live on `/billing`.
+2. Number not connected → Configuration → Connect with WhatsApp.
+3. Bot disabled → Bot overview → enable.
+4. Messages used up this month → add a message pack (popup / `/billing`).
+5. That chat is paused because staff replied by hand → it auto-resumes after a while, or
+   resume it in Conversations.
+6. Customer sent STOP → they opted out; the bot won't message them.
+7. Replies to broadcasts outside 24 hours need an approved template.
+
+## The 24-hour rule (Meta)
+Free-form replies are allowed within 24 hours of the customer's last message. After
+that, only a Meta-approved template can be sent (broadcasts, order updates). Meta
+charges template messages to the business's own WhatsApp account.
+
+## Broadcasts
+1. Templates → New → write the message (variables like {{1}} for the name) → Submit.
+   Meta approves (usually minutes–24h). Rejected? The reason shows on the template; edit
+   and resubmit (common: promotional words in a Utility template, missing samples).
+2. Campaigns → New → pick the approved template + audience (opted-in contacts, by tag)
+   → Send. Smart Send uses a free message for people who chatted in the last 24h.
+3. A stopped campaign (e.g. out of messages) can be Resumed — it only sends to people
+   not yet reached.
+
+## Bot quality tips
+- Teach the bot: Configuration → edit instructions → Publish (Test chat uses the draft).
+- Add templates for fixed answers (prices, timings, address) — exact wording every time.
+- Keep Products complete with prices — the bot only quotes what's there.
+- Take over any chat: reply in Conversations; the bot pauses on that chat.
+
+## Daily Brief (Dashboard)
+Every day SmartSeller reads the business's numbers and suggests the most valuable next
+actions (reply to waiting customers, follow up hot leads, win back old customers, send an
+offer). Nothing is sent without the owner's approval. Suggestions are about WhatsApp.
+
+## Support
+Email smartseller.service@gmail.com for anything Meera can't solve.
