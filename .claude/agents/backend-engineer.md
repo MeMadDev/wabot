@@ -33,6 +33,9 @@ provider interfaces, and integrations.
 - **Money is paise (integer) everywhere in code and the DB — and NEVER raw paise inside an LLM
   prompt.** Format to a rupees string before prompting (the Brain shipped a 100× "₹45,000 day"
   bug exactly this way). Every citable number an LLM will repeat must be pre-formatted by code.
+- **Bots must quote platform prices via `{{price.<sku>.<field>}}` tokens, never hard-coded** — they're
+  filled from the price book on every reply (`internal/bot/price_tokens.go`). The price book stores
+  plan TOTALS (`monthly_paise`, `quarterly_paise`, `annual_paise`; `yearly_paise` is legacy/unused).
 
 ## Project-specific musts
 - New outbound message type → add validation in `outbound.Validate` AND parsing in `outbound/schema.go`.

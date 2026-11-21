@@ -28,6 +28,26 @@ Meta retries, unknown numbers, disabled bots, two tenants, panics, bursts, statu
 covered offline by `internal/httpapi/webhook_e2e_test.go`. The one thing no test can cover is a real
 second number end to end — see `docs/plans/PHASE1_LAUNCH.md` §5.
 
+**DB-gated tests that matter for Phase 1** (skip without `DATABASE_URL`; CI runs them):
+- quota / go-live gate — `internal/bot/quota_store_test.go` (grant, all_access, canceled, month
+  rollover, pack idempotency, intents), `internal/bot/ai_budget_test.go`
+- billing — `internal/httpapi/billing_quota_test.go` (cross-workspace + tampered verify refused,
+  pack checkout→verify→webhook credited once, admin top-up), `embedded_signup_entitlement_test.go`
+- assistant isolation — `internal/httpapi/assistant_test.go` `TestAssistantReadsOnlyOwnWorkspace`
+- one-time data migrations — `internal/bot/phase1_data_migration_test.go`
+  (`TestPhase1DataMigrationLive` = 0043, `TestPriceTermsMigrationLive` = 0044)
+
+**Live checks (real Gemini, need a key — not in CI):**
+```bash
+GEMINI_API_KEY=… go test -run TestLiveGemini -v ./internal/bot/
+GEMINI_API_KEY=… go test -run TestLiveMeera  -v ./internal/assistant/   # CRM Meera: language, tools, links
+```
+
+**UI audit (site + CRM):** drive the real pages with Playwright at **360 / 390 / 768 / 1440** px —
+check first-paint visibility (no JS-dependent fades), no horizontal scroll, ≥44px tap targets, ≥12px
+text outside mock-ups, plus canonical / sitemap / JSON-LD against the live domain. Last run
+2026-11-21 (findings: PHASE1_LAUNCH §3.5).
+
 Manual equivalent:
 
 ```bash
@@ -167,7 +187,8 @@ Vercel (CRM `web/` + site/): `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`,
 - [ ] Amount is computed **server-side** in `billingCheckout` from the price book — never from the client.
 - [ ] Razorpay keys valid (boot log) — platform keys, separate from per-merchant storefront keys.
 - [ ] `billingVerify` checks the **signature**; only then sets `active` + `current_period_end` + `billing_events`.
-- [ ] Period correct: monthly = +30d, yearly = +365d.
+- [ ] Period correct: monthly = +30d, quarterly = +3 months, yearly = +1 year.
+- [ ] Bot/Meera prices come from `{{price.<sku>.<field>}}` tokens (`internal/bot/price_tokens.go`) — never a hard-coded ₹ in a prompt/template.
 - [ ] Idempotent: re-verify doesn't double-charge or corrupt state.
 - [ ] A NON-grandfathered (new) workspace is **blocked** from go-live until paid (entitlement gate).
 - [ ] Grandfather comp is **explicit** (admin grant), never an auto-backfill on boot.

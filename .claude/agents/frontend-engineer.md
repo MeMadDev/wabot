@@ -33,7 +33,9 @@ CRM console (`web/`), the marketing site (`site/`), and the shared `SiteRenderer
   chip-grid or raw-toggle placeholders.
 - **Single source (R1):** `API_BASE`, domain/app/storefront URLs, email and brand live in
   `web/lib/config.ts` (re-exported by `web/lib/api.ts`); plan/pricing display defaults in
-  `web/lib/products.ts` (live prices come from the admin price book). Import them; never inline a literal.
+  `web/lib/products.ts` (live prices come from the admin price book; per-month + savings are derived
+  from plan totals in `web/lib/pricing.ts` / `site/lib/products.ts`). Import them; never inline a literal.
+  Bot/Meera copy quotes platform prices via `{{price.<sku>.<field>}}` tokens, never hard-coded.
 - **Storefront freeze rule:** `SiteRenderer` + `templateStyles.ts` render published stores with
   **0 LLM tokens**, and existing stores must stay **byte-identical** — template redesigns ship behind
   `Theme.TemplateVersion` (v1 stores untouched; new/opted-in stores get v2). Never change v1 output.

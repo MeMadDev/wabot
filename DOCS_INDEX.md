@@ -8,6 +8,8 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - **[CLAUDE.md](CLAUDE.md)** — architecture reference for AI agents (read first when coding).
 - **[HANDOFF.md](HANDOFF.md)** — live "what's done / what's next" (resume here each session).
 - **[docs/plans/PHASE1_LAUNCH.md](docs/plans/PHASE1_LAUNCH.md)** — 🟢 **ACTIVE (2026-11-21): launch the WhatsApp bot only to the first 100 businesses** — scope, what's hardened, launch checklist, onboarding + live-gate runbooks.
+- [docs/plans/CRM_ASSISTANT_PLAN.md](docs/plans/CRM_ASSISTANT_PLAN.md) — Brain upgrade + Meera in the CRM (A1 ✅ shipped 2026-11-21; next B1+B3 → B2+B4 → A2).
+- [docs/plans/COPY_RECOMMENDATIONS.md](docs/plans/COPY_RECOMMENDATIONS.md) — 🟡 PROPOSED site/CRM titles + descriptions (current → recommended; "AI sales assistant", no channel names) — awaiting founder.
 - [EXECUTION_PLAN.md](EXECUTION_PLAN.md) — 🗄️ historical July sprint (superseded by PHASE1_LAUNCH).
 - **[INTELLIGENCE_PLAN.md](INTELLIGENCE_PLAN.md)** — 🟡 DESIGN: the Brain (multi-agent Growth Intelligence Engine).
 

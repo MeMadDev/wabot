@@ -29,26 +29,45 @@ messages + Shiprocket (07-25); two-pane inbox + staff media (07-29); Connector: 
 order sync, Shiprocket self-serve (08-02→08-04); Rank on Google + review-gating fix on branch
 `rank-on-google` (08-04, **not merged, not part of Phase 1** — `phase1-launch` is branched from `main`). Detail: `docs/plans/WHATSAPP_PILLAR_BACKLOG.md` + git log.
 
-**This session (branch `phase1-launch`, not committed/pushed — awaiting founder review):** panic-safe
-background work, bounded inbound concurrency, graceful shutdown, LLM retry, explicit DB pool, live
-message→profile linking (G6), bot-generation rate limit (G1), CRM security headers, CI workflow,
-render.yaml env sync, an **entitlement gate on Embedded Signup (closed a free go-live bypass)**, the
-**runtime go-live gate + message allowance/packs** (migration 0042), and **payment verification bound to
-the server's checkout record (closed a pay-cheap-claim-dear bypass)**.
-New end-to-end webhook tests + DB-backed tests. Full suite green under `-race` against a local
-Postgres 16; `web` build green. Table of changes in PHASE1_LAUNCH §2.
+**Shipped 2026-11-21 — all on `main`, live** (table of changes: PHASE1_LAUNCH §2):
+- `f613164` **Phase 1 launch** — go-live gate (real WhatsApp sends only for paid/admin-granted
+  workspaces; `internal/bot/quota.go`, kill switch `WHATSAPP_ENFORCE_PLAN=off`); 10k msgs/month +
+  ₹100 per 1,000-message pack (`internal/httpapi/quota.go`, `MessageLimitModal.tsx`, admin
+  `WhatsAppUsageCard`); payment verify bound to `billing_intents`; Embedded Signup entitlement gate;
+  daily AI budget (`internal/bot/ai_budget.go`, table `ai_usage`) + Test chat caps; Brain advises
+  WhatsApp only (`internal/intel/launched.go`); Meta billing note (`MetaBillingNote.tsx`); panic-safe
+  goroutines (`internal/safego`), graceful shutdown, LLM retry, CI. Migrations 0042 + 0043 (one-time
+  data: grandfathered live bots, price book, Meera's copy).
+- `710da14` **Pricing** — ₹999/month · ₹2,499/3 months · ₹8,999/year stored as totals
+  (`monthly_paise`, `quarterly_paise`, `annual_paise`; `yearly_paise` legacy/unused); per-month +
+  savings derived (`internal/products`, `web/lib/pricing.ts`, `site/lib/products.ts`); bots quote
+  prices via `{{price.<sku>.<field>}}` tokens (`internal/bot/price_tokens.go`); admin edits all three
+  with validation. Migration 0044.
+- `00881d7` **Meera in the CRM v1** (read-only) — `internal/assistant` (engine + `kb.md`),
+  `POST /api/assistant/chat` (`internal/httpapi/assistant.go`: 6 workspace-bound tools, phone
+  masking, limits), `MeeraAssistant.tsx`. CRM_ASSISTANT_PLAN A1 done.
+- `f055a96` **Mobile UI fixes** — hero visible at first paint, login no sideways scroll + "Create a
+  free account" link, 44px tap targets, ≥12px text outside mock-ups, plan toggle, smaller
+  auto-tucking site Meera bubble, signup defaults to coming-soon.
+- Docs: `docs/plans/COPY_RECOMMENDATIONS.md` (🟡 PROPOSED titles/descriptions — not applied).
 
-**Then (same day):** ₹999/mo + ₹2,499/3-month pricing (`quarterly_paise`), Meta "add payment" note,
-daily AI budget on every AI feature + Test chat abuse caps, Brain advises WhatsApp only, migration
-0043 (grandfather live bots + price book + Meera's WhatsApp-only copy). Pushed to `main`.
+**UI/SEO audit (2026-11-21, Playwright 360/390/768/1440):** canonical/sitemap say `smartseller.in` but
+it 308-redirects to `www`; JSON-LD price stale (₹399–₹1,999); footer About/Blog/Careers → `#`; only 4
+sitemap URLs; help center on the app subdomain (robots-disallowed + login). Live API calls take
+6–12 s each (Render free + Supabase) — performance follow-up. Checklist: PHASE1_LAUNCH §3.5 / §7.
 
-**Later the same day:** 3 plans (₹999/mo · ₹2,499/3 mo · ₹8,999/yr) stored as totals with per-month
-prices everywhere; Meera's prices are live tokens from the price book (migration 0044); **Meera in the CRM
-v1** (read-only assistant, CRM_ASSISTANT_PLAN A1). Next build: B1 + B3 (Brain bot-health + setup-first brief).
+**Founder decisions (2026-11-21):** Phase 1 = WhatsApp only; Render + Supabase free plans for now; no
+points wallet (Meta bills template fees to the business; we're a Tech Provider); the CRM assistant is
+**Meera**, replies in the user's language, read-only first; build order A1 ✅ → B1+B3 → B2+B4 → A2.
 
-**NEXT:** check the deploy (boot log, Meera on the site widget + "Ask Meera" in the CRM, /billing plans) →
-review grandfathered workspaces in /admin → set Razorpay keys + webhook → second real number gate
-(§5) → onboard pilots. Design for the Brain upgrade + CRM assistant: docs/plans/CRM_ASSISTANT_PLAN.md.
+**NEXT:**
+1. **Build B1 + B3** — Brain bot-health + setup-first brief (docs/plans/CRM_ASSISTANT_PLAN.md).
+2. **E2E hotel test** running on the test account "Hotel Royal Orbit" — record the result.
+3. **Founder:** pick lines in COPY_RECOMMENDATIONS.md → then apply them.
+4. **Founder — Vercel:** make apex `smartseller.in` the primary domain (stop the 308 to `www`).
+5. **Razorpay keys + webhook** on Render (until then `/billing` + packs show "contact us").
+6. Then: review grandfathered workspaces in /admin → second real number gate (PHASE1_LAUNCH §5) →
+   onboard pilots.
 
 > Older statuses below are history; where they say "Meta review in flight / nav frozen", that is over.
 

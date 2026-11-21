@@ -41,8 +41,11 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 > - Latest migration **0044**. 0043/0044 are one-time data migrations (grandfathered live bots, price
 >   book, Meera's copy) — **never edit them**. `rank-on-google` (unmerged, not Phase 1) owns 0040/0041 —
 >   next free number is **0045**.
->   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-08-04.
+>   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-11-21 (`f055a96`).
 > - Background work is panic-safe + drained on shutdown (`internal/safego`); CI in `.github/workflows/ci.yml`.
+> - **UI/SEO audit 2026-11-21** (mobile fixes shipped; open: Vercel apex-primary domain, stale JSON-LD
+>   price, `#` footer links, 4-URL sitemap, 6–12 s API latency) → PHASE1_LAUNCH §3.5/§7. Proposed
+>   titles/descriptions await the founder: [COPY_RECOMMENDATIONS.md](docs/plans/COPY_RECOMMENDATIONS.md).
 
 ## Development workflow — MANDATORY
 
@@ -182,6 +185,7 @@ DATABASE_URL="postgres://postgres:testpw@127.0.0.1:55432/sstest?sslmode=disable"
 set -a; source .env; set +a && go run ./cmd/server   # serves :8080
 # live LLM test (hits the real API, needs key):
 GEMINI_API_KEY=... go test -run TestLiveGemini ./internal/bot/ -v
+GEMINI_API_KEY=... go test -run TestLiveMeera -v ./internal/assistant/   # CRM Meera
 ```
 Web (CRM admin panel):
 ```bash

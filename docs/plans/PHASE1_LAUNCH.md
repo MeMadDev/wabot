@@ -28,8 +28,13 @@ messages flow only for a live workspace** — one that paid for the `whatsapp` p
 (`/admin/users/<id>` → Grant, for friends & family / pilots). Each business pays **Meta directly** for
 WhatsApp conversations (Tech Provider model).
 
-**Price (founder 2026-11-21):** WhatsApp AI **₹999/month** (autopay) or **₹2,499 for 3 months**
-(one payment, no auto-renew). No yearly plan. Set in `/admin/pricing` (3-month package = total).
+**Price (founder 2026-11-21):** WhatsApp AI **₹999/month** (autopay) · **₹2,499 for 3 months** ·
+**₹8,999 for a year** (3-month and yearly = one payment, no auto-renew). The price book stores each
+plan's **total** (`monthly_paise`, `quarterly_paise`, `annual_paise`; `yearly_paise` is legacy/unused);
+per-month price + savings are derived (`internal/products`, `web/lib/pricing.ts`, `site/lib/products.ts`).
+Edit all three in `/admin/pricing` (validated). Bots never hard-code prices — they quote
+`{{price.<sku>.<field>}}` tokens filled from the price book on every reply
+(`internal/bot/price_tokens.go`, migration 0044).
 
 **Meta fees:** Meta bills template messages (broadcasts, out-of-window order updates) to the
 business's own WhatsApp account — the CRM shows an "Add payment in Meta →" note on the connect card
@@ -45,7 +50,10 @@ Brief only suggests WhatsApp actions (`internal/intel/launched.go`).
 admin; packs are valid for the month they're added. At the limit the bot **stops replying** until a
 pack is added (details §4.2).
 
-## 2. What was done on `phase1-launch` (2026-11-21)
+## 2. What was done on `phase1-launch` (2026-11-21) — all merged to `main` and live
+
+Commits: `f613164` (launch gate, packs, AI cost guards, migrations 0042/0043) · `710da14` (3-plan
+pricing + price tokens, 0044) · `00881d7` (Meera in the CRM v1) · `f055a96` (mobile UI fixes).
 
 All verified: `go build` + `go vet` + full test suite under `-race` against a throwaway Postgres 16
 (every DB-gated test runs, 0 skipped except live-Gemini), `web` production build, headers checked on
@@ -68,6 +76,10 @@ a running `next start`.
 | 14 | **Message packs** — 10k/month included, ₹100 per 1,000 (Razorpay order → verify + `order.paid` webhook, credited once per order id); admin free top-up; CRM popup at the limit; admin usage card. Migration **0042** (`whatsapp_usage`, `message_packs`, `billing_intents`) | Founder pricing; the sales bot already quoted it | `quota.go`, `MessageLimitModal.tsx`, `admin/WhatsAppUsageCard.tsx` |
 | 15 | **Payment verification uses the server's checkout record** (`billing_intents`), not the browser body | **Payment bypass:** verify trusted the posted `sku`/`period` — pay for the cheapest plan and claim All-Access, or redeem another workspace's payment. Mutation-tested | `billing.go` |
 | 12 | **Embedded Signup requires the `whatsapp` entitlement** (checked before any Meta call); the connect card says "not active yet — email us" instead of launching the popup | **Paywall bypass:** the one-click connect saved the number directly (skipping saveBot's gate) → any new signup could go live free on the platform System-User token. Mutation-tested | `embedded_signup.go`, `EmbeddedSignup.tsx` |
+| 16 | **AI cost guards** — daily per-workspace AI budget on every AI feature (`ai_usage`), Test chat per-minute + input caps; Brain advises WhatsApp only; Meta "add payment" note | Open signup = unbounded LLM spend; Brain suggested unlaunched pillars | `internal/bot/ai_budget.go`, `internal/intel/launched.go`, `MetaBillingNote.tsx` |
+| 17 | **3-plan pricing** (₹999/mo · ₹2,499/3 mo · ₹8,999/yr, stored as totals) + **price tokens** in bot replies; admin edits all three with validation. Migration **0044** | Hard-coded prices in Meera's copy drifted from the price book | `internal/products`, `web/lib/pricing.ts`, `site/lib/products.ts`, `internal/bot/price_tokens.go` |
+| 18 | **Meera in the CRM v1** — read-only assistant, replies in the user's language, 6 workspace-bound lookup tools, phone masking, rate/size limits, CRM knowledge in `kb.md` | 100 businesses × setup questions = support load | `internal/assistant`, `internal/httpapi/assistant.go` (`POST /api/assistant/chat`), `MeeraAssistant.tsx` |
+| 19 | **Mobile UI fixes** — hero visible at first paint (no JS-dependent fade), login has no sideways scroll + "Create a free account" link, 44px tap targets, ≥12px text outside mock-ups, plan toggle, smaller auto-tucking site Meera bubble, signup defaults to coming-soon cards | First impression on phones (most Indian SMB owners) | `site/`, `web/app/login`, `web/app/signup` |
 
 **New tests (Phase 1 path):** end-to-end webhook suite `internal/httpapi/webhook_e2e_test.go`
 (handshake; signed inbound → real processor → reply to the right number; forged/unsigned rejected
@@ -93,8 +105,8 @@ Never point tests at Supabase — several DB tests create and delete rows.
 ## 3. Launch checklist (in order)
 
 ### 3.1 Code → production
-- [ ] Review + merge `phase1-launch` (branched from `main`; the Rank on Google work stays on its own
-      unmerged `rank-on-google` branch, which owns 0040/0041). Migration **0042** applies on boot — additive.
+- [x] Merged to `main` and live (2026-11-21). The Rank on Google work stays on its own unmerged
+      `rank-on-google` branch, which owns 0040/0041. Migrations **0042–0044** applied on boot.
 - [x] Already-connected bots are **grandfathered** by migration 0043 (free WhatsApp grant, no end
       date, logged as `phase1-grandfather` in billing events) so nothing goes silent on deploy —
       review them in `/admin` and revoke any that shouldn't be free. Canceled plans are left alone.
@@ -148,6 +160,18 @@ Never point tests at Supabase — several DB tests create and delete rows.
 - [ ] Message pricing is now real (10k/month + ₹100 per 1,000, metered + enforced). Check Meera's and
       the marketing site's wording matches; the "₹1/template" line Meera quotes is **not** charged by
       us (Meta bills template conversations to the business directly) — reword or drop it.
+- [ ] Titles/descriptions: founder to pick from [COPY_RECOMMENDATIONS.md](COPY_RECOMMENDATIONS.md)
+      (PROPOSED — "AI sales assistant that increases sales", no WhatsApp wording), then apply.
+
+### 3.5 SEO / UI audit (2026-11-21, Playwright at 360/390/768/1440)
+- [ ] **Founder — Vercel:** set the apex `smartseller.in` as the **primary** domain. Today
+      `smartseller.in` 308-redirects to `www`, while canonical + sitemap say `smartseller.in`.
+- [ ] JSON-LD price is stale (₹399–₹1,999) — derive it from the price book (₹999 / ₹2,499 / ₹8,999).
+- [ ] Footer About / Blog / Careers link to `#` — build the pages or remove the links.
+- [ ] Sitemap lists only 4 URLs — add every public page.
+- [ ] Help center lives on the app subdomain (robots disallow + login) — not indexable; decide
+      whether a public copy belongs on `smartseller.in`.
+- [x] Mobile fixes shipped (§2 #19).
 
 ## 4. Operating Phase 1
 
@@ -232,6 +256,9 @@ Record the result on the dev-flow board (`wa-permanent-token` qa ticket `b290ac7
   graceful shutdown covers deploys, not crashes/OOM.
 
 ## 7. Known open items (not Phase 1 blockers unless noted)
+- **Live API latency:** CRM API responses take **6–12 s per request** (Render free + Supabase free,
+  measured 2026-11-21). Performance follow-up — profile query count/round-trips per page before
+  deciding on a paid plan.
 - Message metering (C1) — ✅ done on this branch (§4.2). Not built yet: usage alerts before the limit
   (e.g. an 80% banner/email), and rolling unused packs into next month (packs expire at month end).
 - The usage counter is checked then incremented (not reserved), so concurrent replies can overshoot
