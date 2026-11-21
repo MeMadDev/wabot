@@ -5,6 +5,8 @@ import Link from "next/link";
 import { QRCodeCanvas } from "qrcode.react";
 import { api, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
+import { fetchLiveStatuses, PRODUCT_MAP, type ProductSku, type ProductStatus } from "@/lib/products";
+import { hasVisitedTestChat } from "@/lib/onboarding/useOnboarding";
 import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
 import PublishModal from "@/components/website/editor/PublishModal";
@@ -240,6 +242,13 @@ export default function Dashboard() {
   const [owned, setOwned] = useState<Set<string> | null>(null);
   const [repConnected, setRepConnected] = useState(false); // reviews: Google link set
   const [repHasReview, setRepHasReview] = useState(false); // reviews: at least one response
+  // Price-book status per SKU: a channel only drives the journey once it is LIVE, so a
+  // coming-soon product (e.g. Website in Phase 1) reappears here the day it goes live.
+  const [liveStatus, setLiveStatus] = useState<Record<string, ProductStatus> | null>(null);
+  const [waPaid, setWaPaid] = useState(false); // WhatsApp live (paid or admin-granted), not just test
+  const [hasBroadcast, setHasBroadcast] = useState(false);
+  const [testedChat, setTestedChat] = useState(false);
+  const [wsLoaded, setWsLoaded] = useState(false);
 
   // Celebrations (§2.3). Once-only is SERVER-authoritative: the activation ladder's
   // `celebrate[]` drives the confetti, we ack each so it never replays. localStorage is
@@ -267,18 +276,17 @@ export default function Dashboard() {
     api.myProducts()
       .then((r) => {
         const derived = deriveOwned(r.entitlements);
-        // Fall back when the workspace owns no JOURNEY-bearing channel (not merely
-        // when the set is empty) — a bundle/coming-soon SKU alone (e.g. an admin
-        // all_access test grant) would otherwise paint an empty checklist.
-        const hasJourney = derived.has("website") || derived.has("whatsapp") || derived.has("reviews");
-        const set = hasJourney ? derived : new Set(["whatsapp", "website"]);
-        setOwned(set);
-        if (set.has("reviews")) {
+        setWaPaid(r.entitlements.some(
+          (e) => (e.sku === "whatsapp" || e.sku === "all_access") && (e.state === "active" || e.state === "past_due"),
+        ));
+        // The no-journey fallback is applied at render time, filtered by live status.
+        setOwned(derived);
+        if (derived.has("reviews")) {
           api.getReputation().then((c) => setRepConnected(c.connected)).catch(() => {});
           api.listReputation().then((rr) => setRepHasReview((rr.stats?.responses ?? 0) > 0)).catch(() => {});
         }
       })
-      .catch(() => setOwned(new Set(["whatsapp", "website"])));
+      .catch(() => setOwned(new Set()));
   }, []);
 
   useEffect(() => {
@@ -289,11 +297,18 @@ export default function Dashboard() {
     api.listCustomers().then(setCustomers).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     loadOwned();
+    fetchLiveStatuses().then(setLiveStatus);
+    api.listCampaigns().then((cs) => setHasBroadcast((cs ?? []).some((c) => c.status !== "draft"))).catch(() => {});
     window.addEventListener("entitlements:updated", loadOwned);
     supabase.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
-      if (user?.email) setUserName(user.email.split("@")[0]);
-      const metaName = (user?.user_metadata?.business_name as string | undefined)?.trim();
+      if (user?.id) setTestedChat(hasVisitedTestChat(user.id));
+      const meta = (user?.user_metadata ?? {}) as { business_name?: string; full_name?: string; name?: string };
+      // Greeting fallback chain: workspace name → the person's name → email prefix.
+      const personName = (meta.full_name || meta.name || "").trim();
+      if (personName) setUserName(personName);
+      else if (user?.email) setUserName(user.email.split("@")[0]);
+      const metaName = meta.business_name?.trim();
       api.getWorkspace().then((ws) => {
         setWsId(ws.id);
         if (ws.name) {
@@ -302,7 +317,7 @@ export default function Dashboard() {
           setBusinessName(metaName);
           api.updateWorkspace({ name: metaName }).catch(() => {});
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => setWsLoaded(true));
     });
     // Server activation ladder → the once-only celebration list (published + first_order).
     // On error, fall back to the localStorage guard (below) so a blip doesn't swallow it.
@@ -329,8 +344,16 @@ export default function Dashboard() {
 
   // Anti-flash: the checklist/todos only paint once entitlements are known, so the
   // wrong journey never appears.
-  const loaded = bots !== null && stats !== null && owned !== null;
-  const ownedSet = owned ?? new Set<string>();
+  const loaded = bots !== null && stats !== null && owned !== null && liveStatus !== null;
+  const isLive = (sku: ProductSku) => (liveStatus?.[sku] ?? PRODUCT_MAP[sku].status) === "live";
+  // Journey channels = owned AND live. Fall back (no owned journey channel, e.g. an
+  // all_access test grant alone) to whichever commerce channels are live, so the
+  // checklist is never empty and never pushes a coming-soon product.
+  const journey: ProductSku[] = ["whatsapp", "website", "reviews"];
+  const ownedLive = new Set(journey.filter((s) => owned?.has(s) && isLive(s)));
+  const ownedSet = ownedLive.size > 0
+    ? ownedLive
+    : new Set((["whatsapp", "website"] as ProductSku[]).filter(isLive));
   const ownsWebsite = ownedSet.has("website");
   const ownsWhatsapp = ownedSet.has("whatsapp");
   const ownsReviews = ownedSet.has("reviews");
@@ -481,6 +504,31 @@ export default function Dashboard() {
     done: waDone,
     cta: !waDone ? { label: "Connect", href: connectHref } : undefined,
   };
+  // WhatsApp-only journey: set up → products → test chat → go live → connect → broadcast.
+  const testedDone = testedChat || hasOrders;
+  const testChatStep: ActStep = {
+    key: "test_chat",
+    title: testedDone ? "You tried your bot in Test chat" : "Try your bot in Test chat",
+    done: testedDone,
+    cta: !testedDone ? { label: "Open Test chat", href: botId ? `/bots/${botId}/test` : "/setup" } : undefined,
+  };
+  const goLiveWaStep: ActStep = {
+    key: "go_live",
+    title: waPaid ? "Your WhatsApp AI is live" : "Go live — turn on real WhatsApp replies",
+    done: waPaid,
+    cta: !waPaid ? { label: "Go live", href: "/billing" } : undefined,
+  };
+  const connectWaShareStep: ActStep = {
+    ...connectWaStep,
+    node: waDone && waLink && !hasOrders ? <ShareRow link={waLink} shareText="Chat with us on WhatsApp:" /> : undefined,
+  };
+  const broadcastStep: ActStep = {
+    key: "broadcast",
+    title: hasBroadcast ? "First broadcast sent" : "Send your first broadcast",
+    done: hasBroadcast,
+    cta: !hasBroadcast ? { label: "Create broadcast", href: "/broadcasts/campaigns" } : undefined,
+  };
+  const whatsappSteps: ActStep[] = [assistantStep, productsStep, testChatStep, goLiveWaStep, connectWaShareStep, broadcastStep];
 
   // Terminal step — website flavour (build → publish → share → first order).
   const websiteLiveStep: ActStep = hasOrders
@@ -496,15 +544,6 @@ export default function Dashboard() {
             node: <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>No payment setup needed to launch — start with Cash-on-Delivery.</p>,
           }
         : { key: "live", title: "Go live & get your first order", done: false, cta: { label: "Build your store", href: "/website/new" } };
-
-  // Terminal step — WhatsApp flavour (folds connect in, so WhatsApp-only stays 3 steps).
-  const whatsappLiveStep: ActStep = hasOrders
-    ? { key: "live", title: "You got your first order 🎉", done: true, cta: { label: "View orders", href: "/orders" } }
-    : waDone
-      ? { key: "live", title: "Share your WhatsApp & get your first order", done: false, node: <ShareRow link={waLink} shareText="Chat with us on WhatsApp:" /> }
-      : bot
-        ? { key: "live", title: "Connect WhatsApp & get your first order", done: false, cta: { label: "Connect", href: connectHref } }
-        : { key: "live", title: "Set up your assistant & get your first order", done: false, cta: { label: "Set up assistant", href: "/setup" } };
 
   // Reviews steps — only surface as the checklist when reviews is the sole channel.
   const reviewsSteps: ActStep[] = [
@@ -522,13 +561,16 @@ export default function Dashboard() {
     },
   ];
 
+  const whatsappOnly = ownsWhatsapp && !ownsWebsite;
   const actSteps: ActStep[] = [];
-  if (commerceOwned) {
-    if (ownsWebsite) actSteps.push(storeStep);
+  if (whatsappOnly) {
+    actSteps.push(...whatsappSteps);
+  } else if (commerceOwned) {
+    actSteps.push(storeStep);
     if (ownsWhatsapp) actSteps.push(assistantStep);
     actSteps.push(productsStep); // shared by both commerce channels — appears once
-    if (ownsWebsite && ownsWhatsapp) actSteps.push(connectWaStep);
-    actSteps.push(ownsWebsite ? websiteLiveStep : whatsappLiveStep);
+    if (ownsWhatsapp) actSteps.push(connectWaStep);
+    actSteps.push(websiteLiveStep);
   } else if (ownsReviews) {
     actSteps.push(...reviewsSteps);
   }
@@ -536,14 +578,21 @@ export default function Dashboard() {
   const actDone = actSteps.filter((s) => s.done).length;
   const showChecklist = loaded && actDone < actSteps.length;
 
-  const checklistTitle = terminalDone
+  const allDone = whatsappOnly ? actDone === actSteps.length : terminalDone;
+  const checklistTitle = allDone
     ? "You're all set"
-    : commerceOwned
-      ? "Get your first order"
-      : "Get your first review";
-  const checklistSubtitle = terminalDone
-    ? (commerceOwned ? "Nicely done — SmartSeller is running your store." : "Nicely done — happy customers are boosting your rating.")
-    : (commerceOwned ? "A few quick steps to your first sale." : "A few quick steps to your first review.");
+    : whatsappOnly
+      ? "Get your WhatsApp AI live"
+      : commerceOwned
+        ? "Get your first order"
+        : "Get your first review";
+  const checklistSubtitle = allDone
+    ? (whatsappOnly
+        ? "Nicely done — SmartSeller is answering your customers on WhatsApp."
+        : commerceOwned ? "Nicely done — SmartSeller is running your store." : "Nicely done — happy customers are boosting your rating.")
+    : (whatsappOnly
+        ? "A few quick steps until SmartSeller answers your customers 24/7."
+        : commerceOwned ? "A few quick steps to your first sale." : "A few quick steps to your first review.");
 
   // "After your first order" — composed by entitlement (website polish + a reviews
   // nudge for commerce workspaces that also own reviews).
@@ -667,11 +716,11 @@ export default function Dashboard() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold" style={{ color: "var(--text-primary)" }}>
-            {businessName || <>Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span></>}
+            {/* Name only once the workspace answered, so the email prefix never flashes first. */}
+            Welcome back{wsLoaded ? <>, <span style={{ color: "var(--brand)" }}>{businessName || userName}</span></> : null}
           </h1>
           <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
             {new Date().toLocaleDateString("en-IN", { weekday: "long", day: "numeric", month: "long" })}
-            {businessName ? <> · Welcome back, <span style={{ color: "var(--brand)" }}>{userName}</span></> : null}
           </p>
           <WatchHowChip step="dashboard" className="mt-2" />
         </div>

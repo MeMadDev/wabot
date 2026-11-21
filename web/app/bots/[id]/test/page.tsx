@@ -181,7 +181,7 @@ export default function TestChat() {
                 send();
               }
             }}
-            placeholder="Message your bot as a customer…"
+            placeholder="Type as a customer…"
             className="max-h-32 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
             style={{ backgroundColor: "#2A3942", color: "#ffffff", border: "1px solid #2A2440" }}
           />

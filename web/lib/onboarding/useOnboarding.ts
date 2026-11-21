@@ -28,6 +28,11 @@ function readFlag(uid: string, flag: Flag): boolean {
   }
 }
 
+/** True once this user has opened their bot's Test chat (same flag the Setup Guide uses). */
+export function hasVisitedTestChat(uid: string): boolean {
+  return readFlag(uid, "visited-test");
+}
+
 export interface GuideStep extends OnboardingStep {
   done: boolean;
   href: string; // deepLink with {bot} resolved (falls back to /setup pre-bot)

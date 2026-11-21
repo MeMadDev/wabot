@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
+import { formatPrice } from "@/lib/money";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import ImportModal from "@/components/import/ImportModal";
@@ -231,7 +232,7 @@ export default function Products() {
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
-                <span className="text-sm font-medium shrink-0" style={{ color: "var(--emerald)" }}>{p.price}</span>
+                <span className="text-sm font-medium shrink-0" style={{ color: "var(--emerald)" }}>{formatPrice(p.price)}</span>
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
 import { api, type ConversationSummary, type Product } from "@/lib/api";
+import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
@@ -280,7 +281,7 @@ export default function Conversations() {
 
   const productText = (p: Product) => {
     let s = p.name;
-    if (p.price) s += ` — ${p.price}`;
+    if (p.price) s += ` — ${formatPrice(p.price)}`;
     if (p.buy_url) s += `\n${p.buy_url}`;
     return s;
   };
@@ -1083,7 +1084,7 @@ export default function Conversations() {
                               style={{ borderBottom: "1px solid var(--border-soft)" }}
                             >
                               <span className="truncate text-xs" style={{ color: "var(--text-primary)" }}>🛍 {p.name}</span>
-                              {p.price && <span className="shrink-0 text-xs text-emerald-500">{p.price}</span>}
+                              {p.price && <span className="shrink-0 text-xs text-emerald-500">{formatPrice(p.price)}</span>}
                             </button>
                           ))}
                       </div>

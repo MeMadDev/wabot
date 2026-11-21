@@ -738,7 +738,7 @@ function CsvRecovery({ reason, onCsv }: { reason: string; onCsv: (file: File) =>
   return (
     <div className="space-y-3">
       <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-        {reason} No problem — upload a product export instead and we&apos;ll bring them in. Your store is still being built.
+        {reason}{" "}No problem — upload a product export instead and we&apos;ll bring them in. Your store is still being built.
       </p>
       <div className="flex flex-wrap items-center gap-3">
         <label className="inline-flex min-h-11 cursor-pointer items-center rounded-xl px-4 py-3 text-sm font-semibold text-white transition-all" style={{ backgroundColor: "var(--brand)" }}>

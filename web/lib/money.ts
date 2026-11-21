@@ -24,3 +24,16 @@ export function inputToPaise(s: string): number {
   if (!/^[0-9]+(\.[0-9]{1,2})?$/.test(t)) return NaN;
   return Math.round(parseFloat(t) * 100);
 }
+
+// formatPrice renders a catalogue price string for DISPLAY as Indian rupees:
+// "3499" / "Rs 3499" / "INR 3,499.5" → "₹3,499" / "₹3,499.5". Anything that isn't a
+// plain amount ("₹799" already, "500–800", "On request") is shown as typed.
+// Storage and input fields keep the owner's raw text.
+export function formatPrice(s?: string): string {
+  const t = (s ?? "").trim();
+  const m = t.match(/^(?:rs\.?|inr|₹)?\s*([0-9][0-9,]*(?:\.[0-9]{1,2})?)\s*(?:\/-)?$/i);
+  if (!m) return t;
+  const n = parseFloat(m[1].replace(/,/g, ""));
+  if (!isFinite(n)) return t;
+  return `₹${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+}
