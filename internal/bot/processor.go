@@ -101,16 +101,18 @@ type ProfileResolver interface {
 }
 
 type Processor struct {
-	registry *Registry
-	llm      llm.Provider
-	sender   *whatsapp.Client
-	convos   ConvoLog
-	products ProductLister         // nil in file mode
-	tokens   TokenProvider         // nil in file mode (always global token)
-	optOut   marketing.OptOutStore // nil in file mode (STOP → opt-out skipped)
-	profiles ProfileResolver       // nil in file mode (spine name linkage skipped)
-	quota    SendQuota             // nil => unmetered (file mode); see SetSendQuota
-	log      *slog.Logger
+	registry   *Registry
+	llm        llm.Provider
+	sender     *whatsapp.Client
+	convos     ConvoLog
+	products   ProductLister         // nil in file mode
+	tokens     TokenProvider         // nil in file mode (always global token)
+	optOut     marketing.OptOutStore // nil in file mode (STOP → opt-out skipped)
+	profiles   ProfileResolver       // nil in file mode (spine name linkage skipped)
+	quota      SendQuota             // nil => unmetered (file mode); see SetSendQuota
+	prices     PriceSource           // nil => code defaults for {{price.*}} tokens
+	priceCache priceCache
+	log        *slog.Logger
 }
 
 // SetSendQuota attaches the WhatsApp plan + monthly-allowance gate. nil (file
@@ -745,6 +747,8 @@ func (p *Processor) loadCatalogue(b *Bot) []Product {
 // so the user is never left hanging. Returns (messages, source, tokensUsed) —
 // the caller decides whether to record usage.
 func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int) {
+	// Live prices: fill {{price.*}} tokens from the admin price book (Meera).
+	b = p.withPrices(b)
 	// Button/list taps are mid-conversation choices — let the LLM advance the
 	// flow with full history instead of re-matching keyword templates (which
 	// loops, e.g. tapping "Book a slot" would re-trigger a "book" template).

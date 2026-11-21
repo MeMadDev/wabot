@@ -174,42 +174,55 @@ func (s *Server) adminSetPrice(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
 		return
 	}
+	// Every price is the TOTAL for its term. A field left out keeps its current value,
+	// so an older admin client can never wipe a plan it doesn't know about.
 	var body struct {
-		Name         string `json:"name"`
-		MonthlyPaise int64  `json:"monthly_paise"`
-		YearlyPaise  int64  `json:"yearly_paise"`
-		// Pointer so an older admin client that doesn't send it can't wipe it.
+		Name           string `json:"name"`
+		MonthlyPaise   *int64 `json:"monthly_paise"`
 		QuarterlyPaise *int64 `json:"quarterly_paise"`
+		AnnualPaise    *int64 `json:"annual_paise"`
 		Status         string `json:"status"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	var quarterly int64
-	if body.QuarterlyPaise != nil {
-		quarterly = *body.QuarterlyPaise
-	} else {
-		for _, p := range s.priceBook() {
-			if p.SKU == sku {
-				quarterly = p.QuarterlyPaise
-			}
+	cur := products.Product{SKU: sku}
+	for _, p := range s.priceBook() {
+		if p.SKU == sku {
+			cur = p
 		}
 	}
-	if body.MonthlyPaise < 0 || body.YearlyPaise < 0 || quarterly < 0 {
-		writeErr(w, http.StatusBadRequest, errorString("price must be >= 0"))
+	next := cur
+	next.Name = body.Name
+	if body.MonthlyPaise != nil {
+		next.MonthlyPaise = *body.MonthlyPaise
+	}
+	if body.QuarterlyPaise != nil {
+		next.QuarterlyPaise = *body.QuarterlyPaise
+	}
+	if body.AnnualPaise != nil {
+		next.AnnualPaise = *body.AnnualPaise
+	}
+	if err := validatePrice(next); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	status := products.Status(body.Status)
 	if status != products.StatusLive && status != products.StatusComingSoon && status != "hidden" {
 		status = products.StatusLive
 	}
-	if err := es.SetPrice(products.Product{
-		SKU: sku, Name: body.Name, MonthlyPaise: body.MonthlyPaise,
-		YearlyPaise: body.YearlyPaise, QuarterlyPaise: quarterly, Status: status,
-	}); err != nil {
+	next.Status = status
+	if err := es.SetPrice(next); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
+	}
+	// One edit, every surface: drop the cached price book (website + Meera re-read it).
+	plansCacheMu.Lock()
+	plansCache = nil
+	plansCacheMu.Unlock()
+	if s.processor != nil {
+		s.processor.InvalidatePrices()
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -298,4 +311,26 @@ func (s *Server) adminSetWorkspaceProduct(w http.ResponseWriter, r *http.Request
 	}
 	_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment", Period: body.Period})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// validatePrice keeps the price book coherent: no negatives, whole rupees, and a
+// longer plan never costs more per month than paying monthly.
+func validatePrice(p products.Product) error {
+	for _, v := range []int64{p.MonthlyPaise, p.QuarterlyPaise, p.AnnualPaise} {
+		if v < 0 {
+			return errorString("prices can't be negative")
+		}
+		if v%100 != 0 {
+			return errorString("use whole rupees")
+		}
+	}
+	if p.MonthlyPaise > 0 {
+		if p.QuarterlyPaise > 3*p.MonthlyPaise {
+			return errorString("the 3-month price is more than 3 × monthly — customers would pay more for a longer plan")
+		}
+		if p.AnnualPaise > 12*p.MonthlyPaise {
+			return errorString("the yearly price is more than 12 × monthly — customers would pay more for a longer plan")
+		}
+	}
+	return nil
 }

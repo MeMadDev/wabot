@@ -506,9 +506,11 @@ export interface DashboardStats {
 export interface ProductPrice {
   sku: string;
   name: string;
+  // Each is the TOTAL charged for its term (0 = plan not offered). Per-month
+  // figures + savings are derived in lib/pricing.ts.
   monthly_paise: number;
-  yearly_paise: number;
-  quarterly_paise?: number; // TOTAL for a 3-month package, charged once (0 = not offered)
+  quarterly_paise: number;
+  annual_paise: number;
   status: "live" | "coming_soon" | "hidden";
 }
 

@@ -18,9 +18,9 @@ func (s *PostgresStore) SeedPricing(defaults []products.Product) error {
 	ctx := context.Background()
 	for _, p := range defaults {
 		if _, err := s.pool.Exec(ctx,
-			`insert into product_pricing (sku, name, monthly_paise, yearly_paise, status)
-			 values ($1,$2,$3,$4,$5) on conflict (sku) do nothing`,
-			string(p.SKU), p.Name, p.MonthlyPaise, p.YearlyPaise, string(p.Status)); err != nil {
+			`insert into product_pricing (sku, name, monthly_paise, quarterly_paise, annual_paise, status)
+			 values ($1,$2,$3,$4,$5,$6) on conflict (sku) do nothing`,
+			string(p.SKU), p.Name, p.MonthlyPaise, p.QuarterlyPaise, p.AnnualPaise, string(p.Status)); err != nil {
 			return err
 		}
 	}
@@ -30,7 +30,7 @@ func (s *PostgresStore) SeedPricing(defaults []products.Product) error {
 // Pricing returns the live, admin-editable price book ordered by sku.
 func (s *PostgresStore) Pricing() ([]products.Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select sku, name, monthly_paise, yearly_paise, quarterly_paise, status from product_pricing order by sku`)
+		`select sku, name, monthly_paise, quarterly_paise, annual_paise, status from product_pricing order by sku`)
 	if err != nil {
 		return nil, err
 	}
@@ -39,7 +39,7 @@ func (s *PostgresStore) Pricing() ([]products.Product, error) {
 	for rows.Next() {
 		var p products.Product
 		var sku, status string
-		if err := rows.Scan(&sku, &p.Name, &p.MonthlyPaise, &p.YearlyPaise, &p.QuarterlyPaise, &status); err != nil {
+		if err := rows.Scan(&sku, &p.Name, &p.MonthlyPaise, &p.QuarterlyPaise, &p.AnnualPaise, &status); err != nil {
 			return nil, err
 		}
 		p.SKU = products.SKU(sku)
@@ -52,12 +52,12 @@ func (s *PostgresStore) Pricing() ([]products.Product, error) {
 // SetPrice upserts one product's price/status (admin).
 func (s *PostgresStore) SetPrice(p products.Product) error {
 	_, err := s.pool.Exec(context.Background(),
-		`insert into product_pricing (sku, name, monthly_paise, yearly_paise, quarterly_paise, status, updated_at)
+		`insert into product_pricing (sku, name, monthly_paise, quarterly_paise, annual_paise, status, updated_at)
 		 values ($1,$2,$3,$4,$5,$6,now())
 		 on conflict (sku) do update set
-		   name=excluded.name, monthly_paise=excluded.monthly_paise, yearly_paise=excluded.yearly_paise,
-		   quarterly_paise=excluded.quarterly_paise, status=excluded.status, updated_at=now()`,
-		string(p.SKU), p.Name, p.MonthlyPaise, p.YearlyPaise, p.QuarterlyPaise, string(p.Status))
+		   name=excluded.name, monthly_paise=excluded.monthly_paise, quarterly_paise=excluded.quarterly_paise,
+		   annual_paise=excluded.annual_paise, status=excluded.status, updated_at=now()`,
+		string(p.SKU), p.Name, p.MonthlyPaise, p.QuarterlyPaise, p.AnnualPaise, string(p.Status))
 	return err
 }
 

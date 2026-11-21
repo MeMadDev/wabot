@@ -8,6 +8,7 @@ import { api, type ProductPrice, type BotConfig, type Entitlement } from "@/lib/
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
+import { termTotal, perMonth, termLine, savingPct } from "@/lib/pricing";
 import "@/lib/razorpay"; // window.Razorpay type (Checkout.js loads via <Script> below)
 
 type Period = "monthly" | "quarterly" | "yearly";
@@ -36,9 +37,8 @@ function rupees(paise?: number) {
 
 /** % saved on the annual plan vs the monthly plan. Both figures are per-month
  *  rates, so it's simply how much lower the annual monthly rate is (0 if none). */
-function yearlySavePct(monthlyPaise?: number, yearlyPaise?: number): number {
-  if (!monthlyPaise || !yearlyPaise || yearlyPaise >= monthlyPaise) return 0;
-  return Math.round((1 - yearlyPaise / monthlyPaise) * 100);
+function periodSavePct(p: ProductPrice | undefined, period: Period): number {
+  return savingPct(p, period);
 }
 
 function fmtDate(iso?: string) {
@@ -510,12 +510,7 @@ export default function Billing() {
   // The ACTUAL charge: monthly = the per-month autopay rate; yearly = the
   // discounted per-month rate × 12, charged once.
   const openConfirm = (sku: string) => {
-    const paise =
-      period === "monthly"
-        ? (prices[sku]?.monthly_paise ?? 0)
-        : period === "quarterly"
-          ? (prices[sku]?.quarterly_paise ?? 0)
-          : (prices[sku]?.yearly_paise ?? 0) * 12;
+    const paise = termTotal(prices[sku], period); // the exact total charged for this plan
     const isBundle = sku === "all_access";
     if (paise <= 0) {
       setMsg("This plan isn't available for this product — choose another billing option.");
@@ -642,35 +637,23 @@ export default function Billing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoGo, loading]);
 
-  const priceFor = (sku: string) =>
-    period === "monthly" ? prices[sku]?.monthly_paise : period === "quarterly" ? prices[sku]?.quarterly_paise : prices[sku]?.yearly_paise;
-  // Monthly/yearly show a per-month price (yearly = the effective monthly rate with
-  // the real "billed annually" commitment beneath); the 3-month package shows its
-  // one-time total.
-  const per = period === "quarterly" ? "3 months" : "mo";
-  const bigPaise = (sku: string) => priceFor(sku);
-  const subFor = (sku: string) => {
-    if (period === "quarterly") {
-      const q = prices[sku]?.quarterly_paise;
-      return q ? `one payment · ${rupees(Math.round(q / 3))}/mo · no auto-renew` : "not available for 3 months";
-    }
-    const y = prices[sku]?.yearly_paise;
-    return period === "yearly" && y != null
-      ? `billed annually · ${rupees(y * 12)}/yr`
-      : "billed monthly · auto-renews";
-  };
+  // Every plan shows its effective PER-MONTH price big, with the real total and
+  // saving underneath ("₹8,999 a year · one payment · save ₹2,989").
+  const priceFor = (sku: string) => termTotal(prices[sku], period);
+  const per = "mo";
+  const bigPaise = (sku: string) => perMonth(prices[sku], period);
+  const subFor = (sku: string) => termLine(prices[sku], period);
   // Only offer a billing period some buyable product actually has a price for —
   // setting a period's price to 0 in /admin/pricing removes it from this toggle.
   const offered = (p: Period) =>
     p === "monthly" ||
     [...PRODUCTS.map((x) => x.sku as string), "all_access"].some(
-      (s) => (prices[s]?.status ?? "live") === "live" && ((p === "quarterly" ? prices[s]?.quarterly_paise : prices[s]?.yearly_paise) ?? 0) > 0,
+      (s) => (prices[s]?.status ?? "live") === "live" && termTotal(prices[s], p) > 0,
     );
   const periods = (["monthly", "quarterly", "yearly"] as Period[]).filter(offered);
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   const aaState = ents["all_access"]?.state ?? "none";
   const aaPeriodPaise = priceFor("all_access");
-  const aaYearlyPaise = prices["all_access"]?.yearly_paise;
 
   // Config status for a live product (what the owner still needs to do to actually use it).
   const configStatus = (sku: string, state: string): Cfg => {
@@ -694,17 +677,11 @@ export default function Billing() {
   const aaSoon = aaStatus === "coming_soon" || aaStatus === "hidden";
 
   // Everything computed from the LIVE price book — never hard-coded numbers.
-  const maxYearlyPct = Math.max(
-    yearlySavePct(prices["all_access"]?.monthly_paise, prices["all_access"]?.yearly_paise),
-    ...liveList.map((p) => yearlySavePct(prices[p.sku]?.monthly_paise, prices[p.sku]?.yearly_paise)),
-  );
+  const maxSavePct = (p: Period) =>
+    Math.max(0, ...[...liveList.map((x) => x.sku as string), ...(aaSoon ? [] : ["all_access"])].map((s) => periodSavePct(prices[s], p)));
   const alaCartePaise = liveList.reduce((s, p) => s + (priceFor(p.sku) ?? 0), 0);
   const aaSavePct = !aaSoon && aaPeriodPaise && alaCartePaise > aaPeriodPaise ? Math.round((1 - aaPeriodPaise / alaCartePaise) * 100) : 0;
-  const aaHint = aaYearlyPaise
-    ? period === "yearly"
-      ? `billed annually · ${rupees(aaYearlyPaise * 12)}/yr`
-      : "billed monthly · auto-renews"
-    : "";
+  const aaHint = termLine(prices["all_access"], period);
 
   const chips: Chip[] = visible.map((p) => ({ sku: p.sku, name: SHORT[p.sku] ?? p.name, icon: p.icon, soon: isSoon(p.sku) }));
 
@@ -746,7 +723,7 @@ export default function Billing() {
         priceText={rupees(bigPaise(p.sku))}
         per={per}
         sub={subFor(p.sku)}
-        savePct={period === "yearly" ? yearlySavePct(prices[p.sku]?.monthly_paise, prices[p.sku]?.yearly_paise) : 0}
+        savePct={periodSavePct(prices[p.sku], period)}
         endDate={allAccessActive ? ents["all_access"]?.current_period_end : ents[p.sku]?.current_period_end}
         billed={(allAccessActive ? ents["all_access"]?.period : ents[p.sku]?.period) || "monthly"}
         cfg={configStatus(p.sku, state)}
@@ -780,12 +757,12 @@ export default function Billing() {
               style={period === p ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-muted)" }}
             >
               {p === "monthly" ? "Monthly" : p === "quarterly" ? "3 months" : "Yearly"}
-              {p === "yearly" && maxYearlyPct > 0 && (
+              {p !== "monthly" && maxSavePct(p) > 0 && (
                 <span
                   className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
                   style={period === p ? { backgroundColor: "rgba(255,255,255,0.2)", color: "#fff" } : { backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}
                 >
-                  save up to {maxYearlyPct}%
+                  save {maxSavePct(p)}%
                 </span>
               )}
             </button>

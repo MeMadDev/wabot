@@ -44,17 +44,17 @@ export const articles: HelpArticle[] = [
         title: "What it costs",
         body: (
           <>
-            <P>Each channel has its own simple price. Or take <strong>All-Access</strong> and get every channel in one plan — including Instagram and Marketing the moment they launch.</P>
+            <P><strong>WhatsApp AI</strong> is live today, with three plans:</P>
             <Table
-              head={["Plan", "Monthly", "Yearly"]}
+              head={["Plan", "How you pay"]}
               rows={[
-                ["Website + Store", "₹499", "₹4,999"],
-                ["WhatsApp AI", "₹699", "₹6,999"],
-                ["Reviews", "₹399", "₹3,999"],
-                ["All-Access (everything)", "₹1,999", "₹19,999"],
+                ["Monthly", "Every month, auto-renews — cancel anytime"],
+                ["3 months", "One payment for 3 months — cheaper per month"],
+                ["Yearly", "One payment for 12 months — the lowest price per month"],
               ]}
             />
-            <Tip>The live price is always shown on the <strong>Subscriptions</strong> page — switch between Monthly and Yearly with the toggle at the top.</Tip>
+            <P>Every plan includes 10,000 WhatsApp messages a month; you can add more at any time. Website, Reviews, Instagram, Ads and All-Access are coming soon.</P>
+            <Tip>The current prices — including the per-month price and how much you save on 3 months or a year — are always on the <strong>Subscriptions</strong> page. Switch plans with the toggle at the top.</Tip>
           </>
         ),
       },

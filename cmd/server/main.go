@@ -189,6 +189,7 @@ func main() {
 	bot.EnforceWhatsAppPlan = cfg.EnforceWhatsAppPlan
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		processor.SetSendQuota(pg)
+		processor.SetPriceSource(pg) // {{price.*}} tokens (Meera) follow /admin/pricing
 		if !cfg.EnforceWhatsAppPlan {
 			log.Warn("WHATSAPP PLAN GATE DISABLED (WHATSAPP_ENFORCE_PLAN=off) — every connected bot replies; usage still counted")
 		} else if silent, err := pg.UnlivenedConnectedBots(); err != nil {

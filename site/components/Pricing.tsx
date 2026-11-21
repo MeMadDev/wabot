@@ -11,6 +11,11 @@ import {
   LAUNCH_FLAGSHIP,
   type LivePrices,
   type Money,
+  type Billing,
+  perMonth,
+  savingPct,
+  termLine,
+  termTotal,
   type ProductSku,
   type SiteProduct,
 } from "@/lib/products";
@@ -28,7 +33,6 @@ const SHORT: Record<string, string> = {
   marketing: "Marketing",
 };
 
-type Billing = "monthly" | "quarterly" | "yearly";
 
 function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" | "muted" }) {
   const color =
@@ -38,25 +42,6 @@ function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" | "muted" 
       <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
     </svg>
   );
-}
-
-/** % saved on the annual plan vs the monthly plan. Both inputs are per-month
- *  rates, so it's simply how much lower the annual monthly rate is (0 if none). */
-function yearlySavePct(monthly: number, yearly: number): number {
-  if (monthly <= 0 || yearly <= 0 || yearly >= monthly) return 0;
-  return Math.round((1 - yearly / monthly) * 100);
-}
-
-/** The big price shown on every card is ALWAYS per-month. Both stored figures are
- *  per-month already — monthly-plan rate vs the discounted annual-plan rate. */
-function perMonth(m: Money, yearly: boolean): number {
-  return yearly ? m.yearly : m.monthly;
-}
-
-/** The subline under the price: monthly autopays; yearly is charged once a year
- *  as the per-month rate × 12. */
-function priceSub(m: Money, yearly: boolean): string {
-  return yearly ? `billed annually · ₹${inr(m.yearly * 12)}/yr` : "billed monthly · auto-renews";
 }
 
 const inr = (n: number) => n.toLocaleString("en-IN");
@@ -142,18 +127,15 @@ function IncludedList({
 function LiveCard({
   p,
   price,
-  yearly,
-  quarterly = false,
+  billing,
   collapsible = false,
 }: {
   p: SiteProduct;
   price: Money;
-  yearly: boolean;
-  quarterly?: boolean;
+  billing: Billing;
   collapsible?: boolean;
 }) {
-  const q = price.quarterly ?? 0;
-  const savePct = yearlySavePct(price.monthly, price.yearly);
+  const savePct = savingPct(price, billing);
   return (
     <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-[0_30px_60px_-30px_rgba(15,23,42,0.25)] sm:p-7">
       <div className="flex items-start justify-between gap-3">
@@ -171,19 +153,19 @@ function LiveCard({
 
       <div className="mt-4 flex items-baseline gap-1.5">
         <CountUp
-          value={quarterly ? q : perMonth(price, yearly)}
+          value={perMonth(price, billing)}
           className="text-3xl font-bold tracking-tight text-slate-900"
         />
-        <span className="text-sm font-medium text-slate-400">{quarterly ? "/3 months" : "/mo"}</span>
-        {yearly && savePct > 0 && (
+        <span className="text-sm font-medium text-slate-400">/mo</span>
+        {savePct > 0 && (
           <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
             save {savePct}%
           </span>
         )}
       </div>
-      {/* Monthly autopays; yearly is one payment of the per-month rate × 12. */}
+      {/* Per-month price above; the real total + saving for the plan underneath. */}
       <p className="mt-1 min-h-4 text-xs text-slate-400">
-        {quarterly ? `one payment · ₹${inr(Math.round(q / 3))}/mo · no auto-renew` : priceSub(price, yearly)}
+        {termLine(price, billing)}
       </p>
 
       {/* Equal-height rows: any leftover height splits 50/50 across these two
@@ -245,18 +227,16 @@ function SoonCard({ p, collapsible = false }: { p: SiteProduct; collapsible?: bo
  *  desktop banner, condensed to card format for the mobile swipe deck. When the
  *  bundle isn't live (price-book status) it shows "Coming soon", not a CTA. */
 function AllAccessCard({
-  monthly,
-  yearly,
+  price,
   bundleSavePct,
-  isYearly,
+  billing,
   soon,
   chips,
   href,
 }: {
-  monthly: number;
-  yearly: number;
+  price: Money;
   bundleSavePct: number;
-  isYearly: boolean;
+  billing: Billing;
   soon: boolean;
   chips: Chip[];
   href: string;
@@ -295,11 +275,11 @@ function AllAccessCard({
         <p className="mt-0.5 min-h-10 text-sm text-orange-100">{ALL_ACCESS.tagline}</p>
 
         <div className="mt-4 flex items-baseline gap-1.5">
-          <CountUp value={perMonth({ monthly, yearly }, isYearly)} className="text-3xl font-bold tracking-tight text-white" />
+          <CountUp value={perMonth(price, billing)} className="text-3xl font-bold tracking-tight text-white" />
           <span className="text-sm font-medium text-orange-200">/mo</span>
         </div>
         <p className="mt-1 text-xs text-orange-200">
-          {isYearly ? `billed annually · ₹${inr(yearly * 12)}/yr` : "billed monthly · auto-renews"}
+          {termLine(price, billing)}
         </p>
         {!soon && bundleSavePct > 0 && (
           <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
@@ -347,7 +327,6 @@ export default function Pricing() {
   // each figure up from 0, and re-animates if the live value differs from the default.
   const [prices, setPrices] = useState<LivePrices>(DEFAULT_PRICES);
   const [billing, setBilling] = useState<Billing>("monthly");
-  const yearly = billing === "yearly";
 
   useEffect(() => {
     let alive = true;
@@ -377,18 +356,14 @@ export default function Pricing() {
   // Everything computed from the LIVE price book — never hard-coded numbers.
   const derived = useMemo(() => {
     // À-la-carte total of the live channels, for the All-Access comparison.
-    const alaCarteMonthly = liveProducts.reduce((s, p) => s + prices.bySku[p.sku].monthly, 0);
-    const alaCarteYearly = liveProducts.reduce((s, p) => s + prices.bySku[p.sku].yearly, 0);
-    const bundle = yearly ? prices.allAccessYearly : prices.allAccessMonthly;
-    const alaCarte = yearly ? alaCarteYearly : alaCarteMonthly;
-    const bundleSavePct = alaCarte > bundle ? Math.round((1 - bundle / alaCarte) * 100) : 0;
-    // The biggest yearly discount across live channels + the bundle (for the toggle hint).
-    const maxYearlyPct = Math.max(
-      yearlySavePct(prices.allAccessMonthly, prices.allAccessYearly),
-      ...liveProducts.map((p) => yearlySavePct(prices.bySku[p.sku].monthly, prices.bySku[p.sku].yearly)),
-    );
-    return { alaCarte, bundle, bundleSavePct, maxYearlyPct };
-  }, [prices, yearly, liveProducts]);
+    const alaCarte = liveProducts.reduce((s, p) => s + termTotal(prices.bySku[p.sku], billing), 0);
+    const bundle = termTotal(prices.allAccess, billing);
+    const bundleSavePct = bundle > 0 && alaCarte > bundle ? Math.round((1 - bundle / alaCarte) * 100) : 0;
+    // The biggest saving per longer plan across live channels + the bundle (toggle hints).
+    const all = [...liveProducts.map((p) => prices.bySku[p.sku]), ...(allAccessSoon ? [] : [prices.allAccess])];
+    const maxSavePct = (b: Billing) => Math.max(0, ...all.map((m) => savingPct(m, b)));
+    return { alaCarte, bundle, bundleSavePct, maxSavePct };
+  }, [prices, billing, liveProducts, allAccessSoon]);
 
   const allAccessHref = tryHref(...liveProducts.map((p) => p.sku));
 
@@ -488,7 +463,7 @@ export default function Pricing() {
                 .filter(
                   (b) =>
                     b === "monthly" ||
-                    liveProducts.some((p) => ((b === "quarterly" ? prices.bySku[p.sku].quarterly : prices.bySku[p.sku].yearly) ?? 0) > 0),
+                    liveProducts.some((p) => termTotal(prices.bySku[p.sku], b) > 0),
                 )
                 .map((b) => (
                 <button
@@ -501,9 +476,9 @@ export default function Pricing() {
                   }`}
                 >
                   {b === "monthly" ? "Monthly" : b === "quarterly" ? "3 months" : "Yearly"}
-                  {b === "yearly" && derived.maxYearlyPct > 0 && (
+                  {b !== "monthly" && derived.maxSavePct(b) > 0 && (
                     <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                      save up to {derived.maxYearlyPct}%
+                      save {derived.maxSavePct(b)}%
                     </span>
                   )}
                 </button>
@@ -547,10 +522,9 @@ export default function Pricing() {
               <div key="all-access" className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
                 <div className={fx}>
                   <AllAccessCard
-                    monthly={prices.allAccessMonthly}
-                    yearly={prices.allAccessYearly}
+                    price={prices.allAccess}
                     bundleSavePct={derived.bundleSavePct}
-                    isYearly={yearly}
+                    billing={billing}
                     soon={allAccessSoon}
                     chips={chips}
                     href={allAccessHref}
@@ -561,7 +535,7 @@ export default function Pricing() {
               <div key={entry.sku} className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
                 <div className={fx}>
                   {statusOf(entry.sku) === "live" ? (
-                    <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} quarterly={billing === "quarterly"} collapsible />
+                    <LiveCard p={entry} price={prices.bySku[entry.sku]} billing={billing} collapsible />
                   ) : (
                     <SoonCard p={entry} collapsible />
                   )}
@@ -649,13 +623,11 @@ export default function Pricing() {
                   </div>
                 )}
                 <div className="flex items-baseline justify-center gap-1">
-                  <CountUp value={perMonth({ monthly: prices.allAccessMonthly, yearly: prices.allAccessYearly }, yearly)} className="text-5xl font-bold tracking-tight text-white" />
+                  <CountUp value={perMonth(prices.allAccess, billing)} className="text-5xl font-bold tracking-tight text-white" />
                   <span className="text-orange-200">/mo</span>
                 </div>
                 <p className="mt-1 text-sm text-orange-100">
-                  {yearly
-                    ? `billed annually · ₹${inr(prices.allAccessYearly * 12)}/yr`
-                    : "billed monthly · auto-renews"}
+                  {termLine(prices.allAccess, billing)}
                 </p>
                 {allAccessSoon ? (
                   <p className="mt-5 rounded-xl border border-dashed border-white/40 px-6 py-3.5 text-center text-sm font-medium text-orange-100">
@@ -688,7 +660,7 @@ export default function Pricing() {
         <RevealGroup stagger={0.07} className="grid grid-cols-3 gap-6">
           {liveProducts.map((p) => (
             <RevealItem key={p.sku} className="h-full">
-              <LiveCard p={p} price={prices.bySku[p.sku]} yearly={yearly} quarterly={billing === "quarterly"} />
+              <LiveCard p={p} price={prices.bySku[p.sku]} billing={billing} />
             </RevealItem>
           ))}
         </RevealGroup>

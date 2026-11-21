@@ -100,3 +100,67 @@ func TestPhase1DataMigrationLive(t *testing.T) {
 		t.Errorf("Meera's stored templates invalid: %v", err)
 	}
 }
+
+// Migration 0044: yearly stored as a total, and Meera's prices are live tokens that
+// render from the price book (so an admin edit reaches her without a prompt change).
+func TestPriceTermsMigrationLive(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL (local test Postgres) to run")
+	}
+	ctx := context.Background()
+	s, err := NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var ws string
+	if err := s.pool.QueryRow(ctx, `insert into workspaces (owner_id, name) values (gen_random_uuid(), 'itest-0044') returning id`).Scan(&ws); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(ctx, `delete from workspaces where id=$1`, ws) })
+	_, _ = s.pool.Exec(ctx, `delete from bots where id='smartseller-assistant'`)
+	if _, err := s.pool.Exec(ctx, `insert into bots (id, name, system_prompt, templates, workspace_id) values ('smartseller-assistant','Meera','old','[]'::jsonb,$1)`, ws); err != nil {
+		t.Fatal(err)
+	}
+	sql, _ := os.ReadFile("../../migrations/0044_price_terms_meera_tokens.sql")
+	if _, err := s.pool.Exec(ctx, string(sql)); err != nil {
+		t.Fatal(err)
+	}
+	book, err := s.Pricing()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wa *struct{ m, q, y int64 }
+	for _, p := range book {
+		if p.SKU == "whatsapp" {
+			wa = &struct{ m, q, y int64 }{p.MonthlyPaise, p.QuarterlyPaise, p.AnnualPaise}
+		}
+	}
+	if wa == nil || wa.m != 99900 || wa.q != 249900 || wa.y != 899900 {
+		t.Fatalf("whatsapp price book = %+v", wa)
+	}
+	b, err := s.Get("smartseller-assistant")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(b.SystemPrompt, "{{price.whatsapp.yearly}}") {
+		t.Fatal("Meera's prompt must store live price tokens, not fixed numbers")
+	}
+	rendered := RenderPriceTokens(b.SystemPrompt, book)
+	for _, want := range []string{"₹999/month", "₹2,499", "₹833/month", "₹8,999", "₹750/month", "save ₹2,989"} {
+		if !strings.Contains(rendered, want) {
+			t.Errorf("rendered prompt missing %q", want)
+		}
+	}
+	if strings.Contains(rendered, "{{") {
+		t.Error("a raw token survived rendering")
+	}
+	if err := ValidateTemplates(b.Templates); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = s.pool.Exec(ctx, `delete from bots where id='smartseller-assistant' and workspace_id=$1`, ws)
+}

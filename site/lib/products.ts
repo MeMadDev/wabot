@@ -59,9 +59,31 @@ export const PRICE_RANGE = { low: "399", high: "1999" } as const;
 // website and the admin can never disagree. Prices are stored per product (each
 // pillar has its own ₹ price), so we keep a per-SKU map — never one shared number.
 
-/** Both figures are PER-MONTH ₹. `monthly` = the monthly-plan (autopay) rate;
- *  `yearly` = the discounted monthly rate on the ANNUAL plan (charged once as ×12). */
-export type Money = { monthly: number; yearly: number; quarterly?: number /* ₹ TOTAL for 3 months */ };
+/** Each plan's TOTAL in ₹ for its term (0 = not offered): monthly, 3 months, 12 months.
+ *  Per-month prices + savings are derived (see billing helpers below). */
+export type Money = { monthly: number; quarterly: number; annual: number };
+
+export type Billing = "monthly" | "quarterly" | "yearly";
+export const BILLING_MONTHS: Record<Billing, number> = { monthly: 1, quarterly: 3, yearly: 12 };
+
+/** ₹ total charged for the term (0 = not offered). */
+export const termTotal = (m: Money, b: Billing) => (b === "monthly" ? m.monthly : b === "quarterly" ? m.quarterly : m.annual);
+/** Effective ₹ per month on the term (rounded). */
+export const perMonth = (m: Money, b: Billing) => (termTotal(m, b) > 0 ? Math.round(termTotal(m, b) / BILLING_MONTHS[b]) : 0);
+/** ₹ saved vs paying monthly for the same months. */
+export const saving = (m: Money, b: Billing) =>
+  b === "monthly" || termTotal(m, b) <= 0 || m.monthly <= 0 ? 0 : Math.max(m.monthly * BILLING_MONTHS[b] - termTotal(m, b), 0);
+export const savingPct = (m: Money, b: Billing) =>
+  m.monthly > 0 && saving(m, b) > 0 ? Math.round((saving(m, b) / (m.monthly * BILLING_MONTHS[b])) * 100) : 0;
+/** The line under the per-month price. */
+export function termLine(m: Money, b: Billing): string {
+  if (b === "monthly") return "billed monthly · auto-renews";
+  const t = termTotal(m, b);
+  if (t <= 0) return "not available on this plan";
+  const s = saving(m, b);
+  const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+  return `${rs(t)} ${b === "quarterly" ? "for 3 months" : "a year"} · one payment${s > 0 ? ` · save ${rs(s)}` : ""}`;
+}
 
 /** Whether a product is buyable today. Mirror of the backend price-book status
  *  (products.Status) — "hidden" means don't show it at all. */
@@ -74,8 +96,7 @@ export type LivePrices = {
    *  hard-coded SiteProduct.status so the site never disagrees with the CRM. */
   statusBySku: Record<ProductSku, ProductStatus>;
   /** The All-Access bundle ₹ price. */
-  allAccessMonthly: number;
-  allAccessYearly: number;
+  allAccess: Money;
   /** The All-Access bundle live status (shown "coming soon" when not live). */
   allAccessStatus: ProductStatus;
 };
@@ -84,11 +105,11 @@ export type LivePrices = {
  *  so the page never flashes a bare ₹0. Mirrors the code defaults (PRODUCTS below). */
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
-    website: { monthly: 499, yearly: 399 },
-    whatsapp: { monthly: 999, yearly: 0, quarterly: 2499 },
-    reviews: { monthly: 399, yearly: 333 },
-    instagram: { monthly: 699, yearly: 583 },
-    marketing: { monthly: 699, yearly: 583 },
+    website: { monthly: 99, quarterly: 0, annual: 948 },
+    whatsapp: { monthly: 999, quarterly: 2499, annual: 8999 },
+    reviews: { monthly: 99, quarterly: 0, annual: 948 },
+    instagram: { monthly: 99, quarterly: 0, annual: 948 },
+    marketing: { monthly: 99, quarterly: 0, annual: 948 },
   },
   statusBySku: {
     website: "coming_soon",
@@ -97,16 +118,15 @@ export const DEFAULT_PRICES: LivePrices = {
     instagram: "coming_soon",
     marketing: "coming_soon",
   },
-  allAccessMonthly: 1999,
-  allAccessYearly: 1499,
+  allAccess: { monthly: 299, quarterly: 0, annual: 2988 },
   allAccessStatus: "coming_soon",
 };
 
 type PlanRow = {
   sku: string;
   monthly_paise: number;
-  yearly_paise: number;
   quarterly_paise?: number;
+  annual_paise?: number;
   status: string;
 };
 
@@ -133,8 +153,8 @@ export async function fetchLivePrices(): Promise<LivePrices> {
       if (r.sku in bySku) {
         bySku[r.sku as ProductSku] = {
           monthly: toRupees(r.monthly_paise),
-          yearly: toRupees(r.yearly_paise),
           quarterly: toRupees(r.quarterly_paise ?? 0),
+          annual: toRupees(r.annual_paise ?? 0),
         };
         statusBySku[r.sku as ProductSku] = toStatus(r.status, statusBySku[r.sku as ProductSku]);
       }
@@ -143,8 +163,9 @@ export async function fetchLivePrices(): Promise<LivePrices> {
     return {
       bySku,
       statusBySku,
-      allAccessMonthly: bundle ? toRupees(bundle.monthly_paise) : DEFAULT_PRICES.allAccessMonthly,
-      allAccessYearly: bundle ? toRupees(bundle.yearly_paise) : DEFAULT_PRICES.allAccessYearly,
+      allAccess: bundle
+        ? { monthly: toRupees(bundle.monthly_paise), quarterly: toRupees(bundle.quarterly_paise ?? 0), annual: toRupees(bundle.annual_paise ?? 0) }
+        : DEFAULT_PRICES.allAccess,
       allAccessStatus: toStatus(bundle?.status, DEFAULT_PRICES.allAccessStatus),
     };
   } catch {

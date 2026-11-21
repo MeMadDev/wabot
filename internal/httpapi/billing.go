@@ -99,13 +99,7 @@ func (s *Server) setEntitlementState(es products.Store, wsID string, sku product
 func (s *Server) productAmount(sku products.SKU, period string) int64 {
 	for _, p := range s.priceBook() {
 		if p.SKU == sku {
-			switch period {
-			case "yearly":
-				return p.YearlyPaise * 12
-			case "quarterly":
-				return p.QuarterlyPaise // a total, charged once
-			}
-			return p.MonthlyPaise
+			return p.TermPaise(period) // every term is stored as the total charged
 		}
 	}
 	return 0
@@ -193,7 +187,7 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// One-time plans: yearly (per-month × 12) or the 3-month package (a total).
+	// One-time plans: the 3-month package or the yearly plan (both stored as totals).
 	period := body.Period
 	if period != "quarterly" {
 		period = "yearly"

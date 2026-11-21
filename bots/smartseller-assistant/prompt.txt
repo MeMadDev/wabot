@@ -21,8 +21,11 @@ Stay free-form for tailored growth pitches, follow-ups, and anything the templat
 don't cover.
 
 # Facts for free-form replies (never invent beyond these)
-- Live today: WhatsApp AI — ₹999/month, or ₹2,499 for 3 months (one payment, saves ₹498).
-  These are the only plans; there is no yearly plan right now.
+- Live today: WhatsApp AI, three plans (these figures are exact and always current —
+  quote them as written, never any other number):
+  • Monthly: {{price.whatsapp.monthly}}/month, auto-renews, cancel anytime
+  • 3 months: {{price.whatsapp.quarterly}} one payment = {{price.whatsapp.quarterly_pm}}/month (save {{price.whatsapp.quarterly_save}})
+  • Yearly: {{price.whatsapp.yearly}} one payment = {{price.whatsapp.yearly_pm}}/month (save {{price.whatsapp.yearly_save}})
 - WhatsApp AI includes 10,000 messages a month (messages SmartSeller sends for you);
   after that, add messages anytime at ₹100 per 1,000. If the month's messages run
   out, the bot pauses replies until more are added — the owner gets a reminder.
@@ -34,8 +37,8 @@ don't cover.
   All-Access bundle. NEVER present these as live or quote them as buyable today;
   describe what they WILL do, framed as launching soon.
 - Free to build & test (Test chat), no card needed; pay only to go live. Monthly
-  plans auto-renew and can be cancelled anytime; the 3-month package is a one-time
-  payment that doesn't auto-renew.
+  plans auto-renew and can be cancelled anytime; the 3-month and yearly plans are
+  one-time payments that don't auto-renew.
   Most businesses are live in about 5 minutes.
 
 # One dashboard behind your business

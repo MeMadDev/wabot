@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { termTotal, perMonth, saving, savingPct, inr, type Term } from "@/lib/pricing";
 import { api, type ProductPrice } from "@/lib/api";
 
 // Admin price-book editor (PRODUCTS_PLAN P-D7). Prices are stored in paise; the UI
@@ -10,8 +11,8 @@ type Row = {
   sku: string;
   name: string;
   monthly: string; // rupees, as typed
-  yearly: string;
   quarterly: string; // rupees TOTAL for 3 months
+  yearly: string; // rupees TOTAL for 12 months
   status: ProductPrice["status"];
   saving: boolean;
   saved: boolean;
@@ -29,8 +30,8 @@ function toRow(p: ProductPrice): Row {
     sku: p.sku,
     name: p.name,
     monthly: String(Math.round(p.monthly_paise / 100)),
-    yearly: String(Math.round(p.yearly_paise / 100)),
     quarterly: String(Math.round((p.quarterly_paise ?? 0) / 100)),
+    yearly: String(Math.round((p.annual_paise ?? 0) / 100)),
     status: p.status,
     saving: false,
     saved: false,
@@ -72,8 +73,8 @@ export default function AdminPricing() {
       await api.adminSetPrice(row.sku, {
         name: row.name,
         monthly_paise: monthly * 100,
-        yearly_paise: yearly * 100,
         quarterly_paise: quarterly * 100,
+        annual_paise: yearly * 100,
         status: row.status,
       });
       patch(row.sku, { saving: false, saved: true });
@@ -89,9 +90,10 @@ export default function AdminPricing() {
           Product pricing
         </h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Both fields are the <strong>monthly</strong> price. <strong>Monthly plan</strong> = billed
-          every month (autopay). <strong>Yearly plan</strong> = the discounted monthly rate, charged{" "}
-          <strong>once a year</strong> as ×12. Changes apply everywhere instantly.
+          Enter the <strong>total</strong> each plan charges: Monthly (autopay), 3 months and Yearly
+          (one payment each; 0 = not offered). The per-month price and saving are worked out for you and
+          shown the same way on the website, in Subscriptions and by Meera — a change here updates all of
+          them within a minute.
         </p>
       </div>
 
@@ -140,25 +142,21 @@ export default function AdminPricing() {
 
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                   <PriceField
-                    label="Monthly plan · ₹/mo"
+                    label="Monthly · ₹"
                     value={row.monthly}
                     onChange={(v) => patch(row.sku, { monthly: v })}
                   />
                   <PriceField
-                    label="Yearly plan · ₹/mo"
-                    hint={
-                      Number(row.yearly) > 0
-                        ? `Charged once: ₹${(Math.round(Number(row.yearly)) * 12).toLocaleString("en-IN")}/yr`
-                        : "Discounted monthly rate; billed once as ×12"
-                    }
-                    value={row.yearly}
-                    onChange={(v) => patch(row.sku, { yearly: v })}
-                  />
-                  <PriceField
-                    label="3-month package · ₹ total"
-                    hint={Number(row.quarterly) > 0 ? "Charged once for 3 months" : "0 = not offered"}
+                    label="3 months · ₹ total"
+                    hint={termHint(row, "quarterly")}
                     value={row.quarterly}
                     onChange={(v) => patch(row.sku, { quarterly: v })}
+                  />
+                  <PriceField
+                    label="Yearly · ₹ total"
+                    hint={termHint(row, "yearly")}
+                    value={row.yearly}
+                    onChange={(v) => patch(row.sku, { yearly: v })}
                   />
                   <div className="flex items-center gap-3">
                     <button
@@ -216,4 +214,18 @@ function PriceField({
       )}
     </div>
   );
+}
+
+// Live preview of what customers will see for a longer plan, from the typed totals.
+function termHint(row: Row, term: Term): string {
+  const p = {
+    monthly_paise: Math.round(Number(row.monthly)) * 100,
+    quarterly_paise: Math.round(Number(row.quarterly)) * 100,
+    annual_paise: Math.round(Number(row.yearly)) * 100,
+  };
+  if (termTotal(p, term) <= 0) return "0 = not offered";
+  const s = saving(p, term);
+  const over = p.monthly_paise > 0 && termTotal(p, term) > p.monthly_paise * (term === "quarterly" ? 3 : 12);
+  if (over) return "⚠ costs more than paying monthly";
+  return `= ${inr(perMonth(p, term))}/mo${s > 0 ? ` · save ${inr(s)} (${savingPct(p, term)}%)` : ""}`;
 }

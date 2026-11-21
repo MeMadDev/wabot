@@ -33,26 +33,62 @@ const (
 // snake_case (sku/name/monthly_paise/...); without them the API would emit Go's
 // PascalCase and every consumer would see undefined fields.
 type Product struct {
-	SKU          SKU    `json:"sku"`
-	Name         string `json:"name"`
-	MonthlyPaise int64  `json:"monthly_paise"` // ₹ × 100, per-month — the monthly-plan autopay charge
-	YearlyPaise  int64  `json:"yearly_paise"`  // ₹ × 100, per-month on the ANNUAL plan — charged once as ×12
-	// QuarterlyPaise is the TOTAL for a 3-month package, charged once (0 = not offered).
-	QuarterlyPaise int64  `json:"quarterly_paise"`
+	SKU  SKU    `json:"sku"`
+	Name string `json:"name"`
+	// Every price is the TOTAL charged for its term (₹ × 100); 0 = that plan isn't
+	// offered. Per-month figures and savings are always DERIVED (PerMonth/Saving),
+	// so one admin edit stays consistent everywhere (CRM, website, Meera).
+	MonthlyPaise   int64  `json:"monthly_paise"`   // 1 month — the monthly autopay charge
+	QuarterlyPaise int64  `json:"quarterly_paise"` // 3 months, charged once
+	AnnualPaise    int64  `json:"annual_paise"`    // 12 months, charged once
 	Status         Status `json:"status"`
 }
 
-// Defaults seeds product_pricing on first boot. BOTH prices are PER-MONTH: the
-// monthly-plan rate (autopay) and the discounted annual-plan monthly rate — the
-// yearly plan is a one-time charge of that rate × 12. ₹99/mo · ₹79/mo-on-annual
-// per pillar; All-Access ₹299/mo · ₹249/mo-on-annual. Admin edits these live.
+// Billing terms and their length in months.
+var TermMonths = map[string]int{"monthly": 1, "quarterly": 3, "yearly": 12}
+
+// TermPaise is the total charged for a term ("monthly"|"quarterly"|"yearly"); 0 = not offered.
+func (p Product) TermPaise(term string) int64 {
+	switch term {
+	case "monthly":
+		return p.MonthlyPaise
+	case "quarterly":
+		return p.QuarterlyPaise
+	case "yearly":
+		return p.AnnualPaise
+	}
+	return 0
+}
+
+// PerMonthPaise is the effective monthly price on a term, rounded to the nearest rupee.
+func (p Product) PerMonthPaise(term string) int64 {
+	m := TermMonths[term]
+	t := p.TermPaise(term)
+	if m == 0 || t <= 0 {
+		return 0
+	}
+	return (t/int64(m) + 50) / 100 * 100
+}
+
+// SavingPaise is how much a term saves versus paying monthly for the same months.
+func (p Product) SavingPaise(term string) int64 {
+	m := TermMonths[term]
+	t := p.TermPaise(term)
+	if m <= 1 || t <= 0 || p.MonthlyPaise <= 0 {
+		return 0
+	}
+	return max(p.MonthlyPaise*int64(m)-t, 0)
+}
+
+// Defaults seeds product_pricing on first boot only (term TOTALS). The DB price
+// book is authoritative afterwards — admins edit it live at /admin/pricing.
 var Defaults = []Product{
-	{Website, "Website Builder", 9900, 7900, 0, StatusLive},
-	{WhatsApp, "WhatsApp AI", 9900, 7900, 0, StatusLive},
-	{Reviews, "Reviews", 9900, 7900, 0, StatusLive},
-	{Instagram, "Instagram Automation", 9900, 7900, 0, StatusLive},
-	{Marketing, "Digital Marketing", 9900, 7900, 0, StatusComingSoon},
-	{AllAccess, "All-Access", 29900, 24900, 0, StatusLive},
+	{Website, "Website Builder", 9900, 0, 94800, StatusComingSoon},
+	{WhatsApp, "WhatsApp AI", 99900, 249900, 899900, StatusLive},
+	{Reviews, "Reviews", 9900, 0, 94800, StatusComingSoon},
+	{Instagram, "Instagram Automation", 9900, 0, 94800, StatusComingSoon},
+	{Marketing, "Digital Marketing", 9900, 0, 94800, StatusComingSoon},
+	{AllAccess, "All-Access", 29900, 0, 298800, StatusComingSoon},
 }
 
 // Pillars are the five product SKUs a workspace can be entitled to (excludes the
