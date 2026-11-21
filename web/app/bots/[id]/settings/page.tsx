@@ -411,7 +411,7 @@ export default function EditBot() {
           </div>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
             Connect this bot to a WhatsApp number. Try the bot in{" "}
-            <strong style={{ color: "var(--text-primary)" }}>Test Chat</strong> first — you don&apos;t need this to test.
+            <strong style={{ color: "var(--text-primary)" }}>Test Chat</strong>{" "}first — you don&apos;t need this to test.
           </p>
 
           {/* One-click Embedded Signup (renders only when configured). Connecting a token
@@ -439,7 +439,7 @@ export default function EditBot() {
             />
             <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
               Your dialable WhatsApp number. Powers the{" "}
-              <strong style={{ color: "var(--text-primary)" }}>wa.me</strong> &ldquo;Chat on WhatsApp&rdquo; link below and on your dashboard.
+              <strong style={{ color: "var(--text-primary)" }}>wa.me</strong>{" "}&ldquo;Chat on WhatsApp&rdquo; link below and on your dashboard.
             </p>
           </div>
           <CardSaveRow dirty={whatsappDirty} onSave={() => saveCard({ whatsapp_number: form.whatsapp_number })} />
@@ -817,7 +817,7 @@ function ShareEmbed({
           </>
         ) : (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Add your <strong style={{ color: "var(--text-primary)" }}>WhatsApp number</strong> in the Connect WhatsApp section above to generate a &ldquo;Chat on WhatsApp&rdquo; link.
+            Add your <strong style={{ color: "var(--text-primary)" }}>WhatsApp number</strong>{" "}in the Connect WhatsApp section above to generate a &ldquo;Chat on WhatsApp&rdquo; link.
           </p>
         )}
       </div>

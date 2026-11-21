@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
+import { floatHideCls, isComposerPage, useHideOnScrollDown } from "@/lib/floating";
 
 // Meera inside the CRM — a read-only helper that explains what's going on with the
 // owner's WhatsApp bot and how to do things, in English, Hindi or Hinglish
@@ -26,6 +27,7 @@ function suggestions(path: string): string[] {
 
 export default function MeeraAssistant() {
   const pathname = usePathname() || "/";
+  const scrollHidden = useHideOnScrollDown();
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -78,11 +80,18 @@ export default function MeeraAssistant() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
-          className="fixed bottom-[4.5rem] right-4 z-[36] flex items-center gap-2 rounded-full py-2.5 pl-3 pr-4 text-sm font-semibold text-white shadow-lg transition-all hover:opacity-90"
+          className={`fixed right-4 z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
+            // With the Setup guide pill showing: beside it on phones (one compact row),
+            // above it from sm up; otherwise take the corner. On chat/test pages stay
+            // clear of the composer. (#setup-guide-pill = SETUP_PILL_ID in lib/floating.)
+            isComposerPage(pathname)
+              ? "bottom-[4.5rem]"
+              : "bottom-4 [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4 sm:[body:has(#setup-guide-pill)_&]:bottom-[4.25rem]"
+          } ${floatHideCls(scrollHidden)}`}
           style={{ backgroundColor: "var(--brand)" }}
         >
           <span aria-hidden className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-sm">M</span>
-          Ask Meera
+          <span className="hidden sm:inline">Ask Meera</span>
         </button>
       )}
 

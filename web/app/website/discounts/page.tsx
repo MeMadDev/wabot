@@ -56,7 +56,7 @@ export default function DiscountsPage() {
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Discounts & offers</h1>
         <p className="mt-1 text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
           Put a product on offer: set its <strong>sale price</strong> and a higher <strong>original price (MRP)</strong>.
-          Your store then shows the MRP struck through with an <span className="font-semibold" style={{ color: "var(--brand)" }}>X% OFF</span> badge.
+          Your store then shows the MRP struck through with an <span className="font-semibold" style={{ color: "var(--brand)" }}>X% OFF</span>{" "}badge.
           For a store-wide banner (e.g. &quot;Festive sale&quot;), use the <Link href="/website/editor" className="font-medium" style={{ color: "var(--brand)" }}>announcement bar</Link>.
         </p>
 

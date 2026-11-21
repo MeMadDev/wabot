@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Modal from "@/components/Modal";
+import { floatHideCls, isComposerPage, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
 import VideoModal from "@/components/onboarding/VideoModal";
 import { useOnboarding, type GuideStep } from "@/lib/onboarding/useOnboarding";
 import {
@@ -51,7 +52,8 @@ export default function SetupGuide() {
 
   const nextStep = steps.find((s) => !s.done);
   // The chat/test composers own the bottom edge on phones — pill is desktop-only there.
-  const cramped = /^\/bots\/[^/]+\/(chats|test)/.test(pathname ?? "");
+  const cramped = isComposerPage(pathname);
+  const scrollHidden = useHideOnScrollDown();
 
   return (
     <>
@@ -59,17 +61,19 @@ export default function SetupGuide() {
       {loaded && !allDone && !hidden && (
         <button
           type="button"
+          id={SETUP_PILL_ID}
+          aria-label="Setup guide"
           onClick={() => {
             refresh();
             setOpen(true);
           }}
-          className={`fixed bottom-4 right-4 z-[35] items-center gap-2 rounded-full py-2.5 pl-3.5 pr-4 text-sm font-semibold text-white shadow-lg transition-all hover:opacity-90 ${
+          className={`fixed bottom-4 right-4 z-[35] h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${floatHideCls(scrollHidden)} ${
             cramped ? "hidden lg:inline-flex" : "inline-flex"
           }`}
           style={{ backgroundColor: "var(--brand)" }}
         >
           <PlayIcon className="h-3.5 w-3.5" />
-          Setup guide
+          <span className="hidden sm:inline">Setup guide</span>
           <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs tabular-nums">
             {doneCount}/{total}
           </span>

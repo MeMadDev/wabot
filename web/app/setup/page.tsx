@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { api, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
@@ -33,7 +34,9 @@ Rules:
 - If you don't know something, say so and offer to connect a human
 - Never invent prices or policies you weren't told about`;
 
-const STEPS = ["Name & AI", "Behaviour prompt", "Templates", "Review"];
+const STEPS = ["Your business", "Behaviour prompt", "Templates", "Review"];
+
+type StartMode = "link" | "describe";
 
 export default function SetupWizard() {
   const router = useRouter();
@@ -83,8 +86,45 @@ export default function SetupWizard() {
     };
   }, []);
 
+  // Phase 1 = one WhatsApp bot per workspace (the sidebar, dashboard and WhatsApp
+  // connect all use the first bot). If one exists, /setup points to it; creating
+  // another is an explicit secondary action. undefined = still loading.
+  const [existingBot, setExistingBot] = useState<BotConfig | null | undefined>(undefined);
+  const [forceNew, setForceNew] = useState(false);
+  useEffect(() => {
+    api.listBots()
+      .then((bots) => setExistingBot(bots.find((b) => !b.disabled) ?? bots[0] ?? null))
+      .catch(() => setExistingBot(null));
+  }, []);
+
+  const [mode, setMode] = useState<StartMode>("link");
+  const [notice, setNotice] = useState<string | null>(null);
   const [genUrl, setGenUrl] = useState("");
   const [generating, setGenerating] = useState(false);
+  const [drafting, setDrafting] = useState(false);
+  // "Describe my business": the description IS the behaviour prompt, so a plain
+  // description is enough on its own; AI drafting only polishes it.
+  const draftFromDescription = async () => {
+    const desc = draft.system_prompt.trim();
+    if (!desc) return;
+    setDrafting(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await api.improvePrompt({ business_name: draft.name.trim(), draft_prompt: desc });
+      setDraft((d) => ({
+        ...d,
+        system_prompt: res.improved_prompt?.trim() || d.system_prompt,
+        templates: res.suggested_templates?.length ? res.suggested_templates : d.templates,
+      }));
+      setNotice("Drafted from your description — review it below and change anything you like.");
+    } catch {
+      setNotice("AI drafting isn't available right now, so we kept your description as your bot's instructions. That's enough to start — you can improve it later.");
+    } finally {
+      setDrafting(false);
+      setStep(1);
+    }
+  };
   // Catalogue handoff (products-singleton): the generate scrape never seeds the
   // draft with products. Anything it finds is parked server-side as an import
   // job; `found` powers the non-blocking offer card and `reviewJobId` opens the
@@ -95,6 +135,7 @@ export default function SetupWizard() {
     if (!genUrl.trim()) return;
     setGenerating(true);
     setError(null);
+    setNotice(null);
     try {
       const cfg = await api.generateBot(genUrl.trim());
       setDraft((d) => ({
@@ -107,15 +148,16 @@ export default function SetupWizard() {
       setStep(1);
     } catch (e) {
       setError(
-        `Couldn't generate from that link: ${(e as Error).message}. You can still set it up manually below.`,
+        `Couldn't read that link (${(e as Error).message}). No problem — describe your business in a few lines instead; that's enough to set up your bot.`,
       );
+      setMode("describe");
     } finally {
       setGenerating(false);
     }
   };
 
   const canNext = () => {
-    if (step === 0) return draft.name.trim().length > 0;
+    if (step === 0) return draft.name.trim().length > 0 && !generating && !drafting;
     if (step === 1) return draft.system_prompt.trim().length > 0;
     return true;
   };
@@ -155,13 +197,67 @@ export default function SetupWizard() {
     }
   };
 
+  if (existingBot === undefined) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
+        <div className="h-40 rounded-2xl animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
+      </div>
+    );
+  }
+
+  if (existingBot && !forceNew) {
+    return (
+      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Your bot is already set up</h1>
+        </div>
+        <div className="rounded-2xl p-5 sm:p-6 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+            <strong style={{ color: "var(--text-primary)" }}>{existingBot.name || "Your WhatsApp bot"}</strong> is ready. Teach it more about your
+            business in Configuration, or try it as a customer in Test chat.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Link
+              href={`/bots/${existingBot.id}/settings`}
+              className="min-h-11 rounded-xl px-5 py-2.5 text-center text-sm font-semibold text-white transition-all hover:opacity-90"
+              style={{ backgroundColor: "var(--brand)" }}
+            >
+              Open Configuration
+            </Link>
+            <Link
+              href={`/bots/${existingBot.id}/test`}
+              className="min-h-11 rounded-xl px-5 py-2.5 text-center text-sm font-medium transition-all"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            >
+              Try it in Test chat
+            </Link>
+          </div>
+        </div>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          One WhatsApp number runs one bot, so most businesses need only this one.{" "}
+          <button type="button" onClick={() => setForceNew(true)} className="underline" style={{ color: "var(--text-secondary)" }}>
+            Set up another bot anyway
+          </button>
+        </p>
+      </div>
+    );
+  }
+
+  const tabCls = "flex-1 min-h-11 rounded-xl px-3 py-2.5 text-left text-sm transition-all";
+  const tabStyle = (on: boolean) => ({
+    backgroundColor: on ? "var(--brand-soft)" : "var(--bg-app)",
+    border: `1px solid ${on ? "var(--brand)" : "var(--border)"}`,
+    color: on ? "var(--brand)" : "var(--text-secondary)",
+  });
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
       {/* Header */}
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up a new bot</h1>
+          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up your bot</h1>
         </div>
         <WatchHowChip step="assistant" className="mt-1" />
       </div>
@@ -259,66 +355,106 @@ export default function SetupWizard() {
       >
         {step === 0 && (
           <div className="space-y-5">
-            {/* AI generate box */}
-            <div
-              className="rounded-xl p-4 space-y-3"
-              style={{ backgroundColor: "rgba(84, 72, 217,0.06)", border: "1px solid rgba(84, 72, 217,0.18)" }}
-            >
-              <p className="text-sm font-semibold" style={{ color: "var(--brand)" }}>
-                ✨ Generate with AI from a link
-              </p>
-              <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-                Paste your website / shop / portfolio URL — we&apos;ll read it and draft
-                the prompt and templates for you to review. If we find products, we&apos;ll
-                offer to add them to your catalogue.
-              </p>
-              <div className="flex gap-2">
-                <input
-                  className={inputCls}
-                  style={inputStyle}
-                  value={genUrl}
-                  onChange={(e) => setGenUrl(e.target.value)}
-                  placeholder="https://yourbusiness.com"
-                />
-                <button
-                  type="button"
-                  onClick={generate}
-                  disabled={generating || !genUrl.trim()}
-                  className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-                  style={{ backgroundColor: "var(--brand)" }}
-                >
-                  {generating ? "Reading…" : "Generate"}
-                </button>
-              </div>
-              <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                Takes ~15–30s. Or fill it in manually below.
-              </p>
-            </div>
-
-            {/* Divider */}
-            <div className="relative flex items-center">
-              <div className="flex-1" style={{ borderTop: "1px solid var(--border-soft)" }} />
-              <span className="px-3 text-xs" style={{ color: "var(--text-muted)", backgroundColor: "var(--bg-card)" }}>
-                or set up manually
-              </span>
-              <div className="flex-1" style={{ borderTop: "1px solid var(--border-soft)" }} />
-            </div>
-
             <div>
-              <label className={labelCls} style={labelStyle}>Bot name</label>
+              <label htmlFor="bot_name" className={labelCls} style={labelStyle}>Business / bot name</label>
               <input
+                id="bot_name"
                 className={inputCls}
                 style={inputStyle}
                 value={draft.name}
                 onChange={(e) => set({ name: e.target.value })}
-                placeholder="My Coffee Shop Bot"
+                placeholder="My Coffee Shop"
               />
             </div>
+
+            <div>
+              <p className={labelCls} style={labelStyle}>How should we set up your bot?</p>
+              <div className="flex flex-col gap-2 sm:flex-row" role="tablist">
+                <button type="button" role="tab" aria-selected={mode === "link"} onClick={() => setMode("link")} className={tabCls} style={tabStyle(mode === "link")}>
+                  <span className="block font-semibold">🔗 I have a website or Instagram link</span>
+                  <span className="block text-xs" style={{ color: "var(--text-muted)" }}>We read it and draft everything</span>
+                </button>
+                <button type="button" role="tab" aria-selected={mode === "describe"} onClick={() => setMode("describe")} className={tabCls} style={tabStyle(mode === "describe")}>
+                  <span className="block font-semibold">✍️ Describe my business</span>
+                  <span className="block text-xs" style={{ color: "var(--text-muted)" }}>No website needed</span>
+                </button>
+              </div>
+            </div>
+
+            {mode === "link" ? (
+              <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
+                <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                  Paste your website, shop or Instagram link — we&apos;ll read it and draft
+                  the instructions and templates for you to review. If we find products, we&apos;ll
+                  offer to add them to your catalogue.
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <input
+                    className={inputCls}
+                    style={inputStyle}
+                    value={genUrl}
+                    onChange={(e) => setGenUrl(e.target.value)}
+                    placeholder="https://yourbusiness.com"
+                    inputMode="url"
+                  />
+                  <button
+                    type="button"
+                    onClick={generate}
+                    disabled={generating || !genUrl.trim()}
+                    className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+                    style={{ backgroundColor: "var(--brand)" }}
+                  >
+                    {generating ? "Reading…" : "✨ Generate"}
+                  </button>
+                </div>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>Takes ~15–30s.</p>
+              </div>
+            ) : (
+              <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
+                <label htmlFor="describe" className="block text-xs" style={{ color: "var(--text-secondary)" }}>
+                  In a few lines: what you sell, prices, timings, where you deliver or serve, and how
+                  your bot should talk. A plain description is enough — AI drafting is optional.
+                </label>
+                <textarea
+                  id="describe"
+                  className={inputCls}
+                  style={inputStyle}
+                  rows={6}
+                  maxLength={OWNER_CHARS_MAX}
+                  disabled={drafting}
+                  value={draft.system_prompt}
+                  onChange={(e) => set({ system_prompt: e.target.value })}
+                  placeholder="e.g. We're a 20-room hotel near Jaipur railway station. Rooms from ₹2,500 a night, check-in 12 pm. Guests ask about rooms, prices, parking and airport pickup. Be polite, help them book and collect their name, dates and number of guests."
+                />
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>
+                    {draft.system_prompt.length}/{OWNER_CHARS_MAX}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={draftFromDescription}
+                    disabled={drafting || !draft.system_prompt.trim() || !draft.name.trim()}
+                    className="min-h-11 shrink-0 rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
+                    style={{ backgroundColor: "var(--brand)" }}
+                  >
+                    {drafting ? "Drafting…" : "✨ Draft my bot with AI"}
+                  </button>
+                </div>
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                  Or press <strong>Next</strong> to use your description exactly as written.
+                </p>
+              </div>
+            )}
           </div>
         )}
 
         {step === 1 && (
           <div className="space-y-4">
+            {notice && (
+              <p className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "var(--brand-soft)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                {notice}
+              </p>
+            )}
             <PromptTips />
 
             {/* Collapsed "strong example" disclosure — fills the textarea on request. */}

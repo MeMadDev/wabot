@@ -190,7 +190,7 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
             <div className="mx-auto mb-4 h-10 w-10 animate-spin rounded-full border-2 border-transparent" style={{ borderTopColor: "#25D366", borderRightColor: "#25D366" }} />
             <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connecting your WhatsApp…</p>
             <p className="mt-2 text-xs leading-relaxed" style={{ color: "var(--text-muted)" }}>
-              Finish the steps in the <strong>Meta window</strong> that just opened — pick your number, verify the OTP and set a PIN. Keep this tab open; we&apos;ll take it from there.
+              Finish the steps in the <strong>Meta window</strong>{" "}that just opened — pick your number, verify the OTP and set a PIN. Keep this tab open; we&apos;ll take it from there.
             </p>
             <button
               onClick={() => { setStatus("idle"); setMsg(""); }}

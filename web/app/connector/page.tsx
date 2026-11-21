@@ -326,7 +326,7 @@ function WooCard({ conn, onChanged }: { conn: StoreConnection | null; onChanged:
             <div>
               <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Sync orders</p>
               <p className="text-xs mt-1 leading-relaxed" style={{ color: "var(--text-muted)" }}>
-                Pull your store&apos;s orders into your <b>Orders</b> inbox and add customers with a phone number to your customer list.
+                Pull your store&apos;s orders into your <b>Orders</b>{" "}inbox and add customers with a phone number to your customer list.
                 Syncing past orders does not message anyone — your customers won&apos;t get any WhatsApp notifications from this.
               </p>
             </div>

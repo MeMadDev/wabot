@@ -225,7 +225,7 @@ export default function Overview() {
       ) : bot.disabled ? (
         <Alert variant="warning">
           This bot is disabled — it ignores all incoming messages. Click{" "}
-          <strong style={{ color: "var(--text-primary)" }}>Enable</strong> above when you&apos;re ready.
+          <strong style={{ color: "var(--text-primary)" }}>Enable</strong>{" "}above when you&apos;re ready.
         </Alert>
       ) : productCount === 0 ? (
         <Alert variant="info" action={{ label: "Add products →", href: "/products" }}>

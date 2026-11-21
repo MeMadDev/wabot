@@ -9,6 +9,7 @@ import RenewBanner from "@/components/RenewBanner";
 import MessageLimitModal from "@/components/MessageLimitModal";
 import MeeraAssistant from "@/components/MeeraAssistant";
 import SetupGuide from "@/components/onboarding/SetupGuide";
+import { isComposerPage } from "@/lib/floating";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
 import AdminShell from "@/components/AdminShell";
@@ -55,6 +56,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { mobileOpen, setMobileOpen } = useSidebar();
+  const composer = isComposerPage(usePathname());
 
   return (
     <div className="flex min-h-screen">
@@ -71,7 +73,9 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileTopBar />
-        <main className="min-w-0 flex-1 overflow-y-auto">
+        {/* Bottom padding = the floating Ask Meera / Setup guide stack, so it never covers
+            the end of a page (chat/test pages manage their own composer edge). */}
+        <main className={`min-w-0 flex-1 overflow-y-auto ${composer ? "" : "pb-20 sm:has-[#setup-guide-pill]:pb-32"}`}>
           <AuthGuard>
             <ProductBootstrap />
             <PaywallModal />
