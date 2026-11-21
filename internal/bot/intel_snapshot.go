@@ -25,6 +25,7 @@ const (
 	snapNeverSold     = 5
 	snapAbandonedList = 5
 	restockThreshold  = 5 // tracked stock at or below this ⇒ restock alert
+	snapTopUnanswered = 5
 )
 
 // orderItemKeySQL identifies one catalogue product inside orders.items: by
@@ -121,6 +122,7 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 	_ = s.pool.QueryRow(ctx,
 		`select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
 		Scan(&snap.OptedInAudience)
+	snap.UnansweredOpenCount, snap.TopUnanswered = s.unansweredPulse(ctx, wsID)
 
 	// Reviews pulse: unhandled complaints + the 30-day rating average/count
 	// (reputation_responses is the Reviews pillar's single table).
@@ -447,4 +449,31 @@ func (s *PostgresStore) topCustomers(ctx context.Context, wsID string, atRisk bo
 		out = append(out, c)
 	}
 	return out
+}
+
+// unansweredPulse is the Teach-your-bot signal: how many open questions the bot
+// couldn't answer, and the most-asked few (question text only, never who asked).
+func (s *PostgresStore) unansweredPulse(ctx context.Context, wsID string) (int, []intel.UnansweredBrief) {
+	var n int
+	_ = s.pool.QueryRow(ctx,
+		`select count(*) from unanswered_questions where workspace_id=$1 and status='open'`, wsID).Scan(&n)
+	if n == 0 {
+		return 0, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		`select question, ask_count from unanswered_questions
+		  where workspace_id=$1 and status='open'
+		  order by ask_count desc, last_asked_at desc limit $2`, wsID, snapTopUnanswered)
+	if err != nil {
+		return n, nil
+	}
+	defer rows.Close()
+	var top []intel.UnansweredBrief
+	for rows.Next() {
+		var u intel.UnansweredBrief
+		if rows.Scan(&u.Question, &u.Asked) == nil {
+			top = append(top, u)
+		}
+	}
+	return n, top
 }

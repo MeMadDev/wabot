@@ -213,6 +213,7 @@ var crmPages = []string{
 	"/", "/setup", "/products", "/orders", "/customers", "/billing", "/settings", "/help",
 	"/broadcasts", "/broadcasts/campaigns", "/broadcasts/templates", "/broadcasts/automations",
 	"/bots/{bot}", "/bots/{bot}/chats", "/bots/{bot}/orders", "/bots/{bot}/settings", "/bots/{bot}/test",
+	"/bots/{bot}/teach",
 }
 
 var helpArticleRE = regexp.MustCompile(`^/help/[a-z0-9-]{1,80}$`)

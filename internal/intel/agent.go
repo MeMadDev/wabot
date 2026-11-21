@@ -175,6 +175,8 @@ func scopeSnapshot(scope string, s Snapshot) Snapshot {
 			out.NeedsReplyCount = s.NeedsReplyCount
 			out.HotLeadsCount = s.HotLeadsCount
 			out.ComplaintsCount = s.ComplaintsCount
+			out.UnansweredOpenCount = s.UnansweredOpenCount
+			out.TopUnanswered = s.TopUnanswered
 			out.Enquiries7d = s.Enquiries7d
 			out.NewCustomers7d = s.NewCustomers7d
 			out.RepeatRatePct = s.RepeatRatePct

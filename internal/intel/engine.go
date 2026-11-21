@@ -350,7 +350,7 @@ func defaultUrgency(capabilityID string) string {
 	switch capabilityID {
 	case "follow_up_hot_lead", "reply_enquiry", "address_complaint":
 		return UrgencyDoNow
-	case "abandoned_cart_nudge", "restock_alert":
+	case "abandoned_cart_nudge", "restock_alert", "teach_bot_answer":
 		return UrgencyToday
 	default:
 		return UrgencyThisWeek

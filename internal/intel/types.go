@@ -64,6 +64,12 @@ type ProductBrief struct {
 
 // StockBrief is a restock-alert line: a recent seller whose stock is out or low.
 // Stock keeps the raw products.stock semantics ("0" = sold out, "N" = count).
+// UnansweredBrief is one open customer question the bot couldn't answer.
+type UnansweredBrief struct {
+	Question string `json:"question"`
+	Asked    int    `json:"times_asked"`
+}
+
 type StockBrief struct {
 	Name    string `json:"name"`
 	Stock   string `json:"stock"`
@@ -119,6 +125,11 @@ type Snapshot struct {
 	HotLeadsCount   int `json:"hot_leads_count"`  // open enquiries the bot tagged high buying-intent (ready to buy now)
 	ComplaintsCount int `json:"complaints_count"` // unhappy customers (low rating / complaint) to respond to
 	OptedInAudience int `json:"opted_in_audience"`
+
+	// Teach your bot (bot health): open questions customers asked that the bot
+	// couldn't answer, and the most-asked few (question text only — no customers).
+	UnansweredOpenCount int               `json:"unanswered_open_count"`
+	TopUnanswered       []UnansweredBrief `json:"top_unanswered,omitempty"`
 
 	// Product intelligence (caps per BRAIN_V2_PLAN §7.1: 5/5 top, 3 declining,
 	// 5 restock, 5 never-sold, 5 abandoned product names).

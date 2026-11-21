@@ -17,10 +17,11 @@ type wireBatch struct {
 
 type wireMessage struct {
 	Type         string        `json:"type"`
-	Name         string        `json:"name,omitempty"` // TypeTemplate
-	Note         string        `json:"note,omitempty"`   // TypeNotify
-	Kind         string        `json:"kind,omitempty"`   // TypeNotify: order|enquiry
-	Intent       string        `json:"intent,omitempty"` // TypeNotify: none|low|medium|high
+	Name         string        `json:"name,omitempty"`     // TypeTemplate
+	Note         string        `json:"note,omitempty"`     // TypeNotify
+	Kind         string        `json:"kind,omitempty"`     // TypeNotify: order|enquiry|unanswered
+	Question     string        `json:"question,omitempty"` // TypeNotify kind unanswered
+	Intent       string        `json:"intent,omitempty"`   // TypeNotify: none|low|medium|high
 	Body         string        `json:"body,omitempty"`
 	ImageLink    string        `json:"image_link,omitempty"`
 	ImageCaption string        `json:"image_caption,omitempty"`
@@ -99,7 +100,19 @@ func (wm wireMessage) toMessage() (Message, error) {
 	case TypeNotify:
 		// Intent is normalised at the boundary so a creative model value ("very
 		// high", "Hot") degrades to unclassified instead of failing the reply.
-		return Message{Type: TypeNotify, Note: wm.Note, Kind: wm.Kind, Intent: NormalizeIntent(wm.Intent)}, nil
+		m := Message{Type: TypeNotify, Note: wm.Note, Kind: strings.ToLower(strings.TrimSpace(wm.Kind)), Intent: NormalizeIntent(wm.Intent)}
+		if m.Kind == NotifyUnanswered {
+			// Either field alone is enough: each backs the other so a terse model
+			// output still records the question and passes Validate.
+			m.Question = strings.TrimSpace(wm.Question)
+			if m.Question == "" {
+				m.Question = strings.TrimSpace(wm.Note)
+			}
+			if strings.TrimSpace(m.Note) == "" {
+				m.Note = m.Question
+			}
+		}
+		return m, nil
 	case TypeCatalogue:
 		return Message{Type: TypeCatalogue, Category: wm.Category}, nil
 	case TypeCategories:
@@ -159,7 +172,8 @@ Each message object has a "type" and the fields for that type:
            // (2) NEEDS A HUMAN — a genuine complaint or order issue (late/damaged/wrong), a
            //     refund/return, an angry message, OR a question you could not answer that is
            //     ABOUT this business's own products/services/orders (a real customer need,
-           //     e.g. "do you ship to Nepal?", "is the blue one in stock?").
+           //     e.g. "is the blue one in stock?") — but for a business FACT you don't
+           //     know (policy, timing, facility, fee, location…) use kind:"unanswered" below.
            // Emit it EVEN WHEN you also answer this turn: put your normal reply AND the notify
            // in the SAME "messages" array so a helpful answer never swallows the lead or issue.
            // Do NOT fire an enquiry for: browsing/chitchat you handled with no buying signal
@@ -182,6 +196,16 @@ Each message object has a "type" and the fields for that type:
            //   "none" = no buying signal (support, complaint, wrong number, FYI)
            // Examples: "Price of the red saree?" → medium · "Price of the red saree, need 2
            // by Friday" → high · "What do you sell?" → low · "My order arrived damaged" → none
+- notify (unanswered): {"type":"notify","kind":"unanswered","question":"<the customer's question as a short English question>","note":"<one sentence for staff>"}
+           // NOT shown to the customer. Emit it when the customer asks about a detail of THIS
+           // business (a policy, timing, facility, fee, location, distance, what's included,
+           // e.g. "Is smoking allowed in rooms?", "Do you have parking?") and the answer is NOT
+           // in your instructions, BUSINESS FACTS, templates or catalogue. NEVER guess or invent
+           // it. In the SAME "messages" array, reply honestly in the customer's language that you
+           // will check with the team and get back to them (e.g. "Let me check that with the team
+           // and get back to you shortly 🙏"), then carry on helping with anything you DO know.
+           // Use this INSTEAD of kind:"enquiry" for such a question. Not for off-topic or
+           // general-knowledge questions, small talk, or things you already answered.
 
 Rules:
 - IMPORTANT — be interactive: whenever you present choices, options, a menu, services,

@@ -27,6 +27,8 @@ func capabilityGrounded(capabilityID string, s Snapshot) bool {
 		return s.OrdersPaid > 0 // need a happy buyer to ask
 	case "recommend_upsell":
 		return s.OrdersPaid > 0 // need buyers to upsell
+	case "teach_bot_answer":
+		return s.UnansweredOpenCount > 0 // nothing the bot failed to answer ⇒ nothing to teach
 	case "restock_alert":
 		return len(s.RestockAlerts) > 0 // no low/out-of-stock sellers ⇒ nothing to restock
 	default:

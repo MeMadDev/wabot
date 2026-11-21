@@ -18,6 +18,9 @@ Ads, All-Access.
 - Configuration `/bots/{bot}/settings` — the bot's instructions (prompt), quick-reply
   templates, Draft → Publish, Connect WhatsApp, share/embed chat link.
 - Test chat `/bots/{bot}/test` — try the bot free; nothing is sent to WhatsApp.
+- Teach your bot `/bots/{bot}/teach` — questions customers asked that the bot couldn't
+  answer (most-asked first), the business details the bot knows (check-in time, parking,
+  delivery area…), and a checklist of details customers of this kind of business usually ask.
 - Products `/products` — the catalogue the bot quotes from (add manually, CSV, or scan a
   price-list photo/PDF). The bot never invents prices — it only uses this list.
 - Orders `/orders` — orders and their status; status changes can message the customer.
@@ -70,8 +73,23 @@ charges template messages to the business's own WhatsApp account.
 3. A stopped campaign (e.g. out of messages) can be Resumed — it only sends to people
    not yet reached.
 
+## Teach your bot (make the bot smarter)
+The bot never guesses a business detail. When a customer asks something it doesn't know
+(e.g. "Is smoking allowed in rooms?"), it replies "Let me check with the team and get back
+to you", the chat shows as needs-reply, and the question appears in Teach your bot.
+1. Reply to that customer yourself in Conversations.
+2. Open Teach your bot → the question → "Add answer" → type the answer → Save. From the
+   next message on, the bot answers it for every customer (no Publish needed).
+3. Use the checklist ("x of y common details added") to add the details customers of your
+   kind of business usually ask — one tap fills the question, you type the answer.
+   Pick your business type there if it's wrong.
+4. "Dismiss" a question that isn't worth answering. Edit or delete details anytime.
+Products can carry a unit ("per night", "per kg", "per hour") in the product form, so the
+bot quotes "₹3,499 per night".
+
 ## Bot quality tips
-- Teach the bot: Configuration → edit instructions → Publish (Test chat uses the draft).
+- Teach the bot: add business details in Teach your bot; change its style/flow in
+  Configuration → edit instructions → Publish (Test chat uses the draft).
 - Add templates for fixed answers (prices, timings, address) — exact wording every time.
 - Keep Products complete with prices — the bot only quotes what's there.
 - Take over any chat: reply in Conversations; the bot pauses on that chat.

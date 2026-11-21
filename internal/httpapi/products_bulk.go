@@ -51,6 +51,9 @@ const (
 // It is fed to the AI prompt (trimmed further there), never shown to a customer.
 const maxAINotesRunes = 600
 
+// maxUnitRunes caps the optional pricing unit ("per night") on both write paths.
+const maxUnitRunes = 30
+
 // bulkRowError pinpoints one invalid row for the review UI.
 type bulkRowError struct {
 	Index int    `json:"index"` // position in the submitted products array
@@ -103,6 +106,7 @@ func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 		p.Category = stripUnsafeField(p.Category)
 		p.Description = stripUnsafeField(p.Description)
 		p.AINotes = stripUnsafeField(p.AINotes)
+		p.Unit = stripUnsafeField(p.Unit)
 		p.Kind = bot.NormalizeKind(p.Kind)
 		p.Active = true
 		if msg := validateBulkRow(*p); msg != "" {
@@ -167,6 +171,8 @@ func validateBulkRow(p bot.Product) string {
 	// ai_notes shares one cap with the single-save path (scan/import leave it empty in v1).
 	case utf8.RuneCountInString(p.AINotes) > maxAINotesRunes:
 		return fmt.Sprintf("AI notes are too long (max %d characters)", maxAINotesRunes)
+	case utf8.RuneCountInString(p.Unit) > maxUnitRunes:
+		return fmt.Sprintf("unit is too long (max %d characters)", maxUnitRunes)
 	}
 	return ""
 }

@@ -89,6 +89,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/stats", s.botStats)
 		r.Get("/bots/{id}/events", s.listEvents)
 		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
+		s.knowledgeRoutes(r) // Teach your bot: /bots/{id}/knowledge* (knowledge.go)
 		// Shared catalogue (Phase F.5): products are workspace-owned and power
 		// every channel. These top-level routes are the single write path; the old
 		// bot-scoped /bots/{id}/products aliases were retired (products-singleton).
@@ -320,6 +321,11 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	// (and the editor's "/600" counter) so neither write path can drift.
 	if utf8.RuneCountInString(p.AINotes) > maxAINotesRunes {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("AI notes are too long (max %d characters)", maxAINotesRunes))
+		return
+	}
+	p.Unit = stripUnsafeField(p.Unit)
+	if utf8.RuneCountInString(p.Unit) > maxUnitRunes {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("unit is too long (max %d characters)", maxUnitRunes))
 		return
 	}
 	saved, err := ps.SaveProductInWorkspace(wsID, p)

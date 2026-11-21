@@ -137,10 +137,13 @@ func (s *Server) firstActiveBotID(wsID string) string {
 
 // inboxNav maps an inbox-lane capability to the CRM destination the frontend routes
 // to: reply_enquiry → the needs-reply Conversations view; address_complaint → the
-// Reviews feedback tab.
+// Reviews feedback tab; teach_bot_answer → the bot's Teach-your-bot panel.
 func inboxNav(capabilityID string) string {
-	if capabilityID == "address_complaint" {
+	switch capabilityID {
+	case "address_complaint":
 		return "reviews_feedback"
+	case "teach_bot_answer":
+		return "teach_bot" // /bots/{id}/teach
 	}
 	return "conversations"
 }

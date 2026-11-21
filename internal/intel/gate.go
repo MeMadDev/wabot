@@ -27,6 +27,7 @@ var capabilityRequiredSKUs = map[string][]string{
 	"recommend_upsell":     {string(products.WhatsApp)},
 	"request_review":       {string(products.WhatsApp), string(products.Reviews)},
 	// restock_alert: intentionally absent (ungated) — a useful WhatsApp-seller alert.
+	// teach_bot_answer: ungated — improves the bot itself, sends nothing.
 }
 
 // liveSet turns a snapshot's LiveSKUs into a lookup set for the gate.
