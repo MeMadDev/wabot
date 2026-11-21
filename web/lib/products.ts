@@ -72,7 +72,7 @@ export const PRODUCTS: Product[] = [
     outcome: "Sell online 24/7",
     tagline: "An AI-built online store, live in minutes",
     icon: "🛍️",
-    status: "live",
+    status: "coming_soon", // Phase 1: the live price book decides; keep defaults in step
     test: "Build, edit and preview your store free.",
     live: "Publish it live to your-shop.smartseller.in.",
     features: ["AI-generated storefront", "Cart & checkout", "SEO + share cards"],
@@ -114,7 +114,7 @@ export const PRODUCTS: Product[] = [
     outcome: "Win more Google reviews",
     tagline: "Turn happy customers into Google reviews",
     icon: "⭐",
-    status: "live",
+    status: "coming_soon", // Phase 1: the live price book decides; keep defaults in step
     test: "Try the star-rating flow and AI suggestions free.",
     live: "Activate your QR + Google review link.",
     features: ["QR at the counter", "AI-drafted review text", "Private low-star feedback"],

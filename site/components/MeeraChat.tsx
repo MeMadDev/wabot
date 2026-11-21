@@ -64,7 +64,7 @@ export default function MeeraChat({ onClose }: { onClose: () => void }) {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-sm font-bold text-white">Ask Meera</p>
-          <p className="flex items-center gap-1 text-[11px] text-white/80">
+          <p className="flex items-center gap-1 text-xs text-white/80">
             <span className="h-1.5 w-1.5 rounded-full bg-emerald-300" /> SmartSeller assistant
           </p>
         </div>

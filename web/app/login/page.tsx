@@ -25,7 +25,7 @@ export default function Login() {
 
   return (
     <div
-      className="min-h-screen flex items-center justify-center p-6"
+      className="relative min-h-screen overflow-hidden flex items-center justify-center p-6"
       style={{ backgroundColor: "var(--bg-sidebar)" }}
     >
       {/* Background blobs matching site hero */}
@@ -101,9 +101,13 @@ export default function Login() {
         </div>
 
         <p className="mt-4 text-center text-xs" style={{ color: "rgba(255,255,255,0.55)" }}>
-          New here? Contact us at{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: "var(--brand)" }}>{SUPPORT_EMAIL}</a>
-          {" "}to get started.
+          New here?{" "}
+          <a href="/signup" className="-my-3 inline-block py-3 font-semibold" style={{ color: "var(--brand)" }}>
+            Create a free account →
+          </a>
+          <br />
+          Need help?{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}`} className="-my-3 inline-block py-3" style={{ color: "var(--brand)" }}>{SUPPORT_EMAIL}</a>
         </p>
       </div>
     </div>

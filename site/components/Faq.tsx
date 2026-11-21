@@ -115,7 +115,7 @@ export default function Faq() {
 
           <p className="mt-8 text-center text-sm text-slate-500">
             Still have a question?{" "}
-            <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
+            <a href={SUPPORT_MAILTO} className="-my-3 inline-block py-3 font-medium text-orange-600 hover:underline">
               Email our team →
             </a>
           </p>

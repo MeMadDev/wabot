@@ -168,7 +168,7 @@ export default function Signup() {
                         </span>
                       </span>
                       {soon ? (
-                        <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full shrink-0" style={{ color: MUTED, backgroundColor: "rgba(255,255,255,0.06)" }}>
+                        <span className="text-xs font-semibold px-2 py-0.5 rounded-full shrink-0" style={{ color: MUTED, backgroundColor: "rgba(255,255,255,0.06)" }}>
                           Soon
                         </span>
                       ) : (
@@ -228,7 +228,7 @@ export default function Signup() {
               </form>
 
               <p className="mt-4 text-center text-xs" style={{ color: MUTED }}>
-                Already have an account? <Link href="/login" style={{ color: "var(--brand)" }}>Login</Link>
+                Already have an account? <Link href="/login" className="-my-3 inline-block px-1 py-3 font-semibold" style={{ color: "var(--brand)" }}>Login</Link>
               </p>
             </div>
           </div>

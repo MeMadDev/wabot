@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
 import { SIGNUP_URL } from "@/lib/config";
 import { Container } from "@/components/ui";
-import Reveal, { EASE } from "@/components/Reveal";
+import { EASE } from "@/components/Reveal";
 import PhoneFrame from "@/components/demo/PhoneFrame";
 import {
   WA_BG,
@@ -401,10 +401,12 @@ export default function Hero() {
 
       <Container className="relative w-full pb-20 pt-32 lg:pb-28 lg:pt-36">
         <div className="flex flex-col items-center gap-14 lg:flex-row lg:gap-20">
-          {/* Copy — staggered entrance: kicker → headline words → subhead → CTAs → checks */}
+          {/* Copy — rendered in its final state on the server (initial={false}): the
+              headline is the page's main content, so it must be visible at first paint,
+              not after the JS bundle hydrates (slow phones saw a blank hero for ~13s). */}
           <motion.div
             variants={stagger}
-            initial={reduced ? false : "hidden"}
+            initial={false}
             animate="show"
             className="flex-1 text-center lg:text-left"
           >
@@ -468,7 +470,7 @@ export default function Hero() {
               {["Free to build & test", "No card needed", "Pay only to go live"].map((t) => (
                 <div
                   key={t}
-                  className="flex items-center gap-1.5 text-[11px] text-slate-400 sm:gap-2 sm:text-sm"
+                  className="flex items-center gap-1.5 text-xs text-slate-400 sm:gap-2 sm:text-sm"
                 >
                   <CheckIcon />
                   {t}
@@ -479,8 +481,8 @@ export default function Hero() {
 
           {/* Mockup — settles in after the copy leads */}
           <motion.div
-            initial={reduced ? false : { opacity: 0, y: 36, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
+            initial={reduced ? false : { y: 36, scale: 0.95 }}
+            animate={{ y: 0, scale: 1 }}
             transition={{ duration: 0.9, delay: 0.45, ease: EASE }}
             className="w-full max-w-xs flex-shrink-0 lg:w-auto lg:max-w-none"
           >
@@ -496,19 +498,17 @@ export default function Hero() {
             { value: "5 min", short: "To go live", label: "To go live — no code" },
             { value: "3", short: "Languages", label: "Languages: Hindi · Hinglish · English" },
             { value: "₹0", short: "To start", label: "To start — pay only to go live" },
-          ].map((s, i) => (
-            <Reveal
+          ].map((s) => (
+            <div
               key={s.label}
-              delay={i * 0.07}
-              y={16}
-              className="bg-ink-2 px-1.5 py-3 text-center sm:px-6 sm:py-6"
+                            className="bg-ink-2 px-1.5 py-3 text-center sm:px-6 sm:py-6"
             >
               <p className="text-sm font-bold text-orange-400 sm:text-2xl md:text-3xl">{s.value}</p>
-              <p className="mt-0.5 text-[9px] leading-tight text-slate-500 sm:mt-1 sm:text-xs">
+              <p className="mt-0.5 text-xs leading-tight text-slate-500 sm:mt-1">
                 <span className="sm:hidden">{s.short}</span>
                 <span className="hidden sm:inline">{s.label}</span>
               </p>
-            </Reveal>
+            </div>
           ))}
         </div>
 
@@ -524,7 +524,7 @@ export default function Hero() {
             transition={{ repeat: Infinity, duration: 1.6, ease: "easeInOut" }}
             className="flex flex-col items-center gap-1 text-slate-500"
           >
-            <span className="text-[10px] font-medium uppercase tracking-[0.2em]">Scroll</span>
+            <span className="text-xs font-medium uppercase tracking-[0.2em]">Scroll</span>
             <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}><path strokeLinecap="round" strokeLinejoin="round" d="M19 14l-7 7-7-7" /></svg>
           </motion.div>
         </motion.div>

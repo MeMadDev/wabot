@@ -121,7 +121,7 @@ export default function GrowthLifecycle() {
                   <div className="mb-1 flex items-center gap-2">
                     <h3 className="text-lg font-bold text-slate-900">{s.name}</h3>
                     {!s.live && (
-                      <span className="rounded-full bg-orange-50 px-2 py-0.5 text-[10px] font-semibold uppercase text-orange-700">
+                      <span className="rounded-full bg-orange-50 px-2 py-0.5 text-xs font-semibold uppercase text-orange-700">
                         Soon
                       </span>
                     )}

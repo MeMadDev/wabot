@@ -170,7 +170,7 @@ export default function Nav() {
                 }}
                 className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-4"
               >
-                <a href={LOGIN_URL} className="px-2 py-1 font-medium text-slate-600">
+                <a href={LOGIN_URL} className="flex min-h-[44px] items-center px-2 font-medium text-slate-600">
                   Login
                 </a>
                 <a

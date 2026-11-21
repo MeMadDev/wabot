@@ -56,13 +56,13 @@ function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean
         <span
           key={c.sku}
           className={`inline-flex items-center bg-white text-slate-800 shadow-sm ${
-            small ? "gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-medium" : "gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium"
+            small ? "gap-1 rounded-lg px-1.5 py-0.5 text-xs font-medium" : "gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium"
           }`}
         >
           <BrandIcon name={c.sku} className={small ? "h-3.5 w-3.5" : "h-4 w-4"} />
           {c.name}
           {c.soon && (
-            <span className="rounded-full bg-orange-100 px-1.5 py-px text-[9px] font-bold uppercase tracking-wide text-orange-600">
+            <span className="rounded-full bg-orange-100 px-1.5 py-px text-xs font-bold uppercase tracking-wide text-orange-600">
               Soon
             </span>
           )}
@@ -142,7 +142,7 @@ function LiveCard({
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-slate-50">
           <BrandIcon name={p.sku} className="h-6 w-6" />
         </span>
-        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+        <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
           <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" /> Live now
         </span>
       </div>
@@ -158,7 +158,7 @@ function LiveCard({
         />
         <span className="text-sm font-medium text-slate-400">/mo</span>
         {savePct > 0 && (
-          <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
+          <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
             save {savePct}%
           </span>
         )}
@@ -197,7 +197,7 @@ function SoonCard({ p, collapsible = false }: { p: SiteProduct; collapsible?: bo
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white">
           <BrandIcon name={p.sku} className="h-6 w-6" />
         </span>
-        <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
+        <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
           Coming soon
         </span>
       </div>
@@ -266,7 +266,7 @@ function AllAccessCard({
               ✨
             </span>
           </span>
-          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">
+          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold tracking-wide text-white">
             {soon ? "COMING SOON" : "EVERYTHING INCLUDED"}
           </span>
         </div>
@@ -282,7 +282,7 @@ function AllAccessCard({
           {termLine(price, billing)}
         </p>
         {!soon && bundleSavePct > 0 && (
-          <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">
+          <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-bold text-white">
             Save {bundleSavePct}% vs channels bought separately
           </p>
         )}
@@ -471,13 +471,13 @@ export default function Pricing() {
                   role="tab"
                   aria-selected={billing === b}
                   onClick={() => setBilling(b)}
-                  className={`min-h-[44px] rounded-full px-5 text-sm font-semibold transition-all ${
+                  className={`flex min-h-[44px] flex-col items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1 text-sm font-semibold leading-tight transition-all sm:flex-row sm:px-5 ${
                     billing === b ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
                   }`}
                 >
                   {b === "monthly" ? "Monthly" : b === "quarterly" ? "3 months" : "Yearly"}
                   {b !== "monthly" && derived.maxSavePct(b) > 0 && (
-                    <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                    <span className="mt-0.5 rounded-full bg-emerald-100 px-1.5 py-px text-xs font-bold text-emerald-700 sm:ml-1.5 sm:mt-0 sm:py-0.5">
                       save {derived.maxSavePct(b)}%
                     </span>
                   )}
@@ -692,7 +692,7 @@ export default function Pricing() {
           </div>
           <p className="mt-6 text-center text-sm text-slate-500">
             Need a managed marketing service?{" "}
-            <a href={SUPPORT_MAILTO} className="font-medium text-orange-600 hover:underline">
+            <a href={SUPPORT_MAILTO} className="-my-3 inline-block py-3 font-medium text-orange-600 hover:underline">
               Talk to us →
             </a>
           </p>

@@ -186,7 +186,7 @@ export default function MindSection() {
 
             {/* What flows OUT: a recommendation the owner approves (approve-first). */}
             <div className="absolute inset-x-0 bottom-0 flex justify-center">
-              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-[11px] font-medium text-slate-200 backdrop-blur sm:text-xs">
+              <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-xs font-medium text-slate-200 backdrop-blur sm:text-xs">
                 <BrandIcon name="whatsapp" className="h-3.5 w-3.5 shrink-0" />
                 Recommended: nudge 2 abandoned carts
                 <span className="h-3 w-px bg-white/15" />

@@ -59,7 +59,7 @@ function DemoStage({
     <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2 lg:items-stretch lg:gap-8">
       {/* Customer side */}
       <div>
-        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
+        <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4">
           <span className="lg:hidden">Your customer</span>
           <span className="hidden lg:inline">What your customer sees</span>
         </p>
@@ -98,7 +98,7 @@ function DemoStage({
         {/* The honesty caption — a FIXED-height slot on every tab (not just the
             two that used to carry one) so all five phone columns total the same
             height and tab switches never shift the stage. */}
-        <p className="mx-auto mt-2 flex h-10 max-w-[300px] items-start justify-center text-center text-[10px] leading-relaxed text-slate-400 lg:mt-3 lg:text-[11px]">
+        <p className="mx-auto mt-2 flex h-10 max-w-[300px] items-start justify-center text-center text-xs leading-relaxed text-slate-400 lg:mt-3">
           {scenario.footnote}
         </p>
       </div>
@@ -106,7 +106,7 @@ function DemoStage({
       {/* Owner side — a flex column at lg so the dashboard card can grow to
           the stretched grid-row height (label on top, card fills the rest). */}
       <div className="lg:flex lg:flex-col">
-        <p className="mb-2 text-center text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4 lg:text-xs">
+        <p className="mb-2 text-center text-xs font-semibold uppercase tracking-[0.18em] text-slate-400 lg:mb-4">
           <span className="lg:hidden">You — live in your dashboard</span>
           <span className="hidden lg:inline">
             {scenario.id === "marketing"
@@ -239,7 +239,7 @@ export default function Showcase() {
               </div>
             </div>
           </div>
-          <p className="mb-10 text-center text-[11px] text-slate-500">
+          <p className="mb-10 text-center text-xs text-slate-500">
             Plays on its own · illustrative demo businesses, real product behaviour
             {soonLabels.length > 0 && ` · ${humanList(soonLabels)} coming soon`}
           </p>

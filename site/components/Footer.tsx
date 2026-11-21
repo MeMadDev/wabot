@@ -43,10 +43,10 @@ export default function Footer() {
           {Object.entries(footerLinks).map(([category, links]) => (
             <div key={category}>
               <h4 className="mb-4 text-sm font-semibold text-white">{category}</h4>
-              <ul className="space-y-3">
+              <ul className="space-y-0">
                 {links.map((l) => (
                   <li key={l.label}>
-                    <a href={l.href} className="text-sm text-slate-500 transition-colors hover:text-orange-400">
+                    <a href={l.href} className="inline-flex min-h-[44px] items-center text-sm text-slate-500 transition-colors hover:text-orange-400">
                       {l.label}
                     </a>
                   </li>
@@ -62,11 +62,11 @@ export default function Footer() {
             <span className="text-slate-600">· Operated by Smart Seller · Rajasthan, India</span>
           </p>
           <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-sm text-slate-500">
-            <a href={SUPPORT_MAILTO} className="transition-colors hover:text-orange-400">
+            <a href={SUPPORT_MAILTO} className="inline-flex min-h-[44px] items-center transition-colors hover:text-orange-400">
               {SUPPORT_EMAIL}
             </a>
             <span className="text-slate-700">·</span>
-            <a href={LOGIN_URL} className="transition-colors hover:text-orange-400">
+            <a href={LOGIN_URL} className="inline-flex min-h-[44px] items-center transition-colors hover:text-orange-400">
               Login
             </a>
           </div>

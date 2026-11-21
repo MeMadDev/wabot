@@ -15,11 +15,11 @@ import { PRODUCTS, DEFAULT_PRICES, fetchLivePrices, type LivePrices } from "@/li
 
 function StatusPill({ live }: { live: boolean }) {
   return live ? (
-    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+    <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
       <span className="h-1.5 w-1.5 rounded-full bg-[#23b486]" /> Live now
     </span>
   ) : (
-    <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-orange-700">
+    <span className="inline-flex shrink-0 items-center rounded-full bg-orange-50 px-2.5 py-0.5 text-xs font-semibold text-orange-700">
       Coming soon
     </span>
   );
