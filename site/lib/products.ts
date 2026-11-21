@@ -61,7 +61,7 @@ export const PRICE_RANGE = { low: "399", high: "1999" } as const;
 
 /** Both figures are PER-MONTH ₹. `monthly` = the monthly-plan (autopay) rate;
  *  `yearly` = the discounted monthly rate on the ANNUAL plan (charged once as ×12). */
-export type Money = { monthly: number; yearly: number };
+export type Money = { monthly: number; yearly: number; quarterly?: number /* ₹ TOTAL for 3 months */ };
 
 /** Whether a product is buyable today. Mirror of the backend price-book status
  *  (products.Status) — "hidden" means don't show it at all. */
@@ -85,15 +85,15 @@ export type LivePrices = {
 export const DEFAULT_PRICES: LivePrices = {
   bySku: {
     website: { monthly: 499, yearly: 399 },
-    whatsapp: { monthly: 699, yearly: 583 },
+    whatsapp: { monthly: 999, yearly: 0, quarterly: 2499 },
     reviews: { monthly: 399, yearly: 333 },
     instagram: { monthly: 699, yearly: 583 },
     marketing: { monthly: 699, yearly: 583 },
   },
   statusBySku: {
-    website: "live",
+    website: "coming_soon",
     whatsapp: "live",
-    reviews: "live",
+    reviews: "coming_soon",
     instagram: "coming_soon",
     marketing: "coming_soon",
   },
@@ -106,6 +106,7 @@ type PlanRow = {
   sku: string;
   monthly_paise: number;
   yearly_paise: number;
+  quarterly_paise?: number;
   status: string;
 };
 
@@ -130,7 +131,11 @@ export async function fetchLivePrices(): Promise<LivePrices> {
     const statusBySku: Record<ProductSku, ProductStatus> = { ...DEFAULT_PRICES.statusBySku };
     for (const r of rows) {
       if (r.sku in bySku) {
-        bySku[r.sku as ProductSku] = { monthly: toRupees(r.monthly_paise), yearly: toRupees(r.yearly_paise) };
+        bySku[r.sku as ProductSku] = {
+          monthly: toRupees(r.monthly_paise),
+          yearly: toRupees(r.yearly_paise),
+          quarterly: toRupees(r.quarterly_paise ?? 0),
+        };
         statusBySku[r.sku as ProductSku] = toStatus(r.status, statusBySku[r.sku as ProductSku]);
       }
     }

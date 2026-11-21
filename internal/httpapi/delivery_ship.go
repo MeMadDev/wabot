@@ -127,7 +127,10 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, shipResponse(order))
 		return
 	}
-	go s.sendOrderLifecycleMessage(context.Background(), wsID, updated, marketing.EventOrderShipped)
+	shipped := updated
+	s.goBackground("order shipped message", func() {
+		s.sendOrderLifecycleMessage(context.Background(), wsID, shipped, marketing.EventOrderShipped)
+	})
 	writeJSON(w, http.StatusOK, shipResponse(updated))
 }
 

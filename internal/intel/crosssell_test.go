@@ -16,6 +16,7 @@ func waLive() Snapshot {
 }
 
 func TestSelectCrossSellWebsiteEarnedBoundary(t *testing.T) {
+	withAllPillarsLaunched(t) // exercises the post-Phase-1 cross-sell logic
 	// Website is earned only at Orders7d >= 3 (whatsapp live). At 2 → nothing.
 	at2 := waLive()
 	at2.Orders7d = 2
@@ -57,6 +58,7 @@ func TestSelectCrossSellWhatsAppDemand(t *testing.T) {
 }
 
 func TestSelectCrossSellReviewsSuppression(t *testing.T) {
+	withAllPillarsLaunched(t) // exercises the post-Phase-1 cross-sell logic
 	base := func() Snapshot {
 		s := waLive()
 		s.Orders7d = 0 // keep website un-earned so reviews is the only candidate
@@ -114,6 +116,7 @@ func TestSelectCrossSellNeverPitchesLivePillar(t *testing.T) {
 }
 
 func TestSelectCrossSellStateAwareCopy(t *testing.T) {
+	withAllPillarsLaunched(t) // exercises the post-Phase-1 cross-sell logic
 	// Absent (no row) ⇒ the "why add it" pitch.
 	absent := waLive()
 	absent.Orders7d = 3
@@ -141,6 +144,7 @@ func rationaleOf(r *Recommendation) string {
 }
 
 func TestSelectCrossSellDismissalSuppression(t *testing.T) {
+	withAllPillarsLaunched(t) // exercises the post-Phase-1 cross-sell logic
 	s := waLive()
 	s.Orders7d = 3 // earns crosssell_website
 	// Dismissed once inside the window ⇒ suppressed (one "no thanks" mutes it).
@@ -154,6 +158,7 @@ func TestSelectCrossSellDismissalSuppression(t *testing.T) {
 }
 
 func TestInjectCrossSellGates(t *testing.T) {
+	withAllPillarsLaunched(t) // exercises the post-Phase-1 cross-sell logic
 	earned := waLive()
 	earned.Orders7d = 3 // earns crosssell_website
 

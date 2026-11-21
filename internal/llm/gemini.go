@@ -1,12 +1,10 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -193,29 +191,22 @@ func (g *Gemini) do(ctx context.Context, reqBody geminiRequest) (string, int, er
 	if err != nil {
 		return "", 0, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.endpoint(), bytes.NewReader(buf))
+	status, raw, err := postJSON(ctx, g.http, g.endpoint(), map[string]string{
+		"Content-Type":   "application/json",
+		"x-goog-api-key": g.apiKey,
+	}, buf)
 	if err != nil {
 		return "", 0, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("x-goog-api-key", g.apiKey)
-
-	resp, err := g.http.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer resp.Body.Close()
-
-	raw, _ := io.ReadAll(resp.Body)
 	var out geminiResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", 0, fmt.Errorf("decode gemini response (status %d): %w", resp.StatusCode, err)
+		return "", 0, fmt.Errorf("decode gemini response (status %d): %w", status, err)
 	}
 	if out.Error != nil {
-		return "", 0, fmt.Errorf("gemini error: %s", out.Error.Message)
+		return "", 0, fmt.Errorf("gemini error (status %d): %s", status, out.Error.Message)
 	}
 	if len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 {
-		return "", 0, fmt.Errorf("gemini returned no content (status %d)", resp.StatusCode)
+		return "", 0, fmt.Errorf("gemini returned no content (status %d)", status)
 	}
 
 	var sb []byte

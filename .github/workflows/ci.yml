@@ -1,0 +1,67 @@
+# CI gate. `main` auto-deploys to production (Render + Vercel), so every push and
+# pull request must pass this first. Mirrors docs/reference/TEST.md §0.
+name: ci
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      # Throwaway database so the DB-gated tests run (they skip without
+      # DATABASE_URL). Never point CI at Supabase/production.
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:ci@localhost:5432/ci?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Build
+        run: go build ./...
+      - name: Vet
+        run: go vet ./...
+      - name: Test (unit + Postgres-backed, race detector)
+        run: go test -race -count=1 -p 1 ./...
+      - name: Duplicate-route scan (chi silently last-wins)
+        run: |
+          fail=0
+          for f in internal/httpapi/admin.go internal/httpapi/platform_admin.go internal/httpapi/website.go; do
+            d=$(grep -oE 'r\.(Get|Post|Put|Delete)\("[^"]+"' "$f" | sort | uniq -d)
+            if [ -n "$d" ]; then echo "duplicate routes in $f:"; echo "$d"; fail=1; fi
+          done
+          exit $fail
+
+  web:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        app: [web, site]
+    defaults:
+      run:
+        working-directory: ${{ matrix.app }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build

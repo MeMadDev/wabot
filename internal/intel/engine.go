@@ -150,6 +150,8 @@ func (e *Engine) GenerateBrief(ctx context.Context, wsID string) (*Brief, error)
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
+	// Phase 1: advise on launched pillars only (WhatsApp) — see launched.go.
+	scopeToLaunched(&snap)
 	// Festivals are computed here (not in the store): deterministic, 0-token, and
 	// testable via the injected clock. 21-day lookahead per BRAIN_V2_PLAN §7.1.
 	snap.UpcomingFestivals = Upcoming(e.now(), festivalLookahead)

@@ -11,6 +11,7 @@ type Row = {
   name: string;
   monthly: string; // rupees, as typed
   yearly: string;
+  quarterly: string; // rupees TOTAL for 3 months
   status: ProductPrice["status"];
   saving: boolean;
   saved: boolean;
@@ -29,6 +30,7 @@ function toRow(p: ProductPrice): Row {
     name: p.name,
     monthly: String(Math.round(p.monthly_paise / 100)),
     yearly: String(Math.round(p.yearly_paise / 100)),
+    quarterly: String(Math.round((p.quarterly_paise ?? 0) / 100)),
     status: p.status,
     saving: false,
     saved: false,
@@ -60,7 +62,8 @@ export default function AdminPricing() {
   const save = async (row: Row) => {
     const monthly = Math.round(Number(row.monthly));
     const yearly = Math.round(Number(row.yearly));
-    if (!Number.isFinite(monthly) || !Number.isFinite(yearly) || monthly < 0 || yearly < 0) {
+    const quarterly = Math.round(Number(row.quarterly));
+    if (![monthly, yearly, quarterly].every((n) => Number.isFinite(n) && n >= 0)) {
       patch(row.sku, { error: "Enter a valid price in ₹." });
       return;
     }
@@ -70,6 +73,7 @@ export default function AdminPricing() {
         name: row.name,
         monthly_paise: monthly * 100,
         yearly_paise: yearly * 100,
+        quarterly_paise: quarterly * 100,
         status: row.status,
       });
       patch(row.sku, { saving: false, saved: true });
@@ -134,7 +138,7 @@ export default function AdminPricing() {
                   </select>
                 </div>
 
-                <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                <div className="mt-4 grid grid-cols-1 sm:grid-cols-4 gap-3 items-end">
                   <PriceField
                     label="Monthly plan · ₹/mo"
                     value={row.monthly}
@@ -149,6 +153,12 @@ export default function AdminPricing() {
                     }
                     value={row.yearly}
                     onChange={(v) => patch(row.sku, { yearly: v })}
+                  />
+                  <PriceField
+                    label="3-month package · ₹ total"
+                    hint={Number(row.quarterly) > 0 ? "Charged once for 3 months" : "0 = not offered"}
+                    value={row.quarterly}
+                    onChange={(v) => patch(row.sku, { quarterly: v })}
                   />
                   <div className="flex items-center gap-3">
                     <button

@@ -140,7 +140,23 @@ type Config struct {
 	// DeliveryProvider selects the courier aggregator adapter (default shiprocket).
 	// Unknown values fall back to the default adapter (delivery.New).
 	DeliveryProvider string
+
+	// InboundConcurrency caps how many inbound webhook messages are processed at
+	// once (each may call the LLM + DB). A burst queues instead of exhausting the
+	// DB pool or the LLM rate limit. Set INBOUND_CONCURRENCY; ≤0 => the default.
+	InboundConcurrency int
+
+	// EnforceWhatsAppPlan turns on the go-live gate: real WhatsApp messages flow only
+	// for workspaces with an active (paid or admin-granted) WhatsApp plan and
+	// messages left this month. WHATSAPP_ENFORCE_PLAN=off is the emergency kill
+	// switch (sends are still counted). Default on.
+	EnforceWhatsAppPlan bool
 }
+
+// DefaultInboundConcurrency is the inbound-message concurrency cap when
+// INBOUND_CONCURRENCY is unset. Sized for the Phase 1 target (~100 businesses)
+// against a 10-connection DB pool and Gemini's paid-tier request rate.
+const DefaultInboundConcurrency = 16
 
 // Load reads configuration from the environment, applying defaults and
 // validating that required values are present.
@@ -188,6 +204,11 @@ func Load() (Config, error) {
 		AppBaseURL:            strings.TrimRight(getenv("APP_BASE_URL", DefaultAppBaseURL), "/"),
 		PublicBaseURL:         strings.TrimRight(getenv("PUBLIC_BASE_URL", DefaultPublicBaseURL), "/"),
 		DeliveryProvider:      getenv("DELIVERY_PROVIDER", "shiprocket"),
+		InboundConcurrency:    getenvInt("INBOUND_CONCURRENCY", DefaultInboundConcurrency),
+		EnforceWhatsAppPlan:   !strings.EqualFold(strings.TrimSpace(os.Getenv("WHATSAPP_ENFORCE_PLAN")), "off"),
+	}
+	if c.InboundConcurrency <= 0 {
+		c.InboundConcurrency = DefaultInboundConcurrency
 	}
 
 	var missing []string

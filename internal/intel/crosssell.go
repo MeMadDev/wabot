@@ -95,6 +95,9 @@ func selectCrossSell(snap Snapshot, dismissed30d map[string]int) *Recommendation
 		if isLive(snap, cs.target) {
 			continue // never pitch a pillar the business already has (no double-gating)
 		}
+		if !LaunchedPillars[string(cs.target)] {
+			continue // never pitch a pillar that isn't launched yet ("coming soon")
+		}
 		if dismissed30d[cs.capabilityID] >= crossSellDismissThreshold {
 			continue // one "no thanks" mutes it for the window (§D5 anti-nag)
 		}

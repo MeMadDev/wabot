@@ -41,11 +41,10 @@ CRM console (`web/`), the marketing site (`site/`), and the shared `SiteRenderer
 - Mobile/tablet/desktop responsive; audit at 375px.
 
 ## Production guardrails (non-negotiable)
-- **⛔ Meta App Review freeze (partially lifted):** navigation and routes are still FROZEN until the
-  review clears — the reviewer recorded a walkthrough that must keep matching the live app. The
-  light-theme default already shipped with explicit founder approval (2026-07-05); do not extend that
-  precedent to nav/route changes without the same approval. The nav regroup stays PARKED in
-  `docs/plans/CRM_IA.md`.
+- **Meta App Review is APPROVED (2026-07-15) — the nav/route freeze is over.** Routes are still
+  load-bearing (bookmarks, deep links, WhatsApp messages carry them): any moved URL ships with a
+  redirect (R6). **Phase 1 (2026-11-21) = WhatsApp-only launch** — see `docs/plans/PHASE1_LAUNCH.md`;
+  keep later pillars out of the customer path rather than reworking them.
 - Never break `app.smartseller.in`, `smartseller.in`, or `<slug>.smartseller.in` storefronts.
 - Secrets never reach the frontend; the API never returns tokens (UI shows booleans like `whatsapp_connected`).
 

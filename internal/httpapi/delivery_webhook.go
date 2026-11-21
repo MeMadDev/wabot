@@ -105,11 +105,11 @@ func (s *Server) shiprocketWebhook(w http.ResponseWriter, r *http.Request) {
 	// ACK immediately; process detached so the courier never retries on our time.
 	w.WriteHeader(http.StatusOK)
 	awb, rawStatus, code := p.awb(), p.CurrentStatus, p.code()
-	go func() {
+	s.goBackground("courier status", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		s.processDeliveryStatus(ctx, wsID, awb, rawStatus, code)
-	}()
+	})
 }
 
 // processDeliveryStatus wires the webhook to the real send path (production).

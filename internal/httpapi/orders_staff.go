@@ -208,6 +208,7 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 	// The same unified lifecycle message updateOrderStatus fires on confirmed —
 	// exactly-once, window-routed (a no-bot/window-closed send is a logged skip; the
 	// order still succeeds).
-	go s.sendOrderLifecycleMessage(context.Background(), order.WorkspaceID, order, marketing.StatusToEvent(order.Status))
+	wsID, ord, ev := order.WorkspaceID, order, marketing.StatusToEvent(order.Status)
+	s.goBackground("order lifecycle message", func() { s.sendOrderLifecycleMessage(context.Background(), wsID, ord, ev) })
 	writeJSON(w, http.StatusOK, staffOrderResp{Order: order, EnquiryEventID: linked})
 }

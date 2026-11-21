@@ -54,6 +54,10 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/billing/checkout", s.billingCheckout)
 		r.Post("/billing/verify", s.billingVerify)
 		r.Post("/billing/cancel", s.billingCancel)
+		// WhatsApp message allowance (Phase 1): usage + buy 1,000-message packs.
+		r.Get("/usage/whatsapp", s.getWhatsAppUsage)
+		r.Post("/billing/messages/checkout", s.messagePackCheckout)
+		r.Post("/billing/messages/verify", s.messagePackVerify)
 
 		r.Get("/stats", s.dashboardStats)
 		r.Get("/bots", s.listBots)
@@ -461,11 +465,28 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// generateBotRL bounds AI bot generation per workspace (cost + abuse backstop).
+// A real setup needs one or two tries; 8/hour leaves room to iterate.
+var generateBotRL = newRateLimiter(8, time.Hour)
+
 // generateBot scrapes a business URL and returns a DRAFT bot config (not saved)
 // for the user to review and edit before creating. Products the AI found are NOT
 // returned on the config (the Products page is the only catalogue write path) —
 // they are seeded into an import-preview job and offered via found_products.
 func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
+	// Each call scrapes a site and runs a large LLM generation; signup is open, so
+	// cap it per workspace (falling back to client IP when unscoped in dev).
+	key := workspaceFromCtx(r.Context())
+	if key == "" {
+		key = "ip:" + clientIP(r)
+	}
+	if !generateBotRL.allow(key) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("you've generated several bots recently — please wait a few minutes and try again"))
+		return
+	}
+	if !s.reserveAI(w, workspaceFromCtx(r.Context()), bot.AIGenerateBot) {
+		return
+	}
 	var body struct {
 		URL string `json:"url"`
 	}
@@ -543,8 +564,13 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 			Text string `json:"text"`
 		} `json:"history"`
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxTestChatBody)
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
+		return
+	}
+	if len([]rune(body.Text)) > maxTestChatText {
+		writeErr(w, http.StatusBadRequest, fmt.Errorf("keep test messages under %d characters", maxTestChatText))
 		return
 	}
 	// Verify the bot belongs to the caller's workspace before dispatching.
@@ -552,6 +578,21 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// AI cost guards: per-minute (workspace + IP), then the daily budget.
+	wsID := workspaceFromCtx(r.Context())
+	if !testChatRL.allow(wsID) || !testChatIPRL.allow(clientIP(r)) {
+		writeErr(w, http.StatusTooManyRequests, errors.New("you're sending test messages very fast — please wait a moment"))
+		return
+	}
+	if !s.reserveAI(w, wsID, bot.AITestChat) {
+		return
+	}
+	body.History = trimTestHistory(body.History, func(h *struct {
+		Role string `json:"role"`
+		Text string `json:"text"`
+	}) *string {
+		return &h.Text
+	})
 	// Overlay the draft onto the loaded config so the test chat runs the unpublished
 	// behaviour by default; use_draft=false forces the live/published version. This
 	// only mutates the in-memory cfg for this request — nothing is persisted and the
@@ -697,6 +738,9 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 			writeChannelNotReplyable(w, waID)
 			return
 		}
+		if writeSendGateErr(w, err) {
+			return
+		}
 		// Human-readable send errors (no raw Graph JSON) — 24h-window etc. (H1).
 		status, msg := friendlySendError(err)
 		writeJSON(w, status, map[string]string{"message": msg})
@@ -740,6 +784,10 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 	// so a file that can never be sent doesn't leave an orphaned object in storage.
 	if !isWhatsAppReplyable(waID) {
 		writeChannelNotReplyable(w, waID)
+		return
+	}
+	// Plan + allowance gate BEFORE storing the file, so a refused send leaves nothing behind.
+	if err := s.checkWhatsAppSend(wsID, 1); err != nil && writeSendGateErr(w, err) {
 		return
 	}
 
@@ -791,6 +839,9 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 	if err := s.processor.ManualReplyMedia(ctx, cfg.ID, cfg.PhoneNumberID, waID, kind, res.URL, res.Name, res.Size, res.Mime, caption); err != nil {
 		if errors.Is(err, bot.ErrChannelNotReplyable) {
 			writeChannelNotReplyable(w, waID) // defensive: the pre-upload check already caught this
+			return
+		}
+		if writeSendGateErr(w, err) {
 			return
 		}
 		status, msg := friendlySendError(err)

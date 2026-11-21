@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
@@ -28,11 +29,15 @@ func (s *Server) embeddedSignupEnabled() bool {
 
 // GET /api/whatsapp/embedded-signup/config — what the frontend needs to launch the
 // Meta popup (never returns the app secret).
-func (s *Server) embeddedSignupConfig(w http.ResponseWriter, _ *http.Request) {
+// entitled tells the UI up front whether connecting a number will be accepted, so
+// an owner whose WhatsApp plan isn't active isn't sent through Meta's whole popup
+// only to be rejected at the end. Advisory only; the POST enforces it.
+func (s *Server) embeddedSignupConfig(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":   s.embeddedSignupEnabled(),
 		"app_id":    s.metaAppID,
 		"config_id": s.metaConfigID,
+		"entitled":  s.entitled(workspaceFromCtx(r.Context()), products.WhatsApp),
 	})
 }
 
@@ -56,6 +61,12 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	if wsID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
+		return
+	}
+	// Connecting a real number IS going live: the bot then answers customers on the
+	// platform's System-User token. Gate it exactly like the manual saveBot path,
+	// BEFORE the code exchange / number registration with Meta.
+	if !s.requireEntitlement(w, wsID, products.WhatsApp) {
 		return
 	}
 	var body embeddedSignupReq

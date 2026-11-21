@@ -178,13 +178,25 @@ func (s *Server) adminSetPrice(w http.ResponseWriter, r *http.Request) {
 		Name         string `json:"name"`
 		MonthlyPaise int64  `json:"monthly_paise"`
 		YearlyPaise  int64  `json:"yearly_paise"`
-		Status       string `json:"status"`
+		// Pointer so an older admin client that doesn't send it can't wipe it.
+		QuarterlyPaise *int64 `json:"quarterly_paise"`
+		Status         string `json:"status"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if body.MonthlyPaise < 0 || body.YearlyPaise < 0 {
+	var quarterly int64
+	if body.QuarterlyPaise != nil {
+		quarterly = *body.QuarterlyPaise
+	} else {
+		for _, p := range s.priceBook() {
+			if p.SKU == sku {
+				quarterly = p.QuarterlyPaise
+			}
+		}
+	}
+	if body.MonthlyPaise < 0 || body.YearlyPaise < 0 || quarterly < 0 {
 		writeErr(w, http.StatusBadRequest, errorString("price must be >= 0"))
 		return
 	}
@@ -194,7 +206,7 @@ func (s *Server) adminSetPrice(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := es.SetPrice(products.Product{
 		SKU: sku, Name: body.Name, MonthlyPaise: body.MonthlyPaise,
-		YearlyPaise: body.YearlyPaise, Status: status,
+		YearlyPaise: body.YearlyPaise, QuarterlyPaise: quarterly, Status: status,
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

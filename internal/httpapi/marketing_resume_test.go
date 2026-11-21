@@ -228,7 +228,7 @@ func TestSendCampaignBatch_SkipsReached(t *testing.T) {
 
 	// Smart Send disabled (eligible=false) → the byte-identical all-template path.
 	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip, false, nil, 0)
+		marketing.Campaign{ID: "c1"}, audience, skip, false, nil, 0, nil)
 
 	if got := sender.sent; len(got) != 2 || got[0] != "B" || got[1] != "D" {
 		t.Fatalf("sent to %v, want [B D] (skipped A,C)", got)
@@ -267,7 +267,7 @@ func TestSendCampaignBatch_IdempotentReResume(t *testing.T) {
 	skip1 := marketing.DonePhones(sends)
 	sender := &fakeCampaignSender{}
 	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip1, false, nil, 0)
+		marketing.Campaign{ID: "c1"}, audience, skip1, false, nil, 0, nil)
 	if got := sender.sent; len(got) != 2 || got[0] != "B" || got[1] != "D" {
 		t.Fatalf("first resume sent to %v, want [B D]", got)
 	}
@@ -277,7 +277,7 @@ func TestSendCampaignBatch_IdempotentReResume(t *testing.T) {
 	skip2 := marketing.DonePhones(sends2)
 	sender2 := &fakeCampaignSender{}
 	sendCampaignBatch(cs, sender2, whatsapp.TemplateMessage{}, marketing.Template{}, "ws", "pnid", "tok",
-		marketing.Campaign{ID: "c1"}, audience, skip2, false, nil, 0)
+		marketing.Campaign{ID: "c1"}, audience, skip2, false, nil, 0, nil)
 	if len(sender2.sent) != 0 {
 		t.Fatalf("re-resume sent to %v, want none (idempotent)", sender2.sent)
 	}

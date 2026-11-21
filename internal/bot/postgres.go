@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/migrations"
 )
@@ -29,7 +31,12 @@ var _ Store = (*PostgresStore)(nil)
 
 // NewPostgresStore opens a connection pool and verifies connectivity.
 func NewPostgresStore(ctx context.Context, url string) (*PostgresStore, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("parse postgres url: %w", err)
+	}
+	applyPoolDefaults(cfg, url)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect postgres: %w", err)
 	}
@@ -577,24 +584,60 @@ func (s *PostgresStore) RecordInbound(botID, waID, body, waMessageID, channel, c
 	return true
 }
 
+// LinkConversationProfile stamps every not-yet-linked message in a bot's
+// conversation with the customer's profile (same statement as the backfill).
+// Uses messages_bot_wa_time; after first contact it normally touches 0 rows
+// because outbound rows stamp themselves (profileForMessage).
+func (s *PostgresStore) LinkConversationProfile(botID, waID, profileID string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update messages set customer_profile_id=$1
+		 where bot_id=$2 and wa_id=$3 and customer_profile_id is null`,
+		profileID, botID, waID)
+	return err
+}
+
+// profileForMessage is the SQL expression that resolves a message's customer
+// profile at insert time: the profile in the bot's workspace whose normalized
+// phone matches. Parameters: $1 = bot id, and the placeholder passed in = the
+// normalized phone ("" for web/Instagram threads, which then stays NULL).
+func profileForMessage(phoneParam string) string {
+	return `(select cp.id from customer_profiles cp join bots b on b.workspace_id = cp.workspace_id
+	          where b.id = $1 and cp.phone_normalized = nullif(` + phoneParam + `,'') limit 1)`
+}
+
 // RecordOutbound stores a message we sent, tagged with its wamid + initial
-// status so delivery/read updates can be matched to it.
+// status so delivery/read updates can be matched to it, and linked to the
+// customer's profile when one exists.
 func (s *PostgresStore) RecordOutbound(botID, waID, body, waMessageID, channel string) {
-	_, _ = s.pool.Exec(context.Background(),
-		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status,channel)
-		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5)`,
-		botID, waID, body, waMessageID, channel)
+	if _, err := s.pool.Exec(context.Background(),
+		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status,channel,customer_profile_id)
+		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5,`+profileForMessage("$6")+`)`,
+		botID, waID, body, waMessageID, channel, normalizedPeer(waID, channel)); err != nil {
+		slog.Error("record outbound message failed", "bot", botID, "error", err)
+	}
+}
+
+// normalizedPeer is the spine phone key for a WhatsApp peer, "" otherwise (web
+// widget sessions and Instagram IGSIDs are not phone numbers).
+func normalizedPeer(waID, channel string) string {
+	if channel != ChannelWhatsApp {
+		return ""
+	}
+	return marketing.NormalizePhone(waID)
 }
 
 // RecordOutboundMedia stores an outbound media message (staff sent an image or
 // PDF), persisting the media columns (0036) alongside the standard fields so the
 // thread renders a real image/document bubble that survives a reload.
 func (s *PostgresStore) RecordOutboundMedia(botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaMime string, mediaSize int64) {
-	_, _ = s.pool.Exec(context.Background(),
+	if _, err := s.pool.Exec(context.Background(),
 		`insert into messages (bot_id,wa_id,direction,body,wa_message_id,status,channel,
-		   media_type,media_url,media_name,media_size,media_mime)
-		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5,$6,$7,$8,$9,$10)`,
-		botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaSize, mediaMime)
+		   media_type,media_url,media_name,media_size,media_mime,customer_profile_id)
+		 values ($1,$2,'out',$3,nullif($4,''),'sent',$5,$6,$7,$8,$9,$10,`+profileForMessage("$11")+`)`,
+		botID, waID, body, waMessageID, channel, mediaType, mediaURL, mediaName, mediaSize, mediaMime,
+		normalizedPeer(waID, channel)); err != nil {
+		slog.Error("record outbound media message failed", "bot", botID, "error", err)
+	}
 }
 
 // ReservePublicSlot atomically increments today's public message count and

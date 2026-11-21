@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -26,6 +27,7 @@ import (
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/reputation"
+	"github.com/memaddev/wabot/internal/safego"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -61,6 +63,13 @@ type Server struct {
 	publicBaseURL        string              // backend's own public origin for the courier webhook URL ("" => config.DefaultPublicBaseURL)
 	delivery             delivery.Provider   // courier (Shiprocket) adapter for "approve & ship" + webhook status map (nil => default)
 	log                  *slog.Logger
+
+	// Detached work (see background.go): inbound = webhook message processing
+	// (capped at inboundLimit), bg = notifications/broadcasts/courier updates.
+	tasksOnce    sync.Once
+	inboundLimit int
+	inbound      *safego.Group
+	bg           *safego.Group
 }
 
 // SetPublicBaseURL records the backend's own public origin (PUBLIC_BASE_URL) used
@@ -252,11 +261,11 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 
 	for _, m := range msgs {
 		m := m
-		go func() {
+		s.goInbound("whatsapp inbound", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			s.processor.Handle(ctx, m)
-		}()
+		})
 	}
 
 	// Delivery/read status updates (sent → delivered → read/failed).

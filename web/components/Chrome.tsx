@@ -6,6 +6,7 @@ import Sidebar from "@/components/Sidebar";
 import ProductBootstrap from "@/components/ProductBootstrap";
 import PaywallModal from "@/components/PaywallModal";
 import RenewBanner from "@/components/RenewBanner";
+import MessageLimitModal from "@/components/MessageLimitModal";
 import SetupGuide from "@/components/onboarding/SetupGuide";
 import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
@@ -74,6 +75,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             <ProductBootstrap />
             <PaywallModal />
             <RenewBanner />
+            <MessageLimitModal />
             <SetupGuide />
             {children}
           </AuthGuard>

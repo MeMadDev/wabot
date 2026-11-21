@@ -15,6 +15,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/memaddev/wabot/internal/safego"
 )
 
 // The five S7 milestones (the ladder order). These names are the LOCKED contract
@@ -99,6 +101,7 @@ func (e *Emitter) Emit(workspaceID, event string) {
 	e.mu.Unlock()
 
 	go func() {
+		defer safego.Recover(e.log, "activation event")
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		if err := e.store.RecordActivation(ctx, workspaceID, event); err != nil {

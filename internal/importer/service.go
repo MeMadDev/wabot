@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/safego"
 	"github.com/memaddev/wabot/internal/storage"
 )
 
@@ -143,7 +144,11 @@ func (s *Service) StartURL(ctx context.Context, workspaceID, rawURL string) (Job
 		return Job{}, err
 	}
 	s.setBudget(workspaceID) // fresh shared budget for this job's fetch + import
-	go s.runFetch(job)
+	// job is passed by value: the caller keeps using its own copy.
+	go func(job Job) {
+		defer safego.Recover(s.log, "import fetch")
+		s.runFetch(job)
+	}(job)
 	return job, nil
 }
 
@@ -268,7 +273,11 @@ func (s *Service) Confirm(workspaceID, id string, req ConfirmRequest) (Job, erro
 		s.release(workspaceID)
 		return Job{}, err
 	}
-	go s.runImport(job)
+	// job is passed by value: job.Preview is cleared below for the response.
+	go func(job Job) {
+		defer safego.Recover(s.log, "import products")
+		s.runImport(job)
+	}(job)
 	job.Preview = nil // response mirrors Get: no preview outside preview_ready
 	return job, nil
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/importer"
 	"github.com/memaddev/wabot/internal/llm"
 )
@@ -125,6 +126,9 @@ func (s *Server) createImportScan(w http.ResponseWriter, r *http.Request) {
 	}
 	if !importScanRL.allow(wsID) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many scans — try again in a minute"))
+		return
+	}
+	if !s.reserveAI(w, wsID, bot.AIImportScan) {
 		return
 	}
 

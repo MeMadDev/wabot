@@ -1,11 +1,9 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"time"
 )
@@ -18,6 +16,7 @@ const openAIChatURL = "https://api.openai.com/v1/chat/completions"
 type OpenAI struct {
 	apiKey string
 	model  string
+	url    string // "" => openAIChatURL; overridden in tests
 	http   *http.Client
 }
 
@@ -88,29 +87,26 @@ func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Me
 		return "", 0, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, openAIChatURL, bytes.NewReader(body))
+	url := o.url
+	if url == "" {
+		url = openAIChatURL
+	}
+	status, raw, err := postJSON(ctx, o.http, url, map[string]string{
+		"Content-Type":  "application/json",
+		"Authorization": "Bearer " + o.apiKey,
+	}, body)
 	if err != nil {
 		return "", 0, err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+o.apiKey)
-
-	resp, err := o.http.Do(req)
-	if err != nil {
-		return "", 0, err
-	}
-	defer resp.Body.Close()
-
-	raw, _ := io.ReadAll(resp.Body)
 	var out chatResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return "", 0, fmt.Errorf("decode openai response (status %d): %w", resp.StatusCode, err)
+		return "", 0, fmt.Errorf("decode openai response (status %d): %w", status, err)
 	}
 	if out.Error != nil {
-		return "", 0, fmt.Errorf("openai error: %s", out.Error.Message)
+		return "", 0, fmt.Errorf("openai error (status %d): %s", status, out.Error.Message)
 	}
 	if len(out.Choices) == 0 {
-		return "", 0, fmt.Errorf("openai returned no choices (status %d)", resp.StatusCode)
+		return "", 0, fmt.Errorf("openai returned no choices (status %d)", status)
 	}
 	return out.Choices[0].Message.Content, out.Usage.TotalTokens, nil
 }

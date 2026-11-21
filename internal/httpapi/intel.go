@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/intel"
 )
 
@@ -113,6 +114,10 @@ func (s *Server) refreshBrief(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	if wsID == "" {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("missing workspace"))
+		return
+	}
+	// Manual refresh can run on the Pro model every 60s; the daily budget caps it.
+	if !s.reserveAI(w, wsID, bot.AIBrief) {
 		return
 	}
 	brief, err := s.intel.GenerateBriefGuarded(r.Context(), wsID)

@@ -13,6 +13,23 @@ when routes change.
 
 ## 0. The gate (every push)
 
+**CI runs this automatically** on every push/PR (`.github/workflows/ci.yml`): build, vet, the full
+test suite under `-race` against a throwaway Postgres 16 (DB-gated tests run instead of skipping),
+the duplicate-route scan, and the `web` + `site` builds. Don't merge to `main` on a red run. To run
+the same suite locally (never against Supabase — DB tests write and delete rows):
+
+```bash
+docker run -d --name ss-testpg -e POSTGRES_PASSWORD=testpw -e POSTGRES_DB=sstest -p 127.0.0.1:55432:5432 postgres:16-alpine
+DATABASE_URL="postgres://postgres:testpw@127.0.0.1:55432/sstest?sslmode=disable" go test -race -count=1 -p 1 ./...
+```
+
+The Phase 1 core path (signed webhook → processor → reply on the right number; forged webhooks,
+Meta retries, unknown numbers, disabled bots, two tenants, panics, bursts, status callbacks) is
+covered offline by `internal/httpapi/webhook_e2e_test.go`. The one thing no test can cover is a real
+second number end to end — see `docs/plans/PHASE1_LAUNCH.md` §5.
+
+Manual equivalent:
+
 ```bash
 export PATH="/opt/homebrew/bin:$PATH"
 

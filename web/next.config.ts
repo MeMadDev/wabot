@@ -73,6 +73,28 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        // Every response: no MIME sniffing, no full-URL referrer leak to third
+        // parties, HTTPS pinned, and no camera/location access (the microphone
+        // stays available to our own pages for voice input).
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+          { key: "Permissions-Policy", value: "camera=(), geolocation=(), microphone=(self)" },
+        ],
+      },
+      {
+        // Anti-clickjacking for the CRM (login, inbox, billing, admin). Excludes
+        // /chat/* — the embeddable chat widget merchants iframe on their own sites —
+        // and /storefront/*, which carries its own CSP below.
+        source: "/((?!chat/|storefront/).*)",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: "frame-ancestors 'self'" },
+        ],
+      },
+      {
         // Storefront pages only — the CRM is never under /storefront (CRM stays uncapped).
         source: "/storefront/:path*",
         headers: [{ key: "Content-Security-Policy", value: storefrontCSP }],

@@ -51,6 +51,9 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
 		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
 		r.Get("/workspaces/{wsID}/billing", s.adminWorkspaceBilling)
+		// Comp extra WhatsApp messages (friends & family / support) + view usage.
+		r.Get("/workspaces/{wsID}/usage", s.adminWorkspaceUsage)
+		r.Post("/workspaces/{wsID}/message-packs", s.adminAddMessages)
 		// Reset a workspace's CONTENT (bots/products/website/orders/… ) to scratch.
 		// Keeps the workspace, subscription entitlements, and billing history.
 		r.Post("/workspaces/{wsID}/reset", s.adminResetWorkspace)

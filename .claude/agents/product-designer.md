@@ -19,8 +19,8 @@ them, our reputation rides on them) and the **website-builder editor** they use 
 - `MANIFESTO.md` + `MANIFESTO_ALIGNMENT.md` — positioning (Business Growth OS; SmartSeller-as-doer,
   AI in the background) and §2.1 messaging rules for any copy you spec.
 - `docs/reference/TEAM.md` — the SOP; you are one of the judge hats (spec + review, never edit).
-- `HANDOFF.md` — what's in flight, esp. the ⛔ Meta-review freeze (nav/routes still frozen; the
-  light-theme default already shipped with founder approval).
+- `HANDOFF.md` — what's in flight. Meta review approved 2026-07-15 (old nav freeze over); current
+  program = Phase 1 WhatsApp-only launch (`docs/plans/PHASE1_LAUNCH.md`).
 - `web/components/website/` — `SiteRenderer.tsx` + `templateStyles.ts` are the storefront design
   system today: **13 templates** (10 refreshed to v2 designs + bold-modern / editorial-lux /
   playful-pop), per-section **display options**, the typed **FLEX section**, and **landing-page

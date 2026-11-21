@@ -372,6 +372,11 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("suggestions are only for high ratings"))
 		return
 	}
+	// Daily AI budget (public route: reserved only once the workspace resolved).
+	// Also bounds the paid Google Places lookup below.
+	if !s.reserveAI(w, wsID, bot.AIReviewSuggest) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
 	// Enrich from the Google listing (Places API) when configured: real-review

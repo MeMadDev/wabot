@@ -228,9 +228,14 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 	}
 	msg := buildBaseTemplateMessage(templateMetaName(tpl), tpl.Language, tpl)
 	msg.BodyParams = marketing.ResolveOrderVariables(auto.Variables, octx)
+	if err := s.checkWhatsAppSend(wsID, 1); err != nil {
+		s.log.Warn("order lifecycle skip: whatsapp plan gate", "event", auto.Event, "order", order.ID, "reason", err.Error())
+		return
+	}
 	if _, serr := client.SendTemplate(ctx, token, phoneNumberID, order.CustomerPhone, msg); serr != nil {
 		s.log.Warn("order lifecycle template send failed", "event", auto.Event, "order", order.ID, "error", serr)
 		return
 	}
+	s.recordWhatsAppSends(wsID, 1)
 	s.log.Info("order lifecycle template sent", "event", auto.Event, "order", order.ID)
 }

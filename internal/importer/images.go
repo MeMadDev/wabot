@@ -11,6 +11,7 @@ import (
 	_ "image/png" // register decoder
 	"sync"
 
+	"github.com/memaddev/wabot/internal/safego"
 	"github.com/memaddev/wabot/internal/storage"
 )
 
@@ -95,6 +96,7 @@ func (r *rehoster) product(ctx context.Context, workspaceID string, p *ImportedP
 		wg.Add(1)
 		go func(i int, src string) {
 			defer wg.Done()
+			defer safego.Recover(nil, "import image")
 			r.sem <- struct{}{}
 			defer func() { <-r.sem }()
 			url, err := r.one(ctx, workspaceID, src)

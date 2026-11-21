@@ -11,6 +11,32 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 **Dev is now run by a sub-agent team (`.claude/agents/`) via the admin `/admin/dev-flow` ticket board +
 `cmd/ticket` CLI — see HANDOFF "Session status — 2026-07-01".**
 
+> ## ⭐ Current state — 2026-11-21 (read this first)
+> **Phase 1 = launch the WhatsApp bot ONLY, to the first 100 businesses, on Render + Supabase**
+> (AWS + RDS afterwards). Every other pillar is built but delivered later. Plan + checklist:
+> **[docs/plans/PHASE1_LAUNCH.md](docs/plans/PHASE1_LAUNCH.md)**. Facts that changed since the
+> sections below were written:
+> - **Meta App Review APPROVED (2026-07-15) as a WhatsApp Tech Provider.** The nav/route "Meta-review
+>   freeze" mentioned throughout older docs is **over**. Sends use one permanent admin System-User
+>   token (`WHATSAPP_GRAPH_TOKEN`); Embedded Signup tokens are only used for the onboarding handshake.
+> - **Go-live rule:** Test chat is free; **real WhatsApp messages flow only for a live workspace** — paid
+>   on `/billing` (platform Razorpay; keys not yet set on Render) or admin-granted free
+>   (`/admin/users/<id>` → Grant, no end date). Enforced on every real send (`Processor.CheckWhatsAppSend`,
+>   `internal/bot/quota.go`); kill switch `WHATSAPP_ENFORCE_PLAN=off`. **10,000 messages/month included;
+>   packs of 1,000 = ₹100** (CRM popup / admin top-up); at the limit the bot stops replying. Each
+>   business pays Meta directly for conversations. Details: PHASE1_LAUNCH §4.2.
+> - **Instagram App Review not submitted.** Rank on Google, Website, Connector, Brain: not in Phase 1.
+> - **Phase 1 pricing:** WhatsApp AI **₹999/month** (autopay) or **₹2,499 for 3 months** (one-time,
+>   `product_pricing.quarterly_paise`); no yearly plan; every other product **Coming soon** (never hidden).
+>   Meta bills template fees to the business's own WhatsApp account (`MetaBillingNote`). The Brain /
+>   Daily Brief advises on WhatsApp only (`intel.LaunchedPillars`). AI calls have a daily per-workspace
+>   budget (`ai_usage`, `bot.AIDailyLimit`).
+> - Latest migration **0043** (`0043_phase1_golive_data.sql` = one-time data: grandfathered live bots,
+>   Phase 1 price book, Meera's copy — **never edit it**). `main` had 0001–0039; `rank-on-google`
+>   (unmerged, not Phase 1) owns 0040/0041 — next free number is **0044**.
+>   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-08-04.
+> - Background work is panic-safe + drained on shutdown (`internal/safego`); CI in `.github/workflows/ci.yml`.
+
 ## Development workflow — MANDATORY
 
 **Every change goes through the dev-flow ticket board and the sub-agent team. The main session
@@ -54,9 +80,10 @@ for you** (Sales · Customer care · Marketing · Operations · Insights) across
 The **pillars** (the engineering surface behind what SmartSeller does):
 1. **Website Builder** — ✅ **BUILT & LIVE**: AI-generated no-code storefront, e-commerce (cart →
    checkout → sandbox payments → orders), per-store subdomain, SEO + branded share cards
-2. **WhatsApp AI** — ✅ **BUILT & LIVE**: AI bot (orders, bookings, price lists, 24/7). **One-click
-   Embedded Signup** shipped (`internal/whatsapp/onboarding.go` + `EmbeddedSignup.tsx`); **Meta App
-   Review submitted 2026-06-28** (messaging + management + public_profile). See HANDOFF "Session status".
+2. **WhatsApp AI** — ✅ **BUILT & LIVE — the Phase 1 launch product**: AI bot (catalogue, leads,
+   orders, bookings, price lists, 24/7), inbox with human take-over, broadcasts, order-update
+   messages. **One-click Embedded Signup** (`internal/whatsapp/onboarding.go` + `EmbeddedSignup.tsx`);
+   **Meta App Review APPROVED 2026-07-15 (Tech Provider)**.
 3. **Reviews** — ✅ **BUILT** (5th pillar, 2026-06-18): Google reputation collection via QR. Customer
    scans → branded landing page → taps stars → 4–5★ routed to Google (AI-drafted text) · 1–3★ to
    private CRM feedback. Pluggable `reputation.Connector` (manual Place-ID/link now, OAuth later);
@@ -71,8 +98,9 @@ the WhatsApp AI engine, the CRM, **self-serve signup + workspace isolation**, th
 catalogue**, the **AI Website Builder with a full e-commerce storefront** (cart, checkout, sandbox
 payments behind a pluggable `payment.Provider`, orders → CRM → WhatsApp status updates), **SEO**
 (metadata, JSON-LD, robots/sitemap, an SEO editor) and **per-store OG share cards**, the **Reviews
-pillar** (Google reputation collection via QR — `internal/reputation`, migration 0023). **Instagram and
-Marketing are the two remaining pillars.** Next build: Instagram automation.
+pillar** (Google reputation collection via QR — `internal/reputation`, migration 0023). Since then (Jul–Aug 2026): Brain v2, Website v4 + AI v2,
+landing mode, the WhatsApp go-live batch, broadcasts/Smart Send, order lifecycle messages, Connector
+(WooCommerce + Shiprocket) and Rank on Google (unmerged branch). **Now: Phase 1 — WhatsApp-only launch.**
 
 ## Stack & decisions (locked)
 
@@ -90,7 +118,7 @@ Marketing are the two remaining pillars.** Next build: Instagram automation.
 | Frontend | Next.js 16 (App Router, Tailwind v4) in `web/` | **dark CRM sidebar shell** (orange + `#080E1C` palette); responsive sidebar/mobile drawer; left-nav: Dashboard · **Products** · **Orders** · **Reviews** (Overview/Feedback/Connect Google) · **Website** (Overview/Editor, live) · WhatsApp · Instagram (locked) · Marketing (locked) · Settings · Help; Supabase-Auth. Storefronts served from `<slug>.smartseller.in` via `web/middleware.ts` |
 | Storage | pluggable `bot.Store`: **Postgres** (Supabase) when `DATABASE_URL` set, else **file** | `Registry` built from the store; `messages` table persists chat + dedup + delivery status |
 | Auth | **Supabase Auth**; backend verifies the JWT via JWKS (ES256) on `/api/*` when `SUPABASE_URL` is set | frontend logs in, sends `Authorization: Bearer` |
-| Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`, no custom domain — internal only), **CRM → Vercel** (`app.smartseller.in`), **marketing → Vercel** (`smartseller.in`/`www`), **storefronts → `*.smartseller.in`** (Vercel wildcard via `web/middleware.ts`), DB → Supabase. Domain on **GoDaddy → Vercel nameservers**. | DEPLOYED on **smartseller.in** (migrated 2026-06-12). `render.yaml` + `Dockerfile`; `fly.toml` unused |
+| Hosting | **Backend → Render** (`https://wabot-2v0w.onrender.com`, no custom domain — internal only; free plan for Phase 1, AWS after), **CRM → Vercel** (`app.smartseller.in`), **marketing → Vercel** (`smartseller.in`/`www`), **storefronts → `*.smartseller.in`** (Vercel wildcard via `web/middleware.ts`), DB → Supabase. Domain on **GoDaddy → Vercel nameservers**. | DEPLOYED on **smartseller.in** (migrated 2026-06-12). `render.yaml` + `Dockerfile`; `fly.toml` unused |
 | WhatsApp | official Meta Cloud API, test number (`+1 555-168-9777`, id `909170012289535`) | end-to-end live: text, interactive taps, AI flow, delivery/read status |
 
 ## Repo map
@@ -119,12 +147,13 @@ web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,pr
                         app/website, app/instagram, app/marketing — all dark-themed; Sidebar.tsx new
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
-migrations/             0001_init.sql = THE single schema source (embedded via embed.go, run on
-                        boot by PostgresStore.Migrate). The old `schemaSQL` Go constant + the
-                        drifting 0002–0026 files were collapsed into it (see ARCHITECTURE_AUDIT.md).
-                        0014 = dev-flow board tables; 0015 = Instagram (instagram_connections,
-                        customer_identities, instagram_comment_funnels; customer_profiles.phone_normalized
-                        made nullable so phone-less IG contacts join the spine — ADR docs/adr/0001)
+migrations/             THE single schema source: numbered, additive, idempotent *.sql files
+                        (0001–0039, 0042, 0043; rank-on-google owns 0040/0041; next free 0044), embedded via embed.go and ALL applied in
+                        order on boot by PostgresStore.Migrate (schema_migrations records name+hash;
+                        an EDITED file re-runs next boot — add a new file instead). Two files share 0006 (both apply; don't
+                        renumber); 0021 is unused. Verified 2026-11-21 to migrate cleanly from an
+                        empty Postgres 16 (RDS-ready). 0015 = Instagram (phone-nullable spine — ADR 0001).
+internal/safego/        panic-safe detached tasks (Recover, Group with concurrency cap + Wait, Every)
 cmd/syncbots/           push file bot configs → Postgres (deploy prompt/template edits)
 bots/<id>/              a bot = bot.yaml + prompt.txt + templates.yaml (seed/source for the DB)
 web/                    Next.js 16 CRM: dark sidebar shell (Sidebar.tsx, Chrome.tsx), dashboard,
@@ -139,7 +168,10 @@ site/                   Next.js 16 marketing website (SmartSeller.in): Nav, Hero
 
 Go (toolchain installed via Homebrew; prefix `export PATH="/opt/homebrew/bin:$PATH"`):
 ```bash
-go build ./... && go vet ./... && go test ./...      # all pass, offline
+go build ./... && go vet ./... && go test ./...      # all pass, offline (DB tests skip)
+# full suite incl. DB-gated tests — what CI runs; NEVER point DATABASE_URL at Supabase here:
+docker run -d --name ss-testpg -e POSTGRES_PASSWORD=testpw -e POSTGRES_DB=sstest -p 127.0.0.1:55432:5432 postgres:16-alpine
+DATABASE_URL="postgres://postgres:testpw@127.0.0.1:55432/sstest?sslmode=disable" go test -race -count=1 -p 1 ./...
 set -a; source .env; set +a && go run ./cmd/server   # serves :8080
 # live LLM test (hits the real API, needs key):
 GEMINI_API_KEY=... go test -run TestLiveGemini ./internal/bot/ -v
@@ -196,7 +228,8 @@ Working end-to-end in production (Render + Vercel + Supabase):
 - **CRM planning doc** (`CRM_PLAN.md`): full cross-functional team design agreement — sidebar map,
   dashboard layout, onboarding tour spec, build order, definition of done.
 - **Marketing website** (`site/`): full SmartSeller landing page — Hero, Problem, 4 pillars,
-  3-stage How It Works, Pricing (per-product à la carte ₹99/mo + All-Access bundle — see
+  3-stage How It Works, Pricing (per-product plans + All-Access; **live prices come from the
+  admin price book `product_pricing`, never code fallbacks** — see
   [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md)), CTA. Pushed to GitHub; deploy as a
   second Vercel project with root dir `site/`.
 
@@ -282,16 +315,14 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 ## Current live bindings (Supabase `bots` table)
 
-**Verified 2026-07-22 against the live DB (the binding moved again — earlier docs were stale):**
-- `smartseller-assistant` → **1149377144936210** (the CURRENT live/ACTIVE bot; the **Meta reviewer**
-  `smartseller.service@gmail.com` depends on this — do NOT disrupt it). Workspace `9a1345fa-…`.
-  (Was `1226521677202641` per the 2026-06-28 check; re-bound to `1149377144936210` by 2026-07-22.)
-- `sahil-garments` → **1200864849780392** — a second bound number, workspace `dd2a6c56-…` (a real
-  onboarded number → treat with live-bot care; no unsolicited real sends without founder go-ahead).
-- `indian-blocks-print`, `indian-blocks-print-2`, `glow-salon` → **no `phone_number_id`** (number-less now).
-- One WhatsApp number = one bot. The earlier "indian-blocks-print → 909170012289535" binding is **no longer current**.
-- To move the test number to another bot: set its `phone_number_id` in the editor (and clear the current
-  holder). `cmd/syncbots` pushes file bots → DB; the running bot reads config from the DB.
+- `smartseller-assistant` (**Meera**, SmartSeller's own sales bot; also powers the site widget) lives
+  in the reviewer account `smartseller.service@gmail.com`. **Its `phone_number_id` rotates** (test
+  number) — read it from the DB, don't hardcode it. **Never `cmd/syncbots` it**; use the targeted
+  update procedure in the repo memory (`project_meera_assistant`).
+- `sahil-garments` was bound to a real number (Jul 2026) — treat any bound bot as live: no
+  unsolicited sends without founder go-ahead.
+- One WhatsApp number = one bot (`phone_number_id` unique). Real-account rule: only the admin account
+  is real; test with `memadmax0309@gmail.com` ("Noida Selon"), never seed the reviewer account.
 
 ## Gotchas
 
@@ -307,7 +338,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   dashboard "Test" button).
 - Supabase uses **asymmetric (ES256) JWTs** — backend verifies via JWKS (`SUPABASE_URL`), not
   the legacy HS256 shared secret.
-- Render free tier **sleeps after ~15 min idle** → first request cold-starts (~30-60s); Meta
+- Render free tier (kept for Phase 1) **sleeps after ~15 min idle** → first request cold-starts (~30-60s); Meta
   retries (now deduped), so no duplicate replies. **Mitigated (2026-06-20):** an external
   **cron-job.org** monitor pings `https://wabot-2v0w.onrender.com/healthz` **every 10 min** to keep the
   instance warm (also emails on failure = free uptime alerting). `/healthz` is auth/DB/LLM-free

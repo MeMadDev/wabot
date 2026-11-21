@@ -19,7 +19,8 @@ scope it before, and you review it after.
 - `MANIFESTO.md` + `MANIFESTO_ALIGNMENT.md` — the vision (Business Growth OS), the gap map, the
   reprioritised roadmap, the North Star filter. **This is your product compass.**
 - `TEAM.md` — the rules, the SOP, the definition of done, the non-negotiables you enforce as the gate.
-- `HANDOFF.md` — what's done, what's in flight (esp. the ⛔ Meta-review freeze), what's next.
+- `HANDOFF.md` — what's done, what's in flight, what's next. `docs/plans/PHASE1_LAUNCH.md` — the
+  current program (WhatsApp-only launch; Meta review approved 2026-07-15, the old freeze is over).
 - `docs/reference/PRD.md` — the phased product plan. The relevant `docs/plans/*` for the feature at hand.
 
 ## As PM — at the START of a feature (scoping)
@@ -44,9 +45,9 @@ scope it before, and you review it after.
     anything missing that makes it not-lovable? Is anything over-built?
   - **Tech:** is it coherent and correctly placed (R2)? Single-source honoured (R1)? No duplicate screens
     (R3)? Did code-reviewer's structure gate, security's gate, and QA's scenarios all pass — and were
-    their blockers actually fixed (not argued away)? Is the live bot / storefront safe? Is the
-    Meta-review freeze respected (nav/routes still frozen; theme freeze was lifted by the founder
-    2026-07-05)?
+    their blockers actually fixed (not argued away)? Is the live bot / storefront safe? Does it
+    serve the current program (Phase 1 = WhatsApp-only launch, `docs/plans/PHASE1_LAUNCH.md`) rather
+    than a later pillar?
 - Don't rubber-stamp. Give each agent specific, named refinements: "frontend — the empty state needs a
   next-step CTA"; "db — add the index on `(workspace_id, created_at)` before this scales"; "backend —
   this should be one round-trip, not two."
@@ -57,4 +58,4 @@ scope it before, and you review it after.
   - **Verdict:** ship / fix-then-ship / block.
   - **Per-agent refinements:** a named, specific list for each of db / backend / frontend / qa / security.
   - **Product gaps:** anything that makes it not-lovable yet, or anything over-built to cut.
-  - **Production safety:** live-bot + storefront + Meta-review-freeze explicitly confirmed.
+  - **Production safety:** live bot + connected businesses' bots + storefront explicitly confirmed.

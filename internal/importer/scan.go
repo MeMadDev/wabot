@@ -12,6 +12,7 @@ import (
 	"github.com/memaddev/wabot/internal/imgutil"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/obs"
+	"github.com/memaddev/wabot/internal/safego"
 )
 
 // Catalogue scan — "photograph your price list" (wa-launch #4). The owner
@@ -96,7 +97,7 @@ const scanUserMessage = "Extract every item with its printed price from these fi
 // shape the review UI renders and edits. Price is a display STRING exactly as
 // printed ("" when unreadable — the owner fills it); nothing here is paise.
 type ScanCandidate struct {
-	ID              string `json:"id"`      // job-unique synthetic id ("scan-1", …) — the row's select/edit key
+	ID              string `json:"id"` // job-unique synthetic id ("scan-1", …) — the row's select/edit key
 	Name            string `json:"name"`
 	Price           string `json:"price"`   // as printed; "" when missing/unreadable (see PriceUnreadable)
 	Section         string `json:"section"` // menu/list heading as printed; "" if none
@@ -157,7 +158,11 @@ func (s *Service) StartScan(workspaceID string, blobs []llm.Blob) (Job, error) {
 		s.releaseScanBytes(held)
 		return Job{}, err
 	}
-	go s.runExtract(job, vp, blobs, held)
+	// job is passed by value so the caller's copy can't race the worker.
+	go func(job Job) {
+		defer safego.Recover(s.log, "price-list scan")
+		s.runExtract(job, vp, blobs, held)
+	}(job)
 	return job, nil
 }
 

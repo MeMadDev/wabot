@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import MetaBillingNote from "@/components/MetaBillingNote";
 
 // Broadcasts — the workspace-scoped WhatsApp template broadcast area. Tabs: Campaigns
 // (send an approved template to opted-in contacts), Templates (author + submit templates
@@ -41,6 +42,7 @@ export default function BroadcastsLayout({ children }: { children: React.ReactNo
           );
         })}
       </div>
+      <MetaBillingNote />
       {children}
     </div>
   );

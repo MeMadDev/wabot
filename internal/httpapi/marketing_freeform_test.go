@@ -34,7 +34,7 @@ func TestSendCampaignBatch_TransportRecording(t *testing.T) {
 	inWindow := map[string]bool{"A": true, "C": true}
 
 	sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, tpl, "ws", "pnid", "tok",
-		camp, audience, nil, true, inWindow, 0)
+		camp, audience, nil, true, inWindow, 0, nil)
 
 	if got := sender.freeform; len(got) != 2 || got[0] != "A" || got[1] != "C" {
 		t.Fatalf("free-form sent to %v, want [A C] (in-window)", got)
@@ -66,7 +66,7 @@ func TestSendCampaignBatch_FreeformRetriesTemplate(t *testing.T) {
 		cs.campaigns["c1"] = &marketing.Campaign{ID: "c1"}
 		sender := &fakeCampaignSender{failFreeform: map[string]bool{"A": true}}
 		sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, tpl, "ws", "pnid", "tok",
-			camp, contacts("A"), nil, true, map[string]bool{"A": true}, 0)
+			camp, contacts("A"), nil, true, map[string]bool{"A": true}, 0, nil)
 
 		if len(sender.freeform) != 0 || len(sender.sent) != 1 || sender.sent[0] != "A" {
 			t.Fatalf("free-form=%v template=%v, want the template retry to carry A", sender.freeform, sender.sent)
@@ -85,7 +85,7 @@ func TestSendCampaignBatch_FreeformRetriesTemplate(t *testing.T) {
 		cs.campaigns["c1"] = &marketing.Campaign{ID: "c1"}
 		sender := &fakeCampaignSender{failFreeform: map[string]bool{"A": true}, fail: map[string]bool{"A": true}}
 		sendCampaignBatch(cs, sender, whatsapp.TemplateMessage{}, tpl, "ws", "pnid", "tok",
-			camp, contacts("A"), nil, true, map[string]bool{"A": true}, 0)
+			camp, contacts("A"), nil, true, map[string]bool{"A": true}, 0, nil)
 
 		rows, _ := cs.ListCampaignSends("ws", "c1")
 		if len(rows) != 1 || rows[0].Status != marketing.SendFailed || rows[0].Transport != marketing.TransportTemplate {

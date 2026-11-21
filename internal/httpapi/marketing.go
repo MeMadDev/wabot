@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
@@ -899,6 +900,9 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no opted-in contacts match this audience"))
 		return
 	}
+	if s.writeBroadcastAllowanceErr(w, wsID, len(audience)) {
+		return
+	}
 	// Claim the campaign for sending atomically. A fresh send is valid only from
 	// 'draft' — a partial/failed run must go through Resume (never re-blast contacts a
 	// prior run already reached), and an in-flight/completed one is rejected. The
@@ -912,7 +916,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, errors.New("this campaign is already sending or has been sent — use Resume to continue a stopped one"))
 		return
 	}
-	go s.runCampaign(wsID, phoneNumberID, token, camp, audience, nil)
+	s.goBackground("broadcast send", func() { s.runCampaign(wsID, phoneNumberID, token, camp, audience, nil) })
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": marketing.CampaignSending, "total": len(audience)})
 }
 
@@ -974,6 +978,9 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 			remaining++
 		}
 	}
+	if s.writeBroadcastAllowanceErr(w, wsID, remaining) {
+		return
+	}
 	// Claim the campaign for resume atomically — valid only from a stopped state
 	// (partial/failed). The conditional UPDATE closes the resume-vs-resume and
 	// resume-vs-send race (only one caller wins the row) and re-syncs total_count to
@@ -987,7 +994,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, errors.New("this campaign can't be resumed — it hasn't started, is already sending, or has been sent"))
 		return
 	}
-	go s.runCampaign(wsID, phoneNumberID, token, camp, audience, skip)
+	s.goBackground("broadcast resume", func() { s.runCampaign(wsID, phoneNumberID, token, camp, audience, skip) })
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":    marketing.CampaignSending,
 		"total":     len(audience),
@@ -1044,8 +1051,14 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 		}
 	}
 
-	sendCampaignBatch(cs, client, base, tpl, wsID, phoneNumberID, token, camp, audience, skip, eligible, inWindow, campaignSendInterval)
-
+	stopped := sendCampaignBatch(cs, client, base, tpl, wsID, phoneNumberID, token, camp, audience, skip, eligible, inWindow, campaignSendInterval, serverCampaignMeter{s, wsID})
+	if stopped != nil {
+		// Out of messages (or the plan lapsed) mid-run: leave it resumable — Resume
+		// re-sends only to contacts not yet reached, once a pack is added.
+		_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignPartial)
+		s.log.Warn("marketing campaign stopped by whatsapp plan gate", "campaign", camp.ID, "reason", stopped.Error())
+		return
+	}
 	_ = cs.SetMarketingCampaignStatus(wsID, camp.ID, marketing.CampaignDone)
 	s.log.Info("marketing campaign finished", "campaign", camp.ID, "recipients", len(audience), "in_window", len(inWindow))
 }
@@ -1061,11 +1074,16 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 // transport=template. Every other recipient takes the plain template path.
 func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base whatsapp.TemplateMessage,
 	tpl marketing.Template, wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact,
-	skip map[string]bool, eligible bool, inWindow map[string]bool, interval time.Duration) {
+	skip map[string]bool, eligible bool, inWindow map[string]bool, interval time.Duration, meter campaignMeter) error {
 	ctx := context.Background()
 	for _, c := range audience {
 		if skip[c.Phone] {
 			continue
+		}
+		if meter != nil {
+			if err := meter.allow(); err != nil {
+				return err // stop before creating a row: Resume picks this contact up later
+			}
 		}
 		snd, err := cs.CreateCampaignSend(marketing.CampaignSend{
 			CampaignID: camp.ID, WorkspaceID: wsID, ContactID: c.ID, Phone: c.Phone, Status: marketing.SendQueued,
@@ -1108,9 +1126,51 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, serr.Error(), transport)
 		} else {
 			_ = cs.SetCampaignSendResult(snd.ID, wamid, marketing.SendSent, "", transport)
+			if meter != nil {
+				meter.sent()
+			}
 		}
 		time.Sleep(interval)
 	}
+	return nil
+}
+
+// campaignMeter enforces and counts the WhatsApp allowance per broadcast message.
+// nil = unmetered (tests, file mode).
+type campaignMeter interface {
+	allow() error
+	sent()
+}
+
+type serverCampaignMeter struct {
+	s    *Server
+	wsID string
+}
+
+func (m serverCampaignMeter) allow() error { return m.s.checkWhatsAppSend(m.wsID, 1) }
+func (m serverCampaignMeter) sent()        { m.s.recordWhatsAppSends(m.wsID, 1) }
+
+// writeBroadcastAllowanceErr refuses a broadcast up front when the workspace isn't
+// live or doesn't have n messages left this month, with the numbers in the copy.
+func (s *Server) writeBroadcastAllowanceErr(w http.ResponseWriter, wsID string, n int) bool {
+	err := s.checkWhatsAppSend(wsID, n)
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, bot.ErrMessageLimitReached) {
+		left := 0
+		if v, verr := s.usageViewFor(wsID); verr == nil {
+			left = v.Remaining
+		}
+		writeJSON(w, http.StatusPaymentRequired, map[string]any{
+			"error":     fmt.Sprintf("This broadcast needs %d messages but only %d are left this month. Add a message pack to send it.", n, left),
+			"code":      "message_limit",
+			"needed":    n,
+			"remaining": left,
+		})
+		return true
+	}
+	return writeSendGateErr(w, err)
 }
 
 // buildBaseTemplateMessage builds a TemplateMessage with the header media + button

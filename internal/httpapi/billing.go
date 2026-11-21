@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
 )
@@ -25,8 +26,11 @@ func (s *Server) activateBilling(es products.Store, wsID string, sku products.SK
 		}
 	}
 	end := time.Now().AddDate(0, 0, 30)
-	if period == "yearly" {
+	switch period {
+	case "yearly":
 		end = time.Now().AddDate(1, 0, 0)
+	case "quarterly":
+		end = time.Now().AddDate(0, 3, 0)
 	}
 	if err := es.SetEntitlement(wsID, products.Entitlement{
 		SKU: sku, State: products.StateActive, Period: period,
@@ -95,8 +99,11 @@ func (s *Server) setEntitlementState(es products.Store, wsID string, sku product
 func (s *Server) productAmount(sku products.SKU, period string) int64 {
 	for _, p := range s.priceBook() {
 		if p.SKU == sku {
-			if period == "yearly" {
+			switch period {
+			case "yearly":
 				return p.YearlyPaise * 12
+			case "quarterly":
+				return p.QuarterlyPaise // a total, charged once
 			}
 			return p.MonthlyPaise
 		}
@@ -174,20 +181,30 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadGateway, errorString("Payment is temporarily unavailable. Please try again in a moment."))
 			return
 		}
+		subID, _ := intent.Params["razorpay_subscription_id"].(string)
+		if !s.saveCheckoutIntent(w, bot.BillingIntent{RazorpayID: subID, WorkspaceID: wsID, Kind: "plan", SKU: string(sku), Period: "monthly", AmountPaise: amount}) {
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"mode": "subscription", "ref": ref, "amount": amount, "currency": "INR",
 			"key_id":                   intent.Params["key_id"],
-			"razorpay_subscription_id": intent.Params["razorpay_subscription_id"],
+			"razorpay_subscription_id": subID,
 		})
 		return
 	}
 
-	amount := s.productAmount(sku, "yearly") // per-month × 12, charged once
+	// One-time plans: yearly (per-month × 12) or the 3-month package (a total).
+	period := body.Period
+	if period != "quarterly" {
+		period = "yearly"
+	}
+	amount := s.productAmount(sku, period)
 	if amount < 100 {
-		writeErr(w, http.StatusBadRequest, errorString("invalid amount"))
+		writeErr(w, http.StatusBadRequest, errorString("this plan isn't available for this product"))
 		return
 	}
-	ref := fmt.Sprintf("sub_%s_yearly_%d", sku, time.Now().UnixNano())
+	ref := fmt.Sprintf("sub_%s_%s_%d", sku, period, time.Now().UnixNano())
+	notes["period"] = period
 	intent, err := s.billing.CreateIntent(r.Context(), payment.Order{
 		Ref: ref, Amount: amount, Currency: "INR", Customer: email,
 		// Echoed back in the order.paid webhook so it can map the payment to us.
@@ -200,11 +217,52 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, errorString("Payment is temporarily unavailable. Please try again in a moment."))
 		return
 	}
+	orderID, _ := intent.Params["razorpay_order_id"].(string)
+	if !s.saveCheckoutIntent(w, bot.BillingIntent{RazorpayID: orderID, WorkspaceID: wsID, Kind: "plan", SKU: string(sku), Period: period, AmountPaise: amount}) {
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"mode": "order", "ref": ref, "amount": amount, "currency": "INR",
 		"key_id":            intent.Params["key_id"],
-		"razorpay_order_id": intent.Params["razorpay_order_id"],
+		"razorpay_order_id": orderID,
 	})
+}
+
+// saveCheckoutIntent records what the server is charging for this Razorpay id, so
+// verification never trusts the browser's claim of what was bought. Writes the
+// error response and returns false on failure.
+func (s *Server) saveCheckoutIntent(w http.ResponseWriter, in bot.BillingIntent) bool {
+	q, ok := s.quotaStore()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("requires Postgres"))
+		return false
+	}
+	if in.RazorpayID == "" {
+		s.log.Error("billing checkout: provider returned no order/subscription id")
+		writeErr(w, http.StatusBadGateway, errorString("Payment is temporarily unavailable. Please try again in a moment."))
+		return false
+	}
+	if err := q.SaveBillingIntent(in); err != nil {
+		s.log.Error("billing checkout: save intent failed", "error", err)
+		writeErr(w, http.StatusInternalServerError, errorString("couldn't start checkout — please try again"))
+		return false
+	}
+	return true
+}
+
+// planIntentFor loads the checkout record for a Razorpay id and confirms it is a
+// plan bought by THIS workspace. The product and period come from here, never
+// from the request body.
+func (s *Server) planIntentFor(wsID, razorpayID string) (bot.BillingIntent, bool) {
+	q, ok := s.quotaStore()
+	if !ok || razorpayID == "" {
+		return bot.BillingIntent{}, false
+	}
+	in, err := q.BillingIntent(razorpayID)
+	if err != nil || in.Kind != "plan" || in.WorkspaceID != wsID || !products.Valid(products.SKU(in.SKU)) {
+		return bot.BillingIntent{}, false
+	}
+	return in, true
 }
 
 // POST /api/billing/verify {sku, period, razorpay_order_id, razorpay_payment_id,
@@ -233,15 +291,23 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	sku := products.SKU(body.Sku)
-	if !products.Valid(sku) {
-		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
+	// What was bought comes from the server's checkout record, never the body: a
+	// cheap plan's payment can't activate a dearer one, and one workspace's payment
+	// can't activate another's.
+	razorpayID := body.RazorpayOrderID
+	if body.Period == "monthly" {
+		razorpayID = body.RazorpaySubscriptionID
+	}
+	in, found := s.planIntentFor(wsID, razorpayID)
+	if !found {
+		writeErr(w, http.StatusBadRequest, errorString("this payment doesn't match a checkout on your account — please start again from Subscriptions"))
 		return
 	}
+	sku := products.SKU(in.SKU)
 
 	// Monthly = autopay subscription; its first payment is signed
 	// payment_id|subscription_id. Yearly = a one-time order.
-	if body.Period == "monthly" {
+	if in.Period == "monthly" {
 		res, err := s.billing.VerifySubscription(r.Context(), map[string]any{
 			"razorpay_payment_id":      body.RazorpayPaymentID,
 			"razorpay_subscription_id": body.RazorpaySubscriptionID,
@@ -255,7 +321,7 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, errorString("payment could not be verified"))
 			return
 		}
-		if err := s.activateSubscription(es, wsID, sku, body.RazorpaySubscriptionID, s.monthlyRate(sku)); err != nil {
+		if err := s.activateSubscription(es, wsID, sku, body.RazorpaySubscriptionID, in.AmountPaise); err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -277,7 +343,7 @@ func (s *Server) billingVerify(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("payment could not be verified"))
 		return
 	}
-	if _, err := s.activateBilling(es, wsID, sku, "yearly", body.RazorpayOrderID, body.RazorpayPaymentID, s.productAmount(sku, "yearly")); err != nil {
+	if _, err := s.activateBilling(es, wsID, sku, in.Period, body.RazorpayOrderID, body.RazorpayPaymentID, in.AmountPaise); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -393,6 +459,10 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 	case "order.paid":
 		// Yearly one-time confirmation — browser-independent (fires even if the tab closed).
 		n := evt.Payload.Order.Entity.Notes
+		if n["sku"] == skuMessagePack {
+			s.creditMessagePackFromWebhook(w, evt.Payload.Order.Entity.ID)
+			return
+		}
 		wsID, sku, period := n["workspace_id"], products.SKU(n["sku"]), n["period"]
 		if wsID == "" || !products.Valid(sku) {
 			w.WriteHeader(http.StatusOK) // not one of ours / can't map — ack to stop retries
@@ -456,4 +526,26 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusOK) // ack everything else so Razorpay stops retrying
+}
+
+// creditMessagePackFromWebhook credits a paid message pack from order.paid — the
+// browser-independent path (fires even if the tab closed before verify). The packs
+// come from the server's checkout record; idempotent with /billing/messages/verify.
+func (s *Server) creditMessagePackFromWebhook(w http.ResponseWriter, orderID string) {
+	q, ok := s.quotaStore()
+	if !ok {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	in, err := q.BillingIntent(orderID)
+	if err != nil || in.Kind != skuMessagePack {
+		s.log.Warn("billing webhook: message pack order has no checkout record", "order", orderID)
+		w.WriteHeader(http.StatusOK) // can't map — ack to stop retries
+		return
+	}
+	if err := s.creditMessagePack(q, in); err != nil {
+		writeErr(w, http.StatusInternalServerError, errorString("credit failed")) // Razorpay retries
+		return
+	}
+	w.WriteHeader(http.StatusOK)
 }

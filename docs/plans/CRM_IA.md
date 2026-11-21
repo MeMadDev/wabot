@@ -1,6 +1,6 @@
 # CRM_IA.md — CRM information architecture + theme polish (POST-REVIEW)
 
-**Status**: 🟡 DESIGN — agreed direction, **DO NOT IMPLEMENT until the Meta App Review passes.**
+**Status**: 🟡 DESIGN — partly superseded. The Meta App Review **passed (2026-07-15)**, so the gate below no longer applies; the light theme (07-05) and a nav reorg (Broadcasts under WhatsApp, Marketing→Ads, Connector top-level; 07-16→08-04) already shipped. Re-check §2 against the current `Sidebar.tsx` before applying anything. Not in Phase 1 scope.
 **Created**: 2026-06-29. Subordinate to [MANIFESTO.md](../../MANIFESTO.md) + [MANIFESTO_ALIGNMENT.md](../../MANIFESTO_ALIGNMENT.md).
 
 > ⛔ **HARD CONSTRAINT (founder, top priority): the Meta App Review must go through smoothly.**

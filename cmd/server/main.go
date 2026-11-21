@@ -5,10 +5,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
 	"strconv"
+	"syscall"
 	"time"
 
 	"github.com/MicahParks/keyfunc/v3"
@@ -26,14 +29,25 @@ import (
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
+	"github.com/memaddev/wabot/internal/safego"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/store"
 	"github.com/memaddev/wabot/internal/website"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
+// shutdownGrace is how long a SIGTERM (Render redeploy/scale-down) waits for
+// in-flight requests and background tasks before exiting. Render allows 30s by
+// default, so stay safely inside it.
+const shutdownGrace = 25 * time.Second
+
 func main() {
 	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(log)
+
+	// ctx is cancelled on SIGTERM/SIGINT: periodic jobs stop and the server drains.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, os.Interrupt)
+	defer stop()
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -91,21 +105,13 @@ func main() {
 		obslog = obs.NewWriter(pg, log, 2048)
 		http.DefaultTransport = obs.NewRoundTripper(http.DefaultTransport, obslog, captureBodies)
 		// 30-day retention: prune on boot then daily.
-		go func() {
-			prune := func() {
-				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-				defer cancel()
-				if err := pg.PruneLogs(ctx, 30); err != nil {
-					log.Warn("prune logs", "error", err)
-				}
+		go safego.Every(ctx, log, "prune logs", 24*time.Hour, func() {
+			pctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			if err := pg.PruneLogs(pctx, 30); err != nil {
+				log.Warn("prune logs", "error", err)
 			}
-			prune()
-			t := time.NewTicker(24 * time.Hour)
-			defer t.Stop()
-			for range t.C {
-				prune()
-			}
-		}()
+		})
 		log.Info("observability logging", "enabled", true, "retention_days", 30)
 	}
 
@@ -157,19 +163,12 @@ func main() {
 		// Entitlement lifecycle (PRODUCTS_PLAN S5): advance lapses on boot, then
 		// hourly. active→past_due at period end, past_due→canceled after grace.
 		// Lifetime grants (NULL period end — the grandfathered workspaces) never lapse.
-		go func() {
-			const graceDays = 7
+		const graceDays = 7
+		go safego.Every(ctx, log, "process entitlement lapses", time.Hour, func() {
 			if err := pg.ProcessLapses(graceDays); err != nil {
-				log.Warn("process lapses (boot)", "error", err)
+				log.Warn("process lapses", "error", err)
 			}
-			t := time.NewTicker(time.Hour)
-			defer t.Stop()
-			for range t.C {
-				if err := pg.ProcessLapses(graceDays); err != nil {
-					log.Warn("process lapses", "error", err)
-				}
-			}
-		}()
+		})
 	} else {
 		convos = store.NewConversationStore(20)
 		log.Info("conversation log", "backend", "memory")
@@ -184,6 +183,23 @@ func main() {
 	log.Info("per-bot token encryption", "enabled", bot.EncryptionEnabled())
 
 	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, optOut, profiles, log)
+
+	// Go-live gate: real WhatsApp messages only for live (paid / admin-granted)
+	// workspaces with messages left this month. Test chat is never gated.
+	bot.EnforceWhatsAppPlan = cfg.EnforceWhatsAppPlan
+	if pg, ok := botStore.(*bot.PostgresStore); ok {
+		processor.SetSendQuota(pg)
+		if !cfg.EnforceWhatsAppPlan {
+			log.Warn("WHATSAPP PLAN GATE DISABLED (WHATSAPP_ENFORCE_PLAN=off) — every connected bot replies; usage still counted")
+		} else if silent, err := pg.UnlivenedConnectedBots(); err != nil {
+			log.Warn("could not list connected bots without a live plan", "error", err)
+		} else if len(silent) > 0 {
+			log.Warn("CONNECTED BOTS WITHOUT A LIVE WHATSAPP PLAN WILL NOT REPLY — grant them in /admin or set WHATSAPP_ENFORCE_PLAN=off",
+				"bots", silent, "count", len(silent))
+		}
+		log.Info("whatsapp plan gate", "enforced", cfg.EnforceWhatsAppPlan,
+			"included_monthly", bot.IncludedMonthlyMessages, "pack_size", bot.MessagePackSize)
+	}
 
 	var keyFunc jwt.Keyfunc
 	if cfg.SupabaseURL == "" {
@@ -236,6 +252,8 @@ func main() {
 	// Courier aggregator (Shiprocket) for "approve & ship" + status webhook (B1).
 	// Inert until a workspace connects a delivery account with real credentials.
 	srv.SetDeliveryProvider(delivery.New(cfg.DeliveryProvider))
+	srv.SetInboundConcurrency(cfg.InboundConcurrency)
+	log.Info("inbound message concurrency", "limit", cfg.InboundConcurrency)
 	log.Info("delivery provider", "provider", cfg.DeliveryProvider)
 	// Instagram pillar (DEV-002): OAuth connect + DM webhook. Gated on config —
 	// when the IG env is absent the connect endpoints + webhook are inert. The IG
@@ -277,11 +295,36 @@ func main() {
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 
-	log.Info("listening", "port", cfg.Port)
-	if err := httpServer.ListenAndServe(); err != nil {
+	serveErr := make(chan error, 1)
+	go func() {
+		log.Info("listening", "port", cfg.Port)
+		serveErr <- httpServer.ListenAndServe()
+	}()
+
+	select {
+	case err := <-serveErr:
 		log.Error("server stopped", "error", err)
 		os.Exit(1)
+	case <-ctx.Done():
 	}
+
+	// Graceful shutdown: stop accepting requests, let in-flight handlers finish,
+	// then wait for detached work (customer replies, order updates) to complete.
+	log.Info("shutdown signal received; draining", "grace", shutdownGrace)
+	sctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+	defer cancel()
+	if err := httpServer.Shutdown(sctx); err != nil {
+		log.Warn("http shutdown incomplete", "error", err)
+	}
+	if err := srv.Drain(sctx); err != nil && !errors.Is(err, context.DeadlineExceeded) {
+		log.Warn("drain background tasks", "error", err)
+	} else if err != nil {
+		log.Warn("shutdown grace expired with tasks still running (broadcasts resume via Resume)")
+	}
+	if pg, ok := botStore.(*bot.PostgresStore); ok {
+		pg.Close()
+	}
+	log.Info("shutdown complete")
 }
 
 // openStore selects Postgres when DATABASE_URL is set (migrating the schema and

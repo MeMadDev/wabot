@@ -109,7 +109,80 @@ type Processor struct {
 	tokens   TokenProvider         // nil in file mode (always global token)
 	optOut   marketing.OptOutStore // nil in file mode (STOP → opt-out skipped)
 	profiles ProfileResolver       // nil in file mode (spine name linkage skipped)
+	quota    SendQuota             // nil => unmetered (file mode); see SetSendQuota
 	log      *slog.Logger
+}
+
+// SetSendQuota attaches the WhatsApp plan + monthly-allowance gate. nil (file
+// mode, tests) leaves every send unmetered.
+func (p *Processor) SetSendQuota(q SendQuota) { p.quota = q }
+
+// allowanceFor loads a workspace's allowance. ok=false means "unmetered": no
+// quota store, no workspace, or a lookup error — failing OPEN, so a database blip
+// never silences a paying business's bot.
+func (p *Processor) allowanceFor(wsID string) (Allowance, bool) {
+	if p.quota == nil || wsID == "" {
+		return Allowance{}, false
+	}
+	a, err := p.quota.WhatsAppAllowance(wsID)
+	if err != nil {
+		p.log.Error("whatsapp allowance lookup failed, allowing send", "workspace", wsID, "error", err)
+		return Allowance{}, false
+	}
+	return a, true
+}
+
+// CheckWhatsAppSend returns nil when the workspace may send n more real WhatsApp
+// messages now, else ErrWhatsAppNotLive or ErrMessageLimitReached.
+func (p *Processor) CheckWhatsAppSend(wsID string, n int) error {
+	a, ok := p.allowanceFor(wsID)
+	if !ok {
+		return nil
+	}
+	return a.Check(n)
+}
+
+// RecordWhatsAppSends counts n successful real sends toward the monthly allowance.
+func (p *Processor) RecordWhatsAppSends(wsID string, n int) {
+	if p.quota == nil || wsID == "" || n <= 0 {
+		return
+	}
+	if err := p.quota.RecordWhatsAppSends(wsID, n); err != nil {
+		p.log.Error("record whatsapp usage failed", "workspace", wsID, "n", n, "error", err)
+	}
+}
+
+// workspaceOf returns the bot's workspace ("" when unknown — then unmetered).
+func (p *Processor) workspaceOf(botID string) string {
+	if p.registry == nil {
+		return ""
+	}
+	if b := p.registry.ByID(botID); b != nil {
+		return b.WorkspaceID
+	}
+	return ""
+}
+
+// meterWhatsApp wraps a send so every real message is checked against the
+// plan + allowance and counted on success. The returned error is the gate's
+// verdict for the FIRST message (nil = may reply).
+func (p *Processor) meterWhatsApp(b *Bot, send InboundSender) (InboundSender, error) {
+	a, ok := p.allowanceFor(b.WorkspaceID)
+	if !ok {
+		return send, nil
+	}
+	verdict := a.Check(1)
+	return func(ctx context.Context, m outbound.Message) (string, error) {
+		if err := a.Check(1); err != nil {
+			return "", err
+		}
+		id, err := send(ctx, m)
+		if err == nil {
+			a.Used++
+			p.RecordWhatsAppSends(b.WorkspaceID, 1)
+		}
+		return id, err
+	}, verdict
 }
 
 // Sender exposes the WhatsApp client for non-messaging API operations (e.g.
@@ -171,10 +244,15 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
 	}
+	wsID := p.workspaceOf(botID)
+	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
+		return err
+	}
 	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, outbound.Text(text))
 	if err != nil {
 		return err
 	}
+	p.RecordWhatsAppSends(wsID, 1)
 	p.convos.RecordOutbound(botID, to, text, wamid, ChannelWhatsApp)
 	p.convos.SetHandled(botID, to)
 	// Staff replied by hand — pause the bot on this thread so it doesn't answer over
@@ -218,10 +296,15 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 	default:
 		return fmt.Errorf("unsupported media kind %q", kind)
 	}
+	wsID := p.workspaceOf(botID)
+	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
+		return err
+	}
 	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, msg)
 	if err != nil {
 		return err
 	}
+	p.RecordWhatsAppSends(wsID, 1)
 	p.convos.RecordOutboundMedia(botID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
 	p.convos.SetHandled(botID, to)
 	if err := p.convos.SetPaused(botID, to, true); err != nil {
@@ -314,10 +397,27 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// can never clobber better data with a noisier display name.
 	p.resolveCustomerName(b, in, channel)
 
+	// Plan + monthly allowance: every real WhatsApp send below goes through the
+	// metered sender (checked, then counted). gateErr is the verdict for this turn.
+	var gateErr error
+	if channel == ChannelWhatsApp {
+		send, gateErr = p.meterWhatsApp(b, send)
+	}
+
 	// Marketing opt-out: a WhatsApp "STOP" (English/Hindi) auto-unsubscribes the
 	// sender and confirms it, never reaching the AI. Kept first so opt-out (a
 	// compliance duty) fires even on a paused thread. Return-early + side-effect-safe.
 	if p.handleStopKeyword(ctx, b, in, channel, send) {
+		return
+	}
+
+	// Not live, or this month's messages are used up: no real reply (and no LLM
+	// spend). The message is surfaced to the owner as needs-reply with the reason,
+	// so they see a customer is waiting. The opt-out above still ran — compliance
+	// doesn't depend on the plan.
+	if gateErr != nil {
+		p.convos.Flag(b.ID, in.SenderID, "enquiry", notAnsweredNote(gateErr)+" "+staffNote("", in.Body), "", campaignID)
+		p.log.Warn("not replying: whatsapp plan gate", "bot", b.Name, "from", in.SenderID, "reason", gateErr.Error())
 		return
 	}
 
@@ -395,9 +495,26 @@ func (p *Processor) resolveCustomerName(b *Bot, in Inbound, channel string) {
 	if name == "" {
 		return
 	}
-	if _, err := p.profiles.ResolveProfile(b.WorkspaceID, in.SenderID, "", name, channel); err != nil {
+	prof, err := p.profiles.ResolveProfile(b.WorkspaceID, in.SenderID, "", name, channel)
+	if err != nil {
 		p.log.Warn("resolve customer name failed", "bot", b.Name, "error", err)
+		return
 	}
+	// Link this conversation's messages to the profile (G6): without it only the
+	// one-time backfill ever set messages.customer_profile_id, so every message
+	// since went missing from the Customers view and the Brain's inputs.
+	if l, ok := p.profiles.(conversationLinker); ok && prof.ID != "" {
+		if err := l.LinkConversationProfile(b.ID, in.SenderID, prof.ID); err != nil {
+			p.log.Warn("link conversation to customer profile failed", "bot", b.Name, "error", err)
+		}
+	}
+}
+
+// conversationLinker stamps a conversation's not-yet-linked messages with the
+// customer's spine profile — the live counterpart of the one-time backfill.
+// Optional: PostgresStore implements it; file mode and test fakes needn't.
+type conversationLinker interface {
+	LinkConversationProfile(botID, waID, profileID string) error
 }
 
 // handleStopKeyword auto-unsubscribes a WhatsApp sender who texts a STOP keyword
@@ -863,4 +980,12 @@ func transcript(msgs []outbound.Message) string {
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n"))
+}
+
+// notAnsweredNote is the staff-facing reason a message got no automatic reply.
+func notAnsweredNote(gateErr error) string {
+	if errors.Is(gateErr, ErrMessageLimitReached) {
+		return "Not answered — this month's WhatsApp messages are used up. Add a message pack to reply."
+	}
+	return "Not answered — WhatsApp isn't live on this account yet."
 }

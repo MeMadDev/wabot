@@ -7,7 +7,8 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - **[README.md](README.md)** — project overview / quickstart.
 - **[CLAUDE.md](CLAUDE.md)** — architecture reference for AI agents (read first when coding).
 - **[HANDOFF.md](HANDOFF.md)** — live "what's done / what's next" (resume here each session).
-- **[EXECUTION_PLAN.md](EXECUTION_PLAN.md)** — 🟢 ACTIVE sprint to 70-80% by ~July 20 (spine ✓ → Brain → quality → payments).
+- **[docs/plans/PHASE1_LAUNCH.md](docs/plans/PHASE1_LAUNCH.md)** — 🟢 **ACTIVE (2026-11-21): launch the WhatsApp bot only to the first 100 businesses** — scope, what's hardened, launch checklist, onboarding + live-gate runbooks.
+- [EXECUTION_PLAN.md](EXECUTION_PLAN.md) — 🗄️ historical July sprint (superseded by PHASE1_LAUNCH).
 - **[INTELLIGENCE_PLAN.md](INTELLIGENCE_PLAN.md)** — 🟡 DESIGN: the Brain (multi-agent Growth Intelligence Engine).
 
 ## 🌟 Vision & strategy (the "why")
@@ -27,7 +28,9 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - [ADMIN_FEATURES.md](docs/reference/ADMIN_FEATURES.md) — admin panel + observability.
 
 ## 📋 Plans (active / upcoming pillars)
-- **[WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md)** — 🟢 ACTIVE (2026-07-04): the builder that wins switchers — product import, section registry/blocks/presets, design system, Shopify-familiar editor, AI chat-to-edit. Board: dev-flow `website-v4`.
+- [WHATSAPP_PILLAR_BACKLOG.md](docs/plans/WHATSAPP_PILLAR_BACKLOG.md) — the WhatsApp pillar's itemised backlog (Phase 1 product).
+- [RANK_ON_GOOGLE_PLAN.md](docs/plans/RANK_ON_GOOGLE_PLAN.md) — Reviews → Rank on Google (built on an unmerged branch; post-Phase 1).
+- **[WEBSITE_V4_PLAN.md](docs/plans/WEBSITE_V4_PLAN.md)** — ✅ SHIPPED (S1–S11, Jul 2026; post-Phase 1 delivery): the builder that wins switchers — product import, section registry/blocks/presets, design system, Shopify-familiar editor, AI chat-to-edit. Board: dev-flow `website-v4`.
 - [docs/research/](docs/research/) — WEBSITE_V4_MARKET_RESEARCH.md + PRODUCT_IMPORT_RESEARCH.md (verified 2026-07-04; feed WEBSITE_V4_PLAN).
 - [INTEGRATIONS_PLAN.md](docs/plans/INTEGRATIONS_PLAN.md) — one-click OAuth onboarding (WhatsApp Embedded Signup ✓, Instagram, Google).
 - [WHATSAPP_EMBEDDED_SIGNUP_SETUP.md](docs/plans/WHATSAPP_EMBEDDED_SIGNUP_SETUP.md) — Embedded Signup setup steps.
@@ -36,7 +39,7 @@ Layout (done 2026-06-29): 8 entry/vision docs at root; everything else under `do
 - [PRODUCTS_PLAN.md](docs/plans/PRODUCTS_PLAN.md) — per-pillar packaging + entitlements/billing (shipped).
 - [PILLARS_PLAN.md](docs/plans/PILLARS_PLAN.md) — making the live pillars best (activation journey).
 - [CRM_REFRAME_PLAN.md](docs/plans/CRM_REFRAME_PLAN.md) — CRM reframe toward the Business Growth OS feel.
-- [CRM_IA.md](docs/plans/CRM_IA.md) — 🟡 CRM nav restructure + light-theme default (gated: **after Meta review passes**).
+- [CRM_IA.md](docs/plans/CRM_IA.md) — 🟡 CRM nav restructure (partly superseded — Meta review passed; parts already shipped).
 - [ADMIN_TASKS_LOGGING_PLAN.md](docs/plans/ADMIN_TASKS_LOGGING_PLAN.md) — admin Tasks board + Logs/Analytics.
 - [RESTRUCTURE_PLAN.md](docs/plans/RESTRUCTURE_PLAN.md) — repo restructure + docs architecture + security hardening.
 

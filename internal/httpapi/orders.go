@@ -401,7 +401,8 @@ func (s *Server) finalizePaidOrder(order bot.Order) {
 			slog.Error("stock decrement failed", "order", order.ID, "err", err)
 		}
 	}
-	go s.notifyCustomer(context.Background(), order.WorkspaceID, order.CustomerPhone, orderPaidMessage(order))
+	wsID, phone, msg := order.WorkspaceID, order.CustomerPhone, orderPaidMessage(order)
+	s.goBackground("order paid notification", func() { s.notifyCustomer(context.Background(), wsID, phone, msg) })
 }
 
 // publicOrderStatus returns an order's status for the confirmation page.
@@ -636,7 +637,8 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	// One unified, window-routed, exactly-once lifecycle message (B2) — replaces the
 	// old double-fire. Detached: never blocks the status update. Statuses with no
 	// customer stage (pending/packed/cancelled) map to "" and send nothing.
-	go s.sendOrderLifecycleMessage(context.Background(), order.WorkspaceID, order, marketing.StatusToEvent(order.Status))
+	wsID, ord, ev := order.WorkspaceID, order, marketing.StatusToEvent(order.Status)
+	s.goBackground("order lifecycle message", func() { s.sendOrderLifecycleMessage(context.Background(), wsID, ord, ev) })
 	writeJSON(w, http.StatusOK, order)
 }
 
@@ -668,8 +670,9 @@ func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
+	// ManualReply applies the plan + allowance gate and counts the message.
 	if err := s.processor.ManualReply(ctx, b.ID, b.PhoneNumberID, phone, text); err != nil {
-		s.log.Warn("order WhatsApp notify failed (24h window?)", "workspace", wsID, "error", err)
+		s.log.Warn("order WhatsApp notify not sent", "workspace", wsID, "error", err)
 	}
 }
 

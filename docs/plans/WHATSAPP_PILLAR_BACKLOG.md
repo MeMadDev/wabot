@@ -116,11 +116,11 @@
 
 ## G. Hardening / abuse / tech-debt
 
-- ⬜ **G1 — `generateBot` rate limit** (per-workspace/day cap against abuse).
+- ✅ **G1 — `generateBot` rate limit** — 8/hour per workspace (branch `phase1-launch`, 2026-11-21).
 - ⬜ **G2 — botgen preview-job TTL reaper** (preview_ready jobs never expire).
 - ⬜ **G3 — FK-race NULL-stamp retry** in `RecordInbound` (campaign attribution).
 - ⬜ **G4 — `bots.workspace_id` schema drift** (migration 0001 nullable vs prod NOT NULL).
-- ⬜ **G6 — `messages.customer_profile_id` never stamped live.** Only the one-time `BackfillProfiles`
+- ✅ **G6 — `messages.customer_profile_id` never stamped live** — FIXED on `phase1-launch` (2026-11-21): the inbound path links the conversation after resolving the profile; outbound rows stamp themselves at insert; real-Postgres regression test. *Original finding:* Only the one-time `BackfillProfiles`
   job ever sets it; `RecordInbound`/`RecordOutbound` don't touch it, so every message sent since that
   backfill is silently unlinked from the customer spine — degrading `/customers` conversation counts
   and `needs_attention`, and likely the Brain snapshot too. Found while scoping E1 (2026-08-02); E1's
@@ -204,6 +204,11 @@
     Meesho/Myntra/Fresha/MioSalon/Zenoti/Bikayi, Squarespace, Instamojo.
 
 ---
+
+**2026-11-21 — Phase 1 (WhatsApp-only launch) hardening landed on `phase1-launch`:** see
+[PHASE1_LAUNCH.md](PHASE1_LAUNCH.md) §2 (panic-safety, concurrency cap, graceful shutdown, LLM retry,
+G1, G6, Embedded-Signup entitlement gate, CI). Phase 1 blockers still open here: **C1** only if pricing
+advertises message allowances; **E6 PII-URL retention** before heavy use.
 
 **Total: 28 items across 9 themes.** Next step: pick the first item by priority and run it
 through the dev-flow board (scope → build → review).

@@ -78,10 +78,8 @@ verdict). That block is what lets the orchestrator route the next step without r
 
 ## Standing production guardrails (every agent carries these)
 
-- **⛔ Meta App Review is in flight** — no nav/route changes until it clears (`docs/plans/CRM_IA.md`
-  stays parked). The reviewer's recorded walkthrough must keep matching the live app. (The
-  light-theme default already shipped with founder approval, 2026-07-05 — that exception does not
-  extend to nav/routes.)
+- **Meta App Review APPROVED (2026-07-15)** — the old nav/route freeze is over; moved URLs still need
+  redirects. **Current program: Phase 1 = WhatsApp-only launch** (`docs/plans/PHASE1_LAUNCH.md`).
 - **The working tree is often shared with a parallel session** — engineers stage/commit **explicit
   file paths only**, never `git add -A`; agents reviewing diffs scope to the files named for their
   feature.

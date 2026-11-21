@@ -121,22 +121,14 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
-    let body: { error?: string; product?: string; upgrade_url?: string } | null = null;
+    let body: { error?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
     try {
       body = await res.json();
       if (body?.error) msg = body.error;
     } catch {
       /* ignore */
     }
-    // A 402 from a go-live endpoint means the product isn't paid for. Broadcast a
-    // global "paywall" event so the PaywallModal can offer an upgrade (PRODUCTS_PLAN).
-    if (res.status === 402 && typeof window !== "undefined") {
-      window.dispatchEvent(
-        new CustomEvent("smartseller:paywall", {
-          detail: { product: body?.product, upgradeUrl: body?.upgrade_url || "/billing", message: msg },
-        }),
-      );
-    }
+    if (res.status === 402) announcePaymentRequired(body, msg);
     // Carry the HTTP status so callers can branch on it (e.g. 409 = conflict)
     // without string-matching the server message.
     const err: Error & { status?: number } = new Error(msg);
@@ -146,6 +138,24 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
 }
+
+/** A workspace's WhatsApp messages this month (mirror of httpapi usageView). */
+export type WhatsAppUsage = {
+  live: boolean; // WhatsApp plan active (paid or admin-granted)
+  used: number;
+  included: number; // monthly allowance
+  extra: number; // packs bought / comped this month
+  month: string; // YYYY-MM
+  limit: number;
+  remaining: number;
+  blocked: boolean; // real sends are refused right now
+  enforced: boolean;
+  pack_size: number;
+  pack_price_paise: number;
+  max_packs: number;
+  can_buy: boolean; // online payment configured
+  metered: boolean;
+};
 
 // multipartReq POSTs a multipart FormData body (file uploads) with the Supabase
 // bearer token. It exists because req() forces Content-Type: application/json,
@@ -161,15 +171,36 @@ async function multipartReq<T>(path: string, fd: FormData): Promise<T> {
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
+    let b: { error?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
     try {
-      const b = await res.json();
+      b = await res.json();
       if (b?.error) msg = b.error;
     } catch {
       /* ignore */
     }
+    if (res.status === 402) announcePaymentRequired(b, msg);
     throw new Error(msg);
   }
   return res.json() as Promise<T>;
+}
+
+// announcePaymentRequired turns a 402 into the right global popup: "message_limit"
+// (this month's WhatsApp messages are used up) opens MessageLimitModal; anything
+// else is a go-live paywall (product not active) → PaywallModal → /billing.
+function announcePaymentRequired(
+  body: { code?: string; product?: string; upgrade_url?: string } | null,
+  message: string,
+) {
+  if (typeof window === "undefined") return;
+  if (body?.code === "message_limit") {
+    window.dispatchEvent(new CustomEvent("smartseller:message-limit", { detail: { message } }));
+    return;
+  }
+  window.dispatchEvent(
+    new CustomEvent("smartseller:paywall", {
+      detail: { product: body?.product, upgradeUrl: body?.upgrade_url || "/billing", message },
+    }),
+  );
 }
 
 // ── Marketing pillar (M0: contacts) ──────────────────────────────────────────
@@ -477,6 +508,7 @@ export interface ProductPrice {
   name: string;
   monthly_paise: number;
   yearly_paise: number;
+  quarterly_paise?: number; // TOTAL for a 3-month package, charged once (0 = not offered)
   status: "live" | "coming_soon" | "hidden";
 }
 
@@ -1718,6 +1750,25 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  // WhatsApp message allowance: this month's usage, and buying 1,000-message packs
+  // (₹100 each) — checkout creates a Razorpay order, verify credits it.
+  getWhatsAppUsage: () => req<WhatsAppUsage>("/api/usage/whatsapp"),
+  messagePackCheckout: (packs: number) =>
+    req<{ mode: "order"; amount: number; currency: string; packs: number; key_id: string; razorpay_order_id: string }>(
+      "/api/billing/messages/checkout",
+      { method: "POST", body: JSON.stringify({ packs }) },
+    ),
+  messagePackVerify: (body: { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string }) =>
+    req<{ ok: boolean; added: number; usage: WhatsAppUsage }>("/api/billing/messages/verify", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  adminWorkspaceUsage: (wsID: string) => req<WhatsAppUsage>(`/api/admin/workspaces/${wsID}/usage`),
+  adminAddMessages: (wsID: string, messages: number) =>
+    req<WhatsAppUsage>(`/api/admin/workspaces/${wsID}/message-packs`, {
+      method: "POST",
+      body: JSON.stringify({ messages }),
+    }),
   // Cancel a monthly autopay plan at the end of the current paid cycle.
   billingCancel: (sku: string) =>
     req<{ ok: boolean; sku: string; cancel_at_period_end: boolean }>("/api/billing/cancel", {
@@ -2061,7 +2112,8 @@ export const api = {
     req<unknown>(`/api/customers/${encodeURIComponent(phone)}/merge`, { method: "POST", body: JSON.stringify({ merge_phone: mergePhone }) }),
 
   // ── WhatsApp Embedded Signup (one-click connect) ────────────────────────────
-  embeddedSignupConfig: () => req<{ enabled: boolean; app_id: string; config_id: string }>("/api/whatsapp/embedded-signup/config"),
+  // entitled=false: the workspace's WhatsApp go-live isn't active, so connecting a number would be refused.
+  embeddedSignupConfig: () => req<{ enabled: boolean; app_id: string; config_id: string; entitled?: boolean }>("/api/whatsapp/embedded-signup/config"),
   embeddedSignup: (body: { code: string; waba_id?: string; phone_number_id: string; bot_id?: string }) =>
     req<{ ok: boolean; phone_number_id: string; bot_id: string }>("/api/whatsapp/embedded-signup", { method: "POST", body: JSON.stringify(body) }),
 

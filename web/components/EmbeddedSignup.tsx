@@ -1,7 +1,9 @@
 "use client";
 
+import MetaBillingNote from "@/components/MetaBillingNote";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { SUPPORT_EMAIL } from "@/lib/config";
 
 // One-click "Connect WhatsApp" via Meta Embedded Signup. Renders only when the
 // backend reports it's configured (META_APP_ID + META_CONFIG_ID + WHATSAPP_APP_SECRET).
@@ -43,7 +45,7 @@ function loadFB(appId: string): Promise<void> {
 }
 
 export default function EmbeddedSignup({ botId, onConnected }: { botId?: string; onConnected?: () => void }) {
-  const [cfg, setCfg] = useState<{ enabled: boolean; app_id: string; config_id: string } | null>(null);
+  const [cfg, setCfg] = useState<{ enabled: boolean; app_id: string; config_id: string; entitled?: boolean } | null>(null);
   const [status, setStatus] = useState<"idle" | "connecting" | "done" | "error">("idle");
   const [msg, setMsg] = useState<string>("");
   // Captured from the popup's postMessage (waba_id + phone_number_id).
@@ -77,6 +79,24 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
 
   if (!cfg) return null;
   if (!cfg.enabled) return null; // hidden until configured; manual connect still available
+
+  // Going live isn't switched on for this account yet: say so up front instead of
+  // sending the owner through Meta's whole popup only to be refused at the end.
+  if (cfg.entitled === false) {
+    return (
+      <div className="rounded-xl p-4" style={{ backgroundColor: "var(--bg-card-alt)", border: "1px solid var(--border)" }}>
+        <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Connect your WhatsApp number</p>
+        <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>
+          Going live on your own number isn&apos;t active on your account yet. Keep testing in Test chat —
+          email{" "}
+          <a href={`mailto:${SUPPORT_EMAIL}?subject=Activate%20WhatsApp`} className="underline" style={{ color: "var(--brand)" }}>
+            {SUPPORT_EMAIL}
+          </a>{" "}
+          and we&apos;ll switch it on so you can connect.
+        </p>
+      </div>
+    );
+  }
 
   const launch = () => {
     if (!window.FB) {
@@ -153,6 +173,9 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
             {msg}
           </p>
         )}
+        <div className="mt-3">
+          <MetaBillingNote compact />
+        </div>
       </div>
 
       {/* In-app overlay while Meta's popup is open — keeps the flow contained.

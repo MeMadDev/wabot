@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
 import { PRODUCTS } from "@/lib/products";
+import WhatsAppUsageCard from "@/components/admin/WhatsAppUsageCard";
 
 // Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
 const ALL_PRODUCTS: { sku: string; name: string; icon: string }[] = [
@@ -419,6 +420,9 @@ export default function AdminUserDetail() {
           </div>
         </section>
       )}
+
+      {/* WhatsApp message allowance — usage + free top-up */}
+      {workspace?.id && <WhatsAppUsageCard workspaceId={workspace.id} />}
 
       {/* Payments (billing ledger) */}
       {workspace && (

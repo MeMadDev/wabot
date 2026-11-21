@@ -2,8 +2,11 @@
 # Deploy: push this repo to GitHub, then in Render → New → Blueprint → pick the repo.
 # Secret env vars (sync:false) are entered in the Render dashboard, never committed.
 #
-# Note: Render's free web service spins down after ~15 min idle (first request
-# cold-starts). The frontend deploys separately on Vercel (see web/).
+# Note: Phase 1 runs on Render's free web service (founder 2026-11-21). It spins
+# down after ~15 min idle; a cron-job.org ping to /healthz every 10 min keeps it
+# warm. Render sends SIGTERM on deploy; the server drains in-flight work for up
+# to 25s. See docs/plans/PHASE1_LAUNCH.md.
+# The frontend deploys separately on Vercel (see web/).
 services:
   - type: web
     name: wabot
@@ -46,4 +49,40 @@ services:
       # Smart Reviews — Google Places API (New) key (optional enrichment). Enter the
       # value in the dashboard; leaving it blank disables the enrichment (no-op).
       - key: GOOGLE_PLACES_API_KEY
+        sync: false
+      # --- WhatsApp Embedded Signup (one-click Connect WhatsApp) — Phase 1 REQUIRED
+      - key: META_APP_ID
+        sync: false
+      - key: META_CONFIG_ID
+        sync: false
+      # --- Storefront buyer sessions (openssl rand -hex 32); keeps logins across deploys
+      - key: CUSTOMER_SESSION_SECRET
+        sync: false
+      # --- Model tiers (defaults: website=flash, brain smart tier=pro)
+      - key: WEBSITE_LLM_MODEL
+        value: gemini-2.5-flash
+      - key: INTEL_SMART_MODEL
+        value: gemini-2.5-pro
+      # --- Public origins used in links the backend sends (defaults are production)
+      - key: APP_BASE_URL
+        value: https://app.smartseller.in
+      - key: PUBLIC_BASE_URL
+        value: https://wabot-2v0w.onrender.com
+      - key: SUPABASE_STORAGE_BUCKET
+        value: uploads
+      # --- Capacity (Phase 1). Inbound messages processed at once; DB pool size is
+      # set on DATABASE_URL with ?pool_max_conns=N (code default 10).
+      - key: INBOUND_CONCURRENCY
+        value: "16"
+      # --- Go-live gate: real WhatsApp messages only for paid / admin-granted
+      # workspaces with messages left this month. "off" = emergency kill switch.
+      - key: WHATSAPP_ENFORCE_PLAN
+        value: "on"
+      # --- Platform billing (Razorpay): plans on /billing + 1,000-message packs.
+      # Unset = no online payment ("contact us"); activate / top up from /admin.
+      - key: RAZORPAY_KEY_ID
+        sync: false
+      - key: RAZORPAY_KEY_SECRET
+        sync: false
+      - key: RAZORPAY_WEBHOOK_SECRET
         sync: false

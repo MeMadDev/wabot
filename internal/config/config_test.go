@@ -200,3 +200,27 @@ func TestLoadSupabaseURLTrailingSlashTrimmed(t *testing.T) {
 		t.Errorf("SupabaseURL = %q, want trailing slash trimmed", c.SupabaseURL)
 	}
 }
+
+func TestInboundConcurrency(t *testing.T) {
+	cases := []struct {
+		env  string
+		want int
+	}{
+		{"", DefaultInboundConcurrency},
+		{"32", 32},
+		{"0", DefaultInboundConcurrency},  // ≤0 is not "unbounded" — fall back
+		{"-5", DefaultInboundConcurrency}, // ditto
+		{"lots", DefaultInboundConcurrency},
+	}
+	for _, c := range cases {
+		setValidEnv(t)
+		t.Setenv("INBOUND_CONCURRENCY", c.env)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg.InboundConcurrency != c.want {
+			t.Errorf("INBOUND_CONCURRENCY=%q → %d, want %d", c.env, cfg.InboundConcurrency, c.want)
+		}
+	}
+}

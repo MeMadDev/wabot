@@ -46,6 +46,9 @@ func (s *Server) improvePrompt(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please wait a moment"))
 		return
 	}
+	if !s.reserveAI(w, wsID, bot.AIImprovePrompt) {
+		return
+	}
 
 	var body struct {
 		BusinessName  string `json:"business_name"`

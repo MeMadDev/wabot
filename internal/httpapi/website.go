@@ -160,6 +160,9 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many generations, please wait a moment"))
 		return
 	}
+	if !s.reserveAI(w, wsID, bot.AIWebsite) {
+		return
+	}
 
 	var body generateWebsiteReq
 	if !decodeWebsiteBody(w, r, maxWebsiteReqBody, &body) {
@@ -257,6 +260,9 @@ func (s *Server) assistWebsite(w http.ResponseWriter, r *http.Request) {
 	}
 	if !websiteAssistRL.allow(wsID) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many requests, please wait a moment"))
+		return
+	}
+	if !s.reserveAI(w, wsID, bot.AIWebsite) {
 		return
 	}
 	var body assistWebsiteReq

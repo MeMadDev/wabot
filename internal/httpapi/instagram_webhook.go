@@ -77,11 +77,11 @@ func (s *Server) instagramReceive(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, dm := range dms {
 		dm := dm
-		go func() {
+		s.goInbound("instagram dm", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			s.handleInstagramDM(ctx, dm)
-		}()
+		})
 	}
 
 	// Comment events (entry[].changes, field=="comments") → comment-to-DM funnels
@@ -93,11 +93,11 @@ func (s *Server) instagramReceive(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, c := range comments {
 		c := c
-		go func() {
+		s.goInbound("instagram comment", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			s.handleInstagramComment(ctx, c)
-		}()
+		})
 	}
 }
 

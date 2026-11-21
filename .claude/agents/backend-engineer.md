@@ -41,10 +41,13 @@ provider interfaces, and integrations.
 - Errors logged with `slog` (JSON); never log secrets or tokens.
 
 ## Production guardrails (non-negotiable — TEAM §5)
-- **Never break the live bot** (`smartseller-assistant` → phone_number_id `1226521677202641`, the Meta
-  reviewer depends on it) or the storefront/order/payment flow.
-- **Meta App Review is in flight** — do not alter webhook behaviour, routes, or the reviewed WhatsApp
-  send path in ways that change what the reviewer recorded.
+- **Never break the live bot** (`smartseller-assistant` / Meera — its phone_number_id rotates, read it
+  from the DB) or any connected business's bot, or the order flow.
+- **Phase 1 (2026-11-21) = WhatsApp-only launch to 100 businesses** — see `docs/plans/PHASE1_LAUNCH.md`.
+  Meta App Review is approved; the webhook → processor → send path is THE product now: every change
+  there needs the end-to-end tests in `internal/httpapi/webhook_e2e_test.go` green.
+- **Detached work goes through `internal/safego`** (`s.goInbound` / `s.goBackground` in httpapi) —
+  never a bare `go` statement: an unrecovered goroutine panic kills the whole process for every tenant.
 - Public/unauth endpoints ship only with rate-limiting + a daily cap + a kill switch.
 - Payments: amount computed server-side, payment server-confirmed via `Verify`, callbacks
   signature-verified, create/confirm idempotent. Never trust the client.

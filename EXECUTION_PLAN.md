@@ -1,6 +1,6 @@
 # EXECUTION_PLAN.md — wind up to a real, production-safe product by ~July 20
 
-**Status**: 🟢 ACTIVE — the concrete "how we get from ~25% → 70-80% and onboard real customers" plan.
+**Status**: 🗄️ HISTORICAL (the July sprint; Stages Q/A/B and most of D shipped, Razorpay LIVE did not). **Current program: [docs/plans/PHASE1_LAUNCH.md](docs/plans/PHASE1_LAUNCH.md)** (2026-11-21).
 **Created**: 2026-06-28. **Owner**: founder + cross-functional team ([TEAM.md](docs/reference/TEAM.md)).
 **Subordinate to** [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md) (gap map) and [MANIFESTO.md](MANIFESTO.md) (vision).
 This doc is the **sequencing + definition-of-done** for the next ~3 weeks. HANDOFF "NEXT" points here.

@@ -171,6 +171,7 @@ export default function TestChat() {
           style={{ backgroundColor: "#0B141A", borderTop: "1px solid #2A2440" }}
         >
           <textarea
+            maxLength={1000}
             rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}

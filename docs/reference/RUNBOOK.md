@@ -233,6 +233,17 @@ move the DB to RDS/Aurora, secrets to Secrets Manager. No application rewrite ex
 
 ---
 
+## 5.5 Deploys, shutdown & capacity (Phase 1)
+
+- On SIGTERM (every Render deploy) the server stops accepting requests and drains in-flight
+  replies, order updates and broadcasts for up to **25s** (`shutdownGrace` in `cmd/server/main.go`).
+  A broadcast still running at the deadline is marked `partial` on the next boot → owner taps Resume.
+- Inbound messages are processed **16 at a time** (`INBOUND_CONCURRENCY`); a burst queues.
+- DB pool: **10** connections by default; override with `?pool_max_conns=N` on `DATABASE_URL`.
+- A panic in background work is logged as `background task panicked` (with stack) instead of
+  crashing the process — search the Render logs for it after any incident.
+- LLM calls retry transient 429/5xx up to 3 attempts within the 45s reply budget.
+
 ## 6. Troubleshooting
 
 - **`401 Malformed access token` on send** → `WHATSAPP_GRAPH_TOKEN` is a placeholder or

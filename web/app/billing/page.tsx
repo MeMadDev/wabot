@@ -8,14 +8,10 @@ import { api, type ProductPrice, type BotConfig, type Entitlement } from "@/lib/
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
+import "@/lib/razorpay"; // window.Razorpay type (Checkout.js loads via <Script> below)
 
-type Period = "monthly" | "yearly";
+type Period = "monthly" | "quarterly" | "yearly";
 
-declare global {
-  interface Window {
-    Razorpay?: new (options: Record<string, unknown>) => { open: () => void; on: (e: string, cb: (r: unknown) => void) => void };
-  }
-}
 
 const STATE_BADGE: Record<string, { label: string; bg: string; text: string }> = {
   active: { label: "Live", bg: "rgba(16,185,129,0.14)", text: "#10b981" },
@@ -517,8 +513,14 @@ export default function Billing() {
     const paise =
       period === "monthly"
         ? (prices[sku]?.monthly_paise ?? 0)
-        : (prices[sku]?.yearly_paise ?? 0) * 12;
+        : period === "quarterly"
+          ? (prices[sku]?.quarterly_paise ?? 0)
+          : (prices[sku]?.yearly_paise ?? 0) * 12;
     const isBundle = sku === "all_access";
+    if (paise <= 0) {
+      setMsg("This plan isn't available for this product — choose another billing option.");
+      return;
+    }
     setMsg(null);
     setConfirm({
       sku,
@@ -592,7 +594,7 @@ export default function Billing() {
         key: co.key_id,
         currency: co.currency,
         name: "SmartSeller",
-        description: `${name} · ${period === "monthly" ? "Monthly (auto-renews)" : "Yearly"} plan`,
+        description: `${name} · ${period === "monthly" ? "Monthly (auto-renews)" : period === "quarterly" ? "3 months" : "Yearly"} plan`,
         prefill: { name: buyer.name, email: buyer.email },
         theme: { color: "#5448d9", backdrop_color: "#110E1C" },
         handler: async (resp: unknown) => {
@@ -606,7 +608,9 @@ export default function Billing() {
               razorpay_signature: r.razorpay_signature,
             });
             const end = new Date();
-            if (period === "monthly") end.setMonth(end.getMonth() + 1); else end.setFullYear(end.getFullYear() + 1);
+            if (period === "monthly") end.setMonth(end.getMonth() + 1);
+            else if (period === "quarterly") end.setMonth(end.getMonth() + 3);
+            else end.setFullYear(end.getFullYear() + 1);
             setEnts((p) => ({ ...p, [sku]: { sku, state: "active", period, current_period_end: end.toISOString() } }));
             setMsg(
               period === "monthly"
@@ -638,21 +642,34 @@ export default function Billing() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoGo, loading]);
 
-  const priceFor = (sku: string) => (period === "monthly" ? prices[sku]?.monthly_paise : prices[sku]?.yearly_paise);
-  // The big price is ALWAYS shown per month; yearly shows the effective monthly
-  // rate (yearly ÷ 12) with the full "billed yearly · ₹X/yr" commitment beneath.
-  const per = "mo";
-  const bigPaise = (sku: string) =>
-    period === "yearly" ? prices[sku]?.yearly_paise : prices[sku]?.monthly_paise;
+  const priceFor = (sku: string) =>
+    period === "monthly" ? prices[sku]?.monthly_paise : period === "quarterly" ? prices[sku]?.quarterly_paise : prices[sku]?.yearly_paise;
+  // Monthly/yearly show a per-month price (yearly = the effective monthly rate with
+  // the real "billed annually" commitment beneath); the 3-month package shows its
+  // one-time total.
+  const per = period === "quarterly" ? "3 months" : "mo";
+  const bigPaise = (sku: string) => priceFor(sku);
   const subFor = (sku: string) => {
+    if (period === "quarterly") {
+      const q = prices[sku]?.quarterly_paise;
+      return q ? `one payment · ${rupees(Math.round(q / 3))}/mo · no auto-renew` : "not available for 3 months";
+    }
     const y = prices[sku]?.yearly_paise;
     return period === "yearly" && y != null
       ? `billed annually · ${rupees(y * 12)}/yr`
       : "billed monthly · auto-renews";
   };
+  // Only offer a billing period some buyable product actually has a price for —
+  // setting a period's price to 0 in /admin/pricing removes it from this toggle.
+  const offered = (p: Period) =>
+    p === "monthly" ||
+    [...PRODUCTS.map((x) => x.sku as string), "all_access"].some(
+      (s) => (prices[s]?.status ?? "live") === "live" && ((p === "quarterly" ? prices[s]?.quarterly_paise : prices[s]?.yearly_paise) ?? 0) > 0,
+    );
+  const periods = (["monthly", "quarterly", "yearly"] as Period[]).filter(offered);
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   const aaState = ents["all_access"]?.state ?? "none";
-  const aaPeriodPaise = period === "monthly" ? prices["all_access"]?.monthly_paise : prices["all_access"]?.yearly_paise;
+  const aaPeriodPaise = priceFor("all_access");
   const aaYearlyPaise = prices["all_access"]?.yearly_paise;
 
   // Config status for a live product (what the owner still needs to do to actually use it).
@@ -755,14 +772,14 @@ export default function Billing() {
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Try any product free. Pay only when you go live.</p>
         </div>
         <div className="inline-flex rounded-xl p-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          {(["monthly", "yearly"] as Period[]).map((p) => (
+          {periods.map((p) => (
             <button
               key={p}
               onClick={() => setPeriod(p)}
               className="inline-flex min-h-11 items-center justify-center sm:min-h-0 rounded-lg px-4 py-1.5 text-sm font-semibold transition-all"
               style={period === p ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-muted)" }}
             >
-              {p === "monthly" ? "Monthly" : "Yearly"}
+              {p === "monthly" ? "Monthly" : p === "quarterly" ? "3 months" : "Yearly"}
               {p === "yearly" && maxYearlyPct > 0 && (
                 <span
                   className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"

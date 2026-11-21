@@ -28,7 +28,7 @@ const SHORT: Record<string, string> = {
   marketing: "Marketing",
 };
 
-type Billing = "monthly" | "yearly";
+type Billing = "monthly" | "quarterly" | "yearly";
 
 function CheckIcon({ tone = "emerald" }: { tone?: "emerald" | "light" | "muted" }) {
   const color =
@@ -143,13 +143,16 @@ function LiveCard({
   p,
   price,
   yearly,
+  quarterly = false,
   collapsible = false,
 }: {
   p: SiteProduct;
   price: Money;
   yearly: boolean;
+  quarterly?: boolean;
   collapsible?: boolean;
 }) {
+  const q = price.quarterly ?? 0;
   const savePct = yearlySavePct(price.monthly, price.yearly);
   return (
     <div className="flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 transition-all duration-300 hover:-translate-y-1 hover:border-orange-200 hover:shadow-[0_30px_60px_-30px_rgba(15,23,42,0.25)] sm:p-7">
@@ -168,10 +171,10 @@ function LiveCard({
 
       <div className="mt-4 flex items-baseline gap-1.5">
         <CountUp
-          value={perMonth(price, yearly)}
+          value={quarterly ? q : perMonth(price, yearly)}
           className="text-3xl font-bold tracking-tight text-slate-900"
         />
-        <span className="text-sm font-medium text-slate-400">/mo</span>
+        <span className="text-sm font-medium text-slate-400">{quarterly ? "/3 months" : "/mo"}</span>
         {yearly && savePct > 0 && (
           <span className="ml-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-bold text-emerald-700">
             save {savePct}%
@@ -179,7 +182,9 @@ function LiveCard({
         )}
       </div>
       {/* Monthly autopays; yearly is one payment of the per-month rate × 12. */}
-      <p className="mt-1 min-h-4 text-xs text-slate-400">{priceSub(price, yearly)}</p>
+      <p className="mt-1 min-h-4 text-xs text-slate-400">
+        {quarterly ? `one payment · ₹${inr(Math.round(q / 3))}/mo · no auto-renew` : priceSub(price, yearly)}
+      </p>
 
       {/* Equal-height rows: any leftover height splits 50/50 across these two
           spacers instead of pooling into one visible void above the CTA. */}
@@ -479,7 +484,13 @@ export default function Pricing() {
               aria-label="Billing period"
               className="inline-flex items-center rounded-full border border-slate-200 bg-slate-100 p-1"
             >
-              {(["monthly", "yearly"] as const).map((b) => (
+              {(["monthly", "quarterly", "yearly"] as const)
+                .filter(
+                  (b) =>
+                    b === "monthly" ||
+                    liveProducts.some((p) => ((b === "quarterly" ? prices.bySku[p.sku].quarterly : prices.bySku[p.sku].yearly) ?? 0) > 0),
+                )
+                .map((b) => (
                 <button
                   key={b}
                   role="tab"
@@ -489,7 +500,7 @@ export default function Pricing() {
                     billing === b ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"
                   }`}
                 >
-                  {b === "monthly" ? "Monthly" : "Yearly"}
+                  {b === "monthly" ? "Monthly" : b === "quarterly" ? "3 months" : "Yearly"}
                   {b === "yearly" && derived.maxYearlyPct > 0 && (
                     <span className="ml-1.5 rounded-full bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
                       save up to {derived.maxYearlyPct}%
@@ -550,7 +561,7 @@ export default function Pricing() {
               <div key={entry.sku} className="w-[78vw] max-w-[340px] shrink-0 snap-center snap-always">
                 <div className={fx}>
                   {statusOf(entry.sku) === "live" ? (
-                    <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} collapsible />
+                    <LiveCard p={entry} price={prices.bySku[entry.sku]} yearly={yearly} quarterly={billing === "quarterly"} collapsible />
                   ) : (
                     <SoonCard p={entry} collapsible />
                   )}
@@ -677,7 +688,7 @@ export default function Pricing() {
         <RevealGroup stagger={0.07} className="grid grid-cols-3 gap-6">
           {liveProducts.map((p) => (
             <RevealItem key={p.sku} className="h-full">
-              <LiveCard p={p} price={prices.bySku[p.sku]} yearly={yearly} />
+              <LiveCard p={p} price={prices.bySku[p.sku]} yearly={yearly} quarterly={billing === "quarterly"} />
             </RevealItem>
           ))}
         </RevealGroup>

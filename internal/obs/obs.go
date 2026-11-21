@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/safego"
 )
 
 // ── Log record types ──────────────────────────────────────────────────────────
@@ -167,7 +169,10 @@ func NewWriter(store Store, log *slog.Logger, bufSize int) *Writer {
 		outCh: make(chan OutboundLog, bufSize),
 		aiCh:  make(chan AICallLog, bufSize),
 	}
-	go w.run()
+	go func() {
+		defer safego.Recover(log, "obs log writer")
+		w.run()
+	}()
 	return w
 }
 

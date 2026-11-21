@@ -5,7 +5,7 @@ export type CheckoutItem = {
   name: string;
   icon: string;
   pricePaise: number;
-  period: "monthly" | "yearly";
+  period: "monthly" | "quarterly" | "yearly";
   features: string[];
 };
 
@@ -25,7 +25,8 @@ export default function CheckoutModal({
   if (!item) return null;
   const isMonthly = item.period === "monthly";
   const amount = `₹${Math.round(item.pricePaise / 100).toLocaleString("en-IN")}`;
-  const billedLabel = isMonthly ? "billed monthly · auto-renews" : "one payment · 1 year";
+  const term = item.period === "quarterly" ? "3 months" : "1 year";
+  const billedLabel = isMonthly ? "billed monthly · auto-renews" : `one payment · ${term}`;
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
@@ -89,7 +90,7 @@ export default function CheckoutModal({
             <span>256-bit secure payment by <strong style={{ color: "var(--text-secondary)" }}>Razorpay</strong></span>
           </div>
           <p className="text-center text-[11px]" style={{ color: "var(--text-muted)" }}>
-            UPI · Cards · Net Banking · Wallets{isMonthly ? " · Cancel anytime" : " · One year, no auto-renew"}
+            UPI · Cards · Net Banking · Wallets{isMonthly ? " · Cancel anytime" : item.period === "quarterly" ? " · 3 months, no auto-renew" : " · One year, no auto-renew"}
           </p>
         </div>
       </div>

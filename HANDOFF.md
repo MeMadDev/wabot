@@ -10,6 +10,46 @@ done / what's next" so a new session needs no re-explanation.
 > marketing-site redesign → CRM "what should I do next?" reframe → modular pricing labels) and the
 > reprioritised roadmap live in [MANIFESTO_ALIGNMENT.md](MANIFESTO_ALIGNMENT.md). **Start there for what's next.**
 
+## 📍 Session status — 2026-11-21 (read this to resume) — PHASE 1 LAUNCH
+
+**Founder decision:** launch the **WhatsApp bot only** to the first **100 businesses** on **Render +
+Supabase (free plans for now)**; everything else ships later; AWS + RDS after Phase 1. **Real WhatsApp
+messages only for a live workspace** = paid on `/billing` (Razorpay code ready, keys not yet on Render)
+or admin-granted free (friends & family). **10,000 messages/month included, then ₹100 per 1,000-message
+pack**; at the limit the bot stops replying and the CRM shows a buy-a-pack popup. Meta Tech Provider
+approved 2026-07-15. Instagram review not submitted.
+**Plan, checklist, onboarding runbook and the live second-number gate: [docs/plans/PHASE1_LAUNCH.md](docs/plans/PHASE1_LAUNCH.md).**
+
+**What happened between 2026-07-05 and 2026-08-04 (not recorded here before):** Brain v2 shipped
+(07-12); Website v4 S6–S11 + Website AI v2 + landing mode (07-07→07-11); billing autopay (07-15);
+Meta approval → permanent System-User token + Embedded-Signup-only connect (07-15); WhatsApp launch
+tasks + go-live blockers (STOP opt-out, bot pause, media acks, broadcast resume) (07-16→07-18);
+leads inbox, Smart Send, campaign attribution, Brain growth loop (07-17→07-21); order lifecycle
+messages + Shiprocket (07-25); two-pane inbox + staff media (07-29); Connector: WooCommerce import +
+order sync, Shiprocket self-serve (08-02→08-04); Rank on Google + review-gating fix on branch
+`rank-on-google` (08-04, **not merged, not part of Phase 1** — `phase1-launch` is branched from `main`). Detail: `docs/plans/WHATSAPP_PILLAR_BACKLOG.md` + git log.
+
+**This session (branch `phase1-launch`, not committed/pushed — awaiting founder review):** panic-safe
+background work, bounded inbound concurrency, graceful shutdown, LLM retry, explicit DB pool, live
+message→profile linking (G6), bot-generation rate limit (G1), CRM security headers, CI workflow,
+render.yaml env sync, an **entitlement gate on Embedded Signup (closed a free go-live bypass)**, the
+**runtime go-live gate + message allowance/packs** (migration 0042), and **payment verification bound to
+the server's checkout record (closed a pay-cheap-claim-dear bypass)**.
+New end-to-end webhook tests + DB-backed tests. Full suite green under `-race` against a local
+Postgres 16; `web` build green. Table of changes in PHASE1_LAUNCH §2.
+
+**Then (same day):** ₹999/mo + ₹2,499/3-month pricing (`quarterly_paise`), Meta "add payment" note,
+daily AI budget on every AI feature + Test chat abuse caps, Brain advises WhatsApp only, migration
+0043 (grandfather live bots + price book + Meera's WhatsApp-only copy). Pushed to `main`.
+
+**NEXT:** check the deploy (boot log, Meera on the site widget, /billing shows ₹999 / ₹2,499) →
+review grandfathered workspaces in /admin → set Razorpay keys + webhook → second real number gate
+(§5) → onboard pilots. Design for the Brain upgrade + CRM assistant: docs/plans/CRM_ASSISTANT_PLAN.md.
+
+> Older statuses below are history; where they say "Meta review in flight / nav frozen", that is over.
+
+---
+
 ## 📍 Session status — 2026-07-05 (read this to resume)
 
 **⭐ Website Builder v4 — the builder that wins switchers — S1–S5 COMPLETE, REVIEWED, COMMITTED (local, NOT pushed). Builder is functionally DONE.**

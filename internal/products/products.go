@@ -37,7 +37,9 @@ type Product struct {
 	Name         string `json:"name"`
 	MonthlyPaise int64  `json:"monthly_paise"` // ₹ × 100, per-month — the monthly-plan autopay charge
 	YearlyPaise  int64  `json:"yearly_paise"`  // ₹ × 100, per-month on the ANNUAL plan — charged once as ×12
-	Status       Status `json:"status"`
+	// QuarterlyPaise is the TOTAL for a 3-month package, charged once (0 = not offered).
+	QuarterlyPaise int64  `json:"quarterly_paise"`
+	Status         Status `json:"status"`
 }
 
 // Defaults seeds product_pricing on first boot. BOTH prices are PER-MONTH: the
@@ -45,12 +47,12 @@ type Product struct {
 // yearly plan is a one-time charge of that rate × 12. ₹99/mo · ₹79/mo-on-annual
 // per pillar; All-Access ₹299/mo · ₹249/mo-on-annual. Admin edits these live.
 var Defaults = []Product{
-	{Website, "Website Builder", 9900, 7900, StatusLive},
-	{WhatsApp, "WhatsApp AI", 9900, 7900, StatusLive},
-	{Reviews, "Reviews", 9900, 7900, StatusLive},
-	{Instagram, "Instagram Automation", 9900, 7900, StatusLive},
-	{Marketing, "Digital Marketing", 9900, 7900, StatusComingSoon},
-	{AllAccess, "All-Access", 29900, 24900, StatusLive},
+	{Website, "Website Builder", 9900, 7900, 0, StatusLive},
+	{WhatsApp, "WhatsApp AI", 9900, 7900, 0, StatusLive},
+	{Reviews, "Reviews", 9900, 7900, 0, StatusLive},
+	{Instagram, "Instagram Automation", 9900, 7900, 0, StatusLive},
+	{Marketing, "Digital Marketing", 9900, 7900, 0, StatusComingSoon},
+	{AllAccess, "All-Access", 29900, 24900, 0, StatusLive},
 }
 
 // Pillars are the five product SKUs a workspace can be entitled to (excludes the
@@ -107,10 +109,10 @@ const (
 
 // Entitlement is a workspace's relationship to one product.
 type Entitlement struct {
-	SKU                    SKU    `json:"sku"`
-	State                  State  `json:"state"`
-	Period                 string `json:"period,omitempty"`             // ""|monthly|yearly
-	CurrentPeriodEnd       string `json:"current_period_end,omitempty"` // RFC3339, "" = no expiry
+	SKU              SKU    `json:"sku"`
+	State            State  `json:"state"`
+	Period           string `json:"period,omitempty"`             // ""|monthly|quarterly|yearly
+	CurrentPeriodEnd string `json:"current_period_end,omitempty"` // RFC3339, "" = no expiry
 	// CancelAtPeriodEnd is true when a monthly autopay subscription has been
 	// cancelled but is still inside the paid cycle (stays live until the period
 	// end, then the subscription webhook flips it to canceled).
