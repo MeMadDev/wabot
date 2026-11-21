@@ -71,6 +71,8 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/logs/outbound", s.adminLogOutbound)
 		r.Get("/logs/ai", s.adminLogAI)
 		r.Get("/logs/stats", s.adminLogStats)
+		// AI provider health (credits/auth/outage) — drives the admin red banner.
+		r.Get("/ai-health", s.adminAIHealth)
 		r.Post("/logs/ask", s.adminLogsAsk)
 	})
 }

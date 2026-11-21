@@ -621,6 +621,14 @@ func (s *Server) testMessage(w http.ResponseWriter, r *http.Request) {
 	// created bot or during a deploy (registry staleness). cfg is from requireBotInWorkspace.
 	_ = botID
 	msgs, err := s.processor.TestReplyFor(ctx, cfg, prior, body.Text, body.Interactive)
+	if aiUnavailable(err) {
+		s.log.Warn("test chat: ai unavailable", "workspace", wsID, "bot", cfg.ID, "error", err)
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"error": "Our AI is temporarily unavailable — your customers are getting a holding message. We're on it.",
+			"code":  codeAIUnavailable,
+		})
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return

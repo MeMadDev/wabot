@@ -196,14 +196,17 @@ func (g *Gemini) do(ctx context.Context, reqBody geminiRequest) (string, int, er
 		"x-goog-api-key": g.apiKey,
 	}, buf)
 	if err != nil {
-		return "", 0, err
+		return "", 0, transportError(ctx, "gemini", err)
 	}
 	var out geminiResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
+		if status >= 300 {
+			return "", 0, statusError("gemini", status, snippet(raw))
+		}
 		return "", 0, fmt.Errorf("decode gemini response (status %d): %w", status, err)
 	}
 	if out.Error != nil {
-		return "", 0, fmt.Errorf("gemini error (status %d): %s", status, out.Error.Message)
+		return "", 0, statusError("gemini", status, out.Error.Message)
 	}
 	if len(out.Candidates) == 0 || len(out.Candidates[0].Content.Parts) == 0 {
 		return "", 0, fmt.Errorf("gemini returned no content (status %d)", status)

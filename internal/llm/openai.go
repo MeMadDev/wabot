@@ -96,14 +96,17 @@ func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Me
 		"Authorization": "Bearer " + o.apiKey,
 	}, body)
 	if err != nil {
-		return "", 0, err
+		return "", 0, transportError(ctx, "openai", err)
 	}
 	var out chatResponse
 	if err := json.Unmarshal(raw, &out); err != nil {
+		if status >= 300 {
+			return "", 0, statusError("openai", status, snippet(raw))
+		}
 		return "", 0, fmt.Errorf("decode openai response (status %d): %w", status, err)
 	}
 	if out.Error != nil {
-		return "", 0, fmt.Errorf("openai error (status %d): %s", status, out.Error.Message)
+		return "", 0, statusError("openai", status, out.Error.Message)
 	}
 	if len(out.Choices) == 0 {
 		return "", 0, fmt.Errorf("openai returned no choices (status %d)", status)

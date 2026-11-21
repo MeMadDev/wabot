@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
+import AIHealthBanner from "@/components/AIHealthBanner";
 
 // The admin chrome (left sidebar, brand, back-to-CRM) is rendered by AdminShell
 // via Chrome for any /admin path. This layout only enforces the is_admin gate.
@@ -38,5 +39,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  return <>{children}</>;
+  return (
+    <>
+      <AIHealthBanner />
+      {children}
+    </>
+  );
 }

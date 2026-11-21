@@ -139,6 +139,19 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** GET /api/admin/ai-health (mirror of llm.HealthSnapshot). */
+export type AIHealth = {
+  tracked: boolean;
+  last_success?: string | null;
+  last_failure?: string | null;
+  failures_last_15m?: number;
+  last_error_kind?: string; // billing | auth | quota | model_not_found | server | timeout | network
+  last_error?: string;
+  last_error_model?: string;
+  unavailable?: boolean; // failures in the window and no success since
+  window_minutes?: number;
+};
+
 /** A deep link Meera suggests under an answer (always a CRM path). */
 export type AssistantLink = { label: string; href: string };
 
@@ -1701,6 +1714,8 @@ export const api = {
   // ── Platform admin ────────────────────────────────────────────────────────
   // Returns the caller's email + whether they are a platform admin.
   adminMe: () => req<{ email: string; is_admin: boolean }>("/api/admin/me"),
+  // AI provider health (credits/auth/outage) — drives the admin red banner.
+  adminAIHealth: () => req<AIHealth>("/api/admin/ai-health"),
 
   // Lists all Supabase users (platform admin only).
   adminListUsers: () =>

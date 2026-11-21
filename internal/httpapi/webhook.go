@@ -55,6 +55,7 @@ type Server struct {
 	ig                   InstagramConfig     // Instagram pillar config (DEV-002); zero value => disabled
 	igClient             *instagram.Client   // IG messaging transport (nil => disabled)
 	intel                *intel.Engine       // the Brain (Growth Intelligence Engine); nil => Brain disabled
+	aiHealth             *llm.Health         // AI call outcomes for GET /api/admin/ai-health; nil => untracked
 	devflow              devflow.Store       // dev-flow / agent-ticketing read API (admin-only); nil => disabled
 	importsvc            *importer.Service   // product import (website-v4 S1); nil => file mode, endpoints 503
 	activation           *activation.Emitter // onboarding activation funnel (website-v4 S7); nil => file mode, no-op

@@ -19,6 +19,18 @@ import (
 // the correction loop, so the user is never left hanging.
 const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
 
+// sourceFallback is the reply source when the customer got fallbackReply.
+const sourceFallback = "fallback"
+
+// fallbackNote is the needs-reply note for a customer who got fallbackReply.
+func fallbackNote(aiErr error, customerMsg string) string {
+	reason := "The bot couldn't answer — customer is waiting."
+	if errors.Is(aiErr, llm.ErrProviderUnavailable) {
+		reason = "AI was unavailable — customer is waiting."
+	}
+	return reason + " " + staffNote("", customerMsg)
+}
+
 // recoveryPromptSuffix is appended to the system prompt for the ONE plain-text
 // recovery pass that runs when the model's reply expanded down to nothing the
 // customer can see (an AI reference to a since-deleted template or an unknown
@@ -447,7 +459,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		return
 	}
 
-	replies, source := p.reply(ctx, b, in)
+	replies, source, aiErr := p.reply(ctx, b, in)
 	if len(replies) == 0 {
 		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "channel", channel, "from", in.SenderID)
 		return
@@ -456,14 +468,21 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// Separate staff-notify signals (flag the conversation, never sent to the
 	// customer) from messages we actually send.
 	var sendable []outbound.Message
+	flagged := false
 	for _, m := range replies {
 		if m.Type == outbound.TypeNotify {
 			note := staffNote(m.Note, in.Body)
 			p.convos.Flag(b.ID, in.SenderID, m.Kind, note, m.Intent, campaignID)
 			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", note, "intent", m.Intent)
+			flagged = true
 			continue
 		}
 		sendable = append(sendable, m)
+	}
+	// The holding reply promises a teammate, so the owner must see the customer
+	// is waiting (once — a notify above already flagged this turn).
+	if source == sourceFallback && !flagged {
+		p.convos.Flag(b.ID, in.SenderID, "enquiry", fallbackNote(aiErr, in.Body), "", campaignID)
 	}
 
 	types := make([]string, 0, len(sendable))
@@ -708,7 +727,7 @@ func (p *Processor) SetConversationPaused(botID, waID string, paused bool) error
 // context from the persisted history and recording token usage. It delegates the
 // actual generation to the channel-agnostic Reply core, so it is itself
 // channel-neutral.
-func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.Message, string) {
+func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.Message, string, error) {
 	history := p.convos.History(b.ID, in.SenderID)
 	// History already includes the just-recorded user message as its last item;
 	// pass the prior turns as context and the latest message separately.
@@ -716,11 +735,11 @@ func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.M
 	if len(history) > 0 {
 		prior = history[:len(history)-1]
 	}
-	msgs, source, tokens := p.Reply(ctx, b, in.Body, in.Interactive, prior)
+	msgs, source, tokens, err := p.generateReply(ctx, b, in.Body, in.Interactive, prior)
 	if tokens > 0 {
 		p.convos.AddUsage(b.ID, tokens)
 	}
-	return msgs, source
+	return msgs, source, err
 }
 
 // loadCatalogue returns the products the bot should reference. Phase F.5:
@@ -747,6 +766,13 @@ func (p *Processor) loadCatalogue(b *Bot) []Product {
 // so the user is never left hanging. Returns (messages, source, tokensUsed) —
 // the caller decides whether to record usage.
 func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int) {
+	msgs, source, tokens, _ := p.generateReply(ctx, b, body, interactive, prior)
+	return msgs, source, tokens
+}
+
+// generateReply is Reply plus the generation error behind a fallback (nil when
+// the reply is real, or when the fallback came from an empty expansion).
+func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int, error) {
 	// Live prices: fill {{price.*}} tokens from the admin price book (Meera).
 	b = p.withPrices(b)
 	// Button/list taps are mid-conversation choices — let the LLM advance the
@@ -758,7 +784,7 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 			if err != nil {
 				p.log.Error("template to message failed", "error", err, "template", t.Name)
 			} else {
-				return []outbound.Message{m}, "template:" + t.Name, 0
+				return []outbound.Message{m}, "template:" + t.Name, 0, nil
 			}
 		}
 	}
@@ -774,7 +800,7 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
-		return []outbound.Message{outbound.Text(fallbackReply)}, "fallback", tokens
+		return []outbound.Message{outbound.Text(fallbackReply)}, sourceFallback, tokens, err
 	}
 	msgs = dropRawImages(msgs, p.log)
 	msgs = b.expandTemplates(msgs, p.log)
@@ -801,9 +827,9 @@ func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive 
 	if !hasVisibleMessage(msgs) {
 		// Still nothing the customer can see — send the safe fallback (any surviving
 		// notify still flags staff) so the customer is never left hanging.
-		return append(msgs, outbound.Text(fallbackReply)), "fallback", tokens
+		return append(msgs, outbound.Text(fallbackReply)), sourceFallback, tokens, nil
 	}
-	return msgs, source, tokens
+	return msgs, source, tokens, nil
 }
 
 // hasVisibleMessage reports whether the batch contains at least one
@@ -865,20 +891,25 @@ func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body str
 	if len(history) > 0 {
 		prior = history[:len(history)-1]
 	}
-	msgs, _, tokens := p.Reply(ctx, b, body, false, prior)
+	msgs, source, tokens, aiErr := p.generateReply(ctx, b, body, false, prior)
 	if tokens > 0 {
 		p.convos.AddUsage(b.ID, tokens)
 	}
 	// Split internal notify signals (flag for staff, NEVER returned to the public
 	// visitor) from the customer-visible messages.
 	visible := make([]outbound.Message, 0, len(msgs))
+	flagged := false
 	for _, m := range msgs {
 		if m.Type == outbound.TypeNotify {
 			p.convos.Flag(b.ID, peer, m.Kind, staffNote(m.Note, body), m.Intent, "")
+			flagged = true
 			continue
 		}
 		p.convos.RecordOutbound(b.ID, peer, transcript([]outbound.Message{m}), "", "web")
 		visible = append(visible, m)
+	}
+	if source == sourceFallback && !flagged {
+		p.convos.Flag(b.ID, peer, "enquiry", fallbackNote(aiErr, body), "", "")
 	}
 	return visible, tokens
 }
@@ -922,8 +953,7 @@ func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Mes
 	if b == nil {
 		return nil, fmt.Errorf("bot %q not found", botID)
 	}
-	msgs, _, _ := p.Reply(ctx, b, body, interactive, prior)
-	return msgs, nil
+	return testReplyResult(p.generateReply(ctx, b, body, interactive, prior))
 }
 
 // TestReplyFor is TestReply but driven by an already-loaded config instead of a
@@ -932,7 +962,16 @@ func (p *Processor) TestReply(ctx context.Context, botID string, prior []llm.Mes
 // creation, or during a deploy when the instance serving the message rebuilt its
 // registry at a different time than the one that handled the create).
 func (p *Processor) TestReplyFor(ctx context.Context, cfg BotConfig, prior []llm.Message, body string, interactive bool) ([]outbound.Message, error) {
-	msgs, _, _ := p.Reply(ctx, cfg.toBot(), body, interactive, prior)
+	return testReplyResult(p.generateReply(ctx, cfg.toBot(), body, interactive, prior))
+}
+
+// testReplyResult turns a provider outage into an error for the owner's Test
+// chat (errors.Is llm.ErrProviderUnavailable) instead of the customer holding
+// reply, so the owner learns the AI is down rather than that their bot is broken.
+func testReplyResult(msgs []outbound.Message, _ string, _ int, err error) ([]outbound.Message, error) {
+	if errors.Is(err, llm.ErrProviderUnavailable) {
+		return nil, fmt.Errorf("test reply: %w", err)
+	}
 	return msgs, nil
 }
 

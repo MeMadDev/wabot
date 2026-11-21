@@ -46,7 +46,8 @@ type attemptResult struct {
 func postJSON(ctx context.Context, client *http.Client, url string, headers map[string]string, body []byte) (int, []byte, error) {
 	for attempt := 0; ; attempt++ {
 		r := postOnce(ctx, client, url, headers, body)
-		transient := r.err != nil || retryableStatus(r.status)
+		// A 429 that is really "credits depleted" won't clear on retry.
+		transient := r.err != nil || (retryableStatus(r.status) && !billingMessage(string(r.body)))
 		if ctx.Err() != nil || !transient || attempt >= len(retryDelays) {
 			return r.status, r.body, r.err
 		}

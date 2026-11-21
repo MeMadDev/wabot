@@ -68,6 +68,16 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	eng := &assistant.Engine{LLM: s.provider, Log: s.log}
 	reply, err := eng.Ask(ctx, req, s.assistantTools(wsID))
+	if aiUnavailable(err) {
+		// Meera "answers" honestly (200) so the panel renders the Help link button.
+		s.log.Warn("assistant: ai unavailable", "workspace", wsID, "error", err)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"text":  "Meera's AI is temporarily unavailable — try again in a few minutes. Meanwhile, the Help center has step-by-step guides.",
+			"links": []assistant.Link{{Label: "Help center", Href: "/help"}},
+			"code":  codeAIUnavailable,
+		})
+		return
+	}
 	if err != nil {
 		s.log.Error("assistant failed", "workspace", wsID, "error", err)
 		writeErr(w, http.StatusBadGateway, errors.New("Meera couldn't answer just now — please try again"))
