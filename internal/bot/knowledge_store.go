@@ -206,14 +206,14 @@ func (s *PostgresStore) AnswerQuestion(wsID, botID string, questionID int64, f k
 	return saved, tx.Commit(ctx)
 }
 
-// SetQuestionStatus dismisses (or re-opens / resolves) a question.
+// SetQuestionStatus sets a question's status (the API only dismisses). Re-opening
+// a question that duplicates an already-open one fails on the unique index.
 func (s *PostgresStore) SetQuestionStatus(wsID, botID string, questionID int64, status string) error {
 	tag, err := s.pool.Exec(context.Background(),
 		`update unanswered_questions
 		    set status=$4, resolved_at = case when $4='open' then null else now() end
 		  where id=$3 and workspace_id=$1 and bot_id=$2`, wsID, botID, questionID, status)
 	if err != nil {
-		// Re-opening a question that duplicates an already-open one hits the unique index.
 		return err
 	}
 	if tag.RowsAffected() == 0 {

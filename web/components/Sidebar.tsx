@@ -579,6 +579,7 @@ export default function Sidebar() {
                 badgeTone="danger"
               />
               <SubNavItem href="/broadcasts" label="Broadcasts" />
+              <SubNavItem href={`/bots/${botId}/teach`} label="Teach your bot" />
               <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
               <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
             </>
