@@ -96,8 +96,11 @@ type Message struct {
 
 	// notify
 	Note   string // TypeNotify: short summary for staff (order placed / needs human)
-	Kind   string // TypeNotify: "order" or "enquiry"
+	Kind   string // TypeNotify: "order", "enquiry" or "unanswered" (NotifyUnanswered)
 	Intent string // TypeNotify: buying-intent signal "none"|"low"|"medium"|"high" ("" = unclassified)
+	// Question is the customer's question the bot could not answer (kind
+	// "unanswered"): a short English rephrasing, used to dedupe + show the owner.
+	Question string
 
 	// product
 	ProductName string // TypeProduct: name of the product to substitute
@@ -105,6 +108,11 @@ type Message struct {
 	// catalogue (optional): restrict the catalogue list to one category
 	Category string // TypeCatalogue: optional category filter
 }
+
+// NotifyUnanswered is the notify kind for a business question the bot could not
+// answer from its instructions/facts/catalogue: the server records it for the
+// owner's "Teach your bot" list and flags the conversation as an enquiry.
+const NotifyUnanswered = "unanswered"
 
 // Text builds a plain text message.
 func Text(body string) Message { return Message{Type: TypeText, Body: body} }

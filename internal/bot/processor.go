@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/memaddev/wabot/internal/knowledge"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
@@ -123,6 +124,7 @@ type Processor struct {
 	profiles   ProfileResolver       // nil in file mode (spine name linkage skipped)
 	quota      SendQuota             // nil => unmetered (file mode); see SetSendQuota
 	prices     PriceSource           // nil => code defaults for {{price.*}} tokens
+	knowledge  knowledge.Store       // nil => no owner facts in the prompt, unanswered questions not recorded
 	priceCache priceCache
 	log        *slog.Logger
 }
@@ -471,9 +473,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	flagged := false
 	for _, m := range replies {
 		if m.Type == outbound.TypeNotify {
-			note := staffNote(m.Note, in.Body)
-			p.convos.Flag(b.ID, in.SenderID, m.Kind, note, m.Intent, campaignID)
-			p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", in.SenderID, "kind", m.Kind, "note", note, "intent", m.Intent)
+			p.flagNotify(b, in.SenderID, channel, m, in.Body, campaignID)
 			flagged = true
 			continue
 		}
@@ -795,7 +795,8 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 
 	// Give the AI the template catalog + product catalogue so it can reference
 	// them by name; the server substitutes exact content.
-	systemPrompt := b.SystemPrompt + b.templateCatalog() + productInstructions(prods)
+	facts := p.loadFacts(b)
+	systemPrompt := b.SystemPrompt + knowledge.PromptSection(facts) + b.templateCatalog() + productInstructions(prods)
 
 	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, body)
 	if err != nil {
@@ -818,8 +819,13 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	// reference never surfaces to the customer as an error. Bounded: recovery runs at
 	// most once; a still-empty result falls back.
 	source := "llm"
+	if !hasVisibleMessage(msgs) && hasUnanswered(msgs) {
+		// The model rightly didn't guess but forgot to tell the customer — say so honestly.
+		msgs = append(msgs, outbound.Text(honestCheckReply))
+		source = "unanswered"
+	}
 	if !hasVisibleMessage(msgs) {
-		recovered, rtokens := p.recoverPlainText(ctx, b, prior, body)
+		recovered, rtokens := p.recoverPlainText(ctx, b, facts, prior, body)
 		tokens += rtokens
 		msgs = append(msgs, recovered...)
 		source = "recovery"
@@ -866,8 +872,8 @@ func dropNotify(msgs []outbound.Message) []outbound.Message {
 // so any indirection it emits anyway is stripped rather than resurrected. Returns
 // the recovered (customer-visible or empty) messages + tokens used; a generation
 // error yields no messages and the caller falls back.
-func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, prior []llm.Message, body string) ([]outbound.Message, int) {
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+recoveryPromptSuffix, prior, body)
+func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, facts []knowledge.Fact, prior []llm.Message, body string) ([]outbound.Message, int) {
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix, prior, body)
 	if err != nil {
 		p.log.Error("plain-text recovery failed, using fallback", "error", err, "bot", b.Name)
 		return nil, tokens
@@ -901,7 +907,7 @@ func (p *Processor) PublicReply(ctx context.Context, b *Bot, sessionID, body str
 	flagged := false
 	for _, m := range msgs {
 		if m.Type == outbound.TypeNotify {
-			p.convos.Flag(b.ID, peer, m.Kind, staffNote(m.Note, body), m.Intent, "")
+			p.flagNotify(b, peer, "web", m, body, "")
 			flagged = true
 			continue
 		}

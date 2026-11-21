@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api, type TestMessage, type TestTurn } from "@/lib/api";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
@@ -221,9 +222,20 @@ function BotTurn({
   onOption: (option: string) => void;
   disabled?: boolean;
 }) {
+  const { id: botId } = useParams<{ id: string }>();
   return (
     <>
       {messages.map((m, i) => {
+        if (m.type === "notify" && m.kind === "unanswered") {
+          return (
+            <div key={i} className="flex justify-center">
+              <div className="rounded-full px-3 py-1 text-[11px]" style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}>
+                ❓ The bot didn&apos;t know this{m.note ? `: ${m.note}` : ""}.{" "}
+                <Link href={`/bots/${botId}/teach`} className="underline">Teach your bot</Link>
+              </div>
+            </div>
+          );
+        }
         if (m.type === "notify") {
           return (
             <div key={i} className="flex justify-center">

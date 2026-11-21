@@ -1001,7 +1001,7 @@ func (s *PostgresStore) ConversationMessages(botID, waID string) ([]StoredMessag
 
 func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit
 		 from products where bot_id=$1 order by position, id`, botID)
 	if err != nil {
 		return nil, err
@@ -1011,13 +1011,13 @@ func (s *PostgresStore) ListProducts(botID string) ([]Product, error) {
 }
 
 // scanProducts reads product rows in the column order:
-// id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes
+// id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit
 func scanProducts(rows pgx.Rows) ([]Product, error) {
 	var out []Product
 	for rows.Next() {
 		var p Product
 		var imgs, variants []byte
-		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs, &p.Details, &p.MRP, &p.Stock, &variants, &p.AINotes); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.Description, &p.Price, &p.ImageURL, &p.BuyURL, &p.Category, &p.Position, &p.Active, &p.Kind, &imgs, &p.Details, &p.MRP, &p.Stock, &variants, &p.AINotes, &p.Unit); err != nil {
 			return nil, err
 		}
 		if len(imgs) > 0 {
@@ -1061,7 +1061,7 @@ func marshalVariants(v VariantGroup) []byte {
 // source every channel (WhatsApp, Website, …) reads from.
 func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes
+		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit
 		 from products where workspace_id=$1 order by position, id`, wsID)
 	if err != nil {
 		return nil, err
@@ -1080,28 +1080,28 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 		// conflict we refresh only the source-derived fields and leave owner-set
 		// state (active, position, ai_notes, buy_url) untouched.
 		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,external_source,external_id)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,external_source,external_id,unit)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
 			 on conflict (workspace_id, external_source, external_id) where external_source <> ''
 			 do update set name=excluded.name, description=excluded.description, price=excluded.price,
 			   image_url=excluded.image_url, category=excluded.category, kind=excluded.kind,
 			   images=excluded.images, mrp=excluded.mrp, stock=excluded.stock
 			 returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.ExternalSource, p.ExternalID).Scan(&p.ID)
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.ExternalSource, p.ExternalID, p.Unit).Scan(&p.ID)
 		return p, err
 	}
 	if p.ID == 0 {
 		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes).Scan(&p.ID)
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`,
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit).Scan(&p.ID)
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
 	tag, err := s.pool.Exec(ctx,
-		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15,variants=$16,ai_notes=$17
+		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15,variants=$16,ai_notes=$17,unit=$18
 		 where workspace_id=$1 and id=$2`,
-		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes)
+		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit)
 	if err != nil {
 		return Product{}, err
 	}

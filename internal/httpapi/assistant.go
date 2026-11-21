@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/assistant"
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/knowledge"
 	"github.com/memaddev/wabot/internal/products"
 )
 
@@ -147,6 +149,8 @@ func (s *Server) assistantTools(wsID string) []assistant.Tool {
 			Run: func(context.Context) (any, error) { return s.toolBroadcasts(wsID) }},
 		{Name: "todays_brief", Description: "today's Daily Brief: the summary and the suggested next actions.",
 			Run: func(context.Context) (any, error) { return s.toolBrief(wsID) }},
+		{Name: "unanswered_questions", Description: "questions customers asked that the bot could not answer (most-asked first, with counts), the business details the owner has taught the bot, and which common details for this kind of business are still missing. Use for 'what should I add to my bot', 'what are customers asking', 'how do I make my bot smarter'.",
+			Run: func(context.Context) (any, error) { return s.toolUnanswered(wsID) }},
 	}
 }
 
@@ -346,4 +350,51 @@ func (s *Server) toolBrief(wsID string) (any, error) {
 		recs = append(recs, rec{r.Title, r.Rationale, r.Urgency, r.Status})
 	}
 	return map[string]any{"generated_at": b.GeneratedAt, "summary": b.Summary, "suggestions": recs}, nil
+}
+
+// toolUnanswered is Meera's read-only view of "Teach your bot" for the workspace's
+// primary bot: open unanswered questions (no customer identities), the facts
+// count, and the checklist gaps.
+func (s *Server) toolUnanswered(wsID string) (any, error) {
+	botID, b := s.primaryBot(wsID)
+	ks, ok := s.store.(knowledge.Store)
+	if botID == "" || !ok {
+		return map[string]any{"bot": "none yet"}, nil
+	}
+	qs, err := ks.ListUnanswered(wsID, botID, knowledge.StatusOpen, 10)
+	if err != nil {
+		return nil, err
+	}
+	facts, err := ks.ListFacts(wsID, botID)
+	if err != nil {
+		return nil, err
+	}
+	type q struct {
+		Question   string `json:"question"`
+		TimesAsked int    `json:"times_asked"`
+		LastAsked  string `json:"last_asked"`
+	}
+	open := make([]q, 0, len(qs))
+	for _, x := range qs {
+		open = append(open, q{x.Question, x.Count, x.LastAskedAt})
+	}
+	chosen := ""
+	if bt, ok := s.store.(businessTypeStore); ok {
+		chosen, _ = bt.BotBusinessType(wsID, botID)
+	}
+	cl := knowledge.BuildChecklist(chosen, b.Name, b.SystemPrompt, facts)
+	var missing []string
+	for _, it := range cl.Items {
+		if !it.Covered && len(missing) < 6 {
+			missing = append(missing, it.Question)
+		}
+	}
+	return map[string]any{
+		"open_unanswered_questions": open,
+		"facts_taught":              len(facts),
+		"business_type":             cl.Label,
+		"common_details_added":      fmt.Sprintf("%d of %d", cl.Covered, cl.Total),
+		"common_details_missing":    missing,
+		"where_to_add":              "/bots/{bot}/teach",
+	}, nil
 }

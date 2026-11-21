@@ -303,6 +303,9 @@ export default function Products() {
               <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Price / sale price (e.g. ₹799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Original price / MRP (optional)" value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
+              {/* Optional pricing unit the bot quotes after the price ("₹3,499 per night"). */}
+              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} list="product-units" maxLength={30} placeholder="Price unit (optional), e.g. per night, per kg, per hour" value={editing.unit ?? ""} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} />
+              <datalist id="product-units">{["per night", "per person", "per hour", "per session", "per kg", "per piece", "per month", "per plate"].map((u) => <option key={u} value={u} />)}</datalist>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Category</label>
                 <CategoryField value={editing.category ?? ""} categories={categories} onChange={(v) => setEditing({ ...editing, category: v })} />

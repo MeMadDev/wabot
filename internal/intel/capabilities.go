@@ -29,6 +29,7 @@ var Registry = []Capability{
 	{ID: "recommend_upsell", Title: "Suggest an add-on", Description: "Suggest a relevant product/add-on to recent or repeat buyers."},
 	{ID: "request_review", Title: "Ask for a review", Description: "Ask happy customers for a Google review."},
 	{ID: "restock_alert", Title: "Restock alert", Description: "Flag a best-seller that is low or out of stock."},
+	{ID: "teach_bot_answer", Title: "Teach your bot an answer", Description: "Customers asked questions the bot couldn't answer (top_unanswered) — add those details so the bot answers next time instead of making customers wait. Quote the real questions."},
 	{ID: "crosssell_whatsapp", Title: "Reply instantly on WhatsApp", Description: "Suggest going live on WhatsApp to reply and take orders instantly.", CrossSell: true},
 	{ID: "crosssell_website", Title: "Add a simple website", Description: "Suggest a simple website so customers can browse and order any time.", CrossSell: true},
 	{ID: "crosssell_reviews", Title: "Collect Google reviews", Description: "Suggest collecting Google reviews to bring in more customers.", CrossSell: true},
@@ -97,7 +98,7 @@ func Lane(capabilityID string) string {
 		return LaneBilling
 	}
 	switch id {
-	case "follow_up_hot_lead", "reply_enquiry", "address_complaint":
+	case "follow_up_hot_lead", "reply_enquiry", "address_complaint", "teach_bot_answer":
 		return LaneInbox
 	case "winback_whatsapp", "abandoned_cart_nudge", "launch_campaign", "recommend_upsell", "request_review":
 		return LaneCampaign

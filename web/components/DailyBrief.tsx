@@ -177,7 +177,8 @@ export default function DailyBrief() {
       if (!bid) {
         try { const bs = await api.listBots(); bid = bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? ""; } catch { /* ignore */ }
       }
-      if (bid) router.push(`/bots/${bid}/chats?needs=1${q ? `&reply=${q}` : ""}`);
+      if (bid && res.nav === "teach_bot") router.push(`/bots/${bid}/teach`);
+      else if (bid) router.push(`/bots/${bid}/chats?needs=1${q ? `&reply=${q}` : ""}`);
       else setState(r.id, { phase: "opening", count: 0, sample: [], err: "Connect a WhatsApp number first to reply here." });
     } catch (e) {
       setState(r.id, { phase: "opening", count: 0, sample: [], err: (e as Error).message });
@@ -212,7 +213,10 @@ export default function DailyBrief() {
   const renderAction = (r: Recommendation, variant: "hero" | "row"): ReactNode => {
     const lane = recLane(r.capability_id);
     const ctaLabel =
-      lane === "inbox" ? (r.capability_id === "address_complaint" ? "Make it right →" : "Go reply →")
+      lane === "inbox"
+        ? r.capability_id === "address_complaint" ? "Make it right →"
+        : r.capability_id === "teach_bot_answer" ? "Teach your bot →"
+        : "Go reply →"
       : lane === "none" ? "Mark done"
       : lane === "billing" ? "See how it helps →"
       : "Draft it for me";

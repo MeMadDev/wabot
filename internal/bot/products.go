@@ -32,7 +32,10 @@ type Product struct {
 	Price   string `json:"price,omitempty"`
 	// MRP is the optional original price; when higher than Price (the sale price) the
 	// storefront shows it struck through with an "X% off" badge.
-	MRP      string `json:"mrp,omitempty"`
+	MRP string `json:"mrp,omitempty"`
+	// Unit is the optional pricing unit ("per night", "per kg"…) quoted after the
+	// price everywhere the bot shows it, so "₹3,499" reads "₹3,499 per night".
+	Unit     string `json:"unit,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
 	BuyURL   string `json:"buy_url,omitempty"`
 	Category string `json:"category,omitempty"`
@@ -78,6 +81,19 @@ type Variant struct {
 }
 
 // HasVariants reports whether the product offers a non-empty option group.
+// PriceWithUnit is the price as the bot quotes it: "₹3,499 per night" when a
+// unit is set, the bare price otherwise, "" when there is no price.
+func (p Product) PriceWithUnit() string {
+	price := strings.TrimSpace(p.Price)
+	if price == "" {
+		return ""
+	}
+	if u := strings.TrimSpace(p.Unit); u != "" {
+		return price + " " + u
+	}
+	return price
+}
+
 func (p Product) HasVariants() bool { return len(p.Variants.Options) > 0 }
 
 // FindVariant returns the option matching label (case-insensitive) and whether
@@ -142,8 +158,8 @@ func productInstructions(prods []Product) string {
 		}
 		n++
 		line := fmt.Sprintf("- %s", p.Name)
-		if p.Price != "" {
-			line += " (" + p.Price + ")"
+		if price := p.PriceWithUnit(); price != "" {
+			line += " (" + price + ")"
 		}
 		if p.Category != "" {
 			line += " [" + p.Category + "]"
@@ -340,8 +356,8 @@ func scrubNotesRegex(prods []Product) *regexp.Regexp {
 // guidance for the AI prompt and must never reach the customer.
 func buildProductCard(p Product) outbound.Message {
 	caption := p.Name
-	if p.Price != "" {
-		caption += " — " + p.Price
+	if price := p.PriceWithUnit(); price != "" {
+		caption += " — " + price
 	}
 	if p.Description != "" {
 		caption += "\n" + p.Description
@@ -349,10 +365,24 @@ func buildProductCard(p Product) outbound.Message {
 	if p.BuyURL != "" {
 		caption += "\nOrder: " + p.BuyURL
 	}
-	if httpsImageURL(p.ImageURL) {
-		return outbound.Image(p.ImageURL, truncate(caption, outbound.MaxCaption))
+	if img := p.primaryImage(); img != "" {
+		return outbound.Image(img, truncate(caption, outbound.MaxCaption))
 	}
 	return outbound.Text(truncate(caption, outbound.MaxTextBody))
+}
+
+// primaryImage is the photo a product card sends: the thumbnail, else the first
+// https gallery photo (imports/API writes may fill only the gallery).
+func (p Product) primaryImage() string {
+	if httpsImageURL(p.ImageURL) {
+		return p.ImageURL
+	}
+	for _, img := range p.Images {
+		if httpsImageURL(img) {
+			return img
+		}
+	}
+	return ""
 }
 
 // httpsImageURL reports whether s is a usable https image link. We keep product

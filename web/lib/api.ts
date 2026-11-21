@@ -48,6 +48,7 @@ export interface Product {
   description?: string;
   price?: string;
   mrp?: string; // optional original price; when higher than price, shows a strikethrough + "% off"
+  unit?: string; // optional pricing unit the bot quotes after the price ("per night", "per kg")
   image_url?: string;
   buy_url?: string;
   category?: string;
@@ -75,6 +76,47 @@ export interface Category {
   id: string;
   name: string;
   position: number;
+}
+
+// "Teach your bot" (GET /api/bots/{id}/knowledge — internal/httpapi/knowledge.go).
+export interface KnowledgeFact {
+  id: number;
+  question: string;
+  answer: string;
+  topic_key?: string;
+  position?: number;
+  updated_at?: string;
+}
+export interface UnansweredQuestion {
+  id: number;
+  question: string;
+  count: number;
+  channel?: string;
+  first_asked_at: string;
+  last_asked_at: string;
+  status: "open" | "resolved" | "dismissed";
+}
+export interface ChecklistItem {
+  key: string;
+  question: string;
+  example: string;
+  covered: boolean;
+  source?: "fact" | "instructions";
+}
+export interface KnowledgeChecklist {
+  industry: string;
+  label: string;
+  detected: boolean;
+  items: ChecklistItem[];
+  covered: number;
+  total: number;
+  industries: { id: string; label: string }[];
+}
+export interface KnowledgeView {
+  facts: KnowledgeFact[];
+  questions: UnansweredQuestion[];
+  checklist: KnowledgeChecklist;
+  max_facts: number;
 }
 
 export interface BotConfig {
@@ -1205,6 +1247,7 @@ const REC_LANE: Record<string, RecLane> = {
   recommend_upsell: "campaign",
   request_review: "campaign",
   restock_alert: "none",
+  teach_bot_answer: "inbox", // → /bots/{id}/teach
   // Cross-sell (S5): the owner-facing "billing" lane — deep-links /billing, never sends.
   crosssell_website: "billing",
   crosssell_whatsapp: "billing",
@@ -1223,7 +1266,7 @@ export function recLane(capabilityId: string): RecLane {
 //   • ""         — intel.LaneNone: informational, acknowledged (restock_alert).
 export interface SendInboxResult {
   lane: "inbox";
-  nav: "conversations" | "reviews_feedback";
+  nav: "conversations" | "reviews_feedback" | "teach_bot";
   message: string;
   bot_id: string; // "" ⇒ resolve via listBots (first non-disabled bot)
   status: string;
@@ -1639,6 +1682,26 @@ export const api = {
       }),
     }),
   listEvents: (botId: string) => req<BotEvent[]>(`/api/bots/${botId}/events`),
+  // --- Teach your bot (facts apply to the live bot immediately — no Publish step) ---
+  getKnowledge: (botId: string) => req<KnowledgeView>(`/api/bots/${botId}/knowledge`),
+  addFact: (botId: string, f: { question: string; answer: string; topic_key?: string }) =>
+    req<KnowledgeFact>(`/api/bots/${botId}/knowledge/facts`, { method: "POST", body: JSON.stringify(f) }),
+  updateFact: (botId: string, id: number, f: { question: string; answer: string; topic_key?: string }) =>
+    req<KnowledgeFact>(`/api/bots/${botId}/knowledge/facts/${id}`, { method: "PUT", body: JSON.stringify(f) }),
+  deleteFact: (botId: string, id: number) =>
+    req<void>(`/api/bots/${botId}/knowledge/facts/${id}`, { method: "DELETE" }),
+  answerQuestion: (botId: string, qid: number, answer: string, question?: string) =>
+    req<KnowledgeFact>(`/api/bots/${botId}/knowledge/questions/${qid}/answer`, {
+      method: "POST",
+      body: JSON.stringify({ answer, ...(question ? { question } : {}) }),
+    }),
+  dismissQuestion: (botId: string, qid: number) =>
+    req<void>(`/api/bots/${botId}/knowledge/questions/${qid}/dismiss`, { method: "POST" }),
+  setBusinessType: (botId: string, businessType: string) =>
+    req<void>(`/api/bots/${botId}/knowledge/business-type`, {
+      method: "PUT",
+      body: JSON.stringify({ business_type: businessType }),
+    }),
   handleEvent: (botId: string, eventId: number) =>
     req<void>(`/api/bots/${botId}/events/${eventId}/handle`, { method: "POST" }),
   // --- public (UNAUTHENTICATED) chat: shareable link + widget ---

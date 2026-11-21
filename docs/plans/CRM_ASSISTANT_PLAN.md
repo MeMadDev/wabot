@@ -5,6 +5,10 @@ reply in the user's language (English / Hindi / Hinglish); read-only first; orde
 Code: `internal/assistant` (engine + `kb.md`), `internal/httpapi/assistant.go` (tools, endpoint, limits),
 `web/components/MeeraAssistant.tsx`. Live check: `GEMINI_API_KEY=… go test -run TestLiveMeera -v ./internal/assistant/`.
 **Next: B1 + B3** (bot-health snapshot + setup-first brief).
+**Shipped early (2026-11-21, branch `feat/teach-your-bot`):** the `teach_bot_answer` slice of B2 + the
+`unanswered_questions` part of B1 — the bot flags questions it can't answer (notify kind `unanswered`),
+owners answer them in **Teach your bot** (`/bots/{id}/teach`), the snapshot carries
+`unanswered_open_count` / `top_unanswered`, and Meera has an `unanswered_questions` tool.
 **Scope:** Phase 1 = WhatsApp only. Everything here advises on / explains the WhatsApp product;
 other pillars are "coming soon" (`intel.LaunchedPillars`).
 

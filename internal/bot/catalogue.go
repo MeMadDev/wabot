@@ -154,7 +154,7 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 		bySection[cat] = append(bySection[cat], outbound.Row{
 			ID:          fmt.Sprintf("prod_%d", p.ID),
 			Title:       truncate(p.Name, outbound.MaxRowTitle),
-			Description: truncate(p.Price, outbound.MaxRowDesc),
+			Description: truncate(p.PriceWithUnit(), outbound.MaxRowDesc),
 		})
 	}
 	secs := make([]outbound.Section, 0, len(order)+1)
