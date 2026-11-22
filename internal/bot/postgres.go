@@ -489,11 +489,18 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		`select
 		   count(*) filter (where e.kind='order'),
 		   count(*) filter (where e.kind='enquiry'),
-		   count(*) filter (where e.status='new'),
-		   count(*) filter (where e.intent='high' and e.status='new')
+		   count(*) filter (where `+hotLeadsFilter+`)
 		 from events e join bots b on b.id=e.bot_id
 		 where b.workspace_id=$1`, wsID).
-		Scan(&st.Orders, &st.Enquiries, &st.NeedsReply, &st.HotLeads)
+		Scan(&st.Orders, &st.Enquiries, &st.HotLeads)
+	// Needs reply = conversations waiting (metrics.go), not open events.
+	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1`, wsID).Scan(&st.NeedsReply)
+	// Open WhatsApp order/booking events (bot-flagged, not yet handled) — shown next
+	// to storefront orders so the Orders card never says "all confirmed" while a
+	// WhatsApp booking is waiting.
+	_ = s.pool.QueryRow(ctx,
+		`select count(*) from events e join bots b on b.id=e.bot_id
+		 where b.workspace_id=$1 and e.kind='order' and e.status='new'`, wsID).Scan(&st.OpenWhatsAppOrders)
 
 	// Commerce orders (storefront checkout — web + WhatsApp) for this workspace.
 	// Counts ALL orders so the dashboard matches the /orders page exactly.
@@ -512,15 +519,20 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
 
+	// Recent activity carries the customer's name (the customer profile, which the
+	// inbound path fills from the WhatsApp push name) so the dashboard never has
+	// to show a bare phone number.
 	rows, err := s.pool.Query(ctx, `
 		select m.bot_id, m.wa_id, max(m.created_at) as last_at,
 		    (select body from messages m2 where m2.bot_id=m.bot_id and m2.wa_id=m.wa_id
 		     order by created_at desc, id desc limit 1) as last_body,
-		    exists(select 1 from events e where e.bot_id=m.bot_id and e.wa_id=m.wa_id and e.status='new') as needs_attention
+		    exists(select 1 from events e where e.bot_id=m.bot_id and e.wa_id=m.wa_id and e.status='new') as needs_attention,
+		    coalesce(cp.name, '') as customer_name
 		 from messages m
 		 join bots b on b.id=m.bot_id
-		 where b.workspace_id=$1
-		 group by m.bot_id, m.wa_id
+		 left join customer_profiles cp on cp.workspace_id = b.workspace_id and cp.phone_normalized = m.wa_id
+		 where b.workspace_id=$1 and m.channel <> 'instagram_comment'
+		 group by m.bot_id, m.wa_id, cp.name
 		 order by needs_attention desc, last_at desc
 		 limit 10`, wsID)
 	if err != nil {
@@ -530,7 +542,7 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 	for rows.Next() {
 		var rc RecentConversation
 		var at time.Time
-		if err := rows.Scan(&rc.BotID, &rc.WaID, &at, &rc.LastMessage, &rc.NeedsAttention); err != nil {
+		if err := rows.Scan(&rc.BotID, &rc.WaID, &at, &rc.LastMessage, &rc.NeedsAttention, &rc.Name); err != nil {
 			continue
 		}
 		rc.LastAt = at.Format(time.RFC3339)
@@ -831,10 +843,11 @@ func (s *PostgresStore) Stats(botID string) (BotStats, error) {
 		`select count(distinct wa_id) from messages where bot_id=$1`, botID).Scan(&st.Conversations)
 	_ = s.pool.QueryRow(ctx,
 		`select
-		   count(*) filter (where kind='order'),
-		   count(*) filter (where kind='enquiry'),
-		   count(*) filter (where status='new')
-		 from events where bot_id=$1`, botID).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+		   count(*) filter (where e.kind='order'),
+		   count(*) filter (where e.kind='enquiry'),
+		   count(*) filter (where `+hotLeadsFilter+`)
+		 from events e where e.bot_id=$1`, botID).Scan(&st.Orders, &st.Enquiries, &st.HotLeads)
+	_ = s.pool.QueryRow(ctx, needsReplySQL+` and e.bot_id=$1`, botID).Scan(&st.NeedsReply)
 	_ = s.pool.QueryRow(ctx,
 		`select coalesce(tokens,0), coalesce(calls,0) from bot_usage where bot_id=$1`, botID).Scan(&st.Tokens, &st.Calls)
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
@@ -853,9 +866,9 @@ func (s *PostgresStore) AggregateStats() (DashboardStats, error) {
 	_ = s.pool.QueryRow(ctx,
 		`select
 		   count(*) filter (where kind='order'),
-		   count(*) filter (where kind='enquiry'),
-		   count(*) filter (where status='new')
-		 from events`).Scan(&st.Orders, &st.Enquiries, &st.NeedsReply)
+		   count(*) filter (where kind='enquiry')
+		 from events`).Scan(&st.Orders, &st.Enquiries)
+	_ = s.pool.QueryRow(ctx, needsReplySQL).Scan(&st.NeedsReply)
 	_ = s.pool.QueryRow(ctx, `select count(*) from orders`).Scan(&st.CommerceOrders)
 	_ = s.pool.QueryRow(ctx, `select coalesce(sum(tokens),0) from bot_usage`).Scan(&st.Tokens)
 	_ = s.pool.QueryRow(ctx, `select count(*) from products where active`).Scan(&st.Products)

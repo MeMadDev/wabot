@@ -137,7 +137,8 @@ type BotStats struct {
 	Conversations int     `json:"conversations"`
 	Orders        int     `json:"orders"`
 	Enquiries     int     `json:"enquiries"`
-	NeedsReply    int     `json:"needs_reply"`
+	NeedsReply    int     `json:"needs_reply"` // conversations waiting — see metrics.go
+	HotLeads      int     `json:"hot_leads"`   // open high-intent events — see metrics.go
 	Tokens        int     `json:"tokens"`
 	Calls         int     `json:"calls"`           // number of LLM calls
 	Cost          float64 `json:"cost"`            // estimated ₹ (tokens × CostPerMillionTokens)
@@ -161,6 +162,9 @@ type RecentConversation struct {
 	LastMessage    string `json:"last_message"`
 	LastAt         string `json:"last_at"`
 	NeedsAttention bool   `json:"needs_attention"`
+	// Name is the customer profile name (seeded from the WhatsApp push name), ""
+	// when unknown — the UI then shows a masked phone, never the bare number.
+	Name string `json:"name,omitempty"`
 }
 
 // DashboardStats are platform-wide totals shown on the main dashboard.
@@ -172,7 +176,10 @@ type DashboardStats struct {
 	Orders         int `json:"orders"`          // WhatsApp bot-flagged order events
 	CommerceOrders int `json:"commerce_orders"` // real storefront/checkout orders (web + WhatsApp) from the orders table
 	Enquiries      int `json:"enquiries"`
-	NeedsReply     int `json:"needs_reply"`
+	NeedsReply     int `json:"needs_reply"` // conversations waiting — see metrics.go
+	// OpenWhatsAppOrders counts open (unhandled) WhatsApp order/booking events the
+	// bot flagged — they live in Leads, not the orders table.
+	OpenWhatsAppOrders int `json:"open_whatsapp_orders"`
 	// HotLeads counts open (status='new') events with intent='high' — the same
 	// predicate the Leads page's "hot" filter uses.
 	HotLeads int                  `json:"hot_leads"`

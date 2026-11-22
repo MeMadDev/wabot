@@ -255,9 +255,12 @@ func (s *Server) toolOrders(wsID string) (any, error) {
 	out := map[string]any{}
 	if wr, ok := s.store.(bot.WorkspaceDashboardReader); ok {
 		if st, err := wr.AggregateStatsByWorkspace(wsID); err == nil {
-			out["leads_open"] = st.Enquiries
+			// Same definitions as the dashboard (bot/metrics.go).
+			out["enquiries_all_time"] = st.Enquiries
 			out["hot_leads"] = st.HotLeads
-			out["bot_flagged_orders"] = st.Orders
+			out["whatsapp_orders_all_time"] = st.Orders
+			out["whatsapp_orders_open"] = st.OpenWhatsAppOrders
+			out["conversations_needing_reply"] = st.NeedsReply
 		}
 	}
 	os, ok := s.orderStore()

@@ -237,12 +237,14 @@ function SubNavItem({
   label,
   badge,
   badgeTone = "brand",
+  badgeTitle,
   locked,
   exact,
 }: {
   href: string;
   label: string;
   badge?: string;
+  badgeTitle?: string; // what the number counts (tooltip + screen readers)
   // "brand" = the ambient orange used for "needs reply" etc; "danger" = a
   // visually distinct red for something that needs urgent attention (hot leads),
   // so the two badge kinds never look like the same signal.
@@ -277,6 +279,8 @@ function SubNavItem({
       {badge && !locked && (
         <span
           className="rounded-full text-[10px] font-semibold px-1.5 py-0.5"
+          title={badgeTitle}
+          aria-label={badgeTitle}
           style={
             badgeTone === "danger"
               ? { backgroundColor: "var(--danger-soft)", color: "var(--danger)" }
@@ -571,11 +575,13 @@ export default function Sidebar() {
                 href={`/bots/${botId}/chats`}
                 label="Conversations"
                 badge={needsReply > 0 ? capBadge(needsReply) : undefined}
+                badgeTitle={needsReply > 0 ? `${needsReply} ${needsReply === 1 ? "chat needs" : "chats need"} a reply` : undefined}
               />
               <SubNavItem
                 href={`/bots/${botId}/orders`}
                 label="Leads"
                 badge={hotLeads > 0 ? capBadge(hotLeads) : undefined}
+                badgeTitle={hotLeads > 0 ? `${hotLeads} hot ${hotLeads === 1 ? "lead" : "leads"} waiting` : undefined}
                 badgeTone="danger"
               />
               <SubNavItem href="/broadcasts" label="Broadcasts" />

@@ -11,11 +11,13 @@ function StatCard({
   value,
   accent,
   href,
+  sub,
 }: {
   label: string;
   value?: number | string;
   accent?: boolean;
   href?: string;
+  sub?: string;
 }) {
   const card = (
     <div
@@ -32,6 +34,7 @@ function StatCard({
         {value ?? "—"}
       </div>
       <div className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>{label}</div>
+      {sub && <div className="text-[11px] mt-0.5" style={{ color: "var(--text-muted)" }}>{sub}</div>}
     </div>
   );
   return href ? <Link href={href}>{card}</Link> : card;
@@ -241,16 +244,20 @@ export default function Overview() {
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} />
           <StatCard label="Broadcasts sent" value={stats?.broadcasts_sent} href="/broadcasts" />
+          {/* Leads = all-time order + enquiry events; the sub-line is the open hot
+              leads, the same number as the sidebar's red Leads badge. */}
           <StatCard
-            label="Leads"
+            label="Leads (all time)"
             value={stats ? (stats.orders ?? 0) + (stats.enquiries ?? 0) : undefined}
+            sub={stats?.hot_leads ? `${stats.hot_leads} hot, open` : undefined}
             href={`/bots/${id}/orders`}
           />
+          {/* Conversations waiting — same definition as the dashboard + Conversations list. */}
           <StatCard
-            label="Needs reply"
+            label="Chats need reply"
             value={stats?.needs_reply}
             accent={!!stats?.needs_reply}
-            href={`/bots/${id}/orders`}
+            href={`/bots/${id}/chats?needs=1`}
           />
         </div>
       </div>

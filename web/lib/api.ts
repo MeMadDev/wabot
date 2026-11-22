@@ -553,7 +553,10 @@ export interface BotStats {
   conversations: number;
   orders: number;
   enquiries: number;
+  // Conversations waiting for a staff reply (internal/bot/metrics.go) — the same
+  // number as the dashboard, sidebar badge, Brief and the Conversations list.
   needs_reply: number;
+  hot_leads?: number; // open high-intent lead events (= sidebar Leads badge)
   tokens: number;
   calls: number;
   cost: number; // estimated ₹
@@ -566,6 +569,7 @@ export interface RecentConversation {
   last_message: string;
   last_at: string;
   needs_attention?: boolean;
+  name?: string; // customer profile name (WhatsApp push name); "" when unknown
 }
 
 export interface DashboardStats {
@@ -576,7 +580,11 @@ export interface DashboardStats {
   orders: number; // WhatsApp bot-flagged order events
   commerce_orders: number; // real storefront/checkout orders (web + WhatsApp)
   enquiries: number;
+  // Conversations waiting for a staff reply — one definition everywhere
+  // (internal/bot/metrics.go), not a count of open events.
   needs_reply: number;
+  // Open WhatsApp order/booking events the bot flagged (they live in Leads).
+  open_whatsapp_orders?: number;
   // Open (status="new"), high-buying-intent events — customers the bot flagged
   // as ready to buy who haven't been handled yet (E2).
   hot_leads?: number;
