@@ -389,9 +389,11 @@ export default function Orders() {
     (el ?? convertTrigger.current)?.focus();
   }, [events]);
 
-  const markHandled = async (eventId: number) => {
+  // Mark handled closes EVERY open lead of that customer (a grouped card can hold an
+  // enquiry + an order) — otherwise the chat would still count as "needs reply".
+  const markHandled = async (eventIds: number[]) => {
     try {
-      await api.handleEvent(id, eventId);
+      await Promise.all(eventIds.map((eid) => api.handleEvent(id, eid)));
       load();
     } catch (e) {
       setError((e as Error).message);
@@ -419,6 +421,19 @@ export default function Orders() {
       return true;
     });
   }, [events, statusFilter, typeFilter, intentFilter, dateFilter]);
+
+  /* One card per customer: the filtered leads grouped by wa_id (list order is open
+     first, newest first, so group[0] is the customer's latest open lead). Counts and
+     the hot pill stay event-level — the same definitions as the sidebar badge. */
+  const groups = useMemo(() => {
+    const byWa = new Map<string, BotEvent[]>();
+    for (const e of filtered) {
+      const g = byWa.get(e.wa_id);
+      if (g) g.push(e);
+      else byWa.set(e.wa_id, [e]);
+    }
+    return [...byWa.values()];
+  }, [filtered]);
 
   /* counts (on the full list, unaffected by other filters) */
   const counts = useMemo(() => {
@@ -551,9 +566,10 @@ export default function Orders() {
         <div className="flex-1" />
         {events !== null && (
           <span className="text-xs tabular-nums" style={{ color: "var(--text-muted)" }}>
+            {`${groups.length} ${groups.length === 1 ? "customer" : "customers"} · `}
             {hasFilter
-              ? `${filtered.length} of ${events.length} results`
-              : `${events.length} result${events.length !== 1 ? "s" : ""}`}
+              ? `${filtered.length} of ${events.length} leads`
+              : `${events.length} lead${events.length !== 1 ? "s" : ""}`}
           </span>
         )}
       </div>
@@ -592,9 +608,16 @@ export default function Orders() {
 
       {/* ── event list ─────────────────────────────────────────────── */}
       <div className="space-y-3">
-        {filtered.map((e) => (
+        {groups.map((group) => {
+          // The card leads with the customer's open order (if any, so Convert targets
+          // it), else their latest lead; the rest are listed underneath.
+          const e = group.find((x) => x.kind === "order" && x.status === "new" && !x.order_id) ?? group[0];
+          const others = group.filter((x) => x.id !== e.id);
+          const openIds = group.filter((x) => x.status === "new").map((x) => x.id);
+          const kinds = [...new Set(group.map((x) => x.kind))];
+          return (
           <div
-            key={e.id}
+            key={e.wa_id}
             className="rounded-2xl p-4 transition-all"
             style={{
               backgroundColor: "var(--bg-card)",
@@ -613,6 +636,19 @@ export default function Orders() {
                 >
                   {e.kind}
                 </span>
+                {kinds.filter((k) => k !== e.kind).map((k) => (
+                  <span
+                    key={k}
+                    className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
+                    style={
+                      k === "order"
+                        ? { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
+                        : { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" }
+                    }
+                  >
+                    + {k}
+                  </span>
+                ))}
                 <IntentBadge intent={e.intent} />
                 {e.status === "new" && (
                   <span
@@ -633,6 +669,20 @@ export default function Orders() {
               <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
                 {contactPrimaryLabel(e.wa_id, e.name)}
               </p>
+              {others.length > 0 && (
+                <ul className="mt-2 space-y-1 border-l-2 pl-3" style={{ borderColor: "var(--border)" }}>
+                  {others.map((o) => (
+                    <li key={o.id} className="text-xs" style={{ color: "var(--text-secondary)" }}>
+                      <span className="font-semibold capitalize">{o.kind}</span>
+                      {o.status === "new" ? " · open" : " · handled"}
+                      {" · "}
+                      {new Date(o.created_at).toLocaleDateString()}
+                      {" — "}
+                      {o.summary}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
 
             {/* Actions footer. Converted → the ✓ morph; new + unconverted → the
@@ -665,7 +715,7 @@ export default function Orders() {
                 </button>
                 <OpenChatLink botId={id} waId={e.wa_id} />
                 <button
-                  onClick={() => markHandled(e.id)}
+                  onClick={() => markHandled(openIds)}
                   className="min-h-11 px-2 text-[13px] font-medium transition-colors hover:underline"
                   style={{ color: "var(--text-secondary)" }}
                 >
@@ -678,7 +728,8 @@ export default function Orders() {
               </div>
             )}
           </div>
-        ))}
+          );
+        })}
       </div>
 
       {convertFor && (

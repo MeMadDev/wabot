@@ -106,6 +106,13 @@ export default function DailyBrief() {
   const [send, setSend] = useState<Record<string, SendState>>({});
   const [botId, setBotId] = useState(""); // first non-disabled bot — connect link + inbox fallback
   const [showMore, setShowMore] = useState(false);
+  // The owner's growth goal (workspaces.growth_goals) steers every recommendation. It
+  // is owner/admin-set data that can go stale (e.g. a business type changed), so it is
+  // shown here with an inline editor rather than silently reset.
+  const [goalDraft, setGoalDraft] = useState<string | null>(null); // non-null = editing
+  const [goalSaved, setGoalSaved] = useState<string | null>(null); // last saved value this session
+  const [goalBusy, setGoalBusy] = useState(false);
+  const [goalErr, setGoalErr] = useState<string | null>(null);
 
   // patch/clear one rec's send-flow state.
   const setState = (id: string, s: SendState | null) =>
@@ -124,6 +131,21 @@ export default function DailyBrief() {
     api.listBots().then((bs) => setBotId(bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? "")).catch(() => {});
     return () => clearTimeout(slow);
   }, []);
+
+  async function saveGoal() {
+    if (goalDraft === null) return;
+    setGoalBusy(true);
+    setGoalErr(null);
+    try {
+      await api.updateIntelGoals(goalDraft.trim());
+      setGoalSaved(goalDraft.trim());
+      setGoalDraft(null);
+    } catch (e) {
+      setGoalErr((e as Error).message);
+    } finally {
+      setGoalBusy(false);
+    }
+  }
 
   async function refresh() {
     setRefreshing(true);
@@ -248,6 +270,7 @@ export default function DailyBrief() {
   const thinking = refreshing || (loading && slowLoad); // >1.5s stale-regen reads "team working"
   const showSkeleton = loading && !slowLoad;
   const proof = brief?.proof;
+  const goal = goalSaved ?? brief?.snapshot?.growth_goals?.trim() ?? "";
 
   return (
     <div className="rounded-2xl p-4 space-y-4 sm:p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -261,6 +284,39 @@ export default function DailyBrief() {
           {refreshing ? "Analysing…" : "↻ Refresh"}
         </button>
       </div>
+
+      {/* Growth goal — what the recommendations aim at; editable in place. */}
+      {!showSkeleton && (
+        goalDraft !== null ? (
+          <div className="space-y-2">
+            <label htmlFor="brief-goal" className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Your growth goal</label>
+            <input
+              id="brief-goal"
+              value={goalDraft}
+              maxLength={200}
+              onChange={(e) => setGoalDraft(e.target.value)}
+              placeholder="e.g. Fill more rooms on weekdays"
+              className="w-full rounded-lg px-3 py-2 text-sm"
+              style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+            />
+            {goalErr && <p className="text-xs" style={{ color: "var(--danger)" }}>{goalErr}</p>}
+            <div className="flex gap-3 text-xs font-semibold">
+              <button onClick={saveGoal} disabled={goalBusy} className="min-h-[44px] sm:min-h-0 disabled:opacity-50" style={{ color: "var(--brand)" }}>
+                {goalBusy ? "Saving…" : "Save goal"}
+              </button>
+              <button onClick={() => { setGoalDraft(null); setGoalErr(null); }} className="min-h-[44px] sm:min-h-0" style={{ color: "var(--text-muted)" }}>Cancel</button>
+            </div>
+          </div>
+        ) : (
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            {goal ? <>Goal: <span style={{ color: "var(--text-secondary)" }}>{goal}</span> · </> : "No growth goal set · "}
+            <button onClick={() => setGoalDraft(goal)} className="font-semibold underline" style={{ color: "var(--brand)" }}>
+              {goal ? "Edit goal" : "Set a goal"}
+            </button>
+            {goalSaved !== null && <> · Saved — tap Refresh for new ideas</>}
+          </p>
+        )
+      )}
 
       {/* (2) Summary line — hidden during load/thinking */}
       {!showSkeleton && !thinking && brief?.summary && (
