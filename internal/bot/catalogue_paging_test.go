@@ -243,6 +243,21 @@ func TestBuildCataloguePage_NoActiveReturnsFalse(t *testing.T) {
 	}
 }
 
+// Two products whose names clip to the same row title still make a valid list.
+func TestBuildCataloguePage_DedupesClippedNames(t *testing.T) {
+	prods := []Product{
+		{ID: 1, Name: "Banarasi Silk Saree Royal Blue", Active: true},
+		{ID: 2, Name: "Banarasi Silk Saree Royal Bluebell", Active: true},
+	}
+	m, ok := buildCataloguePage(prods, "", 0)
+	if !ok {
+		t.Fatal("expected a catalogue")
+	}
+	if err := m.Validate(); err != nil {
+		t.Fatalf("catalogue invalid: %v", err)
+	}
+}
+
 func TestShouldSteerToCategories(t *testing.T) {
 	// > 10 items across >= 2 categories → steer to the category menu.
 	big := append(makeProducts(6, "Sarees"), makeProducts(6, "Kurtas")...)

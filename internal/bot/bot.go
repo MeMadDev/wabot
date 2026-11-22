@@ -75,7 +75,9 @@ func (t Template) ToMessage() (outbound.Message, error) {
 		for i, b := range t.Buttons {
 			btns[i] = outbound.Button{ID: b.ID, Title: b.Title}
 		}
-		return outbound.Message{Type: outbound.TypeButtons, BodyText: t.Body, Buttons: btns}, nil
+		m := outbound.Message{Type: outbound.TypeButtons, BodyText: t.Body, Buttons: btns}
+		outbound.UniqueTitles(&m)
+		return m, nil
 	case string(outbound.TypeList):
 		secs := make([]outbound.Section, len(t.Sections))
 		for i, s := range t.Sections {
@@ -85,7 +87,9 @@ func (t Template) ToMessage() (outbound.Message, error) {
 			}
 			secs[i] = outbound.Section{Title: s.Title, Rows: rows}
 		}
-		return outbound.Message{Type: outbound.TypeList, BodyText: t.Body, ListCTA: t.CTA, Sections: secs}, nil
+		m := outbound.Message{Type: outbound.TypeList, BodyText: t.Body, ListCTA: t.CTA, Sections: secs}
+		outbound.UniqueTitles(&m)
+		return m, nil
 	default:
 		return outbound.Message{}, fmt.Errorf("template %q: unknown type %q", t.Name, t.Type)
 	}
