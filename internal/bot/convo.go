@@ -122,7 +122,7 @@ type Event struct {
 	WaID string `json:"wa_id"`
 	// Name is the contact's spine customer_profiles.name, "" when unknown.
 	Name    string `json:"name,omitempty"`
-	Kind    string `json:"kind"` // order | enquiry
+	Kind    string `json:"kind"` // order | enquiry | complaint
 	Summary string `json:"summary"`
 	Intent  string `json:"intent,omitempty"` // none|low|medium|high ("" = unclassified)
 	Status  string `json:"status"`           // new | handled

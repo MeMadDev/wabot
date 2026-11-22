@@ -153,13 +153,13 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 		}
 		bySection[cat] = append(bySection[cat], outbound.Row{
 			ID:          fmt.Sprintf("prod_%d", p.ID),
-			Title:       truncate(p.Name, outbound.MaxRowTitle),
-			Description: truncate(p.PriceWithUnit(), outbound.MaxRowDesc),
+			Title:       outbound.Clip(p.Name, outbound.MaxRowTitle),
+			Description: outbound.Clip(p.PriceWithUnit(), outbound.MaxRowDesc),
 		})
 	}
 	secs := make([]outbound.Section, 0, len(order)+1)
 	for _, cat := range order {
-		secs = append(secs, outbound.Section{Title: truncate(cat, outbound.MaxSectionTitle), Rows: bySection[cat]})
+		secs = append(secs, outbound.Section{Title: outbound.Clip(cat, outbound.MaxSectionTitle), Rows: bySection[cat]})
 	}
 	if seeMore {
 		secs = append(secs, outbound.Section{
@@ -216,8 +216,8 @@ func buildCategories(prods []Product) (outbound.Message, bool) {
 			break
 		}
 		rows = append(rows, outbound.Row{
-			ID:    "cat_" + truncate(c, 200),
-			Title: truncate(c, outbound.MaxRowTitle),
+			ID:    "cat_" + truncate(c, outbound.MaxRowID-len("cat_")),
+			Title: outbound.Clip(c, outbound.MaxRowTitle),
 		})
 	}
 	return outbound.Message{

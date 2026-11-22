@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode/utf8"
 )
 
 // Type is the message kind. Anything outside this set is rejected.
@@ -28,7 +29,9 @@ const (
 )
 
 // WhatsApp Cloud API limits (as of Graph API v21). Kept here as the single
-// source of truth for validation.
+// source of truth for validation. Meta counts CHARACTERS, not bytes, so every
+// text limit is checked with runeLen: a Devanagari letter is 3 bytes but one
+// character (a byte check rejected ordinary Hindi button titles).
 const (
 	MaxTextBody     = 4096
 	MaxCaption      = 1024
@@ -96,7 +99,7 @@ type Message struct {
 
 	// notify
 	Note   string // TypeNotify: short summary for staff (order placed / needs human)
-	Kind   string // TypeNotify: "order", "enquiry" or "unanswered" (NotifyUnanswered)
+	Kind   string // TypeNotify: "order", "enquiry", "complaint" (NotifyComplaint) or "unanswered" (NotifyUnanswered)
 	Intent string // TypeNotify: buying-intent signal "none"|"low"|"medium"|"high" ("" = unclassified)
 	// Question is the customer's question the bot could not answer (kind
 	// "unanswered"): a short English rephrasing, used to dedupe + show the owner.
@@ -113,6 +116,11 @@ type Message struct {
 // answer from its instructions/facts/catalogue: the server records it for the
 // owner's "Teach your bot" list and flags the conversation as an enquiry.
 const NotifyUnanswered = "unanswered"
+
+// NotifyComplaint is the notify kind for an unhappy customer (service failure,
+// refund/compensation demand, angry message): stored as its own event kind so
+// the CRM shows it as a complaint, never as a sales lead to convert.
+const NotifyComplaint = "complaint"
 
 // Text builds a plain text message.
 func Text(body string) Message { return Message{Type: TypeText, Body: body} }
@@ -136,8 +144,8 @@ func (m Message) Validate() error {
 		if strings.TrimSpace(m.Body) == "" {
 			return fmt.Errorf("text: body is empty")
 		}
-		if len(m.Body) > MaxTextBody {
-			return fmt.Errorf("text: body %d exceeds max %d", len(m.Body), MaxTextBody)
+		if runeLen(m.Body) > MaxTextBody {
+			return fmt.Errorf("text: body %d chars exceeds max %d", runeLen(m.Body), MaxTextBody)
 		}
 	case TypeImage:
 		// Either an uploaded media id or a public https link is required.
@@ -146,8 +154,8 @@ func (m Message) Validate() error {
 				return fmt.Errorf("image: %w", err)
 			}
 		}
-		if len(m.ImageCaption) > MaxCaption {
-			return fmt.Errorf("image: caption %d exceeds max %d", len(m.ImageCaption), MaxCaption)
+		if runeLen(m.ImageCaption) > MaxCaption {
+			return fmt.Errorf("image: caption %d chars exceeds max %d", runeLen(m.ImageCaption), MaxCaption)
 		}
 	case TypeDocument:
 		// Either an uploaded media id or a public https link is required.
@@ -159,11 +167,11 @@ func (m Message) Validate() error {
 		if strings.TrimSpace(m.DocumentFilename) == "" {
 			return fmt.Errorf("document: filename is required")
 		}
-		if len(m.DocumentFilename) > MaxDocFilename {
-			return fmt.Errorf("document: filename %d exceeds max %d", len(m.DocumentFilename), MaxDocFilename)
+		if runeLen(m.DocumentFilename) > MaxDocFilename {
+			return fmt.Errorf("document: filename %d chars exceeds max %d", runeLen(m.DocumentFilename), MaxDocFilename)
 		}
-		if len(m.DocumentCaption) > MaxCaption {
-			return fmt.Errorf("document: caption %d exceeds max %d", len(m.DocumentCaption), MaxCaption)
+		if runeLen(m.DocumentCaption) > MaxCaption {
+			return fmt.Errorf("document: caption %d chars exceeds max %d", runeLen(m.DocumentCaption), MaxCaption)
 		}
 	case TypeButtons:
 		if err := validateBodyText(m.BodyText); err != nil {
@@ -174,7 +182,7 @@ func (m Message) Validate() error {
 		}
 		seen := map[string]bool{}
 		for i, b := range m.Buttons {
-			if strings.TrimSpace(b.Title) == "" || len(b.Title) > MaxButtonTitle {
+			if strings.TrimSpace(b.Title) == "" || runeLen(b.Title) > MaxButtonTitle {
 				return fmt.Errorf("buttons[%d]: title must be 1-%d chars", i, MaxButtonTitle)
 			}
 			if b.ID == "" || len(b.ID) > MaxRowID {
@@ -189,7 +197,7 @@ func (m Message) Validate() error {
 		if err := validateBodyText(m.BodyText); err != nil {
 			return err
 		}
-		if strings.TrimSpace(m.ListCTA) == "" || len(m.ListCTA) > MaxListButton {
+		if strings.TrimSpace(m.ListCTA) == "" || runeLen(m.ListCTA) > MaxListButton {
 			return fmt.Errorf("list: cta must be 1-%d chars", MaxListButton)
 		}
 		if len(m.Sections) == 0 {
@@ -198,15 +206,15 @@ func (m Message) Validate() error {
 		total := 0
 		seen := map[string]bool{}
 		for si, s := range m.Sections {
-			if len(s.Title) > MaxSectionTitle {
+			if runeLen(s.Title) > MaxSectionTitle {
 				return fmt.Errorf("list section[%d]: title exceeds %d", si, MaxSectionTitle)
 			}
 			for ri, r := range s.Rows {
 				total++
-				if strings.TrimSpace(r.Title) == "" || len(r.Title) > MaxRowTitle {
+				if strings.TrimSpace(r.Title) == "" || runeLen(r.Title) > MaxRowTitle {
 					return fmt.Errorf("list section[%d] row[%d]: title must be 1-%d chars", si, ri, MaxRowTitle)
 				}
-				if len(r.Description) > MaxRowDesc {
+				if runeLen(r.Description) > MaxRowDesc {
 					return fmt.Errorf("list section[%d] row[%d]: description exceeds %d", si, ri, MaxRowDesc)
 				}
 				if r.ID == "" || len(r.ID) > MaxRowID {
@@ -264,12 +272,59 @@ func NormalizeIntent(s string) string {
 	}
 }
 
+// runeLen is WhatsApp's notion of a string's length: characters, not bytes.
+func runeLen(s string) int { return utf8.RuneCountInString(s) }
+
+// Clip shortens s to at most max characters on a rune boundary, ending in "…"
+// when there is room, so a clipped label still reads as shortened.
+func Clip(s string, max int) string {
+	if max <= 0 {
+		return ""
+	}
+	if runeLen(s) <= max {
+		return s
+	}
+	r := []rune(s)
+	if max == 1 {
+		return string(r[:1])
+	}
+	return strings.TrimRight(string(r[:max-1]), " ") + "…"
+}
+
+// Repair clips purely cosmetic over-long labels in place — button titles, the
+// list menu button, section/row titles and row descriptions — to WhatsApp's
+// limits, so a label a few characters too long never costs the customer a real
+// reply (it used to fail validation and end in the fallback). Structural
+// problems (empty fields, too many buttons/rows, duplicate ids, over-long body
+// text) are left for Validate and the self-correction loop.
+func Repair(msgs []Message) {
+	for i := range msgs {
+		m := &msgs[i]
+		switch m.Type {
+		case TypeButtons:
+			for j := range m.Buttons {
+				m.Buttons[j].Title = Clip(strings.TrimSpace(m.Buttons[j].Title), MaxButtonTitle)
+			}
+		case TypeList:
+			m.ListCTA = Clip(strings.TrimSpace(m.ListCTA), MaxListButton)
+			for si := range m.Sections {
+				s := &m.Sections[si]
+				s.Title = Clip(s.Title, MaxSectionTitle)
+				for ri := range s.Rows {
+					s.Rows[ri].Title = Clip(strings.TrimSpace(s.Rows[ri].Title), MaxRowTitle)
+					s.Rows[ri].Description = Clip(s.Rows[ri].Description, MaxRowDesc)
+				}
+			}
+		}
+	}
+}
+
 func validateBodyText(s string) error {
 	if strings.TrimSpace(s) == "" {
 		return fmt.Errorf("body text is empty")
 	}
-	if len(s) > MaxBodyText {
-		return fmt.Errorf("body text %d exceeds max %d", len(s), MaxBodyText)
+	if runeLen(s) > MaxBodyText {
+		return fmt.Errorf("body text %d chars exceeds max %d", runeLen(s), MaxBodyText)
 	}
 	return nil
 }

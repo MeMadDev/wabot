@@ -124,12 +124,16 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		Scan(&snap.OptedInAudience)
 	snap.UnansweredOpenCount, snap.TopUnanswered = s.unansweredPulse(ctx, wsID)
 
-	// Reviews pulse: unhandled complaints + the 30-day rating average/count
-	// (reputation_responses is the Reviews pillar's single table).
+	// Unhappy customers: unhandled low-rating/feedback responses (Reviews pillar)
+	// plus open complaint events the WhatsApp bot flagged in chat.
 	_ = s.pool.QueryRow(ctx, `
-		select count(*) from reputation_responses
-		 where workspace_id=$1 and not handled and (rating <= 3 or route='feedback')`, wsID).
+		select (select count(*) from reputation_responses
+		         where workspace_id=$1 and not handled and (rating <= 3 or route='feedback'))
+		     + (select count(*) from events e join bots b on b.id=e.bot_id
+		         where b.workspace_id=$1 and e.kind='complaint' and e.status='new')`, wsID).
 		Scan(&snap.ComplaintsCount)
+	// Reviews pulse: the 30-day rating average/count
+	// (reputation_responses is the Reviews pillar's single table).
 	_ = s.pool.QueryRow(ctx, `
 		select coalesce(round(avg(rating)::numeric, 1), 0), count(*)
 		  from reputation_responses

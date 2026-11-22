@@ -630,7 +630,8 @@ export interface BotEvent {
   wa_id: string;
   // Friendly name (E1), same source as ConversationSummary.name.
   name?: string;
-  kind: "order" | "enquiry";
+  /** "complaint" = an unhappy customer the bot flagged — never a lead to convert. */
+  kind: "order" | "enquiry" | "complaint";
   summary: string;
   /** Buying-intent signal the bot attached when flagging; absent/"" = unclassified (older events). */
   intent?: "none" | "low" | "medium" | "high" | "";

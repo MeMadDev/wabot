@@ -680,11 +680,23 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 		waMessageID, status, statusRank[status], reason)
 }
 
-// Flag records an order/enquiry event for staff attention. intent is persisted
+// eventKind maps a notify kind to a stored events.kind: order, complaint, or
+// enquiry for anything else (events.kind is free text with no CHECK constraint,
+// so this is the write-boundary allow-list).
+func eventKind(kind string) string {
+	switch kind {
+	case "order", outbound.NotifyComplaint:
+		return kind
+	default:
+		return "enquiry"
+	}
+}
+
+// Flag records an order/enquiry/complaint event for staff attention. intent is persisted
 // only when it is a canonical value (defence at the write boundary — the parser
 // already normalises, but manual callers shouldn't be able to store junk).
 //
-// Enquiries are deduped one-open-per-contact: rather than insert a fresh row for
+// Enquiries (and, separately, complaints) are deduped one-open-per-contact: rather than insert a fresh row for
 // every off-topic/unclear turn (three "who is founder?"-style messages produced
 // three leads live), an existing OPEN (status='new') enquiry for (bot_id, wa_id)
 // is UPDATED in place — the newest note wins, intent keeps the HIGHER of old/new,
@@ -694,11 +706,9 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 // round-trip and closes the check-then-act race on that path; a true miss falls
 // through to the insert.
 func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string) {
-	if kind != "order" {
-		kind = "enquiry"
-	}
+	kind = eventKind(kind)
 	intent = outbound.NormalizeIntent(intent)
-	if kind == "enquiry" {
+	if kind != "order" {
 		var id int64
 		err := s.pool.QueryRow(context.Background(),
 			`update events set
@@ -711,19 +721,19 @@ func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string)
 			     created_at = now()
 			 where id = (
 			     select id from events
-			     where bot_id=$1 and wa_id=$2 and kind='enquiry' and status='new'
+			     where bot_id=$1 and wa_id=$2 and kind=$6 and status='new'
 			     order by created_at desc
 			     limit 1
 			 )
 			 returning id`,
-			botID, waID, note, intent, campaignID).Scan(&id)
+			botID, waID, note, intent, campaignID, kind).Scan(&id)
 		if err == nil {
-			return // merged into the existing open enquiry
+			return // merged into the existing open enquiry/complaint
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return // real error: don't double-write by falling through to insert
 		}
-		// No open enquiry for this contact — fall through and insert a fresh one.
+		// None open of this kind for this contact — fall through and insert a fresh one.
 	}
 	_, _ = s.pool.Exec(context.Background(),
 		`insert into events (bot_id,wa_id,kind,summary,intent,campaign_id)

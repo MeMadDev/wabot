@@ -186,4 +186,39 @@ func TestAssistantUnansweredToolWorkspaceIsolation(t *testing.T) {
 	}
 }
 
+// Meera's complaints tool answers "any complaints?" from the signed-in workspace's
+// complaint events only, with names (or a masked phone) — never another tenant's.
+func TestAssistantComplaintsToolWorkspaceIsolation(t *testing.T) {
+	s, pg := knowledgeServer(t)
+	a, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	b, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	ba, _ := pg.SaveInWorkspace(bot.BotConfig{ID: "itest-cmp-a-" + a.ID[:8], Name: "Alpha Hotel", SystemPrompt: "hotel"}, a.ID)
+	bb, _ := pg.SaveInWorkspace(bot.BotConfig{ID: "itest-cmp-b-" + b.ID[:8], Name: "Beta Hotel", SystemPrompt: "hotel"}, b.ID)
+	pg.Flag(ba.ID, "919811112222", "complaint", "AC not working in room, wants a refund", "none", "")
+	pg.Flag(ba.ID, "919811113333", "enquiry", "Asked about Deluxe rates", "medium", "")
+	pg.Flag(bb.ID, "919822224444", "complaint", "Beta secret complaint", "none", "")
+
+	var tool func(context.Context) (any, error)
+	for _, tl := range s.assistantTools(a.ID) {
+		if tl.Name == "complaints" {
+			tool = tl.Run
+		}
+	}
+	if tool == nil {
+		t.Fatal("complaints tool not registered")
+	}
+	out, err := tool(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(out)
+	got := string(raw)
+	if !strings.Contains(got, "AC not working") || !strings.Contains(got, `"open_complaints":1`) || !strings.Contains(got, "2222") {
+		t.Errorf("tool output = %s", got)
+	}
+	if strings.Contains(got, "Beta secret") || strings.Contains(got, "Deluxe rates") || strings.Contains(got, "919811112222") {
+		t.Fatalf("leak across workspaces, a non-complaint, or a full phone: %s", got)
+	}
+}
+
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }

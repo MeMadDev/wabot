@@ -13,8 +13,8 @@ Ads, All-Access.
 - Bot overview `/bots/{bot}` — status, numbers, enable/disable the bot.
 - Conversations `/bots/{bot}/chats` — every WhatsApp chat; reply yourself (text, photo,
   PDF); "Needs reply" chats are customers waiting.
-- Leads `/bots/{bot}/orders` — enquiries and orders the bot captured; 🔥 hot leads are
-  ready to buy now.
+- Leads `/bots/{bot}/orders` — enquiries, orders and complaints the bot captured; 🔥 hot
+  leads are ready to buy now; a red "Complaint" badge is an unhappy customer to call back.
 - Configuration `/bots/{bot}/settings` — the bot's instructions (prompt), quick-reply
   templates, Draft → Publish, Connect WhatsApp, share/embed chat link.
 - Test chat `/bots/{bot}/test` — try the bot free; nothing is sent to WhatsApp.
@@ -86,6 +86,14 @@ to you", the chat shows as needs-reply, and the question appears in Teach your b
 4. "Dismiss" a question that isn't worth answering. Edit or delete details anytime.
 Products can carry a unit ("per night", "per kg", "per hour") in the product form, so the
 bot quotes "₹3,499 per night".
+
+## Complaints and promises
+When a customer is unhappy (something went wrong, wants a refund), the bot apologises, says
+the team will sort it out, and flags it as a Complaint in Leads (the chat shows as needs-reply).
+The bot never promises refunds, discounts, compensation or free upgrades, and never says a
+booking/order is "confirmed" — it collects the details and says the team will confirm. The owner
+decides: reply in Conversations, then "Mark handled". To let the bot confirm or offer something
+itself, write that rule into Configuration → instructions (or a Teach your bot detail).
 
 ## Bot quality tips
 - Teach the bot: add business details in Teach your bot; change its style/flow in

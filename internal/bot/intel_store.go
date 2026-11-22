@@ -281,7 +281,12 @@ func audienceSQL(capabilityID string) string {
 	case "address_complaint":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
-		         where rr.workspace_id=$1 and not rr.handled and ` + unhandledComplaintPredicate
+		         where rr.workspace_id=$1 and not rr.handled and ` + unhandledComplaintPredicate + `
+		        union
+		        select coalesce(cp.name,''), cp.phone_normalized
+		          from events e join bots b on b.id=e.bot_id
+		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
+		         where b.workspace_id=$1 and e.kind='complaint' and e.status='new'`
 	// Every PROMO lane below carries the same complaint-suppression exclusion that
 	// request_review already has (BRAIN_V2_PLAN §5.2, hard version of the S1 synthesis
 	// rule): never pitch a customer who has an open low-rating/feedback row. The

@@ -11,7 +11,7 @@ import { contactPrimaryLabel } from "@/lib/customerDisplay";
 /* ── types ──────────────────────────────────────────────────────────────── */
 
 type StatusFilter = "all" | "new" | "handled";
-type TypeFilter = "all" | "order" | "enquiry";
+type TypeFilter = "all" | "order" | "enquiry" | "complaint";
 type IntentFilter = "all" | "high" | "medium" | "low" | "none";
 type DatePreset = "all" | "today" | "7d" | "month" | "custom";
 
@@ -25,6 +25,23 @@ const INTENT_STYLES: Record<string, { label: string; bg: string; fg: string; bor
   low: { label: "Low intent", bg: "var(--info-soft)", fg: "var(--info)", border: "var(--info-border)" },
   none: { label: "No buying signal", bg: "var(--bg-hover)", fg: "var(--text-secondary)", border: "var(--border)" },
 };
+
+// Kind chip: order (green), enquiry (blue), complaint (red — an unhappy
+// customer to call back, never a sales lead).
+const KIND_STYLES: Record<BotEvent["kind"], { label: string; style: React.CSSProperties }> = {
+  order: { label: "order", style: { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" } },
+  enquiry: { label: "enquiry", style: { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" } },
+  complaint: { label: "Complaint", style: { backgroundColor: "var(--danger-soft)", color: "var(--danger)", border: "1px solid var(--danger-border)" } },
+};
+
+function KindBadge({ kind }: { kind: BotEvent["kind"] }) {
+  const s = KIND_STYLES[kind] ?? KIND_STYLES.enquiry;
+  return (
+    <span className="rounded-full text-[11px] font-semibold px-2.5 py-0.5" style={s.style}>
+      {s.label}
+    </span>
+  );
+}
 
 function IntentBadge({ intent }: { intent?: string }) {
   const s = intent ? INTENT_STYLES[intent] : undefined;
@@ -428,6 +445,7 @@ export default function Orders() {
       handledCount: all.filter((e) => e.status === "handled").length,
       orderCount: all.filter((e) => e.kind === "order").length,
       enquiryCount: all.filter((e) => e.kind === "enquiry").length,
+      complaintCount: all.filter((e) => e.kind === "complaint").length,
       highCount: all.filter((e) => e.intent === "high").length,
       // Hot leads (E2): open, high-intent events — the SAME predicate the
       // dashboard/sidebar's hot_leads stat uses server-side (intent='high' AND
@@ -511,6 +529,7 @@ export default function Orders() {
             { value: "all", label: "All" },
             { value: "order", label: "Orders", count: counts.orderCount },
             { value: "enquiry", label: "Enquiries", count: counts.enquiryCount },
+            { value: "complaint", label: "Complaints", count: counts.complaintCount, tone: "danger" },
           ]}
         />
 
@@ -603,17 +622,10 @@ export default function Orders() {
           >
             <div className="min-w-0">
               <div className="mb-2 flex items-center gap-2 flex-wrap">
-                <span
-                  className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                  style={
-                    e.kind === "order"
-                      ? { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
-                      : { backgroundColor: "var(--info-soft)", color: "var(--info)", border: "1px solid var(--info-border)" }
-                  }
-                >
-                  {e.kind}
-                </span>
-                <IntentBadge intent={e.intent} />
+                <KindBadge kind={e.kind} />
+                {/* A complaint carries no buying signal by definition — the
+                    "No buying signal" chip would only add noise. */}
+                {e.kind !== "complaint" && <IntentBadge intent={e.intent} />}
                 {e.status === "new" && (
                   <span
                     className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
@@ -656,13 +668,15 @@ export default function Orders() {
               </div>
             ) : e.status === "new" ? (
               <div className="mt-3 flex flex-wrap gap-2 pt-3 sm:flex-row-reverse" style={{ borderTop: "1px solid var(--border-soft)" }}>
-                <button
-                  onClick={(ev) => { convertTrigger.current = ev.currentTarget; setConvertFor(e); }}
-                  className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 text-[13px] font-semibold text-white transition-all focus-visible:ring-4 sm:flex-none"
-                  style={{ backgroundColor: "var(--brand)", "--tw-ring-color": "var(--brand-soft)" } as React.CSSProperties}
-                >
-                  Convert to order
-                </button>
+                {e.kind !== "complaint" && (
+                  <button
+                    onClick={(ev) => { convertTrigger.current = ev.currentTarget; setConvertFor(e); }}
+                    className="inline-flex min-h-11 flex-1 items-center justify-center rounded-xl px-4 text-[13px] font-semibold text-white transition-all focus-visible:ring-4 sm:flex-none"
+                    style={{ backgroundColor: "var(--brand)", "--tw-ring-color": "var(--brand-soft)" } as React.CSSProperties}
+                  >
+                    Convert to order
+                  </button>
+                )}
                 <OpenChatLink botId={id} waId={e.wa_id} />
                 <button
                   onClick={() => markHandled(e.id)}

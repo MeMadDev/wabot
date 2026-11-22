@@ -13,6 +13,7 @@ import (
 	"github.com/memaddev/wabot/internal/assistant"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/knowledge"
+	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
 )
 
@@ -151,7 +152,59 @@ func (s *Server) assistantTools(wsID string) []assistant.Tool {
 			Run: func(context.Context) (any, error) { return s.toolBrief(wsID) }},
 		{Name: "unanswered_questions", Description: "questions customers asked that the bot could not answer (most-asked first, with counts), the business details the owner has taught the bot, and which common details for this kind of business are still missing. Use for 'what should I add to my bot', 'what are customers asking', 'how do I make my bot smarter'.",
 			Run: func(context.Context) (any, error) { return s.toolUnanswered(wsID) }},
+		{Name: "complaints", Description: "unhappy customers the bot flagged in WhatsApp chats (service problems, refund demands, angry messages): open vs handled counts, and the recent ones with customer name, what went wrong and when. Use for 'any complaints?', 'is anyone unhappy?', 'who wants a refund?'.",
+			Run: func(context.Context) (any, error) { return s.toolComplaints(wsID) }},
 	}
+}
+
+// maxComplaintRows bounds the complaint rows Meera sees (most recent first).
+const maxComplaintRows = 10
+
+// toolComplaints lists complaint events across the workspace's own bots, with
+// names only: an unknown name becomes a masked phone, never the full number.
+func (s *Server) toolComplaints(wsID string) (any, error) {
+	reader, ok := s.store.(bot.ConversationReader)
+	bots, err := s.store.ListByWorkspace(wsID)
+	if !ok || err != nil || len(bots) == 0 {
+		return map[string]any{"open_complaints": 0, "complaints": []any{}}, nil
+	}
+	type row struct {
+		Who    string `json:"who"`
+		What   string `json:"what"`
+		At     string `json:"at"`
+		Status string `json:"status"`
+	}
+	rows := []row{}
+	open, handled := 0, 0
+	for _, b := range bots {
+		events, err := reader.Events(b.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range events {
+			if e.Kind != outbound.NotifyComplaint {
+				continue
+			}
+			if e.Status == "new" {
+				open++
+			} else {
+				handled++
+			}
+			who := e.Name
+			if who == "" {
+				who = maskPhone(e.WaID)
+			}
+			rows = append(rows, row{Who: who, What: e.Summary, At: e.CreatedAt, Status: e.Status})
+		}
+	}
+	sort.SliceStable(rows, func(i, j int) bool { return rows[i].At > rows[j].At })
+	if len(rows) > maxComplaintRows {
+		rows = rows[:maxComplaintRows]
+	}
+	return map[string]any{
+		"open_complaints": open, "handled_complaints": handled, "complaints": rows,
+		"where": "Leads /bots/{bot}/orders (red Complaint badge); reply in Conversations /bots/{bot}/chats",
+	}, nil
 }
 
 func (s *Server) toolSetupStatus(wsID string) (any, error) {

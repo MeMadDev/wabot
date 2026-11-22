@@ -83,7 +83,7 @@ func TestFormatInstructionsIntentRubric(t *testing.T) {
 		`"Price of the red saree?" → medium`,
 		`by Friday" → high`,
 		`"What do you sell?" → low`,
-		`"My order arrived damaged" → none`,
+		`"My order arrived damaged" / "AC not working, I want a refund" → complaint`,
 	}
 	for _, frag := range wantFragments {
 		if !strings.Contains(got, frag) {
@@ -107,12 +107,13 @@ func TestFormatInstructionsEmissionGuidance(t *testing.T) {
 		`a price/availability ask on a specific item`,
 		`a booking/slot request`,
 		`"can I get / do you have / can you deliver / is X available"`,
-		// condition 2: needs-a-human / complaint still emits an enquiry, but an
+		// condition 2: needs-a-human emits an enquiry (an unhappy customer is its own
+		// kind:"complaint" — still notified, never silent), but an
 		// unanswered question only when it is about THIS business's own catalogue
 		// (an off-topic curiosity question the bot can't answer must NOT over-fire)
-		`complaint or order issue (late/damaged/wrong)`,
+		`(late/damaged/wrong order, poor service`,
 		`ABOUT this business's own products/services/orders`,
-		`A complaint still notifies (intent:"none" = no BUYING signal, NOT silent)`,
+		`{"type":"notify","kind":"complaint","intent":"none"`,
 		// emit BOTH the reply and the notify in the same turn
 		`Emit it EVEN WHEN you`,
 		`put your normal reply AND the notify`,

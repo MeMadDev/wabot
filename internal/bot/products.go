@@ -366,9 +366,9 @@ func buildProductCard(p Product) outbound.Message {
 		caption += "\nOrder: " + p.BuyURL
 	}
 	if img := p.primaryImage(); img != "" {
-		return outbound.Image(img, truncate(caption, outbound.MaxCaption))
+		return outbound.Image(img, outbound.Clip(caption, outbound.MaxCaption))
 	}
-	return outbound.Text(truncate(caption, outbound.MaxTextBody))
+	return outbound.Text(outbound.Clip(caption, outbound.MaxTextBody))
 }
 
 // primaryImage is the photo a product card sends: the thumbnail, else the first
@@ -402,7 +402,8 @@ func httpsImageURL(s string) bool {
 
 // truncate caps a string to max bytes WITHOUT splitting a multi-byte UTF-8 rune
 // (product descriptions/prices contain ₹, accents, emoji). The result is ≤ max
-// bytes, so it still satisfies WhatsApp's byte-oriented field limits.
+// bytes — for ids and prompt snippets; customer-visible text uses outbound.Clip
+// (WhatsApp counts characters).
 func truncate(s string, max int) string {
 	if len(s) <= max {
 		return s

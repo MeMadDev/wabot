@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
@@ -23,7 +24,7 @@ const maxCorrectionAttempts = 2
 // its output, up to maxCorrectionAttempts. If it never produces valid output we
 // return an error and the caller sends a safe fallback.
 func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Logger, systemPrompt string, history []llm.Message, userMessage string) ([]outbound.Message, int, error) {
-	system := systemPrompt + "\n\n" + outbound.FormatInstructions()
+	system := systemPrompt + replyGuidance(time.Now()) + "\n\n" + outbound.FormatInstructions()
 
 	// The correction turns are appended to history as the loop progresses, so
 	// the model sees its own bad output and our critique.
@@ -41,6 +42,7 @@ func generateValidated(ctx context.Context, provider llm.Provider, log *slog.Log
 
 		msgs, perr := outbound.ParseMessages(raw)
 		if perr == nil {
+			outbound.Repair(msgs)
 			if verr := validateAll(msgs); verr == nil {
 				return msgs, tokens, nil // both layers passed
 			} else {
