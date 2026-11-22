@@ -38,15 +38,19 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 >   Meta bills template fees to the business's own WhatsApp account (`MetaBillingNote`). The Brain /
 >   Daily Brief advises on WhatsApp only (`intel.LaunchedPillars`). AI calls have a daily per-workspace
 >   budget (`ai_usage`, `bot.AIDailyLimit`).
-> - Latest migration **0045** (`0045_teach_your_bot.sql`). 0043/0044 are one-time data migrations
+> - Latest migration **0046** (`0045_teach_your_bot.sql`, `0046_unanswered_askers.sql`). 0043/0044 are one-time data migrations
 >   (grandfathered live bots, price book, Meera's copy) — **never edit them**. `rank-on-google` (unmerged,
->   not Phase 1) owns 0040/0041 — next free number is **0046**.
+>   not Phase 1) owns 0040/0041 — next free number is **0047**.
 > - **Teach your bot** (`internal/knowledge`, `/bots/{id}/teach`, `/api/bots/{id}/knowledge*`): the bot never
 >   guesses a business detail — it emits notify kind `unanswered`, says it'll check with the team, and the
 >   question is captured (deduped per bot) + the chat flagged. Owner facts (`bot_knowledge`) are injected
 >   into every reply prompt as BUSINESS FACTS (applied live, no draft step). Industry checklists are data
 >   in `internal/knowledge/checklist.go`. Products have an optional `unit` ("per night").
->   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-11-21 (`f055a96`).
+>   Render + Supabase stay on **free plans** for now. Last push to `main`: 2026-11-22.
+> - **AI reliability (2026-11-22):** provider errors are typed (`llm.ErrProviderUnavailable`; billing = only
+>   "prepayment/credits depleted"/`insufficient_quota`, normal 429s still retry); a per-provider circuit
+>   breaker fails fast for 30 s on hard errors; fallback replies flag the chat for staff; Test chat returns
+>   503 `ai_unavailable`; admin `GET /api/admin/ai-health` + red banner (customer-reply model only).
 > - Background work is panic-safe + drained on shutdown (`internal/safego`); CI in `.github/workflows/ci.yml`.
 > - **UI/SEO audit 2026-11-21** (mobile fixes shipped; open: Vercel apex-primary domain, stale JSON-LD
 >   price, `#` footer links, 4-URL sitemap, 6–12 s API latency) → PHASE1_LAUNCH §3.5/§7. Proposed
@@ -163,7 +167,7 @@ web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,pr
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             THE single schema source: numbered, additive, idempotent *.sql files
-                        (0001–0039, 0042–0045; rank-on-google owns 0040/0041; next free 0046), embedded via embed.go and ALL applied in
+                        (0001–0039, 0042–0046; rank-on-google owns 0040/0041; next free 0047), embedded via embed.go and ALL applied in
                         order on boot by PostgresStore.Migrate (schema_migrations records name+hash;
                         an EDITED file re-runs next boot — add a new file instead). Two files share 0006 (both apply; don't
                         renumber); 0021 is unused. Verified 2026-11-21 to migrate cleanly from an
