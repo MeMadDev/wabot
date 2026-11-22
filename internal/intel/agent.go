@@ -67,8 +67,8 @@ func buildAgentUserMessage(a Agent, snap Snapshot, history []RecHistory) string 
 	if goal == "" {
 		goal = "(not set)"
 	}
-	return fmt.Sprintf("Business goal: %s\n\nBusiness data (all money is already in rupees):\n%s%s",
-		goal, string(data), renderHistory(history))
+	return fmt.Sprintf("Business goal: %s\n\nBusiness data (all money is already in rupees):\n%s%s%s",
+		goal, string(data), untrustedCustomerTextNote(scoped), renderHistory(history))
 }
 
 // renderHistory formats the agent-memory block (BRAIN_V2_PLAN §6): the workspace's

@@ -56,6 +56,8 @@ type chatResponse struct {
 	} `json:"usage"`
 	Error *struct {
 		Message string `json:"message"`
+		Type    string `json:"type"`
+		Code    any    `json:"code"` // a string such as "insufficient_quota", or null
 	} `json:"error"`
 }
 
@@ -106,7 +108,13 @@ func (o *OpenAI) generate(ctx context.Context, systemPrompt string, history []Me
 		return "", 0, fmt.Errorf("decode openai response (status %d): %w", status, err)
 	}
 	if out.Error != nil {
-		return "", 0, statusError("openai", status, out.Error.Message)
+		msg := out.Error.Message
+		// OpenAI's exhausted-credits message reads like a rate limit; only the
+		// code/type says it is billing.
+		if code, _ := out.Error.Code.(string); code == "insufficient_quota" || out.Error.Type == "insufficient_quota" {
+			msg = "insufficient_quota: " + msg
+		}
+		return "", 0, statusError("openai", status, msg)
 	}
 	if len(out.Choices) == 0 {
 		return "", 0, fmt.Errorf("openai returned no choices (status %d)", status)

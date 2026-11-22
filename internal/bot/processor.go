@@ -582,7 +582,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 // message. An interactive tap's Body is the button/list-row TITLE (a common
 // label like "Cancel"), so it never counts — treating it as STOP would silently
 // opt the customer out and swallow the tap, mirroring the interactive-skip
-// Reply() applies to template matching. Shared by the opt-out handler and the
+// generateReply applies to template matching. Shared by the opt-out handler and the
 // campaign-attribution guard so the interactive exemption can't drift.
 func isWholeMessageStop(in Inbound) bool {
 	return !in.Interactive && marketing.IsStopKeyword(in.Body)
@@ -758,20 +758,15 @@ func (p *Processor) loadCatalogue(b *Bot) []Product {
 	return prods
 }
 
-// Reply produces the typed replies for one user message WITHOUT sending or
-// persisting anything. It is channel-agnostic — both the WhatsApp path and the
-// in-app test chat call it. `prior` is the conversation context (oldest first),
-// `body` the latest user message. Templates are matched first (cheap, exact);
-// otherwise the validated LLM loop runs. On failure a safe fallback is returned
-// so the user is never left hanging. Returns (messages, source, tokensUsed) —
+// generateReply produces the typed replies for one user message WITHOUT sending
+// or persisting anything. It is channel-agnostic — the WhatsApp path, the web
+// channel and the in-app test chat all call it. `prior` is the conversation
+// context (oldest first), `body` the latest user message. Templates are matched
+// first (cheap, exact); otherwise the validated LLM loop runs. On failure a safe
+// fallback is returned so the user is never left hanging. Returns (messages,
+// source, tokensUsed, err) — err is the generation error behind a fallback (nil
+// when the reply is real, or when the fallback came from an empty expansion);
 // the caller decides whether to record usage.
-func (p *Processor) Reply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int) {
-	msgs, source, tokens, _ := p.generateReply(ctx, b, body, interactive, prior)
-	return msgs, source, tokens
-}
-
-// generateReply is Reply plus the generation error behind a fallback (nil when
-// the reply is real, or when the fallback came from an empty expansion).
 func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int, error) {
 	// Live prices: fill {{price.*}} tokens from the admin price book (Meera).
 	b = p.withPrices(b)
@@ -821,7 +816,7 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	source := "llm"
 	if !hasVisibleMessage(msgs) && hasUnanswered(msgs) {
 		// The model rightly didn't guess but forgot to tell the customer — say so honestly.
-		msgs = append(msgs, outbound.Text(honestCheckReply))
+		msgs = append(msgs, outbound.Text(honestCheckReplyFor(body)))
 		source = "unanswered"
 	}
 	if !hasVisibleMessage(msgs) {

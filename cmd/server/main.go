@@ -123,24 +123,25 @@ func main() {
 	// Each provider is wrapped by the logging decorator so AI calls + tokens land
 	// in ai_call_logs (no-op pass-through when obslog is nil).
 	var websiteProvider, intelSmartProvider llm.Provider
-	// aiHealth is shared by every provider instance (one account/key): it feeds the
-	// admin ai-health endpoint + the deduped "AI PROVIDER UNAVAILABLE" alert, and
-	// each instance gets a circuit breaker that fails fast after a hard error
-	// (credits/auth/model) instead of paying a round trip per call.
-	aiHealth := llm.NewHealth(log)
-	wrap := func(inner llm.Provider, vendor, model string) llm.Provider {
-		return llm.NewLogging(llm.NewGuarded(inner, aiHealth, model), obslog, vendor, model, bot.CostPerMillionTokens)
+	// Health trackers feed the admin ai-health endpoint + the deduped "AI PROVIDER
+	// UNAVAILABLE" alert, and each provider instance gets a circuit breaker that
+	// fails fast after a hard error (credits/auth/model) instead of paying a round
+	// trip per call. replyHealth covers the customer-reply provider only (it drives
+	// the admin banner); otherHealth covers the website-builder / Brain models.
+	replyHealth, otherHealth := llm.NewHealth(log), llm.NewHealth(log)
+	wrap := func(inner llm.Provider, health *llm.Health, vendor, model string) llm.Provider {
+		return llm.NewLogging(llm.NewGuarded(inner, health, model), obslog, vendor, model, bot.CostPerMillionTokens)
 	}
 	switch cfg.Provider {
 	case config.ProviderOpenAI:
-		provider = wrap(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), "openai", cfg.OpenAIModel)
+		provider = wrap(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), replyHealth, "openai", cfg.OpenAIModel)
 		websiteProvider = provider    // same vendor for the builder
 		intelSmartProvider = provider // and for the Brain (no Gemini key to use)
 		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
 	default: // gemini
-		provider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), "gemini", cfg.GeminiModel)
-		websiteProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel), "gemini", cfg.WebsiteModel)
-		intelSmartProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.IntelSmartModel), "gemini", cfg.IntelSmartModel)
+		provider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), replyHealth, "gemini", cfg.GeminiModel)
+		websiteProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel), otherHealth, "gemini", cfg.WebsiteModel)
+		intelSmartProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.IntelSmartModel), otherHealth, "gemini", cfg.IntelSmartModel)
 		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel, "intel_smart_model", cfg.IntelSmartModel)
 	}
 
@@ -255,7 +256,7 @@ func main() {
 
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 	srv.SetObsLog(obslog, captureBodies)               // attach the inbound request logger (Part B)
-	srv.SetAIHealth(aiHealth)                          // GET /api/admin/ai-health
+	srv.SetAIHealth(replyHealth, otherHealth)          // GET /api/admin/ai-health
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
 	srv.SetMarketingRate(cfg.MarketingRatePaise)       // Smart Send savings estimate rate
 	srv.SetAppBaseURL(cfg.AppBaseURL)                  // customer-facing link origin (review-ask)

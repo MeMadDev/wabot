@@ -11,8 +11,21 @@ import (
 // instead of treating the response as a normal reply.
 const codeAIUnavailable = "ai_unavailable"
 
-// SetAIHealth attaches the process-wide AI health tracker (see llm.NewHealth).
-func (s *Server) SetAIHealth(h *llm.Health) { s.aiHealth = h }
+// SetAIHealth attaches the health trackers (see llm.NewHealth): reply tracks the
+// customer-reply provider and drives the admin "AI unavailable" banner; other
+// (may be nil) tracks the website-builder / Brain models, reported separately so
+// a failing secondary model never claims customers are getting holding replies.
+func (s *Server) SetAIHealth(reply, other *llm.Health) {
+	s.aiHealth, s.aiHealthOther = reply, other
+}
+
+// aiHealthView is the GET /api/admin/ai-health body: the reply provider's
+// snapshot at the top level, the secondary models' under "other".
+type aiHealthView struct {
+	Tracked bool `json:"tracked"`
+	llm.HealthSnapshot
+	Other *llm.HealthSnapshot `json:"other,omitempty"`
+}
 
 // adminAIHealth serves GET /api/admin/ai-health: last success, failures in the
 // last 15 minutes, last error kind/message, and whether the AI looks down
@@ -22,10 +35,12 @@ func (s *Server) adminAIHealth(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"tracked": false})
 		return
 	}
-	writeJSON(w, http.StatusOK, struct {
-		Tracked bool `json:"tracked"`
-		llm.HealthSnapshot
-	}{true, s.aiHealth.Snapshot()})
+	v := aiHealthView{Tracked: true, HealthSnapshot: s.aiHealth.Snapshot()}
+	if s.aiHealthOther != nil {
+		o := s.aiHealthOther.Snapshot()
+		v.Other = &o
+	}
+	writeJSON(w, http.StatusOK, v)
 }
 
 // aiUnavailable reports whether err means the AI provider can't serve calls.

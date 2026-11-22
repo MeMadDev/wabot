@@ -1,6 +1,9 @@
 package bot
 
 import (
+	"strings"
+	"unicode"
+
 	"github.com/memaddev/wabot/internal/knowledge"
 	"github.com/memaddev/wabot/internal/outbound"
 )
@@ -8,9 +11,41 @@ import (
 // "Teach your bot" on the reply path: the owner's facts go into the prompt, and
 // a question the bot couldn't answer is captured (never guessed) and flagged.
 
-// honestCheckReply is the deterministic customer reply when the model flagged
-// an unanswered question but produced nothing visible itself.
-const honestCheckReply = "Let me check that with the team and get back to you shortly 🙏"
+// The deterministic customer reply when the model flagged an unanswered
+// question but produced nothing visible itself — in the customer's language.
+const (
+	honestCheckReply         = "Let me check that with the team and get back to you shortly 🙏"
+	honestCheckReplyHindi    = "हम टीम से पता करके आपको जल्द ही बताते हैं 🙏"
+	honestCheckReplyHinglish = "Hum team se check karke aapko jaldi batate hain 🙏"
+)
+
+// hinglishMarkers are common romanized-Hindi words; one in a Latin-script
+// message is a strong enough signal for a holding reply.
+var hinglishMarkers = map[string]bool{
+	"kya": true, "hai": true, "hain": true, "ka": true, "ki": true, "ke": true, "ko": true,
+	"mujhe": true, "chahiye": true, "kitna": true, "kitne": true, "kitni": true, "haan": true,
+	"han": true, "nahi": true, "nahin": true, "kab": true, "kahan": true, "kaise": true,
+	"aap": true, "aapka": true, "aapke": true, "milega": true, "milegi": true, "bhai": true,
+	"karna": true, "karo": true, "kar": true, "batao": true, "bataiye": true, "hoga": true,
+}
+
+// honestCheckReplyFor picks the holding reply in the customer's language:
+// Devanagari → Hindi; Latin with a Hinglish marker → Hinglish; else English.
+func honestCheckReplyFor(customerMsg string) string {
+	for _, r := range customerMsg {
+		if unicode.Is(unicode.Devanagari, r) {
+			return honestCheckReplyHindi
+		}
+	}
+	for _, w := range strings.FieldsFunc(strings.ToLower(customerMsg), func(r rune) bool {
+		return !unicode.IsLetter(r)
+	}) {
+		if hinglishMarkers[w] {
+			return honestCheckReplyHinglish
+		}
+	}
+	return honestCheckReply
+}
 
 // SetKnowledgeStore attaches the facts + unanswered-question store. nil (file
 // mode, tests) means no facts in the prompt and nothing recorded.

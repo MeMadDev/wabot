@@ -28,6 +28,10 @@ func (f *fakeKnowledge) RecordUnanswered(ws, bot, peer, channel, q string) error
 func (f *fakeKnowledge) ListUnanswered(string, string, string, int) ([]knowledge.Question, error) {
 	return nil, nil
 }
+func (f *fakeKnowledge) GetUnanswered(string, string, int64) (knowledge.Question, error) {
+	return knowledge.Question{}, knowledge.ErrNotFound
+}
+func (f *fakeKnowledge) OpenUnansweredCount(string, string) (int, error) { return 0, nil }
 func (f *fakeKnowledge) AnswerQuestion(_, _ string, _ int64, x knowledge.Fact) (knowledge.Fact, error) {
 	return x, nil
 }
@@ -87,7 +91,7 @@ func TestHandleInbound_UnansweredQuestionRecordedFlaggedAndHonest(t *testing.T) 
 func TestReply_UnansweredOnlyGetsHonestBackstop(t *testing.T) {
 	q := &scriptedProvider{responses: []string{`{"messages":[{"type":"notify","kind":"unanswered","question":"Do you have parking?"}]}`}}
 	p := &Processor{llm: q, log: quietLogger()}
-	msgs, source, _ := p.Reply(context.Background(), hotelBot(), "parking?", false, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), hotelBot(), "parking?", false, nil)
 	if !hasText(msgs, honestCheckReply) || isFallback(msgs) {
 		t.Fatalf("msgs = %+v, want the honest reply", msgs)
 	}
@@ -97,6 +101,29 @@ func TestReply_UnansweredOnlyGetsHonestBackstop(t *testing.T) {
 	// The question survives as the note (note was empty) so Validate passed.
 	if !hasUnanswered(msgs) {
 		t.Error("the unanswered signal must be kept for flagging")
+	}
+}
+
+// The holding reply follows the customer's language.
+func TestHonestCheckReplyLanguage(t *testing.T) {
+	cases := map[string]string{
+		"Do you have parking?":      honestCheckReply,
+		"क्या पार्किंग है?":         honestCheckReplyHindi,
+		"parking milegi kya?":       honestCheckReplyHinglish,
+		"Mujhe AC room chahiye":     honestCheckReplyHinglish,
+		"Check-in kab hai?":         honestCheckReplyHinglish,
+		"Is the kitchen open late?": honestCheckReply,
+		"":                          honestCheckReply,
+	}
+	for in, want := range cases {
+		if got := honestCheckReplyFor(in); got != want {
+			t.Errorf("honestCheckReplyFor(%q) = %q, want %q", in, got, want)
+		}
+	}
+	q := &scriptedProvider{responses: []string{`{"messages":[{"type":"notify","kind":"unanswered","question":"parking"}]}`}}
+	p := &Processor{llm: q, log: quietLogger()}
+	if msgs, _, _ := replyForTest(p, context.Background(), hotelBot(), "parking milegi kya?", false, nil); !hasText(msgs, honestCheckReplyHinglish) {
+		t.Fatalf("msgs = %+v, want the Hinglish holding reply", msgs)
 	}
 }
 
@@ -119,7 +146,7 @@ func TestReply_FactsInjectedIntoPrompt(t *testing.T) {
 	llmFake := &promptCapture{response: `{"messages":[{"type":"text","body":"Check-in is at 12 PM."}]}`}
 	p := &Processor{llm: llmFake, log: quietLogger()}
 	p.SetKnowledgeStore(&fakeKnowledge{facts: []knowledge.Fact{{Question: "Check-in time", Answer: "12:00 PM"}}})
-	p.Reply(context.Background(), hotelBot(), "check in kab hai?", false, nil)
+	replyForTest(p, context.Background(), hotelBot(), "check in kab hai?", false, nil)
 	if len(llmFake.systems) != 1 {
 		t.Fatalf("calls = %d", len(llmFake.systems))
 	}

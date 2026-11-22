@@ -114,7 +114,7 @@ func (e *Engine) chiefOfStaff(ctx context.Context, snap Snapshot, grounded []Fin
 		"candidate_actions": actions,
 		"specialist_notes":  notes,
 	})
-	user := "All money is already in rupees.\n\n" + string(payload)
+	user := "All money is already in rupees.\n\n" + string(payload) + untrustedCustomerTextNote(lean)
 
 	raw, _, err := e.models.pick("smart").GenerateJSON(ctx, chiefOfStaffSystem, nil, user)
 	if err != nil {
@@ -177,7 +177,7 @@ func (e *Engine) fallbackSummary(ctx context.Context, snap Snapshot, recs []Reco
 		"Talk like a helpful friend, in very simple everyday English. NO business jargon at all (never say words like " +
 		"'lifetime value', 'conversion', 'at-risk', 'churn', 'upsell', 'retention', 'segment'). Use rupees for money. " +
 		"Warm and encouraging. 2-3 short sentences: what happened, then the 1-2 most useful things to do today. No markdown."
-	out, _, err := e.models.pick("fast").Generate(ctx, system, nil, string(data))
+	out, _, err := e.models.pick("fast").Generate(ctx, system, nil, string(data)+untrustedCustomerTextNote(snap))
 	if out = strings.TrimSpace(out); err == nil && out != "" {
 		return out
 	}

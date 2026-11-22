@@ -29,7 +29,7 @@ func TestLiveGeminiUnanswered(t *testing.T) {
 
 	for _, q := range []string{"Is smoking allowed in rooms?", "kya hotel me parking hai?"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
-		msgs, source, _ := p.Reply(ctx, b, q, false, nil)
+		msgs, source, _ := replyForTest(p, ctx, b, q, false, nil)
 		cancel()
 		t.Logf("%q → source=%s %s", q, source, transcript(msgs))
 		if !hasUnanswered(msgs) {
@@ -42,7 +42,7 @@ func TestLiveGeminiUnanswered(t *testing.T) {
 
 	// A question the instructions DO answer must not be flagged.
 	ctx0, cancel0 := context.WithTimeout(context.Background(), 40*time.Second)
-	known, _, _ := p.Reply(ctx0, b, "What kind of rooms do you have?", false, nil)
+	known, _, _ := replyForTest(p, ctx0, b, "What kind of rooms do you have?", false, nil)
 	cancel0()
 	t.Logf("known → %s", transcript(known))
 	if hasUnanswered(known) {
@@ -52,7 +52,7 @@ func TestLiveGeminiUnanswered(t *testing.T) {
 	kn.facts = []knowledge.Fact{{Question: "Smoking policy", Answer: "All rooms are non-smoking; smoking is allowed on the rooftop terrace."}}
 	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Second)
 	defer cancel()
-	msgs, _, _ := p.Reply(ctx, b, "Is smoking allowed in rooms?", false, nil)
+	msgs, _, _ := replyForTest(p, ctx, b, "Is smoking allowed in rooms?", false, nil)
 	t.Logf("with fact → %s", transcript(msgs))
 	if hasUnanswered(msgs) {
 		t.Error("with the fact in place the bot should answer, not flag")

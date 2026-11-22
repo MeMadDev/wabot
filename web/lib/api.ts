@@ -95,6 +95,8 @@ export interface UnansweredQuestion {
   first_asked_at: string;
   last_asked_at: string;
   status: "open" | "resolved" | "dismissed";
+  /** Safe pre-fill for the fact's detail name ("" = owner names it). Never the raw question. */
+  suggested_name?: string;
 }
 export interface ChecklistItem {
   key: string;
@@ -117,6 +119,10 @@ export interface KnowledgeView {
   questions: UnansweredQuestion[];
   checklist: KnowledgeChecklist;
   max_facts: number;
+  /** Open unanswered questions (the list shows the top 50). */
+  open_questions?: number;
+  /** At the cap new questions aren't captured — ask the owner to answer or dismiss some. */
+  questions_full?: boolean;
 }
 
 export interface BotConfig {
@@ -181,9 +187,23 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-/** GET /api/admin/ai-health (mirror of llm.HealthSnapshot). */
+/** One llm.HealthSnapshot. */
+export type AIHealthSnapshot = {
+  last_success?: string | null;
+  last_failure?: string | null;
+  failures_last_15m?: number;
+  last_error_kind?: string;
+  last_error?: string;
+  last_error_model?: string;
+  unavailable?: boolean;
+  window_minutes?: number;
+};
+
+/** GET /api/admin/ai-health: the customer-reply provider at the top level;
+ *  the website-builder / Brain models under `other`. */
 export type AIHealth = {
   tracked: boolean;
+  other?: AIHealthSnapshot;
   last_success?: string | null;
   last_failure?: string | null;
   failures_last_15m?: number;

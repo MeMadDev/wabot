@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -11,6 +12,13 @@ import (
 // sequence of responses (+ optional per-call tokens) that counts calls, so a test
 // can assert recovery is bounded (at most one extra call) and that recovery tokens
 // are summed into the total.
+
+// replyForTest runs the channel-agnostic reply core (generateReply) and drops
+// the generation error, which these tests don't inspect.
+func replyForTest(p *Processor, ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int) {
+	msgs, source, tokens, _ := p.generateReply(ctx, b, body, interactive, prior)
+	return msgs, source, tokens
+}
 
 func hasText(msgs []outbound.Message, want string) bool {
 	for _, m := range msgs {
@@ -34,7 +42,7 @@ func TestReply_RecoversWhenTemplateRefDropped(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"} // no templates
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if isFallback(msgs) {
 		t.Fatalf("customer must NOT get the fallback when recovery yields text: %+v", msgs)
 	}
@@ -59,7 +67,7 @@ func TestReply_RecoveryStillEmptyFallsBackBounded(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !isFallback(msgs) {
 		t.Fatalf("expected the fallback when recovery is still empty, got %+v", msgs)
 	}
@@ -80,7 +88,7 @@ func TestReply_PartialDropNoRecovery(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !hasText(msgs, "hi there") {
 		t.Fatalf("the surviving text must be kept, got %+v", msgs)
 	}
@@ -113,7 +121,7 @@ func TestReply_AllDroppedSiblingsTriggerRecovery(t *testing.T) {
 			p := &Processor{llm: q, log: quietLogger()} // nil products -> empty catalogue
 			b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-			msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+			msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 			if !hasText(msgs, "Sure, happy to help!") {
 				t.Fatalf("%s: expected recovered text, got %+v", c.name, msgs)
 			}
@@ -144,7 +152,7 @@ func TestReply_HealthyTemplateNoRecovery(t *testing.T) {
 		},
 	}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !hasText(msgs, "Namaste! Welcome to Sahil Garments.") {
 		t.Fatalf("healthy template must expand to its content, got %+v", msgs)
 	}
@@ -167,7 +175,7 @@ func TestReply_HealthyProductNoRecovery(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger(), products: cat}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice", WorkspaceID: "ws-1"}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if len(msgs) == 0 || isFallback(msgs) {
 		t.Fatalf("healthy product must expand to a card, got %+v", msgs)
 	}
@@ -191,7 +199,7 @@ func TestReply_RecoveryTokensCounted(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	_, _, tokens := p.Reply(context.Background(), b, "hi", true, nil)
+	_, _, tokens := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if tokens != 10 {
 		t.Errorf("tokens = %d, want 10 (7 primary + 3 recovery)", tokens)
 	}
@@ -204,7 +212,7 @@ func TestReply_GenerateErrorShortCircuitsNoRecovery(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !isFallback(msgs) {
 		t.Fatalf("expected the fallback on a generation error, got %+v", msgs)
 	}
@@ -227,7 +235,7 @@ func TestReply_NotifyOnlyRecoversAndKeepsFlag(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	msgs, source, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, source, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !hasText(msgs, "Sure — how many cards do you need?") {
 		t.Fatalf("recovered text must reach the customer, got %+v", msgs)
 	}
@@ -259,7 +267,7 @@ func TestReply_RecoveryDoesNotDoubleFlagStaff(t *testing.T) {
 	p := &Processor{llm: q, log: quietLogger()}
 	b := &Bot{Name: "Sahil Garments", SystemPrompt: "be nice"}
 
-	msgs, _, _ := p.Reply(context.Background(), b, "hi", true, nil)
+	msgs, _, _ := replyForTest(p, context.Background(), b, "hi", true, nil)
 	if !hasText(msgs, "Sure — how many cards do you need?") {
 		t.Fatalf("recovered text must reach the customer, got %+v", msgs)
 	}

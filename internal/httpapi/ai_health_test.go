@@ -38,7 +38,7 @@ func aiDownServer(t *testing.T) (*Server, *llm.Health, *creditsGoneLLM) {
 	inner := &creditsGoneLLM{}
 	p := llm.NewGuarded(inner, health, "gemini-2.5-flash")
 	s := &Server{store: fs, provider: p, processor: bot.NewProcessor(nil, p, nil, nil, nil, nil, nil, nil, log), log: log}
-	s.SetAIHealth(health)
+	s.SetAIHealth(health, nil)
 	return s, health, inner
 }
 
@@ -101,6 +101,18 @@ func TestAdminAIHealth(t *testing.T) {
 	if m["unavailable"] != true || m["failures_last_15m"] != float64(1) || m["last_error_kind"] != "billing" ||
 		m["last_error_model"] != "gemini-2.5-flash" || m["last_success"] != nil {
 		t.Fatalf("down = %+v", m)
+	}
+
+	// A failing secondary (website/Brain) model is reported under "other" and
+	// never flips the reply-provider banner.
+	other := llm.NewHealth(nil)
+	reply := llm.NewHealth(nil)
+	s.SetAIHealth(reply, other)
+	_, _, _ = llm.NewGuarded(&creditsGoneLLM{}, other, "gemini-2.5-pro").GenerateJSON(context.Background(), "s", nil, "hi")
+	m = get()
+	o, _ := m["other"].(map[string]any)
+	if m["unavailable"] != false || o == nil || o["unavailable"] != true || o["last_error_model"] != "gemini-2.5-pro" {
+		t.Fatalf("secondary down = %+v", m)
 	}
 
 	var untracked Server

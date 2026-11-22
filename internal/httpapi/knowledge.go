@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -13,7 +14,7 @@ import (
 
 // "Teach your bot" API (migration 0045) — workspace-scoped under /api/bots/{id}:
 //
-//	GET    /knowledge                          → {facts, questions, checklist}
+//	GET    /knowledge                          → {facts, questions, checklist, max_facts, open_questions, questions_full}
 //	POST   /knowledge/facts                    {question, answer, topic_key?} → fact
 //	PUT    /knowledge/facts/{fid}              {question, answer, topic_key?} → fact
 //	DELETE /knowledge/facts/{fid}
@@ -78,15 +79,24 @@ func (s *Server) getKnowledge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	openCount, err := ks.OpenUnansweredCount(wsID, botID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	chosen := ""
 	if bt, ok := s.store.(businessTypeStore); ok {
 		chosen, _ = bt.BotBusinessType(wsID, botID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"facts":     facts,
-		"questions": questions,
-		"checklist": knowledge.BuildChecklist(chosen, cfg.Name, cfg.SystemPrompt, facts),
-		"max_facts": knowledge.MaxFacts,
+		"facts":          facts,
+		"questions":      questions,
+		"checklist":      knowledge.BuildChecklist(chosen, cfg.Name, cfg.SystemPrompt, facts),
+		"max_facts":      knowledge.MaxFacts,
+		"open_questions": openCount,
+		// New questions stop being captured at the cap — the CRM asks the owner
+		// to answer or dismiss some.
+		"questions_full": openCount >= knowledge.MaxOpenQuestions,
 	})
 }
 
@@ -184,23 +194,16 @@ func (s *Server) answerKnowledgeQuestion(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, errors.New("invalid request"))
 		return
 	}
-	if body.Question == "" {
-		// Default the fact's name to the customer's own question.
-		qs, err := ks.ListUnanswered(wsID, botID, knowledge.StatusOpen, 200)
+	body.Question = stripUnsafeField(body.Question)
+	if strings.TrimSpace(body.Question) == "" {
+		// No detail name sent: fall back to a cleaned, capped form of the question.
+		q, err := ks.GetUnanswered(wsID, botID, qid)
 		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			writeKnowledgeErr(w, err)
 			return
 		}
-		for _, q := range qs {
-			if q.ID == qid {
-				body.Question = q.Question
-			}
-		}
-		if r := []rune(body.Question); len(r) > knowledge.MaxQuestionRunes {
-			body.Question = string(r[:knowledge.MaxQuestionRunes])
-		}
+		body.Question = knowledge.DefaultFactName(stripUnsafeField(q.Question))
 	}
-	body.Question = stripUnsafeField(body.Question)
 	body.Answer = stripUnsafeField(body.Answer)
 	body.TopicKey = stripUnsafeField(body.TopicKey)
 	f, err := knowledge.CleanFact(body)

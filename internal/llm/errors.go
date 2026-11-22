@@ -40,13 +40,24 @@ type ProviderError struct {
 	Status   int // HTTP status, 0 for timeout/network
 	Provider string
 	Message  string
+	// ShortCircuit is set when the circuit breaker answered without calling the
+	// provider (repeating the last hard error), so logs don't count it as a
+	// fresh AI failure.
+	ShortCircuit bool
 }
 
+// circuitOpenPrefix marks short-circuited errors (ai_call_logs.error starts with it).
+const circuitOpenPrefix = "circuit open: "
+
 func (e *ProviderError) Error() string {
-	if e.Status > 0 {
-		return fmt.Sprintf("%s unavailable (%s, status %d): %s", e.Provider, e.Kind, e.Status, e.Message)
+	prefix := ""
+	if e.ShortCircuit {
+		prefix = circuitOpenPrefix
 	}
-	return fmt.Sprintf("%s unavailable (%s): %s", e.Provider, e.Kind, e.Message)
+	if e.Status > 0 {
+		return fmt.Sprintf("%s%s unavailable (%s, status %d): %s", prefix, e.Provider, e.Kind, e.Status, e.Message)
+	}
+	return fmt.Sprintf("%s%s unavailable (%s): %s", prefix, e.Provider, e.Kind, e.Message)
 }
 
 func (e *ProviderError) Is(target error) bool { return target == ErrProviderUnavailable }
@@ -58,12 +69,15 @@ func AsProviderError(err error) (*ProviderError, bool) {
 	return pe, ok
 }
 
-// billingMessage spots a credits/billing failure the vendor reports under a
-// non-402 status (Gemini sends prepaid-credit exhaustion as 429 RESOURCE_EXHAUSTED).
+// billingMessage spots real credit exhaustion the vendor reports under a non-402
+// status: Gemini sends depleted prepaid credits as 429 RESOURCE_EXHAUSTED, OpenAI
+// sends error code "insufficient_quota". It must NOT match "billing"/"quota"
+// alone: Gemini's ordinary per-minute 429 says "You exceeded your current quota,
+// please check your plan and billing details" and has to stay retryable.
 func billingMessage(msg string) bool {
 	m := strings.ToLower(msg)
 	return strings.Contains(m, "prepayment") || strings.Contains(m, "credits are depleted") ||
-		strings.Contains(m, "billing") || strings.Contains(m, "insufficient_quota")
+		strings.Contains(m, "insufficient_quota")
 }
 
 // classifyStatus maps a failed HTTP response to a kind, or "" when the failure

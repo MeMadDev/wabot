@@ -41,10 +41,19 @@ function timeAgo(iso: string) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
+// capRunes never pre-fills more than the server accepts (counted in characters, not UTF-16 units).
+function capRunes(s: string, n: number) {
+  const r = Array.from(s);
+  return r.length > n ? r.slice(0, n).join("") : s;
+}
+
 // FactForm is the one inline editor for every "add / answer / edit" flow.
+// customerQuestion (answer flow) is shown quoted and read-only: it's what a
+// customer typed, so it never becomes the detail name without the owner's edit.
 function FactForm({
   initialQuestion = "",
   initialAnswer = "",
+  customerQuestion,
   placeholder,
   questionLocked,
   saveLabel = "Save",
@@ -53,13 +62,14 @@ function FactForm({
 }: {
   initialQuestion?: string;
   initialAnswer?: string;
+  customerQuestion?: string;
   placeholder?: string;
   questionLocked?: boolean;
   saveLabel?: string;
   onSave: (question: string, answer: string) => Promise<void>;
   onCancel: () => void;
 }) {
-  const [question, setQuestion] = useState(initialQuestion);
+  const [question, setQuestion] = useState(capRunes(initialQuestion, MAX_QUESTION));
   const [answer, setAnswer] = useState(initialAnswer);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState("");
@@ -79,15 +89,23 @@ function FactForm({
 
   return (
     <div className="space-y-2 pt-2">
+      {customerQuestion && (
+        <blockquote
+          className="rounded-lg px-3 py-2 text-xs break-words"
+          style={{ backgroundColor: "var(--bg-card)", borderLeft: "3px solid var(--border)", color: "var(--text-secondary)" }}
+        >
+          Customer asked: &ldquo;{customerQuestion}&rdquo;
+        </blockquote>
+      )}
       {!questionLocked && (
         <input
           className={inputCls}
           style={inputStyle}
           value={question}
           maxLength={MAX_QUESTION}
-          placeholder="Detail, e.g. Check-in time"
+          placeholder="Detail name, e.g. Check-in time"
           onChange={(e) => setQuestion(e.target.value)}
-          aria-label="Detail"
+          aria-label="Detail name"
         />
       )}
       <textarea
@@ -227,9 +245,14 @@ export default function TeachYourBot() {
       {/* (a) Unanswered questions */}
       <section className="rounded-2xl p-5 space-y-3" style={cardStyle}>
         <SectionHeader
-          title={`Customers asked, the bot didn't know${questions.length ? ` (${questions.length})` : ""}`}
+          title={`Customers asked, the bot didn't know${questions.length ? ` (${view.open_questions ?? questions.length})` : ""}`}
           help="Most-asked first. Reply to the customer in Conversations, then add the answer here so the bot knows next time."
         />
+        {view.questions_full && (
+          <Alert variant="warning" size="sm" title="This list is full">
+            New questions aren&apos;t being saved. Answer or dismiss some to make room.
+          </Alert>
+        )}
         {questions.length === 0 ? (
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
             Nothing waiting. When a customer asks something your bot can&apos;t answer, it shows up here.
@@ -270,7 +293,8 @@ export default function TeachYourBot() {
                   </div>
                   {open === key && (
                     <FactForm
-                      initialQuestion={q.question}
+                      customerQuestion={q.question}
+                      initialQuestion={q.suggested_name ?? ""}
                       saveLabel="Save answer"
                       onCancel={() => setOpen(null)}
                       onSave={async (question, answer) => {

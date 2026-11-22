@@ -38,7 +38,21 @@ export default function AIHealthBanner() {
     return () => { alive = false; clearInterval(t); };
   }, []);
 
-  if (!h?.tracked || !h.unavailable) return null;
+  if (!h?.tracked) return null;
+  if (!h.unavailable) {
+    // Website-builder / Brain models only: customers are unaffected, so a quieter note.
+    const o = h.other;
+    if (!o?.unavailable) return null;
+    const okind = KIND_LABEL[o.last_error_kind ?? ""] ?? o.last_error_kind ?? "unknown";
+    return (
+      <div className="p-4 pb-0 sm:px-6 lg:px-8">
+        <Alert variant="warning" title={`Website builder / Brain AI is failing — ${okind}`}>
+          Customer replies are working. {o.failures_last_15m} failed call{o.failures_last_15m === 1 ? "" : "s"} in the
+          last {o.window_minutes ?? 15} min{o.last_error_model ? ` on ${o.last_error_model}` : ""}.
+        </Alert>
+      </div>
+    );
+  }
   const kind = KIND_LABEL[h.last_error_kind ?? ""] ?? h.last_error_kind ?? "unknown";
   return (
     <div className="p-4 pb-0 sm:px-6 lg:px-8">

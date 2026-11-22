@@ -163,6 +163,7 @@ func (g *guardedProvider) call(do func() (string, int, error)) (string, int, err
 	g.mu.Lock()
 	if now.Before(g.openUntil) {
 		pe := *g.lastErr
+		pe.ShortCircuit = true
 		g.mu.Unlock()
 		g.health.recordFailure(g.model, &pe)
 		return "", 0, &pe
@@ -175,22 +176,26 @@ func (g *guardedProvider) call(do func() (string, int, error)) (string, int, err
 	g.mu.Unlock()
 
 	text, tokens, err := do()
-	if err == nil {
-		g.mu.Lock()
-		g.openUntil, g.lastErr = time.Time{}, nil
-		g.mu.Unlock()
-		g.health.recordSuccess()
-		return text, tokens, nil
-	}
-	if pe, ok := AsProviderError(err); ok {
+	pe, isProviderErr := AsProviderError(err)
+	if isProviderErr && pe.Kind.Hard() {
 		g.health.recordFailure(g.model, pe)
 		g.mu.Lock()
-		if pe.Kind.Hard() {
-			g.openUntil, g.lastErr = g.health.now().Add(breakerCooldown), pe
-		} else {
-			g.openUntil, g.lastErr = time.Time{}, nil
-		}
+		g.openUntil, g.lastErr = g.health.now().Add(breakerCooldown), pe
 		g.mu.Unlock()
+		return text, tokens, err
+	}
+	// Anything else — success, a soft provider error, or a non-provider error
+	// (safety block, decode error, request-specific 400, caller cancel) — proves
+	// the provider answered or is not account-blocked: close the breaker and
+	// drop the stale hard error.
+	g.mu.Lock()
+	g.openUntil, g.lastErr = time.Time{}, nil
+	g.mu.Unlock()
+	switch {
+	case err == nil:
+		g.health.recordSuccess()
+	case isProviderErr:
+		g.health.recordFailure(g.model, pe)
 	}
 	return text, tokens, err
 }
