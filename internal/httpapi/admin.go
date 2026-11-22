@@ -328,6 +328,10 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("unit is too long (max %d characters)", maxUnitRunes))
 		return
 	}
+	if err := normalizeProductImages(&p); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_image_url"})
+		return
+	}
 	saved, err := ps.SaveProductInWorkspace(wsID, p)
 	if errors.Is(err, bot.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, errors.New("product not found"))
