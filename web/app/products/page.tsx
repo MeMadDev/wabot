@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
 import { formatPrice } from "@/lib/money";
 import Modal from "@/components/Modal";
@@ -11,6 +11,16 @@ import { CategoryField, inputCls, inputStyle } from "@/components/products/Categ
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 
 const UNCATEGORIZED = "Uncategorized";
+
+// Mirrors the server rule (httpapi.validImageURL): an absolute http(s) link.
+function isImageURL(s: string): boolean {
+  try {
+    const u = new URL(s);
+    return (u.protocol === "https:" || u.protocol === "http:") && !!u.host;
+  } catch {
+    return false;
+  }
+}
 
 function blank(): Product {
   return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", ai_notes: "", active: true, kind: "product", images: [] };
@@ -24,6 +34,27 @@ export default function Products() {
   const [importing, setImporting] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Phone photo → /api/uploads (JPEG/PNG ≤5 MB, type-sniffed + re-encoded server-side,
+  // stored in Supabase Storage) → appended to the gallery as a public URL.
+  const onUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    setUploading(true);
+    setPhotoError(null);
+    try {
+      const url = await api.uploadImage(f);
+      setEditing((ed) => (ed ? { ...ed, images: [...(ed.images ?? []).filter((u) => u.trim()), url] } : ed));
+    } catch (err) {
+      setPhotoError((err as Error).message);
+    } finally {
+      setUploading(false);
+    }
+  };
 
   const load = () =>
     api.listCatalogue().then(setProducts).catch((e) => setError(e.message));
@@ -39,13 +70,21 @@ export default function Products() {
     if (!editing || !editing.name.trim()) return;
     // The first gallery image is the primary thumbnail (used by WhatsApp cards).
     const images = (editing.images ?? []).map((u) => u.trim()).filter(Boolean);
-    const payload: Product = { ...editing, images, image_url: images[0] ?? editing.image_url ?? "" };
+    const bad = images.find((u) => !isImageURL(u));
+    if (bad) {
+      setPhotoError(`"${bad}" isn't a photo link — it must start with https://`);
+      return;
+    }
+    // image_url always follows the gallery: removing every photo clears it too.
+    const payload: Product = { ...editing, images, image_url: images[0] ?? "" };
     try {
       await api.saveCatalogueProduct(payload);
       setEditing(null);
       load();
     } catch (e) {
-      alert((e as Error).message);
+      const err = e as Error & { code?: string };
+      if (err.code === "invalid_image_url") setPhotoError(err.message);
+      else alert(err.message);
     }
   };
 
@@ -53,6 +92,7 @@ export default function Products() {
   const openEdit = (p: Product) => {
     const images = p.images && p.images.length ? p.images : p.image_url ? [p.image_url] : [];
     setEditing({ ...p, kind: p.kind ?? "product", images });
+    setPhotoError(null);
   };
 
   const remove = async (pid?: number) => {
@@ -369,28 +409,38 @@ export default function Products() {
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <label className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Photos</label>
+                <input ref={fileRef} type="file" accept="image/jpeg,image/png" className="hidden" onChange={onUpload} />
                 <button
                   type="button"
-                  disabled
-                  title="Photo upload is coming soon — paste image URLs for now"
-                  className="cursor-not-allowed rounded-lg px-2.5 py-1 text-xs font-medium opacity-50"
-                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }}
+                  onClick={() => fileRef.current?.click()}
+                  disabled={uploading}
+                  title="Upload a JPEG or PNG photo (up to 5 MB)"
+                  className="rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-50"
+                  style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
                 >
-                  ⬆ Upload (soon)
+                  {uploading ? "Uploading…" : "⬆ Upload photo"}
                 </button>
               </div>
               <div className="space-y-2">
-                {(editing.images ?? []).map((url, i) => (
+                {(editing.images ?? []).map((url, i) => {
+                  const invalid = url.trim() !== "" && !isImageURL(url.trim());
+                  return (
                   <div key={i} className="flex items-center gap-2">
+                    {url.trim() && !invalid && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={url.trim()} alt="" className="h-10 w-10 shrink-0 rounded-lg object-cover" />
+                    )}
                     <input
                       className={inputCls}
-                      style={inputStyle}
+                      style={{ ...inputStyle, ...(invalid ? { borderColor: "var(--danger)" } : {}) }}
                       placeholder="https://… image URL"
+                      aria-invalid={invalid}
                       value={url}
                       onChange={(e) => {
                         const images = [...(editing.images ?? [])];
                         images[i] = e.target.value;
                         setEditing({ ...editing, images });
+                        setPhotoError(null);
                       }}
                     />
                     <button
@@ -401,7 +451,14 @@ export default function Products() {
                       ✕
                     </button>
                   </div>
-                ))}
+                  );
+                })}
+                {photoError && (
+                  <p role="alert" className="text-xs text-red-400">{photoError}</p>
+                )}
+                {!photoError && (editing.images ?? []).some((u) => u.trim() && !isImageURL(u.trim())) && (
+                  <p className="text-xs text-red-400">A photo link must start with https://</p>
+                )}
                 <button
                   type="button"
                   onClick={() => setEditing({ ...editing, images: [...(editing.images ?? []), ""] })}

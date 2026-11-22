@@ -154,6 +154,9 @@ export function isWhatsAppConnected(bot: Pick<BotConfig, "phone_number_id"> | nu
   return !!bot?.phone_number_id && !bot.phone_number_id.startsWith("REPLACE_");
 }
 
+/** An error thrown by req(): the HTTP status plus the server's stable `code`, when any. */
+export type ApiError = Error & { status?: number; code?: string };
+
 async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Attach the Supabase access token so the Go API can authorize the request.
   const { data } = await supabase.auth.getSession();
@@ -169,18 +172,21 @@ async function req<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
-    let body: { error?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
+    let body: { error?: string; message?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
     try {
       body = await res.json();
+      // Handlers answer either {error} (writeErr) or {code, message} (typed errors).
       if (body?.error) msg = body.error;
+      else if (body?.message) msg = body.message;
     } catch {
       /* ignore */
     }
     if (res.status === 402) announcePaymentRequired(body, msg);
-    // Carry the HTTP status so callers can branch on it (e.g. 409 = conflict)
-    // without string-matching the server message.
-    const err: Error & { status?: number } = new Error(msg);
+    // Carry the HTTP status + server code so callers can branch on them (e.g. 409 =
+    // conflict, code "whatsapp_not_connected") without string-matching the message.
+    const err: ApiError = new Error(msg);
     err.status = res.status;
+    err.code = body?.code;
     throw err;
   }
   if (res.status === 204) return undefined as T;
@@ -253,6 +259,7 @@ async function multipartReq<T>(path: string, fd: FormData): Promise<T> {
     try {
       b = await res.json();
       if (b?.error) msg = b.error;
+      else if ((b as { message?: string })?.message) msg = (b as { message: string }).message;
     } catch {
       /* ignore */
     }
@@ -546,7 +553,10 @@ export interface BotStats {
   conversations: number;
   orders: number;
   enquiries: number;
+  // Conversations waiting for a staff reply (internal/bot/metrics.go) — the same
+  // number as the dashboard, sidebar badge, Brief and the Conversations list.
   needs_reply: number;
+  hot_leads?: number; // open high-intent lead events (= sidebar Leads badge)
   tokens: number;
   calls: number;
   cost: number; // estimated ₹
@@ -559,6 +569,7 @@ export interface RecentConversation {
   last_message: string;
   last_at: string;
   needs_attention?: boolean;
+  name?: string; // customer profile name (WhatsApp push name); "" when unknown
 }
 
 export interface DashboardStats {
@@ -569,7 +580,11 @@ export interface DashboardStats {
   orders: number; // WhatsApp bot-flagged order events
   commerce_orders: number; // real storefront/checkout orders (web + WhatsApp)
   enquiries: number;
+  // Conversations waiting for a staff reply — one definition everywhere
+  // (internal/bot/metrics.go), not a count of open events.
   needs_reply: number;
+  // Open WhatsApp order/booking events the bot flagged (they live in Leads).
+  open_whatsapp_orders?: number;
   // Open (status="new"), high-buying-intent events — customers the bot flagged
   // as ready to buy who haven't been handled yet (E2).
   hot_leads?: number;

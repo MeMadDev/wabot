@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useParams } from "next/navigation";
-import { api, type ConversationSummary, type Product } from "@/lib/api";
+import { api, type ApiError, type ConversationSummary, type Product } from "@/lib/api";
 import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
@@ -184,6 +184,9 @@ export default function Conversations() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  // Set when a send was refused because this bot has no WhatsApp number yet — the
+  // error banner then carries a "Connect WhatsApp" link to Configuration.
+  const [needsConnect, setNeedsConnect] = useState(false);
   const [reply, setReply] = useState("");
   const [sending, setSending] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -475,9 +478,11 @@ export default function Conversations() {
     try {
       await api.replyConversation(id, active, reply.trim());
       setReply("");
+      setNeedsConnect(false);
       await loadMessages(active);
       await loadConvos();
     } catch (e) {
+      setNeedsConnect((e as ApiError).code === "whatsapp_not_connected");
       setError((e as Error).message);
     } finally {
       setSending(false);
@@ -605,7 +610,16 @@ export default function Conversations() {
   return (
     <div className="space-y-4">
       <WatchHowChip step="inbox" />
-      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
+      {error && (
+        <Alert
+          variant="error"
+          dismissible
+          onDismiss={() => { setError(null); setNeedsConnect(false); }}
+          action={needsConnect ? { label: "Connect WhatsApp →", href: `/bots/${id}/settings#connect` } : undefined}
+        >
+          {error}
+        </Alert>
+      )}
 
       {convos && convos.length === 0 && (
         <div

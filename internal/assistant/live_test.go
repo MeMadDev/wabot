@@ -72,6 +72,75 @@ func TestLiveMeera(t *testing.T) {
 	}
 }
 
+// TestLiveMeeraLanguageAndSpeed: an English question after Hinglish history must be
+// answered in English (no Devanagari, no Hinglish markers), "what should I add to my
+// bot?" must name the specific missing details from unanswered_questions, and each
+// answer must land under 15 s on the fast model.
+//
+//	GEMINI_API_KEY=... go test -run TestLiveMeeraLanguageAndSpeed -v ./internal/assistant/
+func TestLiveMeeraLanguageAndSpeed(t *testing.T) {
+	key := os.Getenv("GEMINI_API_KEY")
+	if key == "" {
+		t.Skip("set GEMINI_API_KEY to run the live assistant check")
+	}
+	tools := []Tool{
+		{Name: "unanswered_questions", Description: "questions customers asked that the bot could not answer, facts taught, and which common details for this kind of business are still missing. Use for 'what should I add to my bot'.",
+			Run: func(context.Context) (any, error) {
+				return map[string]any{
+					"open_unanswered_questions": []map[string]any{{"question": "Is smoking allowed in rooms?", "times_asked": 3}},
+					"facts_taught":              2, "business_type": "Hotel / homestay", "common_details_added": "2 of 8",
+					"common_details_missing": []string{"What are the check-in and check-out times?", "Is parking available?", "Are pets allowed?"},
+					"where_to_add":           "/bots/{bot}/teach",
+				}, nil
+			}},
+		{Name: "conversations_summary", Description: "who is waiting for a reply",
+			Run: func(context.Context) (any, error) {
+				return map[string]any{"needs_reply": 2, "waiting": []map[string]string{{"Who": "Rahul", "Last": "room available kal?"}}}, nil
+			}},
+	}
+	hinglishHistory := []Turn{
+		{Role: "user", Text: "Aaj mujhe kya karna chahiye?"},
+		{Role: "assistant", Text: "Aaj 2 customers reply ka wait kar rahe hain — unhe pehle reply karein."},
+	}
+	model := os.Getenv("MEERA_LIVE_MODEL") // e.g. gemini-2.5-pro to compare tiers
+	if model == "" {
+		model = "gemini-2.5-flash"
+	}
+	e := &Engine{LLM: llm.NewGemini(key, model)}
+	cases := []struct {
+		q     string
+		check func(string) bool
+		why   string
+	}{
+		{"What should I add to my bot?", func(s string) bool {
+			l := strings.ToLower(s)
+			return strings.Contains(l, "check-in") || strings.Contains(l, "parking") || strings.Contains(l, "pets") || strings.Contains(l, "smoking")
+		}, "must name specific missing details / questions"},
+		{"Who is waiting for a reply?", func(s string) bool { return strings.Contains(s, "Rahul") || strings.Contains(s, "2") }, "should use the conversations data"},
+	}
+	for _, c := range cases {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		start := time.Now()
+		r, err := e.Ask(ctx, Request{Message: c.q, History: hinglishHistory, BotID: "b1", Business: "Hotel Royal Orbit", Page: "/"}, tools)
+		took := time.Since(start)
+		cancel()
+		if err != nil {
+			t.Errorf("%q: %v", c.q, err)
+			continue
+		}
+		t.Logf("Q: %s (%v, %d llm calls, llm %v, tools %v %v)\nA: %s", c.q, took.Round(time.Millisecond), r.LLMCalls, r.LLMTime.Round(time.Millisecond), r.ToolTime, r.Tools, r.Text)
+		if DetectLanguage(r.Text) != LangEnglish {
+			t.Errorf("%q: answer is not English: %q", c.q, r.Text)
+		}
+		if !c.check(r.Text) {
+			t.Errorf("%q: %s", c.q, c.why)
+		}
+		if took > 15*time.Second {
+			t.Errorf("%q: took %v, want < 15s", c.q, took)
+		}
+	}
+}
+
 func contains(xs []string, x string) bool {
 	for _, v := range xs {
 		if v == x {

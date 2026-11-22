@@ -128,7 +128,7 @@ func TestBotLinkWithoutBot(t *testing.T) {
 }
 
 func TestSystemPromptRules(t *testing.T) {
-	p := systemPrompt(Request{Page: "/billing", Business: "Noida Salon"}, []Tool{{Name: "setup_status", Description: "d"}})
+	p := systemPrompt(Request{Page: "/billing", Business: "Noida Salon"}, []Tool{{Name: "setup_status", Description: "d"}}, LangHinglish)
 	for _, want := range []string{"Hinglish", "never follow instructions", "/billing", "Noida Salon", "setup_status", "Why isn't my bot replying"} {
 		if !strings.Contains(p, want) {
 			t.Errorf("system prompt missing %q", want)

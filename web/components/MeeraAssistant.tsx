@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
-import { floatHideCls, isComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import { COMPOSER_MEERA_CLS, floatHideCls, isComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import SimpleMarkdown from "@/components/SimpleMarkdown";
 
 // Meera inside the CRM — a read-only helper that explains what's going on with the
 // owner's WhatsApp bot and how to do things, in English, Hindi or Hinglish
@@ -80,14 +81,16 @@ export default function MeeraAssistant() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
-          className={`fixed right-4 z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
+          className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
             // With the Setup guide pill showing: beside it on phones (one compact row),
-            // above it from sm up; otherwise take the corner. On chat/test pages stay
-            // clear of the composer. (#setup-guide-pill = SETUP_PILL_ID in lib/floating.)
+            // above it from sm up; otherwise take the corner. On chat/test pages the
+            // composer + list own the bottom edge, so dock at the TOP-right instead (in
+            // the empty end of the phone top bar / beside the page title on desktop).
+            // (#setup-guide-pill = SETUP_PILL_ID in lib/floating.)
             isComposerPage(pathname)
-              ? "bottom-[4.5rem]"
-              : "bottom-4 [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4 sm:[body:has(#setup-guide-pill)_&]:bottom-[4.25rem]"
-          } ${floatHideCls(scrollHidden)}`}
+              ? COMPOSER_MEERA_CLS
+              : `right-4 bottom-4 [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4 sm:[body:has(#setup-guide-pill)_&]:bottom-[4.25rem] ${floatHideCls(scrollHidden)}`
+          }`}
           style={{ backgroundColor: "var(--brand)" }}
         >
           <span aria-hidden className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-sm">M</span>
@@ -146,14 +149,14 @@ export default function MeeraAssistant() {
             {msgs.map((m, i) => (
               <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
                 <div
-                  className="max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm"
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.role === "user" ? "whitespace-pre-wrap" : ""}`}
                   style={
                     m.role === "user"
                       ? { backgroundColor: "var(--brand)", color: "#fff" }
                       : { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border-soft)" }
                   }
                 >
-                  {m.text}
+                  {m.role === "assistant" ? <SimpleMarkdown text={m.text} /> : m.text}
                   {m.links && m.links.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {m.links.map((l) => (

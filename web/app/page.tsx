@@ -7,6 +7,7 @@ import { api, storeUrl, type ActivationEvent, type BotConfig, type DashboardStat
 import { deriveOwned } from "@/lib/entitlements";
 import { fetchLiveStatuses, PRODUCT_MAP, type ProductSku, type ProductStatus } from "@/lib/products";
 import { hasVisitedTestChat } from "@/lib/onboarding/useOnboarding";
+import { contactShortLabel } from "@/lib/customerDisplay";
 import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
 import PublishModal from "@/components/website/editor/PublishModal";
@@ -408,6 +409,10 @@ export default function Dashboard() {
   const visibleTodos = showAllTodos ? actionTodos : actionTodos.slice(0, 5);
 
   const pendingOrders = orders.filter((o) => o.status === "pending").length;
+  // Open WhatsApp order/booking events the bot flagged live in Leads, not the orders
+  // table — count them too so the card never says "all confirmed" while one waits.
+  const waOpenOrders = stats?.open_whatsapp_orders ?? 0;
+  const pendingTotal = pendingOrders + waOpenOrders;
 
   // Process the once-only celebrations. PRIMARY = the server `celebrate[]` (fires only
   // for milestones the backend actually recorded, so a PRE-EXISTING order never triggers
@@ -459,7 +464,7 @@ export default function Dashboard() {
   (stats?.recent ?? []).slice(0, 5).forEach((c) => activities.push({
     key: `c-${c.bot_id}-${c.wa_id}`,
     kind: "chat",
-    title: c.wa_id.startsWith("web:") ? "Web chat" : c.wa_id,
+    title: contactShortLabel(c.wa_id, c.name),
     sub: c.last_message,
     at: new Date(c.last_at).getTime(),
     href: `/bots/${c.bot_id}/chats`,
@@ -775,9 +780,13 @@ export default function Dashboard() {
             />
             <PulseTile
               label="Pending orders"
-              value={ordersLoading ? "—" : String(pendingOrders)}
-              sub={ordersLoading ? undefined : (pendingOrders ? "awaiting confirmation" : "all confirmed")}
-              href="/orders"
+              value={ordersLoading ? "—" : String(pendingTotal)}
+              sub={ordersLoading ? undefined : (
+                waOpenOrders
+                  ? `${waOpenOrders} from WhatsApp to confirm`
+                  : pendingOrders ? "awaiting confirmation" : "all confirmed"
+              )}
+              href={waOpenOrders && !pendingOrders && botId ? `/bots/${botId}/orders` : "/orders"}
             />
           </div>
 

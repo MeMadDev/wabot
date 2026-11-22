@@ -113,12 +113,13 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 	// Needs-reply + this week's enquiries + hot leads (open events the bot tagged
 	// high buying-intent — customers ready to buy right now). All three read the
 	// same per-bot events table in one pass.
+	// Needs-reply + hot leads use the shared definitions in metrics.go.
 	_ = s.pool.QueryRow(ctx, `
-		select count(*) filter (where e.status='new'),
-		       count(*) filter (where e.kind='enquiry' and e.created_at >= now()-interval '7 days'),
-		       count(*) filter (where e.status='new' and e.intent='high')
+		select count(*) filter (where e.kind='enquiry' and e.created_at >= now()-interval '7 days'),
+		       count(*) filter (where `+hotLeadsFilter+`)
 		  from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1`, wsID).Scan(&snap.NeedsReplyCount, &snap.Enquiries7d, &snap.HotLeadsCount)
+		 where b.workspace_id=$1`, wsID).Scan(&snap.Enquiries7d, &snap.HotLeadsCount)
+	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1`, wsID).Scan(&snap.NeedsReplyCount)
 	_ = s.pool.QueryRow(ctx,
 		`select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
 		Scan(&snap.OptedInAudience)

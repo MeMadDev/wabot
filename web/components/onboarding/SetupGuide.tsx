@@ -12,7 +12,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import Modal from "@/components/Modal";
-import { floatHideCls, isComposerPage, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
+import { COMPOSER_SETUP_CLS, floatHideCls, isComposerPage, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
 import VideoModal from "@/components/onboarding/VideoModal";
 import { useOnboarding, type GuideStep } from "@/lib/onboarding/useOnboarding";
 import {
@@ -51,7 +51,8 @@ export default function SetupGuide() {
   }, [open]);
 
   const nextStep = steps.find((s) => !s.done);
-  // The chat/test composers own the bottom edge on phones — pill is desktop-only there.
+  // The chat/test composers own the bottom edge — there the pill is desktop-only and
+  // docks top-right (COMPOSER_SETUP_CLS).
   const cramped = isComposerPage(pathname);
   const scrollHidden = useHideOnScrollDown();
 
@@ -67,8 +68,8 @@ export default function SetupGuide() {
             refresh();
             setOpen(true);
           }}
-          className={`fixed bottom-4 right-4 z-[35] h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${floatHideCls(scrollHidden)} ${
-            cramped ? "hidden lg:inline-flex" : "inline-flex"
+          className={`fixed right-4 z-[35] h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${
+            cramped ? COMPOSER_SETUP_CLS : `bottom-4 inline-flex ${floatHideCls(scrollHidden)}`
           }`}
           style={{ backgroundColor: "var(--brand)" }}
         >

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -56,5 +57,42 @@ func TestReplyConversation_NonWhatsAppChannel_409(t *testing.T) {
 				t.Errorf("message = %q, want it to mention %q", body.Message, c.wantSubstr)
 			}
 		})
+	}
+}
+
+// A staff text reply from a bot with no WhatsApp number connected answers 409
+// whatsapp_not_connected with actionable copy — never a 502 "couldn't send the file".
+// The Processor's sender is nil: reaching SendAs would panic, proving no Meta call.
+func TestReplyConversation_NotConnected_409(t *testing.T) {
+	s := replyChannelServer(t) // b1 has no PhoneNumberID
+	w := httptest.NewRecorder()
+	r := reqWithParams("POST", map[string]string{"id": "b1", "waId": "919800000001"}, "", `{"text":"hi"}`)
+	s.replyConversation(w, r)
+
+	if w.Code != 409 {
+		t.Fatalf("status = %d, want 409", w.Code)
+	}
+	var body struct{ Code, Message string }
+	if err := json.NewDecoder(w.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if body.Code != "whatsapp_not_connected" {
+		t.Errorf("code = %q, want whatsapp_not_connected", body.Code)
+	}
+	if body.Message != "Connect a WhatsApp number to reply from here" {
+		t.Errorf("message = %q", body.Message)
+	}
+}
+
+// A text send failure names a "message", a media failure a "file".
+func TestFriendlySendError_Noun(t *testing.T) {
+	if _, msg := friendlySendError(errors.New("boom"), "message"); !strings.Contains(msg, "send the message") || strings.Contains(msg, "file") {
+		t.Errorf("text send copy = %q", msg)
+	}
+	if st, msg := friendlySendError(errors.New("(#131047) Re-engagement message"), "message"); st != 409 || !strings.Contains(msg, "send a message") {
+		t.Errorf("24h copy = %d %q", st, msg)
+	}
+	if _, msg := friendlySendError(errors.New("boom"), "file"); !strings.Contains(msg, "send the file") {
+		t.Errorf("media copy = %q", msg)
 	}
 }

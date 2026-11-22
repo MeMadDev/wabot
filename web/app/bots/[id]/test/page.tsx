@@ -230,7 +230,7 @@ function BotTurn({
           return (
             <div key={i} className="flex justify-center">
               <div className="rounded-full px-3 py-1 text-[11px]" style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}>
-                ❓ The bot didn&apos;t know this{m.note ? `: ${m.note}` : ""}.{" "}
+                ❓ The bot didn&apos;t know this{m.note ? `: ${m.note.trim().replace(/[.!?…\s]+$/u, "")}` : ""}.{" "}
                 <Link href={`/bots/${botId}/teach`} className="underline">Teach your bot</Link>
               </div>
             </div>

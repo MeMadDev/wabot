@@ -262,3 +262,20 @@ func TestManualReplyMedia_UnknownKind_Errors(t *testing.T) {
 		t.Errorf("nothing should be recorded for an unsupported kind")
 	}
 }
+
+// A bot with no WhatsApp number (empty phone_number_id) short-circuits with the typed
+// error BEFORE any send — p.sender is nil, so reaching SendAs would panic.
+func TestManualReply_NotConnected_TypedErrorNoSend(t *testing.T) {
+	convos := newFakeConvos()
+	p := quietProcessor(convos)
+	if err := p.ManualReply(context.Background(), "bot-1", "", "919800000001", "hi"); !errors.Is(err, ErrWhatsAppNotConnected) {
+		t.Errorf("text: got %v, want ErrWhatsAppNotConnected", err)
+	}
+	if err := p.ManualReplyMedia(context.Background(), "bot-1", " ", "919800000001",
+		MediaKindImage, "https://x.com/a.jpg", "a.jpg", 10, "image/jpeg", ""); !errors.Is(err, ErrWhatsAppNotConnected) {
+		t.Errorf("media: got %v, want ErrWhatsAppNotConnected", err)
+	}
+	if len(convos.outbound) != 0 {
+		t.Error("outbound recorded for an unconnected bot")
+	}
+}

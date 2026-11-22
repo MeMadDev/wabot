@@ -40,6 +40,7 @@ type Server struct {
 	store                bot.Store
 	registry             *bot.Registry
 	provider             llm.Provider        // for one-shot generations (website builder); nil-safe handlers guard
+	assistantLLM         llm.Provider        // Meera's fast-tier model; nil → falls back to provider
 	payments             payment.Provider    // storefront payments (dummy now, Razorpay later)
 	billing              payment.Provider    // platform Razorpay for subscription go-live (nil => disabled)
 	billingWebhookSecret string              // verifies the platform billing webhook signature ("" => disabled)
@@ -92,6 +93,10 @@ func (s *Server) SetAppBaseURL(u string) { s.appBaseURL = u }
 // tickets + comments). Writes happen via the cmd/ticket CLI, not the API. nil leaves
 // the read endpoints returning 503 (e.g. file mode / no DATABASE_URL).
 func (s *Server) SetDevFlow(store devflow.Store) { s.devflow = store }
+
+// SetAssistantProvider sets Meera's model (the fast reply tier). Unset, Meera uses
+// the website-builder provider.
+func (s *Server) SetAssistantProvider(p llm.Provider) { s.assistantLLM = p }
 
 // SetIntelEngine attaches the Brain (Growth Intelligence Engine). nil leaves the
 // Daily Brief + agent endpoints disabled (graceful in file mode / when no LLM).

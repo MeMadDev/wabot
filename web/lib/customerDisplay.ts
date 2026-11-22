@@ -43,6 +43,23 @@ export function identifierLabel(waId: string): string {
   return formatPhone(waId);
 }
 
+// maskedPhone keeps only the last 4 digits ("Customer •••• 3210") — for glanceable
+// surfaces (dashboard activity feed) where a full number is noise and over-shares.
+// Same shape as the backend's maskPhone (internal/httpapi/assistant.go).
+export function maskedPhone(raw: string): string {
+  const d = (raw ?? "").replace(/\D/g, "");
+  return d.length >= 4 ? `Customer •••• ${d.slice(-4)}` : "Customer";
+}
+
+// contactShortLabel: the saved name, else a channel label (web/ig) or a masked phone.
+export function contactShortLabel(waId: string, name?: string): string {
+  const n = (name ?? "").trim();
+  if (n) return n;
+  if (isWebId(waId)) return "Web chat visitor";
+  if (isInstagramId(waId)) return "Instagram DM";
+  return maskedPhone(waId);
+}
+
 // contactPrimaryLabel is what every screen should show for "who is this":
 // the saved name if we have one, else the channel-appropriate identifier —
 // never a raw web:/ig: id fabricated to look like a phone number.

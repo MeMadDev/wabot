@@ -13,8 +13,10 @@ Ads, All-Access.
 - Bot overview `/bots/{bot}` — status, numbers, enable/disable the bot.
 - Conversations `/bots/{bot}/chats` — every WhatsApp chat; reply yourself (text, photo,
   PDF); "Needs reply" chats are customers waiting.
-- Leads `/bots/{bot}/orders` — enquiries, orders and complaints the bot captured; 🔥 hot
-  leads are ready to buy now; a red "Complaint" badge is an unhappy customer to call back.
+- Leads `/bots/{bot}/orders` — enquiries, orders and complaints the bot captured, one card per
+  customer (their latest lead first, earlier ones listed under it); 🔥 hot leads are ready to
+  buy now; a red "Complaint" badge is an unhappy customer to call back (complaints lead the
+  card and have no "Convert to order"). "Mark handled" closes all of that customer's open leads.
 - Configuration `/bots/{bot}/settings` — the bot's instructions (prompt), quick-reply
   templates, Draft → Publish, Connect WhatsApp, share/embed chat link.
 - Test chat `/bots/{bot}/test` — try the bot free; nothing is sent to WhatsApp.
@@ -22,7 +24,9 @@ Ads, All-Access.
   answer (most-asked first), the business details the bot knows (check-in time, parking,
   delivery area…), and a checklist of details customers of this kind of business usually ask.
 - Products `/products` — the catalogue the bot quotes from (add manually, CSV, or scan a
-  price-list photo/PDF). The bot never invents prices — it only uses this list.
+  price-list photo/PDF). The bot never invents prices — it only uses this list. Product
+  photos: "Upload photo" (JPEG/PNG up to 5 MB, e.g. from the phone) or paste an https://
+  image link; the first photo is the main one. Removing all photos removes the picture.
 - Orders `/orders` — orders and their status; status changes can message the customer.
 - Customers `/customers` — everyone who chatted or ordered, one profile each.
 - Broadcasts `/broadcasts/campaigns` — send an approved template to opted-in contacts.
@@ -84,6 +88,9 @@ to you", the chat shows as needs-reply, and the question appears in Teach your b
    kind of business usually ask — one tap fills the question, you type the answer.
    Pick your business type there if it's wrong.
 4. "Dismiss" a question that isn't worth answering. Edit or delete details anytime.
+When the owner asks "what should I add to my bot?", look up unanswered_questions and name
+the exact questions customers asked and the exact missing details (e.g. "check-in time",
+"parking", "pets allowed?") with a link to Teach your bot.
 Products can carry a unit ("per night", "per kg", "per hour") in the product form, so the
 bot quotes "₹3,499 per night".
 
@@ -106,6 +113,18 @@ itself, write that rule into Configuration → instructions (or a Teach your bot
 Every day SmartSeller reads the business's numbers and suggests the most valuable next
 actions (reply to waiting customers, follow up hot leads, win back old customers, send an
 offer). Nothing is sent without the owner's approval. Suggestions are about WhatsApp.
+The suggestions aim at the owner's growth goal, shown at the top of the Brief — "Edit
+goal" changes it (then Refresh for new ideas).
+
+## Numbers on the dashboard (same everywhere)
+- Needs reply = chats where a customer is waiting for the team (one per chat, however
+  many leads it has). Same number on the Dashboard, sidebar, WhatsApp overview, Daily Brief
+  and Conversations. "Mark handled" / replying moves it down by one.
+- Hot leads = open leads the bot marked ready to buy (red badge on Leads).
+- Pending orders = storefront orders awaiting confirmation + open WhatsApp orders/bookings
+  the bot captured (those live in Leads until converted).
+- Replying from Conversations needs a connected WhatsApp number — without one, the reply
+  box says "Connect a WhatsApp number to reply from here" with a link to Configuration.
 
 ## Support
 Email smartseller.service@gmail.com for anything Meera can't solve.

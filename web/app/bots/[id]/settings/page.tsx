@@ -389,9 +389,11 @@ export default function EditBot() {
           <CardSaveRow dirty={detailsDirty} onSave={() => saveCard({ name: form.name, disabled: form.disabled })} />
         </section>
 
-        {/* Connect WhatsApp */}
+        {/* Connect WhatsApp — #connect is the deep-link target (e.g. the Conversations
+            "Connect a WhatsApp number to reply" error). */}
         <section
-          className="rounded-2xl p-5 space-y-4"
+          id="connect"
+          className="scroll-mt-20 rounded-2xl p-5 space-y-4"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
           <div className="flex items-center justify-between">
