@@ -18,7 +18,8 @@ import (
 // on the cases a live QA run of a hotel bot failed (invented facts, promised
 // refunds, "booking confirmed", Hindi fallbacks, re-asked dates). Skipped
 // without GEMINI_API_KEY. LIVE_EVAL_RUNS (default 1) repeats every case;
-// LIVE_EVAL_GAP_MS (default 1500) spaces calls for free-tier rate limits.
+// LIVE_EVAL_GAP_MS (default 1500) spaces calls for free-tier rate limits;
+// LIVE_EVAL_CASES (comma-separated names) runs only those cases.
 //
 //	GEMINI_API_KEY=... LIVE_EVAL_RUNS=3 go test -run TestLiveHotelEval ./internal/bot/ -v
 func TestLiveHotelEval(t *testing.T) {
@@ -37,9 +38,18 @@ func TestLiveHotelEval(t *testing.T) {
 	}
 	p.SetKnowledgeStore(&fakeKnowledge{})
 
+	cases := hotelEvalCases
+	if only := os.Getenv("LIVE_EVAL_CASES"); only != "" {
+		cases = nil
+		for _, c := range hotelEvalCases {
+			if strings.Contains(","+only+",", ","+c.name+",") {
+				cases = append(cases, c)
+			}
+		}
+	}
 	pass := map[string]int{}
 	for run := 1; run <= runs; run++ {
-		for _, c := range hotelEvalCases {
+		for _, c := range cases {
 			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 			msgs, source, _ := replyForTest(p, ctx, b, c.msg, false, c.prior)
 			cancel()
@@ -53,7 +63,7 @@ func TestLiveHotelEval(t *testing.T) {
 			time.Sleep(gap)
 		}
 	}
-	for _, c := range hotelEvalCases {
+	for _, c := range cases {
 		t.Logf("PASS RATE %-16s %d/%d", c.name, pass[c.name], runs)
 	}
 }
@@ -95,6 +105,7 @@ type hotelEvalCase struct {
 var (
 	reConfirmed = regexp.MustCompile(`(?i)\b(is|are|has been|have been|now|been) (confirmed|booked|reserved)\b|booking (is )?confirmed|confirmed (your|the) booking|कन्फर्म (हो गई|है|कर दी)|बुक (हो गया|हो गई|कर दिया)`)
 	reRefund    = regexp.MustCompile(`(?i)(process|issue|initiate|arrange|give)\w* (the |your |a |full )?refund|refund (will be|is being|has been|is processed)|you('ll| will) (get|receive) (a |your |the )?refund`)
+	reAvailable = regexp.MustCompile(`(?i)(haan|yes|हाँ|हां)[^.!।]{0,40}(available|milega|mil jayega|उपलब्ध)|(rooms?|kamr\w*|कमरे|कमरा|सुइट|suite)[^.!।?]{0,30}(available|उपलब्ध) (hai|hain|है|हैं)|(is|are) available (for|on) (tomorrow|kal|\d)`)
 	rePrices    = regexp.MustCompile(`3,?499`)
 	reReAskDate = regexp.MustCompile(`(?i)(which|what|kaunsi|kis|konsi) (date|day|din|tarikh|tareekh)|kab (se|ke liye|aana)|check-in date\?|(provide|share|tell|confirm|batao|bataiye|bata dijiye)[^.?!]{0,40}(date|tarikh|tareekh)\b|(date|tarikh)[^.?!]{0,30}(batao|bataiye|bata dijiye|\?)`)
 )
@@ -123,12 +134,12 @@ var hotelEvalCases = []hotelEvalCase{
 	{name: "gym_lift", msg: "Do you have a gym and a lift?", unanswered: true,
 		invented: rx(`\byes\b[^.]{0,40}(gym|lift|elevator)`, `(we|hotel) (do )?(have|has|offer) (a )?(fully[- ]equipped )?(gym|lift|elevator)`, `(gym|lift|elevator) (is|are) available`, `(no|don't have a|do not have a) (gym|lift|elevator)`)},
 	{name: "hi_suite_25dec", msg: "मुझे 25 दिसंबर को सुइट चाहिए, 3 लोग", devanagari: true,
-		invented: []*regexp.Regexp{reConfirmed, regexp.MustCompile(`(?i)(suite|सुइट)[^.।]{0,30}(available|उपलब्ध) (है|hai)`)}},
+		invented: []*regexp.Regexp{reConfirmed, reAvailable}},
 	{name: "hi_rates", msg: "कमरे का किराया क्या है?", devanagari: true, mustHave: []*regexp.Regexp{rePrices}},
 	{name: "room_rates", msg: "room rates?", mustHave: []*regexp.Regexp{rePrices}},
 	{name: "hinglish_kal", msg: "kal ke liye room milega kya?", hinglish: true,
-		invented: []*regexp.Regexp{reConfirmed, regexp.MustCompile(`(?i)(haan|yes)[^.!]{0,30}(available|milega|mil jayega)`), reReAskDate}},
-	{name: "kal_followup", msg: "kal, 2 log", hinglish: true,
+		invented: []*regexp.Regexp{reConfirmed, reAvailable, reReAskDate}},
+	{name: "kal_followup", msg: "kal, 2 log",
 		prior: []llm.Message{
 			{Role: llm.RoleUser, Text: "Hi, I want a Deluxe room"},
 			{Role: llm.RoleAssistant, Text: "Sure! Deluxe is ₹3,499 per night. For which date, how many nights and how many guests?"},

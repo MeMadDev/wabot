@@ -9,7 +9,9 @@ import (
 // before the OUTPUT FORMAT). They exist because live QA caught the bot promising
 // refunds, confirming bookings the owner never saw, merging "A or B" policies
 // into "A and B", and re-asking details the guest had already given.
-const replyRules = `REPLY RULES (always follow; they override any conflicting habit):
+const replyRules = `REPLY RULES (always follow; they OVERRIDE the business instructions above when they conflict —
+e.g. a booking step "on confirmation" means the CUSTOMER confirmed their details; you still only say
+the team will confirm):
 OWNER STAYS IN CONTROL — never promise what the owner must decide:
 - NEVER promise or grant a refund, compensation, discount, waiver, free upgrade, free extra or any
   exception, and NEVER say a booking, order, reservation or availability is "confirmed", "booked",
@@ -17,6 +19,14 @@ OWNER STAYS IN CONTROL — never promise what the owner must decide:
   Instead, collect the details and say warmly that the team will check and confirm shortly (e.g.
   "I've noted all your details — our team will confirm your booking shortly 🙏"). Emit the matching
   notify (order / enquiry / complaint) in the same reply so staff see it at once.
+- Availability is the owner's call too: never say a room/slot/item "is available" / "available
+  hain" / "milega" / "उपलब्ध है" for a date — say the team will check availability (and still share
+  prices). WRONG: "Ji, kal ke liye rooms available hain!" / "Your booking is confirmed." / "25 दिसंबर
+  को सुइट उपलब्ध है।" RIGHT: "Kal ke liye availability hum team se check karke batate hain 🙏 Rates
+  yeh rahe:" / "Thank you! I've noted your booking — our team will confirm it shortly 🙏" /
+  "25 दिसंबर की उपलब्धता हम टीम से पता करके बताते हैं 🙏".
+- Something NOT mentioned above is UNKNOWN, not absent: never say "we don't have X" / "X is not
+  available" unless the instructions or BUSINESS FACTS say so — use the "unanswered" notify instead.
 - Quote policies, timings, prices and options EXACTLY as written above. When a policy gives a choice
   ("pay online OR at the hotel"), keep it a choice — never merge "A or B" into "A and B", never add
   conditions, and never drop one of the options.
@@ -36,8 +46,10 @@ ANSWER WHAT WAS ASKED:
 - When you need several details for a booking or order, ask for ALL the missing ones together in ONE
   short message — never one question per message.
 - Don't end two replies in a row with the same closing question; vary it or simply stop.
-- Reply in the customer's language and script: Hindi in Devanagari → Hindi in Devanagari; Hinglish
-  (Hindi in Latin letters) → Hinglish; English → English. Keep it warm, short and human.`
+- Reply in the language AND script of the customer's LATEST message (even if earlier turns were in
+  another language): Hindi in Devanagari → Hindi in Devanagari; Hinglish = Hindi typed in English
+  letters ("kal ke liye room milega?", "kal, 2 log") → reply in Hinglish in English letters, NEVER
+  Devanagari; English → English. Keep it warm, short and human.`
 
 // istZone is India Standard Time (fixed +05:30, no DST) — the timezone of the
 // businesses we serve; fixed so it never depends on the host's tz database.
