@@ -69,7 +69,7 @@ func TestClip_PrefersWordBoundary(t *testing.T) {
 
 func TestClip_NeverSplitsGraphemes(t *testing.T) {
 	family := "👨‍👩‍👧‍👦" // 7 runes joined by ZWJ
-	bed := "🛏️"        // bed + VS16
+	bed := "🛏️"         // bed + VS16
 	cases := []struct {
 		in  string
 		max int
