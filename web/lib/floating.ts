@@ -11,6 +11,15 @@ export function isComposerPage(pathname: string | null | undefined): boolean {
   return /^\/bots\/[^/]+\/(chats|test)/.test(pathname ?? "");
 }
 
+/** On composer pages both floating buttons dock at the TOP-right so they never cover
+ *  the composer/send button (desktop) or the last list row (phones): the Setup pill in
+ *  the corner beside the page title (desktop only), Meera to its left — or, on phones,
+ *  in the empty right end of the sticky top bar. Not hidden on scroll there (nothing
+ *  to uncover). */
+export const COMPOSER_SETUP_CLS = "hidden lg:inline-flex lg:top-4";
+export const COMPOSER_MEERA_CLS =
+  "top-2 right-3 lg:top-4 lg:right-4 lg:[body:has(#setup-guide-pill)_&]:right-[13rem]";
+
 /** DOM id of the Setup guide pill — Chrome/Meera read its presence via CSS :has(). */
 export const SETUP_PILL_ID = "setup-guide-pill";
 
