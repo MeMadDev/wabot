@@ -54,6 +54,7 @@ export function mediaPlaceholder(mediaType?: string, mediaName?: string): string
 export function friendlyMediaError(e: unknown): string {
   const err = e as { status?: number; code?: string; message?: string };
   if (err?.code === "channel_not_replyable") return "You can only send files to WhatsApp customers.";
+  if (err?.code === "whatsapp_not_connected") return "Connect a WhatsApp number (Configuration) to send files from here.";
   if (err?.message && !/^HTTP \d+$/.test(err.message)) return err.message;
   switch (err?.status) {
     case 415: return ERR_UNSUPPORTED_TYPE;

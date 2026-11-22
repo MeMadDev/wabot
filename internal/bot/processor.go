@@ -250,6 +250,19 @@ func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, 
 // a misleading 502). The HTTP handler maps this to 409 with honest copy.
 var ErrChannelNotReplyable = errors.New("conversation channel is not replyable from here")
 
+// ErrWhatsAppNotConnected is returned by ManualReply / ManualReplyMedia when the bot
+// has no WhatsApp number connected (empty phone_number_id). Detected before any Graph
+// call so staff get an actionable 409 instead of a generic 502 from Meta.
+var ErrWhatsAppNotConnected = errors.New("bot has no WhatsApp number connected")
+
+// HasWhatsAppNumber reports whether a phone_number_id is a real connected number —
+// not empty and not a seed placeholder ("REPLACE_…" in bots/*.yaml). Mirrors
+// isWhatsAppConnected in web/lib/api.ts.
+func HasWhatsAppNumber(phoneNumberID string) bool {
+	id := strings.TrimSpace(phoneNumberID)
+	return id != "" && !strings.HasPrefix(id, "REPLACE_")
+}
+
 // ManualReply sends a staff-written text to a customer, records it, marks the
 // conversation handled, and pauses the bot on that thread (staff took over — the
 // AI stays silent until it auto-resumes or staff resume it). Used by the dashboard
@@ -259,6 +272,9 @@ var ErrChannelNotReplyable = errors.New("conversation channel is not replyable f
 func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
+	}
+	if !HasWhatsAppNumber(phoneNumberID) {
+		return ErrWhatsAppNotConnected
 	}
 	wsID := p.workspaceOf(botID)
 	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
@@ -311,6 +327,9 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 		body = ""
 	default:
 		return fmt.Errorf("unsupported media kind %q", kind)
+	}
+	if !HasWhatsAppNumber(phoneNumberID) {
+		return ErrWhatsAppNotConnected
 	}
 	wsID := p.workspaceOf(botID)
 	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {

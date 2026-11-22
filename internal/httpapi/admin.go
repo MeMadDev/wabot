@@ -754,11 +754,15 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 			writeChannelNotReplyable(w, waID)
 			return
 		}
+		if errors.Is(err, bot.ErrWhatsAppNotConnected) {
+			writeWhatsAppNotConnected(w)
+			return
+		}
 		if writeSendGateErr(w, err) {
 			return
 		}
 		// Human-readable send errors (no raw Graph JSON) — 24h-window etc. (H1).
-		status, msg := friendlySendError(err)
+		status, msg := friendlySendError(err, "message")
 		writeJSON(w, status, map[string]string{"message": msg})
 		return
 	}
@@ -800,6 +804,10 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 	// so a file that can never be sent doesn't leave an orphaned object in storage.
 	if !isWhatsAppReplyable(waID) {
 		writeChannelNotReplyable(w, waID)
+		return
+	}
+	if !bot.HasWhatsAppNumber(cfg.PhoneNumberID) {
+		writeWhatsAppNotConnected(w)
 		return
 	}
 	// Plan + allowance gate BEFORE storing the file, so a refused send leaves nothing behind.
@@ -857,10 +865,14 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 			writeChannelNotReplyable(w, waID) // defensive: the pre-upload check already caught this
 			return
 		}
+		if errors.Is(err, bot.ErrWhatsAppNotConnected) {
+			writeWhatsAppNotConnected(w)
+			return
+		}
 		if writeSendGateErr(w, err) {
 			return
 		}
-		status, msg := friendlySendError(err)
+		status, msg := friendlySendError(err, "file")
 		writeJSON(w, status, map[string]string{"message": msg})
 		return
 	}
@@ -898,6 +910,16 @@ func writeChannelNotReplyable(w http.ResponseWriter, waID string) {
 	writeJSON(w, http.StatusConflict, map[string]string{"code": "channel_not_replyable", "message": msg})
 }
 
+// writeWhatsAppNotConnected answers 409 whatsapp_not_connected for a bot with no
+// WhatsApp number: there is nothing to send from yet. The UI switches on the code to
+// show a "Connect WhatsApp" link to the bot's Configuration page.
+func writeWhatsAppNotConnected(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"code":    "whatsapp_not_connected",
+		"message": "Connect a WhatsApp number to reply from here",
+	})
+}
+
 // readCapped reads at most max bytes from an uploaded file; if the file exceeds max it
 // writes tooBig (413) and returns ok=false. Keeps the per-kind size gate in one place.
 func readCapped(w http.ResponseWriter, file io.Reader, max int, tooBig error) ([]byte, bool) {
@@ -916,13 +938,15 @@ func readCapped(w http.ResponseWriter, file io.Reader, max int, tooBig error) ([
 // friendlySendError turns a WhatsApp send failure into a human status + message,
 // never leaking raw Graph API JSON (backlog H1). The 24-hour service window is the
 // common case: Meta rejects a free-form send outside it, which we surface clearly.
-func friendlySendError(err error) (int, string) {
+// noun names what was being sent ("message" for text, "file" for media) so the copy
+// matches what staff actually did.
+func friendlySendError(err error, noun string) (int, string) {
 	e := strings.ToLower(err.Error())
 	if strings.Contains(e, "131047") || strings.Contains(e, "24 hours") ||
 		strings.Contains(e, "re-engagement") || strings.Contains(e, "outside the allowed window") {
-		return http.StatusConflict, "This chat is outside WhatsApp's 24-hour reply window, so you can't send a file right now — the customer needs to message you again first."
+		return http.StatusConflict, "This chat is outside WhatsApp's 24-hour reply window, so you can't send a " + noun + " right now — the customer needs to message you again first."
 	}
-	return http.StatusBadGateway, "Couldn't send the file just now — please try again."
+	return http.StatusBadGateway, "Couldn't send the " + noun + " just now — please try again."
 }
 
 func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
