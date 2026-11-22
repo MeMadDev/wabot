@@ -123,6 +123,11 @@ func main() {
 	// Each provider is wrapped by the logging decorator so AI calls + tokens land
 	// in ai_call_logs (no-op pass-through when obslog is nil).
 	var websiteProvider, intelSmartProvider llm.Provider
+	// assistantProvider powers Meera in the CRM: always the fast reply model
+	// (GEMINI_MODEL, flash, thinking off) — never WEBSITE_LLM_MODEL, which may be Pro
+	// (dynamic thinking ≈ 15–25 s per call × up to 4 calls in her tool loop). Its own
+	// instance on otherHealth so Meera never trips the customer-reply alert/breaker.
+	var assistantProvider llm.Provider
 	// Health trackers feed the admin ai-health endpoint + the deduped "AI PROVIDER
 	// UNAVAILABLE" alert, and each provider instance gets a circuit breaker that
 	// fails fast after a hard error (credits/auth/model) instead of paying a round
@@ -137,11 +142,13 @@ func main() {
 		provider = wrap(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), replyHealth, "openai", cfg.OpenAIModel)
 		websiteProvider = provider    // same vendor for the builder
 		intelSmartProvider = provider // and for the Brain (no Gemini key to use)
+		assistantProvider = wrap(llm.NewOpenAI(cfg.OpenAIKey, cfg.OpenAIModel), otherHealth, "openai", cfg.OpenAIModel)
 		log.Info("llm provider", "provider", "openai", "model", cfg.OpenAIModel)
 	default: // gemini
 		provider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), replyHealth, "gemini", cfg.GeminiModel)
 		websiteProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.WebsiteModel), otherHealth, "gemini", cfg.WebsiteModel)
 		intelSmartProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.IntelSmartModel), otherHealth, "gemini", cfg.IntelSmartModel)
+		assistantProvider = wrap(llm.NewGemini(cfg.GeminiKey, cfg.GeminiModel), otherHealth, "gemini", cfg.GeminiModel)
 		log.Info("llm provider", "provider", "gemini", "model", cfg.GeminiModel, "website_model", cfg.WebsiteModel, "intel_smart_model", cfg.IntelSmartModel)
 	}
 
@@ -257,6 +264,7 @@ func main() {
 	srv := httpapi.NewServer(cfg.VerifyToken, cfg.AppSecret, processor, botStore, reg, websiteProvider, payProvider, billingProvider, cfg.RazorpayWebhookSecret, uploader, cfg.GooglePlacesKey, cfg.CustomerSessionSecret, cfg.AdminOrigin, keyFunc, log)
 	srv.SetObsLog(obslog, captureBodies)               // attach the inbound request logger (Part B)
 	srv.SetAIHealth(replyHealth, otherHealth)          // GET /api/admin/ai-health
+	srv.SetAssistantProvider(assistantProvider)        // Meera in the CRM (fast tier)
 	srv.SetMetaConfig(cfg.MetaAppID, cfg.MetaConfigID) // WhatsApp Embedded Signup (one-click connect)
 	srv.SetMarketingRate(cfg.MarketingRatePaise)       // Smart Send savings estimate rate
 	srv.SetAppBaseURL(cfg.AppBaseURL)                  // customer-facing link origin (review-ask)

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
 import { floatHideCls, isComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import SimpleMarkdown from "@/components/SimpleMarkdown";
 
 // Meera inside the CRM — a read-only helper that explains what's going on with the
 // owner's WhatsApp bot and how to do things, in English, Hindi or Hinglish
@@ -146,14 +147,14 @@ export default function MeeraAssistant() {
             {msgs.map((m, i) => (
               <div key={i} className={m.role === "user" ? "flex justify-end" : "flex justify-start"}>
                 <div
-                  className="max-w-[85%] whitespace-pre-wrap rounded-2xl px-3 py-2 text-sm"
+                  className={`max-w-[85%] rounded-2xl px-3 py-2 text-sm ${m.role === "user" ? "whitespace-pre-wrap" : ""}`}
                   style={
                     m.role === "user"
                       ? { backgroundColor: "var(--brand)", color: "#fff" }
                       : { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border-soft)" }
                   }
                 >
-                  {m.text}
+                  {m.role === "assistant" ? <SimpleMarkdown text={m.text} /> : m.text}
                   {m.links && m.links.length > 0 && (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       {m.links.map((l) => (

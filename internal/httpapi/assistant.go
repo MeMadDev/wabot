@@ -27,7 +27,11 @@ var (
 const maxAssistantBody = 48 << 10
 
 func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
-	if s.provider == nil {
+	model := s.assistantLLM
+	if model == nil {
+		model = s.provider
+	}
+	if model == nil {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("Meera isn't available right now"))
 		return
 	}
@@ -68,7 +72,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
-	eng := &assistant.Engine{LLM: s.provider, Log: s.log}
+	eng := &assistant.Engine{LLM: model, Log: s.log}
 	reply, err := eng.Ask(ctx, req, s.assistantTools(wsID))
 	if aiUnavailable(err) {
 		// Meera "answers" honestly (200) so the panel renders the Help link button.
@@ -85,7 +89,8 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, errors.New("Meera couldn't answer just now — please try again"))
 		return
 	}
-	s.log.Info("assistant answered", "workspace", wsID, "tools", reply.Tools, "tokens", reply.Tokens)
+	s.log.Info("assistant answered", "workspace", wsID, "tools", reply.Tools, "tokens", reply.Tokens,
+		"llm_calls", reply.LLMCalls, "llm_ms", reply.LLMTime.Milliseconds(), "tool_ms", reply.ToolTime.Milliseconds())
 	writeJSON(w, http.StatusOK, map[string]any{"text": reply.Text, "links": reply.Links})
 }
 
