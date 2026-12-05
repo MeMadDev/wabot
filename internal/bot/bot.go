@@ -159,6 +159,7 @@ type Bot struct {
 	Templates     []Template // loaded from templates.yaml
 	PublicEnabled bool       // bot answers the public link/widget when true
 	WorkspaceID   string     // owning workspace; the catalogue is read by this (Phase F.5)
+	SelfServe     bool       // skips the owner-control reply rules (see BotConfig.SelfServe)
 }
 
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
@@ -167,6 +168,7 @@ type botMeta struct {
 	PhoneNumberID string `yaml:"phone_number_id"`
 	Model         string `yaml:"model"`
 	Disabled      bool   `yaml:"disabled,omitempty"`
+	SelfServe     bool   `yaml:"self_serve,omitempty"`
 }
 
 type templatesFile struct {
@@ -190,6 +192,7 @@ func (c BotConfig) toBot() *Bot {
 		Templates:     c.Templates,
 		PublicEnabled: c.PublicEnabled,
 		WorkspaceID:   c.WorkspaceID,
+		SelfServe:     c.SelfServe,
 	}
 }
 
