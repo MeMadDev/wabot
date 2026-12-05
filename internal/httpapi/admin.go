@@ -328,7 +328,18 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("unit is too long (max %d characters)", maxUnitRunes))
 		return
 	}
-	if err := normalizeProductImages(&p); err != nil {
+	stored := ""
+	if p.ID != 0 {
+		if list, err := ps.ListProductsByWorkspace(wsID); err == nil {
+			for _, x := range list {
+				if x.ID == p.ID {
+					stored = x.ImageURL
+					break
+				}
+			}
+		}
+	}
+	if err := normalizeProductImages(&p, stored); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_image_url"})
 		return
 	}
