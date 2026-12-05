@@ -16,6 +16,19 @@ func TestDetectLanguage(t *testing.T) {
 		"mera bot reply kyun nahi kar raha?":           LangHinglish,
 		"Kitne messages bache hain?":                   LangHinglish,
 		"kaun wait kar raha hai?":                      LangHinglish,
+		// Indian names / English fragments that look like weak markers stay English.
+		"orders from Abhi":                            LangEnglish,
+		"Abhi's orders?":                              LangEnglish,
+		"how many leads for Raha and Abhi":            LangEnglish,
+		"Show KO stats":                               LangEnglish,
+		"What is ki?":                                 LangEnglish,
+		"help with kar wash bookings and the ka band": LangEnglish,
+		"abhi kitne leads hain?":                      LangHinglish,
+		"aaj ke orders dikhao":                        LangHinglish,
+		"broadcast kaise bhejun?":                     LangHinglish,
+		"kya?":                                        LangHinglish,
+		"mujhe yearly plan chahiye":                   LangHinglish,
+		"Raha ka order kab aayega":                    LangHinglish,
 		"मुझे ब्रॉडकास्ट कैसे भेजना है?": LangHindi,
 	}
 	for q, want := range cases {
