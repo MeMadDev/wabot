@@ -1,3 +1,30 @@
+## Session status — 2026-12-06 (wrap-up)
+
+**Shipped to `main` today:** reply-quality round (Hindi fix, owner-control rules, complaint kind, exact
+policies, relative dates; live hotel eval 16/16), CRM quality (not-connected 409 + "Connect WhatsApp",
+photo upload/removal/URL checks, one definition per inbox metric, names in Recent activity, grouped
+Leads, editable growth goal, Meera fast + language + markdown + Teach-your-bot answers), review fixes
+(unique/grapheme-safe titles, Meera `self_serve` opt-out via migration 0047, storefront photo-loss fix,
+complaints never hot leads, Hinglish detection strong/weak markers), and the marketing **pricing section
+= WhatsApp AI only, 3 plan cards**. Earlier (2026-11-22): Teach your bot (0045/0046) + AI reliability.
+
+**Follow-ups (deferred by the wrap-up):**
+1. Brain: WhatsApp-lane complaint card (`address_complaint` is gated on Reviews; route to Leads `?type=complaint`), no-freebie draft goal.
+2. Customer 360 timeline: include complaints (`appendProfileEnquiries`, `CustomerEventKind`).
+3. Promo audiences (winback, request_review, upsell, launch_campaign, abandoned_cart) exclude open complainers.
+4. Meera `toolComplaints` → workspace `count(*)` + untrusted-text framing; enforce 12 s budget/max tools in code; workspace-wide needs-reply in `toolConversations`.
+5. 409 on converting a complaint to an order; validate image URLs on bulk/import paths; rate-limit `POST /api/uploads`.
+6. Re-run the full hotel QA on the live test account (Hotel Royal Orbit, `memadmax0309`) after this deploy.
+7. Storefront order-confirmation missing space (`StorefrontApp.tsx:634`) — awaiting founder OK (storefront freeze).
+
+**Founder actions:** Vercel primary domain → `smartseller.in`; Razorpay keys + webhook on Render;
+confirm `SUPABASE_SERVICE_ROLE_KEY` on Render (photo upload); Gemini auto-recharge; pick lines from
+`docs/plans/COPY_RECOMMENDATIONS.md`.
+
+**QA test data (Hotel Royal Orbit, workspace `c4b0deb6…`):** products 1241–1246 (3 with photos), 8 fake
+WhatsApp customers 919000000101–108 (55 messages, ids `wamid.QAIN.*` / `wamid.QAFAKE.*`), events incl.
+292 (handled), 36 simulated sends on this month's quota. No real WhatsApp message was sent.
+
 # HANDOFF — continue here
 
 Read [CLAUDE.md](CLAUDE.md) first (full architecture). This file is the live "what's
