@@ -631,7 +631,7 @@ export default function StorefrontApp({
               <div className="mx-auto grid h-14 w-14 place-items-center rounded-full bg-green-100 text-3xl">✅</div>
               <h2 className="text-lg font-bold text-gray-900">Thank you!</h2>
               <p className="text-sm text-gray-600">
-                Your {hasBooking ? "booking" : "order"} is confirmed. We&apos;ll send updates to your WhatsApp.
+                {`Your ${hasBooking ? "booking" : "order"} is confirmed. We'll send updates to your WhatsApp.`}
               </p>
               <p className="text-xs text-gray-400">Order ref: {orderRef.slice(0, 8)}</p>
               <button onClick={() => setView("store")} className="mt-2 w-full rounded-xl py-3 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
