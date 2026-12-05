@@ -3,12 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type WhatsAppUsage } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
-import { loadRazorpay } from "@/lib/razorpay";
+import { PACK_CHOICES, buyMessagePacks } from "@/lib/messagePacks";
 
 // Opens when this month's WhatsApp messages are used up (real sends are then
 // stopped) — on load / every 5 min / on focus, or immediately when any API call
 // returns 402 code "message_limit". Lets the owner buy 1,000-message packs.
-const PACK_CHOICES = [1, 5, 10];
 const POLL_MS = 5 * 60 * 1000;
 
 export default function MessageLimitModal() {
@@ -54,44 +53,18 @@ export default function MessageLimitModal() {
   const rupees = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
   const monthName = new Date(`${usage.month}-01T00:00:00`).toLocaleDateString("en-IN", { month: "long" });
 
-  const buy = async () => {
+  const buy = () => {
     setBusy(true);
     setMsg("");
-    try {
-      await loadRazorpay();
-      const co = await api.messagePackCheckout(packs);
-      const rzp = new window.Razorpay!({
-        key: co.key_id,
-        order_id: co.razorpay_order_id,
-        amount: co.amount,
-        currency: co.currency,
-        name: "SmartSeller",
-        description: `${(packs * usage.pack_size).toLocaleString("en-IN")} WhatsApp messages`,
-        theme: { color: "#5448d9" },
-        handler: async (resp: unknown) => {
-          const r = resp as { razorpay_order_id: string; razorpay_payment_id: string; razorpay_signature: string };
-          try {
-            const out = await api.messagePackVerify(r);
-            setUsage(out.usage);
-            setMsg(`Added ${out.added.toLocaleString("en-IN")} messages — your bot is replying again.`);
-            setTimeout(() => setOpen(false), 2500);
-          } catch (e) {
-            setMsg((e as Error).message);
-          } finally {
-            setBusy(false);
-          }
-        },
-        modal: { ondismiss: () => setBusy(false) },
-      });
-      rzp.on("payment.failed", () => {
-        setMsg("Payment failed. Please try again.");
-        setBusy(false);
-      });
-      rzp.open();
-    } catch (e) {
-      setMsg((e as Error).message);
-      setBusy(false);
-    }
+    void buyMessagePacks(packs, usage.pack_size, {
+      onPaid: (out) => {
+        setUsage(out.usage);
+        setMsg(`Added ${out.added.toLocaleString("en-IN")} messages — your bot is replying again.`);
+        setTimeout(() => setOpen(false), 2500);
+      },
+      onError: setMsg,
+      onDone: () => setBusy(false),
+    });
   };
 
   return (
