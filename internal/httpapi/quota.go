@@ -121,12 +121,65 @@ func (s *Server) getWhatsAppUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
+// errPaymentsOff is what every checkout says when the platform Razorpay keys
+// aren't configured — the CRM shows it instead of a failed payment.
+const errPaymentsOff = errorString("Online payment isn't enabled yet — contact us and we'll set it up for you.")
+
+// billingOverviewStore is the read side behind the CRM "My subscription" view.
+type billingOverviewStore interface {
+	BillingOverview(wsID string) (bot.BillingOverview, error)
+}
+
+// GET /api/billing/overview — the caller's subscriptions (start date, last
+// payment), message packs, this month's daily sends and payment history.
+// Read-only and bound to the caller's workspace.
+func (s *Server) getBillingOverview(w http.ResponseWriter, r *http.Request) {
+	wsID := workspaceFromCtx(r.Context())
+	if wsID == "" {
+		writeErr(w, http.StatusBadRequest, errorString("no workspace"))
+		return
+	}
+	resp := map[string]any{
+		"can_buy":       s.billing != nil,
+		"subscriptions": []bot.SubscriptionDetail{},
+		"packs":         []bot.MessagePackRecord{},
+		"daily":         []bot.DailyWhatsAppUsage{},
+		"payments":      []products.BillingRecord{},
+	}
+	if ovs, ok := s.store.(billingOverviewStore); ok {
+		ov, err := ovs.BillingOverview(wsID)
+		if err != nil {
+			s.log.Error("billing overview failed", "workspace", wsID, "error", err)
+			writeErr(w, http.StatusInternalServerError, errorString("couldn't load your subscription"))
+			return
+		}
+		resp["subscriptions"], resp["packs"], resp["daily"] = ov.Subscriptions, ov.Packs, ov.Daily
+	}
+	if es, ok := s.entitlementStore(); ok {
+		recs, err := es.BillingHistory(wsID)
+		if err != nil {
+			s.log.Error("billing history failed", "workspace", wsID, "error", err)
+			writeErr(w, http.StatusInternalServerError, errorString("couldn't load your payments"))
+			return
+		}
+		// Customers see money movements only; admin adjustments are internal notes.
+		pays := []products.BillingRecord{}
+		for _, rec := range recs {
+			if rec.Kind != "adjustment" {
+				pays = append(pays, rec)
+			}
+		}
+		resp["payments"] = pays
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
 // POST /api/billing/messages/checkout {packs} — a one-time Razorpay order for
 // packs × 1,000 messages. The amount is set here, never by the client, and the
 // intent is stored so verification credits exactly what was paid for.
 func (s *Server) messagePackCheckout(w http.ResponseWriter, r *http.Request) {
 	if s.billing == nil {
-		writeErr(w, http.StatusServiceUnavailable, errorString("online payment isn't set up yet — contact us to add messages"))
+		writeErr(w, http.StatusServiceUnavailable, errPaymentsOff)
 		return
 	}
 	q, ok := s.quotaStore()

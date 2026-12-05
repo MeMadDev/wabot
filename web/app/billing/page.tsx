@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
 import { supabase } from "@/lib/supabase";
-import { api, type ProductPrice, type BotConfig, type Entitlement } from "@/lib/api";
+import { api, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
+import { SUPPORT_EMAIL } from "@/lib/config";
+import MySubscription from "@/components/billing/MySubscription";
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
@@ -496,6 +498,17 @@ export default function Billing() {
   const [autoGo, setAutoGo] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<CheckoutItem | null>(null);
   const [buyer, setBuyer] = useState<{ name: string; email: string }>({ name: "", email: "" });
+  const [overview, setOverview] = useState<BillingOverview | null>(null);
+  const [usage, setUsage] = useState<WhatsAppUsage | null>(null);
+
+  const refreshOverview = () => {
+    api.billingOverview().then(setOverview).catch(() => {});
+    api.getWhatsAppUsage().then(setUsage).catch(() => {});
+  };
+  const scrollToPlans = () => document.getElementById("plans")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  const manageHref = (sku: string) =>
+    sku === "whatsapp" ? (waBot ? `/bots/${waBot.id}` : "/setup") : sku === "all_access" ? "/" : `/${sku}`;
+  const paymentsOffMsg = `Online payment isn't enabled yet — contact us at ${SUPPORT_EMAIL} and we'll set up your plan.`;
 
   useEffect(() => {
     const go = new URLSearchParams(window.location.search).get("go");
@@ -516,6 +529,10 @@ export default function Billing() {
       setMsg("This plan isn't available for this product — choose another billing option.");
       return;
     }
+    if (overview && !overview.can_buy) {
+      setMsg(paymentsOffMsg);
+      return;
+    }
     setMsg(null);
     setConfirm({
       sku,
@@ -532,12 +549,16 @@ export default function Billing() {
     let alive = true;
     (async () => {
       try {
-        const [p, e, bots] = await Promise.all([
+        const [p, e, bots, ov, u] = await Promise.all([
           api.listProductPrices().catch(() => ({ products: [] as ProductPrice[] })),
           api.myProducts().catch(() => ({ entitlements: [] as Entitlement[] })),
           api.listBots().catch(() => [] as BotConfig[]),
+          api.billingOverview().catch(() => null),
+          api.getWhatsAppUsage().catch(() => null),
         ]);
         if (!alive) return;
+        setOverview(ov);
+        setUsage(u);
         const pm: Record<string, ProductPrice> = {};
         (p.products ?? []).forEach((x) => (pm[x.sku] = x));
         setPrices(pm);
@@ -607,6 +628,7 @@ export default function Billing() {
             else if (period === "quarterly") end.setMonth(end.getMonth() + 3);
             else end.setFullYear(end.getFullYear() + 1);
             setEnts((p) => ({ ...p, [sku]: { sku, state: "active", period, current_period_end: end.toISOString() } }));
+            refreshOverview();
             setMsg(
               period === "monthly"
                 ? `You're live! 🎉 ${name} is active — billed monthly, auto-renews.`
@@ -743,10 +765,35 @@ export default function Billing() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
 
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div>
+        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Subscriptions</h1>
+        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Your plan, message usage and payments — and every plan you can switch to.</p>
+      </div>
+
+      {msg && (
+        <div className="sticky top-2 z-20">
+          <Alert variant="info" dismissible onDismiss={() => setMsg(null)}>{msg}</Alert>
+        </div>
+      )}
+
+      {!loading && (
+        <MySubscription
+          overview={overview}
+          usage={usage}
+          ents={ents}
+          prices={prices}
+          busySku={busy}
+          manageHref={manageHref}
+          onChangePlan={scrollToPlans}
+          onCancel={cancelPlan}
+          onUsage={(u) => { setUsage(u); refreshOverview(); }}
+        />
+      )}
+
+      <div id="plans" className="flex scroll-mt-4 items-start justify-between gap-4 flex-wrap pt-4">
         <div>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Subscriptions</h1>
-          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Try any product free. Pay only when you go live.</p>
+          <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Plans</h2>
+          <p className="text-sm mt-0.5" style={{ color: "var(--text-muted)" }}>Try any product free. Pay only when you go live.</p>
         </div>
         <div className="inline-flex rounded-xl p-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           {periods.map((p) => (
@@ -770,7 +817,6 @@ export default function Billing() {
         </div>
       </div>
 
-      {msg && <Alert variant="info" dismissible onDismiss={() => setMsg(null)}>{msg}</Alert>}
       {loadErr && (
         <Alert variant="error" dismissible onDismiss={() => setLoadErr(null)} action={{ label: "Retry", onClick: () => location.reload() }}>
           Couldn&apos;t load your subscriptions: {loadErr}.

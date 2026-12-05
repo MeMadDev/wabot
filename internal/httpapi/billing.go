@@ -133,7 +133,7 @@ func (s *Server) buyable(sku products.SKU) bool {
 // POST /api/billing/checkout {sku, period} -> a platform Razorpay order.
 func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 	if s.billing == nil {
-		writeErr(w, http.StatusServiceUnavailable, errorString("billing is not configured"))
+		writeErr(w, http.StatusServiceUnavailable, errPaymentsOff)
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())

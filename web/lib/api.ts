@@ -616,6 +616,32 @@ export interface Entitlement {
   cancel_at_period_end?: boolean; // monthly plan cancelled; live until the period end
 }
 
+// SubscriptionDetail is an entitlement plus the dates/amounts the Subscriptions
+// page shows (mirror of bot.SubscriptionDetail).
+export interface SubscriptionDetail extends Entitlement {
+  started_at?: string; // RFC3339 — latest purchase, or the admin grant
+  admin_granted: boolean; // free, no payment, no end date
+  last_paid_paise?: number;
+  last_paid_at?: string;
+}
+
+export type MessagePackRecord = {
+  created_at: string;
+  month: string; // YYYY-MM the messages are valid in
+  messages: number;
+  amount_paise: number;
+  source: "purchase" | "admin";
+};
+
+/** GET /api/billing/overview — the caller's own subscription view. */
+export type BillingOverview = {
+  can_buy: boolean; // online payment configured on the server
+  subscriptions: SubscriptionDetail[];
+  packs: MessagePackRecord[];
+  daily: { day: string; sent: number }[]; // this IST month, days with sends only
+  payments: BillingRecord[];
+};
+
 // BillingRecord is one ledger entry (admin view).
 export interface BillingRecord {
   sku: string;
@@ -1878,6 +1904,7 @@ export const api = {
   // WhatsApp message allowance: this month's usage, and buying 1,000-message packs
   // (₹100 each) — checkout creates a Razorpay order, verify credits it.
   getWhatsAppUsage: () => req<WhatsAppUsage>("/api/usage/whatsapp"),
+  billingOverview: () => req<BillingOverview>("/api/billing/overview"),
   messagePackCheckout: (packs: number) =>
     req<{ mode: "order"; amount: number; currency: string; packs: number; key_id: string; razorpay_order_id: string }>(
       "/api/billing/messages/checkout",

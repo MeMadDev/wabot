@@ -56,6 +56,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Post("/billing/cancel", s.billingCancel)
 		// WhatsApp message allowance (Phase 1): usage + buy 1,000-message packs.
 		r.Get("/usage/whatsapp", s.getWhatsAppUsage)
+		r.Get("/billing/overview", s.getBillingOverview)
 		// Meera inside the CRM — read-only helper (assistant.go).
 		r.Post("/assistant/chat", s.assistantChat)
 		r.Post("/billing/messages/checkout", s.messagePackCheckout)
