@@ -193,6 +193,13 @@ func (m Message) Validate() error {
 			}
 			seen[b.ID] = true
 		}
+		titles := make([]string, len(m.Buttons))
+		for i, b := range m.Buttons {
+			titles[i] = b.Title
+		}
+		if d := duplicateTitle(titles); d != "" {
+			return fmt.Errorf("buttons: duplicate title %q (titles must be unique)", d)
+		}
 	case TypeList:
 		if err := validateBodyText(m.BodyText); err != nil {
 			return err
@@ -205,6 +212,7 @@ func (m Message) Validate() error {
 		}
 		total := 0
 		seen := map[string]bool{}
+		var titles []string
 		for si, s := range m.Sections {
 			if runeLen(s.Title) > MaxSectionTitle {
 				return fmt.Errorf("list section[%d]: title exceeds %d", si, MaxSectionTitle)
@@ -224,10 +232,14 @@ func (m Message) Validate() error {
 					return fmt.Errorf("list: duplicate row id %q", r.ID)
 				}
 				seen[r.ID] = true
+				titles = append(titles, r.Title)
 			}
 		}
 		if total == 0 || total > MaxListRows {
 			return fmt.Errorf("list: need 1-%d rows total, got %d", MaxListRows, total)
+		}
+		if d := duplicateTitle(titles); d != "" {
+			return fmt.Errorf("list: duplicate row title %q (titles must be unique)", d)
 		}
 	case TypeTemplate:
 		if strings.TrimSpace(m.TemplateName) == "" {
@@ -275,26 +287,11 @@ func NormalizeIntent(s string) string {
 // runeLen is WhatsApp's notion of a string's length: characters, not bytes.
 func runeLen(s string) int { return utf8.RuneCountInString(s) }
 
-// Clip shortens s to at most max characters on a rune boundary, ending in "…"
-// when there is room, so a clipped label still reads as shortened.
-func Clip(s string, max int) string {
-	if max <= 0 {
-		return ""
-	}
-	if runeLen(s) <= max {
-		return s
-	}
-	r := []rune(s)
-	if max == 1 {
-		return string(r[:1])
-	}
-	return strings.TrimRight(string(r[:max-1]), " ") + "…"
-}
-
 // Repair clips purely cosmetic over-long labels in place — button titles, the
 // list menu button, section/row titles and row descriptions — to WhatsApp's
 // limits, so a label a few characters too long never costs the customer a real
-// reply (it used to fail validation and end in the fallback). Structural
+// reply (it used to fail validation and end in the fallback), then makes
+// button/row titles unique (clipping can collide two long labels). Structural
 // problems (empty fields, too many buttons/rows, duplicate ids, over-long body
 // text) are left for Validate and the self-correction loop.
 func Repair(msgs []Message) {
@@ -316,6 +313,7 @@ func Repair(msgs []Message) {
 				}
 			}
 		}
+		UniqueTitles(m)
 	}
 }
 

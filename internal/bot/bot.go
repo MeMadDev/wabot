@@ -75,7 +75,9 @@ func (t Template) ToMessage() (outbound.Message, error) {
 		for i, b := range t.Buttons {
 			btns[i] = outbound.Button{ID: b.ID, Title: b.Title}
 		}
-		return outbound.Message{Type: outbound.TypeButtons, BodyText: t.Body, Buttons: btns}, nil
+		m := outbound.Message{Type: outbound.TypeButtons, BodyText: t.Body, Buttons: btns}
+		outbound.UniqueTitles(&m)
+		return m, nil
 	case string(outbound.TypeList):
 		secs := make([]outbound.Section, len(t.Sections))
 		for i, s := range t.Sections {
@@ -85,7 +87,9 @@ func (t Template) ToMessage() (outbound.Message, error) {
 			}
 			secs[i] = outbound.Section{Title: s.Title, Rows: rows}
 		}
-		return outbound.Message{Type: outbound.TypeList, BodyText: t.Body, ListCTA: t.CTA, Sections: secs}, nil
+		m := outbound.Message{Type: outbound.TypeList, BodyText: t.Body, ListCTA: t.CTA, Sections: secs}
+		outbound.UniqueTitles(&m)
+		return m, nil
 	default:
 		return outbound.Message{}, fmt.Errorf("template %q: unknown type %q", t.Name, t.Type)
 	}
@@ -155,6 +159,7 @@ type Bot struct {
 	Templates     []Template // loaded from templates.yaml
 	PublicEnabled bool       // bot answers the public link/widget when true
 	WorkspaceID   string     // owning workspace; the catalogue is read by this (Phase F.5)
+	SelfServe     bool       // skips the owner-control reply rules (see BotConfig.SelfServe)
 }
 
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
@@ -163,6 +168,7 @@ type botMeta struct {
 	PhoneNumberID string `yaml:"phone_number_id"`
 	Model         string `yaml:"model"`
 	Disabled      bool   `yaml:"disabled,omitempty"`
+	SelfServe     bool   `yaml:"self_serve,omitempty"`
 }
 
 type templatesFile struct {
@@ -186,6 +192,7 @@ func (c BotConfig) toBot() *Bot {
 		Templates:     c.Templates,
 		PublicEnabled: c.PublicEnabled,
 		WorkspaceID:   c.WorkspaceID,
+		SelfServe:     c.SelfServe,
 	}
 }
 

@@ -58,6 +58,40 @@ func TestReplyPrompt_CarriesOwnerControlRules(t *testing.T) {
 	}
 }
 
+// A self-serve bot (Meera) keeps the quality rules but not the owner-control
+// block, so it can send the signup link and say a product is available.
+func TestReplyPrompt_SelfServeSkipsOwnerControl(t *testing.T) {
+	llmFake := &promptCapture{response: `{"messages":[{"type":"text","body":"ok"}]}`}
+	p := &Processor{llm: llmFake, log: quietLogger()}
+	b := hotelBot()
+	b.SelfServe = true
+	if _, _, _ = replyForTest(p, context.Background(), b, "I want the yearly plan", false, nil); len(llmFake.systems) != 1 {
+		t.Fatalf("calls = %d", len(llmFake.systems))
+	}
+	sys := llmFake.systems[0]
+	if strings.Contains(sys, "OWNER STAYS IN CONTROL") || strings.Contains(sys, "NEVER promise or grant a refund") {
+		t.Error("self-serve bot must not get the owner-control rules")
+	}
+	for _, want := range []string{"REPLY RULES", "SHOW the prices first", `notify kind "complaint"`, "TODAY: "} {
+		if !strings.Contains(sys, want) {
+			t.Errorf("self-serve reply prompt missing %q", want)
+		}
+	}
+}
+
+// Exceptions come only from the bot's instructions: owner facts never change
+// rules, so the rules must not say "or BUSINESS FACTS" may allow a promise.
+func TestOwnerControlRules_ExceptionsOnlyFromInstructions(t *testing.T) {
+	if strings.Contains(ownerControlRules, "BUSINESS FACTS") {
+		t.Error("owner-control exceptions must come only from the instructions, not BUSINESS FACTS")
+	}
+	for _, want := range []string{"handles by hand", "send the matching template"} {
+		if !strings.Contains(ownerControlRules+replyRules, want) {
+			t.Errorf("rules missing %q", want)
+		}
+	}
+}
+
 func TestTodayLine_IndiaTime(t *testing.T) {
 	// 20:00 UTC on 22 Nov is already 23 Nov in India.
 	got := todayLine(time.Date(2026, 11, 22, 20, 0, 0, 0, time.UTC))

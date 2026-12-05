@@ -395,22 +395,32 @@ const (
 	LangHinglish = "Hinglish (Hindi written in Latin letters)"
 )
 
-// hinglishMarkers are common Hindi words written in Latin letters that rarely
-// appear in English sentences.
-var hinglishMarkers = map[string]bool{
-	"kya": true, "kaise": true, "kaisa": true, "kyun": true, "kyon": true, "kyu": true, "nahi": true, "nahin": true,
-	"hai": true, "hain": true, "mera": true, "meri": true, "mere": true, "mujhe": true, "kitne": true, "kitna": true,
-	"bache": true, "aaj": true, "karna": true, "karun": true, "karu": true, "chahiye": true, "kaun": true, "aur": true,
-	"raha": true, "rahi": true, "rahe": true, "batao": true, "bataiye": true, "kab": true, "kahan": true, "kuch": true,
-	"abhi": true, "wala": true, "wali": true, "bhejun": true, "bheju": true, "bhejna": true, "kaha": true,
-	"ka": true, "ki": true, "ko": true, "se": true, "mein": true, "hoga": true, "kar": true, "ye": true, "yeh": true,
+// Romanized-Hindi marker words. Strong markers almost never appear in English;
+// weak ones double as Indian names or English fragments ("Abhi", "Raha", "KO",
+// "kar wash"), so they only count alongside a strong one.
+var (
+	hinglishStrong = wordSet("kya", "kaise", "kaisa", "kyun", "kyon", "kyu", "nahi", "nahin", "hai", "hain",
+		"mera", "meri", "mere", "mujhe", "kitne", "kitna", "bache", "aaj", "karna", "karun", "karu",
+		"chahiye", "kaun", "aur", "batao", "bataiye", "kab", "kahan", "kuch", "bhejun", "bheju",
+		"bhejna", "mein", "hoga", "yeh", "dikhao", "karo")
+	hinglishWeak = wordSet("abhi", "raha", "rahi", "rahe", "kaha", "ka", "ki", "ko", "se", "ye", "kar",
+		"wala", "wali")
+)
+
+func wordSet(ws ...string) map[string]bool {
+	m := make(map[string]bool, len(ws))
+	for _, w := range ws {
+		m[w] = true
+	}
+	return m
 }
 
 // DetectLanguage classifies the CURRENT question so Meera mirrors it: any
-// Devanagari → Hindi; Latin text with ≥2 Hindi marker words (or 1 in a very short
-// question) → Hinglish; otherwise English. Deterministic on purpose — leaving it
-// to the model let earlier Hinglish turns (suggestion chips) and the Hindi-heavy
-// prompt pull English questions into Hindi.
+// Devanagari → Hindi; Latin text with a strong Hindi marker plus one more marker
+// (strong or weak), or a strong marker in a ≤3-word question → Hinglish;
+// otherwise English. Deterministic on purpose — leaving it to the model let
+// earlier Hinglish turns and the Hindi-heavy prompt pull English questions into
+// Hindi.
 func DetectLanguage(msg string) string {
 	for _, r := range msg {
 		if unicode.Is(unicode.Devanagari, r) {
@@ -418,13 +428,16 @@ func DetectLanguage(msg string) string {
 		}
 	}
 	words := strings.FieldsFunc(strings.ToLower(msg), func(r rune) bool { return !unicode.IsLetter(r) })
-	hits := 0
+	strong, weak := 0, 0
 	for _, w := range words {
-		if hinglishMarkers[w] {
-			hits++
+		switch {
+		case hinglishStrong[w]:
+			strong++
+		case hinglishWeak[w]:
+			weak++
 		}
 	}
-	if hits >= 2 || (hits == 1 && len(words) <= 3) {
+	if strong >= 1 && (strong+weak >= 2 || len(words) <= 3) {
 		return LangHinglish
 	}
 	return LangEnglish

@@ -24,8 +24,12 @@ func validImageURL(s string) bool {
 // image_url (the primary thumbnail) is DERIVED from the gallery — images[0], or ""
 // when the owner removed every photo — so removing the last photo really removes it.
 // A legacy caller that omits "images" entirely (nil) keeps its single image_url,
-// which is validated the same way. The returned error is client-safe.
-func normalizeProductImages(p *bot.Product) error {
+// which is validated the same way. storedImageURL is the product's current
+// image_url ("" for a new product): an empty gallery that still sends that same
+// image_url is a client that never loaded the gallery (a legacy image_url-only
+// product, e.g. synced from a store), not a removal — the photo is kept. The
+// returned error is client-safe.
+func normalizeProductImages(p *bot.Product, storedImageURL string) error {
 	p.ImageURL = strings.TrimSpace(p.ImageURL)
 	if p.Images == nil {
 		if p.ImageURL != "" && !validImageURL(p.ImageURL) {
@@ -46,6 +50,10 @@ func normalizeProductImages(p *bot.Product) error {
 	}
 	if len(imgs) > maxProductImages {
 		return fmt.Errorf("too many photos (max %d)", maxProductImages)
+	}
+	if len(imgs) == 0 && p.ImageURL != "" && p.ImageURL == strings.TrimSpace(storedImageURL) {
+		p.Images = []string{p.ImageURL}
+		return nil
 	}
 	p.Images = imgs
 	p.ImageURL = ""

@@ -12,7 +12,7 @@ package bot
 //     counts customers waiting, not events: two open events on one chat = 1. This
 //     is exactly the set of rows the Conversations list flags needs_attention, so
 //     "Mark handled" (which closes the chat's events) moves every surface by one.
-//   - Hot leads: open (status='new') events the bot tagged intent='high' — the
+//   - Hot leads: open (status='new') non-complaint events the bot tagged intent='high' — the
 //     same predicate as the Leads page "Hot" pill. Event-level on purpose: the
 //     Leads page lists events.
 //   - Leads (all time): order + enquiry events, any status.
@@ -28,4 +28,4 @@ const needsReplySQL = `select count(distinct (e.bot_id, e.wa_id))
 	                  and m.channel <> 'instagram_comment')`
 
 // hotLeadsFilter is the Hot-leads predicate over events e (see above).
-const hotLeadsFilter = `e.status = 'new' and e.intent = 'high'`
+const hotLeadsFilter = `e.status = 'new' and e.intent = 'high' and e.kind <> 'complaint'`

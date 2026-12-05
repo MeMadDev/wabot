@@ -272,7 +272,7 @@ func audienceSQL(capabilityID string) string {
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id
 		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
-		         where b.workspace_id=$1 and e.status='new' and e.intent='high'`
+		         where b.workspace_id=$1 and e.status='new' and e.intent='high' and e.kind <> 'complaint'`
 	case "reply_enquiry":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id

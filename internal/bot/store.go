@@ -45,6 +45,12 @@ type BotConfig struct {
 	// this builds customer-facing wa.me deep links. Optional.
 	WhatsAppNumber string `json:"whatsapp_number"`
 
+	// SelfServe marks a bot whose sales complete on their own (a signup/payment
+	// link, e.g. Meera selling SmartSeller plans): the owner-control reply rules
+	// ("the team will confirm", "never say available") are skipped. Read-only
+	// over the API — set in the DB (migration 0047) or bot.yaml.
+	SelfServe bool `json:"self_serve,omitempty"`
+
 	// WorkspaceID is the workspace this bot belongs to. Populated on reads so
 	// the admin panel can group bots by workspace/owner. Omitted for user-facing
 	// endpoints (the workspace is already known from the JWT context).
@@ -167,6 +173,7 @@ func (s *FileStore) Get(id string) (BotConfig, error) {
 		PhoneNumberID: meta.PhoneNumberID,
 		Model:         meta.Model,
 		Disabled:      meta.Disabled,
+		SelfServe:     meta.SelfServe,
 		SystemPrompt:  string(promptRaw),
 	}
 
@@ -250,7 +257,7 @@ func (s *FileStore) Save(cfg BotConfig) (BotConfig, error) {
 		return BotConfig{}, err
 	}
 
-	meta := botMeta{Name: cfg.Name, PhoneNumberID: cfg.PhoneNumberID, Model: cfg.Model, Disabled: cfg.Disabled}
+	meta := botMeta{Name: cfg.Name, PhoneNumberID: cfg.PhoneNumberID, Model: cfg.Model, Disabled: cfg.Disabled, SelfServe: cfg.SelfServe}
 	metaRaw, err := yaml.Marshal(meta)
 	if err != nil {
 		return BotConfig{}, err

@@ -100,7 +100,8 @@ the team will sort it out, and flags it as a Complaint in Leads (the chat shows 
 The bot never promises refunds, discounts, compensation or free upgrades, and never says a
 booking/order is "confirmed" — it collects the details and says the team will confirm. The owner
 decides: reply in Conversations, then "Mark handled". To let the bot confirm or offer something
-itself, write that rule into Configuration → instructions (or a Teach your bot detail).
+itself, write that rule into Configuration → instructions (Teach your bot details are facts
+only — they never change these rules).
 
 ## Bot quality tips
 - Teach the bot: add business details in Teach your bot; change its style/flow in

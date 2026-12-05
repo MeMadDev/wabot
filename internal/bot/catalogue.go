@@ -179,12 +179,14 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 	case onlyCategory != "":
 		body = fmt.Sprintf("%s — tap one to see it:", onlyCategory)
 	}
-	return outbound.Message{
+	m := outbound.Message{
 		Type:     outbound.TypeList,
 		BodyText: body,
 		ListCTA:  "View catalogue",
 		Sections: secs,
-	}, true
+	}
+	outbound.UniqueTitles(&m)
+	return m, true
 }
 
 // buildCategories makes an interactive list of the product categories (tapping a
@@ -220,10 +222,12 @@ func buildCategories(prods []Product) (outbound.Message, bool) {
 			Title: outbound.Clip(c, outbound.MaxRowTitle),
 		})
 	}
-	return outbound.Message{
+	m := outbound.Message{
 		Type:     outbound.TypeList,
 		BodyText: "What are you looking for? Tap a category:",
 		ListCTA:  "Browse categories",
 		Sections: []outbound.Section{{Title: "Categories", Rows: rows}},
-	}, true
+	}
+	outbound.UniqueTitles(&m)
+	return m, true
 }

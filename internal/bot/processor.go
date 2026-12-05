@@ -812,7 +812,7 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	facts := p.loadFacts(b)
 	systemPrompt := b.SystemPrompt + knowledge.PromptSection(facts) + b.templateCatalog() + productInstructions(prods)
 
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt, prior, body)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt+replyGuidance(time.Now(), b.SelfServe), prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
 		return []outbound.Message{outbound.Text(fallbackReply)}, sourceFallback, tokens, err
@@ -887,7 +887,7 @@ func dropNotify(msgs []outbound.Message) []outbound.Message {
 // the recovered (customer-visible or empty) messages + tokens used; a generation
 // error yields no messages and the caller falls back.
 func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, facts []knowledge.Fact, prior []llm.Message, body string) ([]outbound.Message, int) {
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix, prior, body)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix+replyGuidance(time.Now(), b.SelfServe), prior, body)
 	if err != nil {
 		p.log.Error("plain-text recovery failed, using fallback", "error", err, "bot", b.Name)
 		return nil, tokens

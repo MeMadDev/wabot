@@ -16,6 +16,13 @@ import { hasVariants, effectiveProduct } from "@/components/website/variants";
 
 const inp = "w-full rounded-lg border border-gray-300 px-3 py-2 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-gray-200";
 
+// The edit draft always carries the gallery — a legacy product with only an
+// image_url (e.g. synced from a store) gets it as its one photo, so a save never
+// sends an empty gallery the server would read as "removed every photo".
+function withGallery(p: Product): Product {
+  return { ...p, images: p.images?.length ? p.images : p.image_url ? [p.image_url] : [] };
+}
+
 export default function ProductDetail({
   product,
   primary,
@@ -46,7 +53,7 @@ export default function ProductDetail({
   const [qty, setQty] = useState(1);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [draft, setDraft] = useState<Product>(product);
+  const [draft, setDraft] = useState<Product>(() => withGallery(product));
   const [active, setActive] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
@@ -117,7 +124,7 @@ export default function ProductDetail({
     setSaving(true);
     try {
       const images = (draft.images ?? []).map((u) => u.trim()).filter(Boolean);
-      await onSave({ ...draft, images, image_url: images[0] ?? draft.image_url ?? "" });
+      await onSave({ ...draft, images, image_url: images[0] ?? "" });
       setEditing(false);
     } catch (e) {
       alert((e as Error).message);
@@ -132,7 +139,7 @@ export default function ProductDetail({
       <div className="sticky top-0 z-10 flex items-center justify-between border-b border-gray-100 bg-white/90 px-5 py-3 backdrop-blur">
         <button onClick={onClose} className="text-sm font-medium text-gray-600">← Back to store</button>
         {editable && !editing && (
-          <button onClick={() => { setDraft(product); setEditing(true); }} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
+          <button onClick={() => { setDraft(withGallery(product)); setEditing(true); }} className="rounded-lg px-3 py-1.5 text-sm font-semibold text-white" style={{ backgroundColor: primary }}>
             ✎ Edit details
           </button>
         )}

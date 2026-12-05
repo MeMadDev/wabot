@@ -99,7 +99,7 @@ func (s *PostgresStore) Close() { s.pool.Close() }
 func (s *PostgresStore) List() ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots order by id`)
+		`select `+botColumns+` from bots order by id`)
 	if err != nil {
 		return nil, err
 	}
@@ -121,7 +121,7 @@ func (s *PostgresStore) Get(id string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'') from bots where id=$1`, id)
+		`select `+botColumns+` from bots where id=$1`, id)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BotConfig{}, fmt.Errorf("bot %q not found", id)
@@ -203,7 +203,7 @@ func (s *PostgresStore) Delete(id string) error {
 func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select `+botColumns+`
 		 from bots where workspace_id=$1 order by id`, wsID)
 	if err != nil {
 		return nil, err
@@ -226,7 +226,7 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 		return BotConfig{}, fmt.Errorf("invalid bot id %q", id)
 	}
 	row := s.pool.QueryRow(context.Background(),
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select `+botColumns+`
 		 from bots where id=$1 and workspace_id=$2`, id, wsID)
 	cfg, err := scanBot(row)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -410,7 +410,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 	// 2. All bots (workspace_id included via scanBot).
 	botRows, err := s.pool.Query(ctx,
-		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,'')
+		`select `+botColumns+`
 		 from bots order by id`)
 	if err != nil {
 		return nil, fmt.Errorf("list bots for workspaces: %w", err)
@@ -555,12 +555,17 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 // The SELECT must produce columns in this exact order:
 //
 //	id, name, phone_number_id, model, disabled, system_prompt, templates,
-//	whatsapp_connected (bool expr), public_enabled, whatsapp_number, workspace_id
+//	whatsapp_connected (bool expr), public_enabled, whatsapp_number, workspace_id,
+//	self_serve
+//
+// botColumns is that list; every bot SELECT uses it.
+const botColumns = `id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve`
+
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
 	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
-		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID); err != nil {
+		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID, &cfg.SelfServe); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {
@@ -696,6 +701,7 @@ func (s *PostgresStore) UpdateStatus(waMessageID, status, reason string) {
 // enquiry for anything else (events.kind is free text with no CHECK constraint,
 // so this is the write-boundary allow-list).
 func eventKind(kind string) string {
+	kind = strings.ToLower(strings.TrimSpace(kind))
 	switch kind {
 	case "order", outbound.NotifyComplaint:
 		return kind
@@ -720,6 +726,9 @@ func eventKind(kind string) string {
 func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string) {
 	kind = eventKind(kind)
 	intent = outbound.NormalizeIntent(intent)
+	if kind == outbound.NotifyComplaint {
+		intent = "none" // a complaint is never a hot lead
+	}
 	if kind != "order" {
 		var id int64
 		err := s.pool.QueryRow(context.Background(),
