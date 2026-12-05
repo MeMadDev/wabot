@@ -45,8 +45,8 @@ func TestInboxMetricsAgreeLive(t *testing.T) {
 		s.pool.Exec(ctx, `delete from bots where id=$1`, botID)
 	})
 
-	const a, b, c = "919800000101", "919800000102", "919800000103"
-	for i, wa := range []string{a, b, c} {
+	const a, b, c, d = "919800000101", "919800000102", "919800000103", "919800000104"
+	for i, wa := range []string{a, b, c, d} {
 		s.RecordInbound(botID, wa, "hi", fmt.Sprintf("wamid.itest.%s.%d", botID, i), ChannelWhatsApp, "")
 	}
 	s.Flag(botID, a, "order", "room for 2 nights", "high", "") // a: two open events
@@ -54,6 +54,17 @@ func TestInboxMetricsAgreeLive(t *testing.T) {
 	s.Flag(botID, b, "enquiry", "late checkout?", "high", "") // b: one open event
 	s.Flag(botID, c, "enquiry", "wifi?", "low", "")           // c: handled below
 	s.SetHandled(botID, c)
+	// d complains: needs a reply, but a complaint is never a hot lead — neither a
+	// new one (Flag forces intent none, kind matched case-insensitively) nor a
+	// legacy row that still carries intent high.
+	s.Flag(botID, d, "Complaint", "AC broken", "high", "")
+	var dIntent string
+	if err := s.pool.QueryRow(ctx, `select intent from events where bot_id=$1 and wa_id=$2 and kind='complaint'`, botID, d).Scan(&dIntent); err != nil || dIntent != "none" {
+		t.Errorf("complaint intent = %q (err %v), want none", dIntent, err)
+	}
+	if _, err := s.pool.Exec(ctx, `insert into events (bot_id,wa_id,kind,summary,intent) values ($1,$2,'complaint','legacy','high')`, botID, d); err != nil {
+		t.Fatal(err)
+	}
 
 	check := func(label string, wantNeeds, wantHot int) {
 		t.Helper()
@@ -92,9 +103,9 @@ func TestInboxMetricsAgreeLive(t *testing.T) {
 			}
 		}
 	}
-	check("before", 2, 2)
+	check("before", 3, 2)
 	s.SetHandled(botID, a) // "Mark handled" on a
-	check("after mark handled", 1, 1)
+	check("after mark handled", 2, 1)
 
 	agg, _ := s.AggregateStatsByWorkspace(wsID)
 	if agg.OpenWhatsAppOrders != 0 {

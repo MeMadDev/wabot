@@ -393,6 +393,12 @@ export default function Orders() {
   const load = () =>
     api.listEvents(id).then(setEvents).catch((e) => setError(e.message));
 
+  // Deep links (the Brain's "reply to complaints" card) preselect a type: ?type=complaint.
+  useEffect(() => {
+    const t = new URLSearchParams(window.location.search).get("type");
+    if (t === "order" || t === "enquiry" || t === "complaint") setTypeFilter(t);
+  }, []);
+
   useEffect(() => {
     load();
     api.getBot(id).then((b) => setWaConnected(isWhatsAppConnected(b))).catch(() => {});
@@ -408,13 +414,14 @@ export default function Orders() {
 
   // Mark handled closes EVERY open lead of that customer (a grouped card can hold an
   // enquiry + an order) — otherwise the chat would still count as "needs reply".
-  const markHandled = async (eventIds: number[]) => {
-    try {
-      await Promise.all(eventIds.map((eid) => api.handleEvent(id, eid)));
-      load();
-    } catch (e) {
-      setError((e as Error).message);
-    }
+  // The ids come from ALL of the customer's events, not the filtered card, so a
+  // filter never leaves a hidden lead open.
+  const markHandled = async (waId: string) => {
+    const ids = (events ?? []).filter((x) => x.wa_id === waId && x.status === "new").map((x) => x.id);
+    const results = await Promise.allSettled(ids.map((eid) => api.handleEvent(id, eid)));
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    if (failed) setError((failed.reason as Error)?.message ?? "Couldn't mark every lead handled");
+    load();
   };
 
   const closeConvert = () => {
@@ -433,7 +440,8 @@ export default function Orders() {
     return events.filter((e) => {
       if (statusFilter !== "all" && e.status !== statusFilter) return false;
       if (typeFilter !== "all" && e.kind !== typeFilter) return false;
-      if (intentFilter !== "all" && (e.intent ?? "") !== intentFilter) return false;
+      // Intent is a buying signal; a complaint has none, so it never matches an intent filter.
+      if (intentFilter !== "all" && (e.kind === "complaint" || (e.intent ?? "") !== intentFilter)) return false;
       if (!inRange(e, dateFilter)) return false;
       return true;
     });
@@ -455,21 +463,24 @@ export default function Orders() {
   /* counts (on the full list, unaffected by other filters) */
   const counts = useMemo(() => {
     const all = events ?? [];
+    // Intent counts cover leads only — a complaint is never a hot lead (same as
+    // the server's hotLeadsFilter).
+    const leads = all.filter((e) => e.kind !== "complaint");
     return {
       newCount: all.filter((e) => e.status === "new").length,
       handledCount: all.filter((e) => e.status === "handled").length,
       orderCount: all.filter((e) => e.kind === "order").length,
       enquiryCount: all.filter((e) => e.kind === "enquiry").length,
       complaintCount: all.filter((e) => e.kind === "complaint").length,
-      highCount: all.filter((e) => e.intent === "high").length,
+      highCount: leads.filter((e) => e.intent === "high").length,
       // Hot leads (E2): open, high-intent events — the SAME predicate the
       // dashboard/sidebar's hot_leads stat uses server-side (intent='high' AND
       // status='new'). Must stay filtered to unhandled leads, or this pill and
       // the sidebar badge show two different numbers for "hot leads".
-      hotLeadsCount: all.filter((e) => e.intent === "high" && e.status === "new").length,
-      mediumCount: all.filter((e) => e.intent === "medium").length,
-      lowCount: all.filter((e) => e.intent === "low").length,
-      noneCount: all.filter((e) => e.intent === "none").length,
+      hotLeadsCount: leads.filter((e) => e.intent === "high" && e.status === "new").length,
+      mediumCount: leads.filter((e) => e.intent === "medium").length,
+      lowCount: leads.filter((e) => e.intent === "low").length,
+      noneCount: leads.filter((e) => e.intent === "none").length,
     };
   }, [events]);
 
@@ -635,7 +646,6 @@ export default function Orders() {
             group.find((x) => x.kind === "order" && x.status === "new" && !x.order_id) ??
             group[0];
           const others = group.filter((x) => x.id !== e.id);
-          const openIds = group.filter((x) => x.status === "new").map((x) => x.id);
           const kinds = [...new Set(group.map((x) => x.kind))];
           return (
           <div
@@ -724,7 +734,7 @@ export default function Orders() {
                 )}
                 <OpenChatLink botId={id} waId={e.wa_id} />
                 <button
-                  onClick={() => markHandled(openIds)}
+                  onClick={() => markHandled(e.wa_id)}
                   className="min-h-11 px-2 text-[13px] font-medium transition-colors hover:underline"
                   style={{ color: "var(--text-secondary)" }}
                 >
