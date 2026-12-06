@@ -57,7 +57,7 @@ advice; health questions go to staff via the existing `unanswered` path (pet rep
 |---|---|
 | Not on WhatsApp / wrong number | Detected only after the send (async Meta error) → "Couldn't reach on WhatsApp": Retry · Edit number · Keep as paid. Bill still saved. Number read back before send ("Send to 98xxx-xx210?"). |
 | Refuses reminders | Bill only; nothing scheduled. |
-| STOP / "band karo" | Existing pipeline (`marketing.IsStopKeyword`) cancels reminders; bills still send (asked for at the counter); counter shows "Opted out of reminders". |
+| STOP / "band karo" (typed) | Existing pipeline (`marketing.IsStopKeyword`) = a **full WhatsApp opt-out**: cancels everything queued and blocks future reminders **and receipts** (product-wide behaviour, decided 2026-12-07). The **"Stop reminders" button** is the reminders-only path: revokes reminders consent, bills keep sending. Counter shows "Opted out of WhatsApp" vs "Opted out of reminders". |
 | Ignores reminders | One reminder per cycle; after 2 ignored cycles that product's refill goes dormant until the next bill [Needs pilot]. |
 | Buys again early | New bill **replaces** the pending reminder (dedupe key). Same-day reminders for one customer are combined into one message. |
 | Pet passed away | Owner taps "In memory" on the pet, **or** the customer writes it (deterministic keywords: passed away, died, nahi raha/rahi, guzar, RIP) → kind fixed reply, all that pet's reminders cancelled, birthday/marketing blocked 90 days, chat flagged "no sales follow-up". Other pets unaffected; history kept. |
