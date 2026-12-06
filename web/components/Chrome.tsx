@@ -56,7 +56,8 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const { mobileOpen, setMobileOpen } = useSidebar();
-  const composer = isComposerPage(usePathname());
+  const pathname = usePathname();
+  const composer = isComposerPage(pathname);
 
   return (
     <div className="flex min-h-screen">
