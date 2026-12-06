@@ -1784,7 +1784,7 @@ export const api = {
   publicReviewLanding: (id: string) =>
     fetch(`${API_BASE}/public/review/${id}`).then((r) =>
       r.ok
-        ? (r.json() as Promise<{ business_name: string; category: string; intercept_threshold: number; review_url: string; enabled: boolean }>)
+        ? (r.json() as Promise<{ business_name: string; category: string; review_url: string; enabled: boolean }>)
         : null,
     ),
   publicReviewSuggest: (id: string, rating: number) =>
@@ -1796,7 +1796,7 @@ export const api = {
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `HTTP ${r.status}`);
       return r.json() as Promise<{ suggestions: string[] }>;
     }),
-  publicReviewSubmit: (id: string, body: { rating: number; text?: string; feedback?: string; contact?: string }) =>
+  publicReviewSubmit: (id: string, body: { rating: number; intent: "google" | "feedback"; text?: string; feedback?: string; contact?: string }) =>
     fetch(`${API_BASE}/public/review/${id}/submit`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -2395,7 +2395,6 @@ export interface ReputationConfig {
   review_url: string;
   business_name: string;
   category: string;
-  intercept_threshold: number; // 1..5; rating >= this routes to Google
   enabled: boolean;
   show_on_website: boolean;
   guidance: string; // owner's free-text description / desired review style (fed to the AI)

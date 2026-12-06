@@ -8,6 +8,10 @@ export const ROOT_DOMAIN = "smartseller.in";
 /** Product brand name (wordmark text). */
 export const BRAND = "SmartSeller";
 
+/** Minimum account password length (signup + password reset). Supabase Auth must
+ *  be configured with the same or a lower minimum. */
+export const MIN_PASSWORD_LENGTH = 8;
+
 /** Customer-facing support email (dedicated product inbox). */
 export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 
@@ -31,3 +35,9 @@ export function storefrontHost(slug: string): string {
 export function storefrontUrl(slug: string): string {
   return `https://${storefrontHost(slug)}`;
 }
+
+/** Public review page input caps — mirror internal/reputation (maxReviewText,
+ *  maxFeedback, maxContact); the server trims anything longer. */
+export const REVIEW_TEXT_MAX = 1000;
+export const REVIEW_FEEDBACK_MAX = 2000;
+export const REVIEW_CONTACT_MAX = 120;

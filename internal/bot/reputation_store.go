@@ -21,12 +21,12 @@ func (s *PostgresStore) GetReputationConfig(wsID string) (reputation.Config, err
 	var updated time.Time
 	err := s.pool.QueryRow(context.Background(),
 		`select connector, place_id, review_url, business_name, category,
-		        intercept_threshold, enabled, show_on_website, guidance, language, scans, updated_at
+		        enabled, show_on_website, guidance, language, scans, updated_at
 		   from reputation_config where workspace_id=$1`, wsID).
 		Scan(&c.Connector, &c.PlaceID, &c.ReviewURL, &c.BusinessName, &c.Category,
-			&c.InterceptThreshold, &c.Enabled, &c.ShowOnWebsite, &c.Guidance, &c.Language, &c.Scans, &updated)
+			&c.Enabled, &c.ShowOnWebsite, &c.Guidance, &c.Language, &c.Scans, &updated)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return reputation.Config{Connector: "manual", InterceptThreshold: reputation.DefaultThreshold, Language: "English"}, nil
+		return reputation.Config{Connector: "manual", Language: "English"}, nil
 	}
 	if err != nil {
 		return reputation.Config{}, err
@@ -36,20 +36,21 @@ func (s *PostgresStore) GetReputationConfig(wsID string) (reputation.Config, err
 }
 
 // SaveReputationConfig upserts the config (input already normalised by the caller).
+// The legacy intercept_threshold column (review gating) is neither read nor written.
 func (s *PostgresStore) SaveReputationConfig(wsID string, in reputation.ConfigInput) error {
 	_, err := s.pool.Exec(context.Background(),
 		`insert into reputation_config
 		   (workspace_id, connector, place_id, review_url, business_name, category,
-		    intercept_threshold, enabled, show_on_website, guidance, language, updated_at)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+		    enabled, show_on_website, guidance, language, updated_at)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
 		 on conflict (workspace_id) do update set
 		   connector=excluded.connector, place_id=excluded.place_id, review_url=excluded.review_url,
 		   business_name=excluded.business_name, category=excluded.category,
-		   intercept_threshold=excluded.intercept_threshold, enabled=excluded.enabled,
+		   enabled=excluded.enabled,
 		   show_on_website=excluded.show_on_website, guidance=excluded.guidance,
 		   language=excluded.language, updated_at=excluded.updated_at`,
 		wsID, in.Connector, in.PlaceID, in.ReviewURL, in.BusinessName, in.Category,
-		in.InterceptThreshold, in.Enabled, in.ShowOnWebsite, in.Guidance, in.Language, time.Now())
+		in.Enabled, in.ShowOnWebsite, in.Guidance, in.Language, time.Now())
 	return err
 }
 
@@ -95,7 +96,7 @@ func (s *PostgresStore) ListReputationResponses(wsID, route string, limit int) (
 	return scanResponses(rows)
 }
 
-// ApprovedReviews returns approved high-star reviews with text (for the storefront).
+// ApprovedReviews returns owner-approved reviews with text (for the storefront).
 func (s *PostgresStore) ApprovedReviews(wsID string, limit int) ([]reputation.Response, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 12
@@ -140,7 +141,7 @@ func (s *PostgresStore) AggregateReputation(wsID string) (reputation.Aggregate, 
 		        count(*) filter (where route='google'),
 		        count(*) filter (where route='feedback'),
 		        count(*) filter (where route='feedback' and not handled),
-		        coalesce(avg(rating),0)
+		        coalesce(avg(rating) filter (where rating > 0),0)
 		   from reputation_responses where workspace_id=$1`, wsID).
 		Scan(&a.Responses, &a.GoogleRouted, &a.Feedback, &a.NeedsReply, &a.AvgRating)
 	if err != nil {

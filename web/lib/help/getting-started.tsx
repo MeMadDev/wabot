@@ -33,7 +33,7 @@ export const articles: HelpArticle[] = [
             <UL>
               <li><strong>Website &amp; Store</strong> (live) — a smart-built online store with cart, checkout and orders, on your own web address.</li>
               <li><strong>WhatsApp AI</strong> (live) — a 24/7 assistant that answers questions, shares your catalogue, takes orders and books appointments.</li>
-              <li><strong>Reviews</strong> (live) — a QR code that turns happy customers into Google reviews, and keeps unhappy feedback private.</li>
+              <li><strong>Reviews</strong> (live) — a QR code that invites every customer to review you on Google, or tell you privately if they prefer.</li>
               <li><strong>Instagram</strong> (rolling out) — auto-replies to DMs and comment-to-DM funnels that flow into your inbox.</li>
               <li><strong>Marketing</strong> (coming soon) — paid ads on Meta and Google, with one place to see what&apos;s working.</li>
             </UL>

@@ -378,7 +378,7 @@ export default function Dashboard() {
     if (ownsWebsite && site && !site.published)
       todos.push({ key: "site", text: site.exists ? "Publish your website to start getting found on Google." : "Build your website — live in minutes.", href: "/website", cta: site.exists ? "Publish" : "Build", tone: "golive" });
     if (ownsReviews && !repConnected)
-      todos.push({ key: "reviews", text: "Connect your Google review link so happy customers boost your rating.", href: "/reviews/settings", cta: "Connect", tone: "golive" });
+      todos.push({ key: "reviews", text: "Connect your Google review link so customers can review you on Google.", href: "/reviews/settings", cta: "Connect", tone: "golive" });
   }
 
   const startToday = new Date();
@@ -594,7 +594,7 @@ export default function Dashboard() {
   const checklistSubtitle = allDone
     ? (whatsappOnly
         ? "Nicely done — SmartSeller is answering your customers on WhatsApp."
-        : commerceOwned ? "Nicely done — SmartSeller is running your store." : "Nicely done — happy customers are boosting your rating.")
+        : commerceOwned ? "Nicely done — SmartSeller is running your store." : "Nicely done — your Google rating is growing.")
     : (whatsappOnly
         ? "A few quick steps until SmartSeller answers your customers 24/7."
         : commerceOwned ? "A few quick steps to your first sale." : "A few quick steps to your first review.");

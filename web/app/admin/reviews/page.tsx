@@ -6,8 +6,9 @@ import { api, type AdminWorkspaceDetail, type ReputationConfig } from "@/lib/api
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" };
 
-// Admin per-client Reviews configuration. A platform admin can connect Google and
-// tune the routing threshold for ANY workspace (the defaults match the owner UI).
+// Admin per-client Reviews configuration. A platform admin can connect Google for ANY
+// workspace (the defaults match the owner UI). No rating-based routing — every customer
+// is invited to review on Google.
 export default function AdminReviews() {
   const [workspaces, setWorkspaces] = useState<AdminWorkspaceDetail[]>([]);
   const [q, setQ] = useState("");
@@ -25,7 +26,7 @@ export default function AdminReviews() {
       <div className="mb-6">
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Platform Admin</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Reviews (per client)</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Connect Google and tune the review routing for any client. Defaults match the owner-facing settings.</p>
+        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Connect Google for any client. Defaults match the owner-facing settings.</p>
       </div>
 
       <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
@@ -80,7 +81,6 @@ function ConfigEditor({ ws }: { ws: AdminWorkspaceDetail }) {
         review_url: cfg.review_url.trim(),
         business_name: cfg.business_name.trim(),
         category: cfg.category.trim(),
-        intercept_threshold: cfg.intercept_threshold,
         enabled: cfg.enabled,
         show_on_website: cfg.show_on_website,
         guidance: cfg.guidance,
@@ -108,15 +108,6 @@ function ConfigEditor({ ws }: { ws: AdminWorkspaceDetail }) {
       <Field label="Review language">
         <select className={inputCls} style={inputStyle} value={cfg.language || "English"} onChange={(e) => set("language", e.target.value)}>
           {["English", "Hinglish", "Hindi", "Marathi", "Tamil", "Telugu", "Kannada", "Bengali", "Gujarati", "Punjabi", "Malayalam"].map((l) => <option key={l} value={l}>{l}</option>)}
-        </select>
-      </Field>
-      <Field label="Send to Google at">
-        <select className={inputCls} style={inputStyle} value={cfg.intercept_threshold} onChange={(e) => set("intercept_threshold", Number(e.target.value))}>
-          <option value={1}>All ratings → Google (no private feedback)</option>
-          <option value={2}>2 stars or more</option>
-          <option value={3}>3 stars or more</option>
-          <option value={4}>4 stars or more (default)</option>
-          <option value={5}>5 stars only</option>
         </select>
       </Field>
       <label className="flex items-center gap-2 text-sm" style={{ color: "var(--text-secondary)" }}>

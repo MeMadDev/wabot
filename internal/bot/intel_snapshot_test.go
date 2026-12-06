@@ -108,8 +108,10 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 	order(c1, 150000, "unpaid", "1 hour", fmt.Sprintf(
 		`[{"product_id":%d,"name":"Silk Saree","qty":1,"amount_each":150000}]`, silk))
 
-	// An open enquiry this week, reviews (one happy handled, one complaint), and a
-	// past campaign.
+	// An open enquiry this week, reviews, and a past campaign. Complaints = private
+	// feedback rated 0–3★ only: the 2★ and the star-less (0★) notes count; the 1★
+	// public Google review (the customer's own choice) and the 5★ private compliment
+	// do not. The 0★ row is also excluded from the average.
 	if _, err := s.pool.Exec(ctx,
 		`insert into events (bot_id, wa_id, kind, summary, status, created_at)
 		 values ($1,'919812345001','enquiry','price of silk saree','new', now()-interval '2 days')`, botID); err != nil {
@@ -118,7 +120,10 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 	if _, err := s.pool.Exec(ctx,
 		`insert into reputation_responses (workspace_id, rating, route, handled, created_at) values
 		 ($1, 5, 'google', true,  now()-interval '5 days'),
-		 ($1, 2, 'feedback', false, now()-interval '4 days')`, wsID); err != nil {
+		 ($1, 2, 'feedback', false, now()-interval '4 days'),
+		 ($1, 1, 'google', false, now()-interval '4 days'),
+		 ($1, 5, 'feedback', false, now()-interval '4 days'),
+		 ($1, 0, 'feedback', false, now()-interval '3 days')`, wsID); err != nil {
 		t.Fatal(err)
 	}
 	var campID string
@@ -256,8 +261,8 @@ func TestBusinessSnapshotV2Live(t *testing.T) {
 	}
 
 	// Reviews pulse + campaign outcome.
-	if snap.ReviewsAvg30d != 3.5 || snap.ReviewsCount30d != 2 || snap.ComplaintsCount != 1 {
-		t.Errorf("reviews avg/count/complaints = %v/%d/%d, want 3.5/2/1",
+	if snap.ReviewsAvg30d != 3.3 || snap.ReviewsCount30d != 5 || snap.ComplaintsCount != 2 {
+		t.Errorf("reviews avg/count/complaints = %v/%d/%d, want 3.3/5/2",
 			snap.ReviewsAvg30d, snap.ReviewsCount30d, snap.ComplaintsCount)
 	}
 	if snap.LastCampaign == nil || snap.LastCampaign.Name != "Diwali Promo" ||

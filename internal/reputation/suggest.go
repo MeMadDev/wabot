@@ -12,9 +12,15 @@ import (
 
 // suggestSystem makes the model write like a REAL customer, not marketing copy or
 // obvious AI — the single most important thing for reviews that don't get flagged
-// as fake. One round-trip, ~250–400 tokens (TOKENS.md); high-star route only.
+// as fake. One round-trip, ~250–400 tokens (TOKENS.md); drafts are offered for ALL
+// ratings and MUST honestly match the stars (a low rating → a genuine complaint) —
+// this honesty is what keeps the flow legal and non-deceptive.
 const suggestSystem = `You are a real, ordinary customer quickly typing a Google review on your phone. Write 6 options.
 Return ONLY JSON: {"suggestions":["...", ... 6 items ...]}.
+
+HONEST ABOVE ALL: the review MUST genuinely reflect the star rating the customer gave. A high rating reads
+positive; a low rating reads disappointed and critical, naming what fell short; a middling rating reads mixed.
+NEVER dress up a low rating as a positive review — write the real, honest experience for the stars given.
 
 Sound 100% human and genuine — NOT like AI or an ad:
 - Everyday, casual, talkative language — how a normal person actually texts. Use contractions (I'm, didn't, they're).
@@ -34,16 +40,21 @@ const maxHighlights = 6
 // wantOptions is how many review drafts to show the customer to pick from.
 const wantOptions = 6
 
+// neutralRating is the draft tone used when no star was given (rating 0).
+const neutralRating = 3
+
 // angles nudge the model toward a different focus each call, so re-requesting (or
 // a second customer) doesn't get the same three reviews. We pick a random subset.
+// They are neutral DIMENSIONS (not positive spin) — the tone instruction decides
+// whether each reads happy or critical, so they work for every rating.
 var angles = []string{
-	"the friendly, helpful staff",
+	"the staff and service",
 	"the quality and value for money",
-	"the welcoming atmosphere",
+	"the atmosphere",
 	"how the experience made them feel",
 	"how quick and easy it was",
-	"that they'll happily return and recommend it",
-	"a small detail that delighted them",
+	"whether they'd return or recommend it",
+	"a specific detail that stood out to them",
 	"how it compared to other places they've tried",
 }
 
@@ -82,13 +93,17 @@ type SuggestParams struct {
 	Language     string   // language to write in (English, Hinglish, Hindi, …)
 }
 
-// Suggest returns 3 AI-drafted review options for a high-star rating. Each call
-// varies (random angles + nonce) so suggestions aren't repetitive. On any failure
-// it returns a deterministic fallback so the customer is never blocked. The int is
-// tokens used (for usage accounting).
+// Suggest returns AI-drafted review options honestly matching the customer's star
+// rating (a low rating yields genuinely critical drafts, never glowing ones). Each
+// call varies (random angles + nonce) so suggestions aren't repetitive. On any
+// failure it returns a deterministic, rating-appropriate fallback so the customer
+// is never blocked. The int is tokens used (for usage accounting).
 func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, int) {
+	if in.Rating < 1 {
+		in.Rating = neutralRating
+	}
 	if p == nil {
-		return fallbackSuggestions(in.BusinessName, in.BusinessType+" "+in.Category), 0
+		return fallbackSuggestions(in.BusinessName, in.BusinessType+" "+in.Category, in.Rating), 0
 	}
 	name := strings.TrimSpace(in.BusinessName)
 	if name == "" {
@@ -96,6 +111,7 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 	}
 	user := fmt.Sprintf("Business name: %s\nCategory: %s\nStar rating the customer gave: %d/5",
 		name, strings.TrimSpace(in.Category), in.Rating)
+	user += "\n" + toneForRating(in.Rating)
 	user += "\n" + languageInstruction(in.Language)
 	if g := trim(in.Guidance, maxGuidance); g != "" {
 		user += "\nThe owner describes the business / the reviews they want: " + g
@@ -126,13 +142,13 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 
 	raw, tokens, err := p.GenerateJSON(ctx, suggestSystem, nil, user)
 	if err != nil {
-		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category, in.Rating), tokens
 	}
 	var parsed struct {
 		Suggestions []string `json:"suggestions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category, in.Rating), tokens
 	}
 	out := make([]string, 0, wantOptions)
 	for _, s := range parsed.Suggestions {
@@ -144,9 +160,23 @@ func Suggest(ctx context.Context, p llm.Provider, in SuggestParams) ([]string, i
 		}
 	}
 	if len(out) == 0 {
-		return fallbackSuggestions(name, in.BusinessType+" "+in.Category), tokens
+		return fallbackSuggestions(name, in.BusinessType+" "+in.Category, in.Rating), tokens
 	}
 	return out, tokens
+}
+
+// toneForRating forces the drafts to HONESTLY match the stars — the core of the
+// anti-deception fix. A low rating must read as a genuine, constructive complaint,
+// never a disguised positive review.
+func toneForRating(rating int) string {
+	switch {
+	case rating <= 2:
+		return fmt.Sprintf("This customer had a genuinely BAD experience (%d/5). Write honest, disappointed, constructive reviews that clearly say what went wrong and how it fell short. Do NOT soften them into positive reviews and do NOT recommend the place.", rating)
+	case rating == 3:
+		return "This customer had a MIXED, just-okay experience (3/5). Write balanced reviews: some things were fine, others disappointing. Not glowing, not scathing — honestly middling."
+	default:
+		return fmt.Sprintf("This customer had a genuinely GOOD experience (%d/5). Write warm, positive reviews that reflect real satisfaction.", rating)
+	}
 }
 
 // languageInstruction tells the model which language to write in. Hinglish gets a
@@ -197,8 +227,8 @@ func cleanStyleHints(in []string) []string {
 
 // fallbackSuggestions are sensible static reviews used when the LLM is
 // unavailable. They adapt to the KIND of business (product, salon, artist,
-// clinic…) via the hint, so they never wrongly read like a "visited a place"
-// review. Editable by the customer.
-func fallbackSuggestions(businessName, hint string) []string {
-	return fallbackReviews(hint, businessName, wantOptions)
+// clinic…) via the hint AND to the star rating, so a low rating never gets a
+// glowing draft (anti-deception). Editable by the customer.
+func fallbackSuggestions(businessName, hint string, rating int) []string {
+	return fallbackReviewsForRating(hint, businessName, rating, wantOptions)
 }

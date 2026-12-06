@@ -1,7 +1,9 @@
-// Package reputation is the Reviews pillar: it turns happy customers into Google
-// reviews via a QR. A customer scans the QR, lands on a branded page, taps a star
-// rating, and is either routed to Google (high stars, AI-drafted text) or into a
-// private feedback channel that reaches the merchant in the CRM (low stars).
+// Package reputation is the Reviews pillar: it turns customers into Google reviews
+// via a QR. A customer scans the QR, lands on a branded page, and EXPLICITLY chooses
+// where to go: post a public Google review (AI-drafted, honest text matching their
+// rating) or send private feedback to the merchant in the CRM. The destination is
+// the customer's choice, never gated by the rating — steering only happy customers
+// to Google (review gating) violates Google's review policy.
 //
 // It is a leaf package (like internal/website and internal/payment): it imports
 // llm for AI suggestions but NEVER bot, so the storage layer (bot.PostgresStore)
@@ -21,14 +23,33 @@ import (
 
 // Caps keep stored text and the AI prompt bounded.
 const (
-	maxBusinessName  = 120
-	maxCategory      = 60
-	maxReviewText    = 1000
-	maxFeedback      = 2000
-	maxContact       = 120
-	maxGuidance      = 1500
-	DefaultThreshold = 4 // ratings >= this are routed to Google; below go to private feedback
+	maxBusinessName = 120
+	maxCategory     = 60
+	maxReviewText   = 1000
+	maxFeedback     = 2000
+	maxContact      = 120
+	maxGuidance     = 1500
 )
+
+// The two submission destinations. The customer picks one explicitly on the
+// landing page — the rating never decides (anti review-gating).
+const (
+	RouteGoogle   = "google"
+	RouteFeedback = "feedback"
+)
+
+// ValidRoute reports whether s is one of the two allowed submission destinations.
+func ValidRoute(s string) bool {
+	return s == RouteGoogle || s == RouteFeedback
+}
+
+// MaxRating is the top of the star scale. A rating of 0 means "no stars given".
+const MaxRating = 5
+
+// ValidRating reports whether n is a storable rating: 0 (no stars) through 5.
+func ValidRating(n int) bool {
+	return n >= 0 && n <= MaxRating
+}
 
 // writeReviewBase is the ONE place the Google deep-link format lives. If Google
 // changes it, this is a one-line fix (REVIEWS_PLAN §5 risk mitigation).
@@ -38,14 +59,13 @@ const writeReviewBase = "https://search.google.com/local/writereview?placeid="
 // (a Place ID and review link are public), so the whole struct is safe to return
 // to the owner; PublicView trims it to what the landing page needs.
 type Config struct {
-	Connector          string `json:"connector"` // manual | google_oauth (future)
-	PlaceID            string `json:"place_id"`
-	ReviewURL          string `json:"review_url"` // pasted link OR derived from place_id
-	BusinessName       string `json:"business_name"`
-	Category           string `json:"category"`
-	InterceptThreshold int    `json:"intercept_threshold"` // 1..5; rating >= this ⇒ Google route
-	Enabled            bool   `json:"enabled"`
-	ShowOnWebsite      bool   `json:"show_on_website"`
+	Connector     string `json:"connector"` // manual | google_oauth (future)
+	PlaceID       string `json:"place_id"`
+	ReviewURL     string `json:"review_url"` // pasted link OR derived from place_id
+	BusinessName  string `json:"business_name"`
+	Category      string `json:"category"`
+	Enabled       bool   `json:"enabled"`
+	ShowOnWebsite bool   `json:"show_on_website"`
 	// Guidance is the owner's free-text description of the business and the kind of
 	// reviews they want — fed into the AI prompt so suggestions fit the business.
 	Guidance string `json:"guidance"`
@@ -56,18 +76,18 @@ type Config struct {
 	UpdatedAt string `json:"updated_at,omitempty"`
 }
 
-// ConfigInput is an owner/admin upsert (no derived/metric fields).
+// ConfigInput is an owner/admin upsert (no derived/metric fields). The legacy
+// intercept_threshold is deliberately absent: routing by rating is review gating.
 type ConfigInput struct {
-	Connector          string `json:"connector"`
-	PlaceID            string `json:"place_id"`
-	ReviewURL          string `json:"review_url"`
-	BusinessName       string `json:"business_name"`
-	Category           string `json:"category"`
-	InterceptThreshold int    `json:"intercept_threshold"`
-	Enabled            bool   `json:"enabled"`
-	ShowOnWebsite      bool   `json:"show_on_website"`
-	Guidance           string `json:"guidance"`
-	Language           string `json:"language"`
+	Connector     string `json:"connector"`
+	PlaceID       string `json:"place_id"`
+	ReviewURL     string `json:"review_url"`
+	BusinessName  string `json:"business_name"`
+	Category      string `json:"category"`
+	Enabled       bool   `json:"enabled"`
+	ShowOnWebsite bool   `json:"show_on_website"`
+	Guidance      string `json:"guidance"`
+	Language      string `json:"language"`
 }
 
 // Normalise clamps/trims an input to safe, sane values before persistence.
@@ -85,32 +105,15 @@ func (in *ConfigInput) Normalise() {
 	if in.Language == "" {
 		in.Language = "English"
 	}
-	if in.InterceptThreshold < 1 || in.InterceptThreshold > 5 {
-		in.InterceptThreshold = DefaultThreshold
-	}
 }
 
 // PublicLanding is the minimal, safe payload the customer-facing landing page
 // needs — it never exposes internal flags or counters.
 type PublicLanding struct {
-	BusinessName       string `json:"business_name"`
-	Category           string `json:"category"`
-	InterceptThreshold int    `json:"intercept_threshold"`
-	ReviewURL          string `json:"review_url"` // the Google write-review deep link (public by nature)
-	Enabled            bool   `json:"enabled"`
-}
-
-// Route returns "google" when the rating clears the intercept threshold, else
-// "feedback". Decided server-side — never trusted from the client.
-func (c Config) Route(rating int) string {
-	t := c.InterceptThreshold
-	if t < 1 || t > 5 {
-		t = DefaultThreshold
-	}
-	if rating >= t {
-		return "google"
-	}
-	return "feedback"
+	BusinessName string `json:"business_name"`
+	Category     string `json:"category"`
+	ReviewURL    string `json:"review_url"` // the Google write-review deep link (public by nature)
+	Enabled      bool   `json:"enabled"`
 }
 
 // Response is one rating submission from the landing page.
@@ -126,13 +129,14 @@ type Response struct {
 	CreatedAt  string `json:"created_at"`
 }
 
-// Normalise clamps a response before persistence.
+// Normalise clamps a response before persistence. Rating 0 means "no stars given"
+// (private feedback without a star tap) and is preserved — never forced up to 1.
 func (r *Response) Normalise() {
-	if r.Rating < 1 {
-		r.Rating = 1
+	if r.Rating < 0 {
+		r.Rating = 0
 	}
-	if r.Rating > 5 {
-		r.Rating = 5
+	if r.Rating > MaxRating {
+		r.Rating = MaxRating
 	}
 	r.ReviewText = trim(r.ReviewText, maxReviewText)
 	r.Feedback = trim(r.Feedback, maxFeedback)
@@ -143,8 +147,8 @@ func (r *Response) Normalise() {
 type Aggregate struct {
 	Scans        int64   `json:"scans"`         // QR/page opens
 	Responses    int     `json:"responses"`     // total rating submissions
-	GoogleRouted int     `json:"google_routed"` // high-star → sent to Google
-	Feedback     int     `json:"feedback"`      // low-star → private
+	GoogleRouted int     `json:"google_routed"` // customer chose the public Google route
+	Feedback     int     `json:"feedback"`      // customer chose private feedback
 	NeedsReply   int     `json:"needs_reply"`   // unhandled feedback
 	AvgRating    float64 `json:"avg_rating"`
 	Conversion   float64 `json:"conversion"` // google_routed / scans (0..1)
@@ -162,7 +166,7 @@ type Store interface {
 	AggregateReputation(wsID string) (Aggregate, error)
 	SetReputationApproved(wsID, id string, approved bool) error
 	SetReputationHandled(wsID, id string, handled bool) error
-	// ApprovedReviews returns approved high-star reviews (with text) for the
+	// ApprovedReviews returns owner-approved reviews (with text) for the
 	// storefront testimonials section.
 	ApprovedReviews(wsID string, limit int) ([]Response, error)
 }

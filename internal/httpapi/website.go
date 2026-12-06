@@ -603,7 +603,7 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	// Reviews pillar (opt-in): approved high-star Google-review texts shown as
+	// Reviews pillar (opt-in): owner-approved Google-review texts shown as
 	// storefront testimonials when the owner enabled "show on website".
 	testimonials := s.publishedTestimonials(site.WorkspaceID)
 	// S4 renderer flags (additive; existing storefront ignores unknown fields):

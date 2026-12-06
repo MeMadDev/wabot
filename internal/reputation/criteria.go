@@ -81,6 +81,28 @@ var neutralFallback = []string{
 	"Can't recommend %s enough, really good and lovely to deal with.",
 }
 
+// criticalFallback / mixedFallback are honest NON-LLM safety-net reviews for low
+// and middling ratings, so a bad experience never gets a glowing draft when the LLM
+// is unavailable (anti-deception). Generic (not type-specific)
+// — the honesty matters more than the business kind here. %s = business name.
+var criticalFallback = []string{
+	"Honestly disappointed with %s. Not what I hoped for and I wouldn't go back.",
+	"Not a great experience with %s. A few things really let it down.",
+	"Expected better from %s. It fell short and I left unhappy.",
+	"%s didn't work out for me this time. Wouldn't recommend based on my experience.",
+	"Sadly %s missed the mark for me. Hope they sort things out.",
+	"Not impressed with %s. Definitely room for improvement.",
+}
+
+var mixedFallback = []string{
+	"Mixed experience at %s. Some things were fine, others not so much.",
+	"%s was okay. Not bad, but not great either.",
+	"A bit hit and miss with %s. Room for improvement.",
+	"%s was alright. Parts were good, parts were disappointing.",
+	"Decent enough at %s, but a few things could be better.",
+	"So-so experience with %s. Middle of the road for me.",
+}
+
 // criteriaFor returns the review dimensions for a business, matched from a hint
 // (Google primaryType + the owner's category text). Always returns a usable set.
 func criteriaFor(hint string) []string {
@@ -90,17 +112,35 @@ func criteriaFor(hint string) []string {
 	return defaultDims
 }
 
-// fallbackReviews returns up to n type-fitting + neutral review sentences (filled
-// with the business name), deduped. Used only when the LLM is unavailable.
-func fallbackReviews(hint, name string, n int) []string {
-	if strings.TrimSpace(name) == "" {
-		name = "them"
+// fallbackReviewsForRating returns honest safety-net reviews matching the rating:
+// critical for low stars, mixed for a middling 3, positive+type-aware for high.
+func fallbackReviewsForRating(hint, name string, rating, n int) []string {
+	switch {
+	case rating <= 2:
+		return fillTemplates(criticalFallback, name, n)
+	case rating == 3:
+		return fillTemplates(mixedFallback, name, n)
+	default:
+		return fallbackReviews(hint, name, n)
 	}
+}
+
+// fallbackReviews returns up to n type-fitting + neutral POSITIVE review sentences
+// (filled with the business name), deduped. Used only when the LLM is unavailable.
+func fallbackReviews(hint, name string, n int) []string {
 	var templates []string
 	if set, ok := matchSet(hint); ok {
 		templates = append(templates, set.fallback...)
 	}
 	templates = append(templates, neutralFallback...)
+	return fillTemplates(templates, name, n)
+}
+
+// fillTemplates renders up to n review templates with the business name, deduped.
+func fillTemplates(templates []string, name string, n int) []string {
+	if strings.TrimSpace(name) == "" {
+		name = "them"
+	}
 	seen := map[string]bool{}
 	out := make([]string, 0, n)
 	for _, t := range templates {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/reputation"
 )
 
 // Customer 360 reads, now driven by the persisted spine (customer_profiles) instead
@@ -270,13 +271,16 @@ func (s *PostgresStore) appendProfileReputation(prof *CustomerProfile, pid strin
 	for _, rp := range reps {
 		prof.Reputation = append(prof.Reputation, rp)
 		kind, text := EventKindReview, rp.ReviewText
-		if rp.Route == "feedback" {
+		if rp.Route == reputation.RouteFeedback {
 			kind, text = EventKindFeedback, rp.Feedback
+		}
+		if rp.Rating > 0 {
+			text = fmt.Sprintf("%d★ %s", rp.Rating, text)
 		}
 		prof.Timeline = append(prof.Timeline, CustomerEvent{
 			At:   rp.CreatedAt,
 			Kind: kind,
-			Text: fmt.Sprintf("%d★ %s", rp.Rating, text),
+			Text: text,
 		})
 	}
 }

@@ -5,24 +5,18 @@ import (
 	"testing"
 )
 
-func TestRoute(t *testing.T) {
-	cases := []struct {
-		threshold, rating int
-		want              string
-	}{
-		{4, 5, "google"},
-		{4, 4, "google"},
-		{4, 3, "feedback"},
-		{4, 1, "feedback"},
-		{5, 4, "feedback"}, // stricter threshold
-		{1, 1, "google"},   // everyone to Google
-		{0, 3, "feedback"}, // invalid threshold falls back to default (4)
-		{9, 4, "google"},   // invalid threshold falls back to default (4)
+// The rating no longer gates the destination — routing by rating is illegal
+// (review gating violates Google policy). The destination is the customer's
+// explicit choice, validated to exactly one of the two allowed values.
+func TestValidRoute(t *testing.T) {
+	for _, s := range []string{RouteGoogle, RouteFeedback} {
+		if !ValidRoute(s) {
+			t.Errorf("ValidRoute(%q) = false, want true", s)
+		}
 	}
-	for _, c := range cases {
-		got := Config{InterceptThreshold: c.threshold}.Route(c.rating)
-		if got != c.want {
-			t.Errorf("threshold=%d rating=%d: got %q want %q", c.threshold, c.rating, got, c.want)
+	for _, s := range []string{"", "GOOGLE", "private", "5", "yelp", "google "} {
+		if ValidRoute(s) {
+			t.Errorf("ValidRoute(%q) = true, want false", s)
 		}
 	}
 }
@@ -52,14 +46,38 @@ func TestManualWriteReviewURL(t *testing.T) {
 	}
 }
 
-func TestNormaliseClampsThreshold(t *testing.T) {
-	in := ConfigInput{InterceptThreshold: 99}
+// The legacy intercept_threshold knob is no longer part of ConfigInput (routing by
+// rating is illegal), so Normalise must not require or default it. It still fills the
+// connector + language defaults.
+func TestNormaliseDefaults(t *testing.T) {
+	in := ConfigInput{}
 	in.Normalise()
-	if in.InterceptThreshold != DefaultThreshold {
-		t.Errorf("threshold not clamped: %d", in.InterceptThreshold)
-	}
 	if in.Connector != "manual" {
 		t.Errorf("connector default: %q", in.Connector)
+	}
+	if in.Language != "English" {
+		t.Errorf("language default: %q", in.Language)
+	}
+}
+
+// A rating of 0 means "no stars given" (private feedback with no star tap) and must
+// be PRESERVED by Normalise, never forced up to 1 (that fabricates a rating).
+func TestResponseNormalisePreservesZeroRating(t *testing.T) {
+	r := Response{Rating: 0, Route: RouteFeedback, Feedback: "Nobody replied to me."}
+	r.Normalise()
+	if r.Rating != 0 {
+		t.Errorf("rating 0 not preserved: got %d", r.Rating)
+	}
+	// Out-of-range still clamps down.
+	over := Response{Rating: 9}
+	over.Normalise()
+	if over.Rating != 5 {
+		t.Errorf("rating >5 not clamped: got %d", over.Rating)
+	}
+	neg := Response{Rating: -3}
+	neg.Normalise()
+	if neg.Rating != 0 {
+		t.Errorf("negative rating not clamped to 0: got %d", neg.Rating)
 	}
 }
 
@@ -116,7 +134,7 @@ func TestFallbackReviewsTypeAware(t *testing.T) {
 }
 
 func TestSuggestFallback(t *testing.T) {
-	// nil provider → deterministic fallback, 3 options, 0 tokens.
+	// nil provider → deterministic fallback, 6 options, 0 tokens.
 	out, tok := Suggest(nil, nil, SuggestParams{BusinessName: "Glow Salon", Category: "salon", Rating: 5, Highlights: []string{"Balayage", "Haircut"}}) //nolint:staticcheck // nil ctx ok in test
 	if tok != 0 || len(out) != 6 {
 		t.Fatalf("fallback: got %d options, %d tokens", len(out), tok)
@@ -125,5 +143,57 @@ func TestSuggestFallback(t *testing.T) {
 		if s == "" {
 			t.Error("empty fallback suggestion")
 		}
+	}
+}
+
+// A low rating must produce HONEST, critical fallback drafts — never glowing ones.
+// This is the anti-deception guarantee for the offline safety net.
+func TestFallbackReviewsHonestByRating(t *testing.T) {
+	glowing := []string{"highly recommend", "brilliant", "couldn't be happier", "great quality", "loved"}
+	low := fallbackReviewsForRating("clothing_store boutique", "Indian Blocks Print", 2, 6)
+	if len(low) == 0 {
+		t.Fatal("no low-rating fallback produced")
+	}
+	joined := strings.ToLower(strings.Join(low, " "))
+	for _, m := range glowing {
+		if strings.Contains(joined, m) {
+			t.Errorf("2-star fallback must not read glowing, found %q in %v", m, low)
+		}
+	}
+	if !strings.Contains(joined, "disappointed") && !strings.Contains(joined, "wouldn't") &&
+		!strings.Contains(joined, "fell short") && !strings.Contains(joined, "not impressed") {
+		t.Errorf("2-star fallback should read critical: %v", low)
+	}
+	// A middling 3 reads mixed, not scathing and not glowing.
+	mid := fallbackReviewsForRating("", "Some Cafe", 3, 6)
+	if len(mid) == 0 || !strings.Contains(strings.ToLower(strings.Join(mid, " ")), "okay") &&
+		!strings.Contains(strings.ToLower(strings.Join(mid, " ")), "mixed") {
+		t.Errorf("3-star fallback should read mixed: %v", mid)
+	}
+	// A high rating stays positive + type-aware.
+	if high := fallbackReviewsForRating("clothing_store boutique", "Indian Blocks Print", 5, 6); len(high) != 6 {
+		t.Fatalf("high-rating fallback: got %d", len(high))
+	}
+}
+
+func TestValidRating(t *testing.T) {
+	for n := 0; n <= MaxRating; n++ {
+		if !ValidRating(n) {
+			t.Errorf("ValidRating(%d) = false, want true", n)
+		}
+	}
+	for _, n := range []int{-1, 6, 99} {
+		if ValidRating(n) {
+			t.Errorf("ValidRating(%d) = true, want false", n)
+		}
+	}
+}
+
+// No star given (rating 0) drafts in a neutral, mixed tone — never a glowing one.
+func TestSuggestZeroRatingNeutral(t *testing.T) {
+	out, _ := Suggest(nil, nil, SuggestParams{BusinessName: "Some Cafe", Rating: 0}) //nolint:staticcheck // nil ctx ok in test
+	want := fallbackReviewsForRating("", "Some Cafe", neutralRating, wantOptions)
+	if strings.Join(out, "|") != strings.Join(want, "|") {
+		t.Errorf("rating 0 drafts = %v, want the neutral (%d★) set %v", out, neutralRating, want)
 	}
 }

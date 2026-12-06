@@ -18,13 +18,22 @@ import (
 
 // Reviews pillar (Google reputation via QR). The public landing is unauthenticated
 // so every route is guarded: per-IP + per-workspace rate limits, with a tighter
-// cap on the LLM-backed /suggest path (it costs tokens). The high/low-star ROUTE
-// is always decided server-side from the stored threshold, never the client.
+// cap on the LLM-backed /suggest path (it costs tokens). The submission destination
+// is the customer's explicit choice (google | feedback), validated server-side —
+// never gated by the rating (anti review-gating).
 var (
 	repIPRL      = newRateLimiter(40, time.Minute) // per client IP (best-effort)
 	repWSRL      = newRateLimiter(60, time.Minute) // per workspace (spoof-proof: in the URL)
 	repSuggestRL = newRateLimiter(15, time.Minute) // per workspace, LLM path (cost backstop)
 )
+
+// maxPublicReviewBody caps a public review request body (the largest legit payload
+// is ~3 KB: a review text + feedback + contact).
+const maxPublicReviewBody = 16 << 10
+
+// errInvalidRequest is the generic public-route answer for a malformed body — raw
+// decoder errors are never echoed to an unauthenticated caller.
+var errInvalidRequest = errors.New("invalid request")
 
 func (s *Server) reputationStore() (reputation.Store, bool) {
 	rs, ok := s.store.(reputation.Store)
@@ -59,11 +68,10 @@ func (s *Server) resolveLanding(ctx context.Context, wsID string) (reputation.Co
 	}
 	reviewURL, _ := reputation.WriteReviewURL(cfg)
 	return cfg, reputation.PublicLanding{
-		BusinessName:       name,
-		Category:           cfg.Category,
-		InterceptThreshold: cfg.InterceptThreshold,
-		ReviewURL:          reviewURL,
-		Enabled:            cfg.Enabled,
+		BusinessName: name,
+		Category:     cfg.Category,
+		ReviewURL:    reviewURL,
+		Enabled:      cfg.Enabled,
 	}, true
 }
 
@@ -74,7 +82,7 @@ func (s *Server) getReputationConfig(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	rs, ok := s.reputationStore()
 	if !ok || wsID == "" {
-		writeJSON(w, http.StatusOK, map[string]any{"config": reputation.Config{Connector: "manual", InterceptThreshold: reputation.DefaultThreshold}})
+		writeJSON(w, http.StatusOK, map[string]any{"config": reputation.Config{Connector: "manual"}})
 		return
 	}
 	cfg, err := rs.GetReputationConfig(wsID)
@@ -171,12 +179,12 @@ func (s *Server) listReputation(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"stats": agg, "responses": responses})
 }
 
-// setReputationApproved toggles a high-star review's website approval.
+// setReputationApproved toggles a review's website approval.
 func (s *Server) setReputationApproved(w http.ResponseWriter, r *http.Request) {
 	s.toggleResponse(w, r, true)
 }
 
-// setReputationHandled marks a low-star feedback actioned.
+// setReputationHandled marks a private feedback actioned.
 func (s *Server) setReputationHandled(w http.ResponseWriter, r *http.Request) {
 	s.toggleResponse(w, r, false)
 }
@@ -283,7 +291,7 @@ func (s *Server) adminSaveReputation(w http.ResponseWriter, r *http.Request) {
 	s.saveReputationConfigFor(w, r, chi.URLParam(r, "wsID"))
 }
 
-// publishedTestimonials returns approved high-star review texts for the
+// publishedTestimonials returns owner-approved review texts for the
 // storefront when the owner enabled "show on website" — else an empty slice
 // (best-effort, never blocks the page).
 func (s *Server) publishedTestimonials(wsID string) []reputation.Response {
@@ -349,7 +357,8 @@ func (s *Server) publicReviewLanding(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, landing)
 }
 
-// publicReviewSuggest returns 3 AI-drafted review options for a high-star rating.
+// publicReviewSuggest returns AI-drafted review options for ANY rating. The drafts
+// honestly match the stars (a low rating yields a critical draft) — not gating.
 func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "id")
 	if !repIPRL.allow(clientIP(r)) || !repSuggestRL.allow(wsID) {
@@ -364,12 +373,12 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Rating int `json:"rating"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPublicReviewBody)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errInvalidRequest)
 		return
 	}
-	if cfg.Route(body.Rating) != "google" {
-		writeErr(w, http.StatusBadRequest, errors.New("suggestions are only for high ratings"))
+	if !reputation.ValidRating(body.Rating) {
+		writeErr(w, http.StatusBadRequest, errors.New("rating must be 0–5"))
 		return
 	}
 	// Daily AI budget (public route: reserved only once the workspace resolved).
@@ -409,8 +418,9 @@ func (s *Server) publicReviewSuggest(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"suggestions": suggestions})
 }
 
-// publicReviewSubmit records a rating submission and returns the route (+ the
-// Google deep link on the high-star path). The route is computed server-side.
+// publicReviewSubmit records a submission and returns the route (+ the Google deep
+// link on the google path). The destination is the customer's explicit choice
+// (intent), validated to google|feedback — never inferred from the rating.
 func (s *Server) publicReviewSubmit(w http.ResponseWriter, r *http.Request) {
 	wsID := chi.URLParam(r, "id")
 	if !repIPRL.allow(clientIP(r)) || !repWSRL.allow(wsID) {
@@ -418,38 +428,54 @@ func (s *Server) publicReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rs, ok := s.reputationStore()
-	cfg, landing, ok2 := s.resolveLanding(r.Context(), wsID)
+	_, landing, ok2 := s.resolveLanding(r.Context(), wsID)
 	if !ok || !ok2 || !landing.Enabled {
 		writeErr(w, http.StatusNotFound, errors.New("not found"))
 		return
 	}
 	var body struct {
 		Rating   int    `json:"rating"`
-		Text     string `json:"text"`     // chosen/edited review text (high star)
-		Feedback string `json:"feedback"` // private message (low star)
+		Intent   string `json:"intent"`   // google | feedback — the customer's explicit choice
+		Text     string `json:"text"`     // chosen/edited review text (google path)
+		Feedback string `json:"feedback"` // private message (feedback path)
 		Contact  string `json:"contact"`  // optional
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPublicReviewBody)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, errInvalidRequest)
 		return
 	}
-	if body.Rating < 1 || body.Rating > 5 {
-		writeErr(w, http.StatusBadRequest, errors.New("rating must be 1–5"))
+	if !reputation.ValidRating(body.Rating) {
+		writeErr(w, http.StatusBadRequest, errors.New("rating must be 0–5"))
 		return
 	}
-	route := cfg.Route(body.Rating)
+	route := strings.TrimSpace(body.Intent)
+	if !reputation.ValidRoute(route) {
+		writeErr(w, http.StatusBadRequest, errors.New("intent must be google or feedback"))
+		return
+	}
 	resp := reputation.Response{Rating: body.Rating, Route: route, Contact: body.Contact}
-	if route == "google" {
-		resp.ReviewText = body.Text
+	// A Google review posts the star, so it needs one. Private feedback must go
+	// through without a star as long as there's a message — an unhappy customer
+	// must always be able to reach the owner.
+	if route == reputation.RouteGoogle {
+		if body.Rating < 1 {
+			writeErr(w, http.StatusBadRequest, errors.New("pick a star rating to post to Google"))
+			return
+		}
+		resp.ReviewText = strings.TrimSpace(body.Text)
 	} else {
-		resp.Feedback = body.Feedback
+		resp.Feedback = strings.TrimSpace(body.Feedback)
+		if body.Rating < 1 && resp.Feedback == "" {
+			writeErr(w, http.StatusBadRequest, errors.New("add a rating or a short message"))
+			return
+		}
 	}
 	if _, err := rs.CreateReputationResponse(wsID, resp); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	out := map[string]any{"route": route}
-	if route == "google" {
+	if route == reputation.RouteGoogle {
 		out["review_url"] = landing.ReviewURL
 	}
 	writeJSON(w, http.StatusOK, out)

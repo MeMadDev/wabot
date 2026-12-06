@@ -274,7 +274,7 @@ export const SCENARIOS: Scenario[] = [
     delays: [700, 1000, 1700, 4400, 1200],
     outcomeIndex: 4,
     footnote:
-      "Had a rough day? 1–3★ never goes public — it reaches the owner as private feedback instead.",
+      "Every customer is invited to post on Google — and anyone can choose to tell the owner privately instead.",
     review: {
       question: "How was your visit today?",
       draft:

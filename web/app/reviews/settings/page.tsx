@@ -26,7 +26,6 @@ export default function ReviewsSettings() {
   const [placeId, setPlaceId] = useState("");
   const [businessName, setBusinessName] = useState("");
   const [category, setCategory] = useState("");
-  const [threshold, setThreshold] = useState(4);
   const [enabled, setEnabled] = useState(false);
   const [showOnWebsite, setShowOnWebsite] = useState(false);
   const [guidance, setGuidance] = useState("");
@@ -38,7 +37,6 @@ export default function ReviewsSettings() {
     setPlaceId(c.place_id || "");
     setBusinessName(c.business_name || "");
     setCategory(c.category || "");
-    setThreshold(c.intercept_threshold || 4);
     setEnabled(c.enabled);
     setShowOnWebsite(c.show_on_website);
     setGuidance(c.guidance || "");
@@ -64,7 +62,6 @@ export default function ReviewsSettings() {
         review_url: reviewUrl.trim(),
         business_name: businessName.trim(),
         category: category.trim(),
-        intercept_threshold: threshold,
         enabled: wantEnabled,
         show_on_website: next?.show_on_website ?? showOnWebsite,
         guidance: guidance.trim(),
@@ -113,7 +110,7 @@ export default function ReviewsSettings() {
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Smart Reviews</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Connect Google</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Link your Google listing so happy customers can leave a review in one tap. Then print your
+          Link your Google listing so customers can leave a review in one tap. Then print your
           QR from the <Link href="/reviews" style={{ color: "var(--brand)" }}>Overview</Link>.
         </p>
       </div>
@@ -165,20 +162,17 @@ export default function ReviewsSettings() {
         <Labeled label="Category" hint="Helps the AI write natural review suggestions.">
           <input className={inputCls} style={inputStyle} placeholder="salon, cafe, clinic…" value={category} onChange={(e) => setCategory(e.target.value)} />
         </Labeled>
-        <Labeled label="Send to Google at" hint="Lower ratings are routed to private feedback instead. Pick “All ratings” to send everyone to Google.">
-          <select className={inputCls} style={inputStyle} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))}>
-            <option value={1}>All ratings → Google (no private feedback)</option>
-            <option value={2}>2 stars or more</option>
-            <option value={3}>3 stars or more</option>
-            <option value={4}>4 stars or more (recommended)</option>
-            <option value={5}>5 stars only</option>
-          </select>
-        </Labeled>
         <Labeled label="Review language" hint="The language the AI writes review suggestions in.">
           <select className={inputCls} style={inputStyle} value={language} onChange={(e) => setLanguage(e.target.value)}>
             {LANGUAGES.map((l) => <option key={l} value={l}>{l}</option>)}
           </select>
         </Labeled>
+        <div className="flex items-start gap-2 rounded-xl p-3" style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}>
+          <span className="text-sm">⭐</span>
+          <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
+            Every customer is invited to review on Google; anyone can choose to send private feedback instead.
+          </p>
+        </div>
       </div>
 
       {/* About your business — feeds the AI */}

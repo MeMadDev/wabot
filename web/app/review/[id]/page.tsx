@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Stars from "@/components/website/Stars";
 import { api } from "@/lib/api";
+import { REVIEW_CONTACT_MAX, REVIEW_FEEDBACK_MAX, REVIEW_TEXT_MAX } from "@/lib/config";
 
-type Landing = { business_name: string; category: string; intercept_threshold: number; review_url: string; enabled: boolean };
+type Landing = { business_name: string; category: string; review_url: string; enabled: boolean };
 type Phase = "loading" | "unavailable" | "rate" | "google" | "feedback" | "thanks_google" | "thanks_feedback";
 
 export default function ReviewLanding() {
@@ -26,6 +27,7 @@ export default function ReviewLanding() {
   const [feedback, setFeedback] = useState("");
   const [contact, setContact] = useState("");
   const [busy, setBusy] = useState(false);
+  const [submitErr, setSubmitErr] = useState("");
 
   useEffect(() => {
     (async () => {
@@ -45,18 +47,39 @@ export default function ReviewLanding() {
     finally { setLoadingSug(false); }
   };
 
+  // De-gated: EVERY rating advances to the same public-Google screen. The star only
+  // seeds the AI-draft tone — it never withholds the Google CTA. (Compliance: no
+  // rating-based routing. Private feedback is a voluntary side-door offered to all,
+  // reachable only by an explicit tap on the secondary link.)
   const choose = async (n: number) => {
     setRating(n);
-    const threshold = landing?.intercept_threshold || 4;
-    if (n >= threshold) {
-      setPhase("google");
-      await fetchSuggestions(n);
-    } else {
-      setPhase("feedback");
-    }
+    setSubmitErr("");
+    setPhase("google");
+    await fetchSuggestions(n);
   };
 
-  const regenerate = () => { if (rating) fetchSuggestions(rating); };
+  const needStar = "Tap a star rating first — Google reviews need one.";
+
+  const regenerate = () => {
+    if (!rating) { setSubmitErr(needStar); return; }
+    fetchSuggestions(rating);
+  };
+
+  // Back to the Google screen from feedback: drafts only ever load for a real star
+  // (never for "no rating"); with no star the screen asks for one first.
+  const toGoogle = () => {
+    setSubmitErr("");
+    setPhase("google");
+    if (rating) fetchSuggestions(rating);
+    else { setSuggestions([]); setPicked(""); }
+  };
+
+  // Tone-adaptive but destination-constant: the words change with the rating, the
+  // Google CTA never does. Never claims we wrote them a 5-star review.
+  const googleHeading = (n: number) =>
+    n >= 4 ? "Awesome — thank you! 🎉"
+      : n === 3 ? "Thanks for the honest rating."
+        : "Thanks — mind sharing a bit publicly?";
 
   // Selecting a suggestion copies it to the clipboard immediately, so it's ready
   // to paste the moment Google opens.
@@ -67,26 +90,34 @@ export default function ReviewLanding() {
   };
 
   const submitGoogle = async () => {
-    setBusy(true);
+    if (!rating) { setSubmitErr(needStar); return; }
+    setBusy(true); setSubmitErr("");
     try {
       if (picked.trim()) await navigator.clipboard?.writeText(picked.trim()).catch(() => {});
-      const r = await api.publicReviewSubmit(id, { rating, text: picked.trim() });
+      const r = await api.publicReviewSubmit(id, { rating, intent: "google", text: picked.trim() });
       setCopied(true);
       setPhase("thanks_google");
       const url = r.review_url || landing?.review_url;
       if (url) setTimeout(() => window.open(url, "_blank", "noopener"), 350);
-    } catch { /* still advance */ setPhase("thanks_google"); }
-    finally { setBusy(false); }
+    } catch {
+      setSubmitErr("Couldn't submit just now. Please check your connection and try again.");
+    } finally { setBusy(false); }
   };
 
+  // rating is optional — a customer can send feedback without tapping a star (rating 0).
+  // Only reach the thank-you screen on a real success, so failed feedback is never lost.
   const submitFeedback = async () => {
-    setBusy(true);
-    try { await api.publicReviewSubmit(id, { rating, feedback: feedback.trim(), contact: contact.trim() }); }
-    catch { /* ignore */ }
-    finally { setBusy(false); setPhase("thanks_feedback"); }
+    setBusy(true); setSubmitErr("");
+    try {
+      await api.publicReviewSubmit(id, { rating, intent: "feedback", feedback: feedback.trim(), contact: contact.trim() });
+      setPhase("thanks_feedback");
+    } catch {
+      setSubmitErr("Couldn't send your feedback just now. Please check your connection and try again.");
+    } finally { setBusy(false); }
   };
 
   const name = landing?.business_name?.trim() || "us";
+  const owner = landing?.business_name?.trim() || "The team";
 
   return (
     <div className="min-h-screen flex flex-col items-center justify-center gap-3 px-4 py-6"
@@ -106,10 +137,11 @@ export default function ReviewLanding() {
           <div className="text-center">
             <div className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-2xl text-2xl" style={{ backgroundColor: "#fff7ed" }}>⭐</div>
             <h1 className="text-xl font-bold text-slate-900">How was your experience<br />with {name}?</h1>
-            <p className="mt-2 text-sm text-slate-500">Tap to rate — it takes 10 seconds.</p>
+            <p className="mt-2 text-sm text-slate-500">Tap to rate — it only takes a few seconds.</p>
             <div className="mt-6 flex justify-center">
               <Stars value={rating} size={42} onSelect={choose} />
             </div>
+            <PrivateLink onClick={() => { setSubmitErr(""); setPhase("feedback"); }} label="Just want to share private feedback? →" />
           </div>
         )}
 
@@ -117,10 +149,19 @@ export default function ReviewLanding() {
           <div>
             <div className="text-center">
               <Stars value={rating} size={32} onSelect={choose} />
-              <h1 className="mt-3 text-lg font-bold text-slate-900">Awesome! 🎉</h1>
-              <p className="mt-1 text-sm text-slate-500">Pick a review you like, tweak it if you want, then post it to Google. (Tap the stars to change your rating.)</p>
+              {rating ? (
+                <>
+                  <h1 className="mt-3 text-lg font-bold text-slate-900">{googleHeading(rating)}</h1>
+                  <p className="mt-1 text-sm text-slate-500">Here are a few reviews you can use. Pick one, tweak it, then post to Google — it takes seconds. (Tap the stars to change your rating.)</p>
+                </>
+              ) : (
+                <>
+                  <h1 className="mt-3 text-lg font-bold text-slate-900">Tap a star rating to start</h1>
+                  <p className="mt-1 text-sm text-slate-500">Google reviews need a star rating. Tap one above and we&apos;ll suggest a review that matches it.</p>
+                </>
+              )}
             </div>
-            {loadingSug ? (
+            {!rating ? null : loadingSug ? (
               <Generating />
             ) : (
               <div className="mt-5">
@@ -137,38 +178,43 @@ export default function ReviewLanding() {
                 <button onClick={regenerate} disabled={loadingSug} className="mt-2 text-xs font-medium text-orange-600 disabled:opacity-50">↻ Show different suggestions</button>
               </div>
             )}
-            {!loadingSug && (
+            {!!rating && !loadingSug && (
               <>
-                <textarea value={picked} onChange={(e) => { setPicked(e.target.value); setCopied(false); }} rows={4}
+                <textarea value={picked} onChange={(e) => { setPicked(e.target.value); setCopied(false); }} rows={4} maxLength={REVIEW_TEXT_MAX}
                   className="mt-3 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
                   placeholder="Write your review…" />
                 {copied && <p className="mt-1 text-xs font-medium text-green-600">✓ Copied — just paste it on Google.</p>}
                 <button onClick={submitGoogle} disabled={busy || !picked.trim()}
                   className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#5448d9" }}>
-                  {busy ? "Opening…" : "Post review on Google"}
+                  {busy ? "Opening…" : "Post my review on Google"}
                 </button>
+                {submitErr && <p className="mt-2 text-center text-xs font-medium text-red-600">{submitErr}</p>}
               </>
             )}
+            <PrivateLink onClick={() => { setSubmitErr(""); setPhase("feedback"); }} label={`Prefer to tell ${name} privately instead? →`} />
           </div>
         )}
 
         {phase === "feedback" && (
           <div>
             <div className="text-center">
-              <Stars value={rating} size={32} onSelect={choose} />
-              <h1 className="mt-3 text-lg font-bold text-slate-900">Tell us about your visit</h1>
-              <p className="mt-1 text-sm text-slate-500">We&apos;d love to hear how it went — your review helps {name} improve. (Tap the stars to change your rating.)</p>
+              <Stars value={rating} size={32} onSelect={setRating} />
+              {!rating && <p className="mt-1 text-xs text-slate-400">Add a rating (optional)</p>}
+              <h1 className="mt-3 text-lg font-bold text-slate-900">Tell {name} privately</h1>
+              <p className="mt-1 text-sm text-slate-500">This goes straight to the owner — privately. It won&apos;t be posted publicly.</p>
             </div>
-            <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={4}
+            <textarea value={feedback} onChange={(e) => setFeedback(e.target.value)} rows={4} maxLength={REVIEW_FEEDBACK_MAX}
               className="mt-4 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
               placeholder="Share your experience…" />
-            <input value={contact} onChange={(e) => setContact(e.target.value)}
+            <input value={contact} onChange={(e) => setContact(e.target.value)} maxLength={REVIEW_CONTACT_MAX}
               className="mt-2 w-full rounded-xl border border-slate-200 p-3 text-sm text-slate-700 focus:border-orange-400 focus:outline-none"
               placeholder="Phone or email (optional)" />
             <button onClick={submitFeedback} disabled={busy || !feedback.trim()}
               className="mt-3 w-full rounded-xl py-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "#5448d9" }}>
-              {busy ? "Sending…" : "Submit review"}
+              {busy ? "Sending…" : "Send privately"}
             </button>
+            {submitErr && <p className="mt-2 text-center text-xs font-medium text-red-600">{submitErr}</p>}
+            <PrivateLink onClick={toGoogle} label="Actually, I'll post on Google →" />
           </div>
         )}
 
@@ -190,12 +236,26 @@ export default function ReviewLanding() {
         {phase === "thanks_feedback" && (
           <div className="text-center py-8">
             <div className="text-4xl mb-3">💚</div>
-            <h1 className="text-lg font-bold text-slate-900">Thank you for your review!</h1>
-            <p className="mt-2 text-sm text-slate-500">We really appreciate you taking the time. {name} will be glad to hear it.</p>
+            <h1 className="text-lg font-bold text-slate-900">Thanks — {owner} has your message.</h1>
+            <p className="mt-2 text-sm text-slate-500">It went privately to the owner. We really appreciate you taking the time.</p>
           </div>
         )}
       </div>
       <p className="shrink-0 text-[11px] text-slate-500">Powered by <span className="font-semibold text-slate-300">SmartSeller</span></p>
+    </div>
+  );
+}
+
+// PrivateLink — the always-available, calm secondary door to private feedback (and its
+// mirror back to Google). Offered to EVERYONE up front, never triggered by a rating —
+// this voluntary side-door is what keeps the flow non-gating.
+function PrivateLink({ onClick, label }: { onClick: () => void; label: string }) {
+  return (
+    <div className="mt-5 flex justify-center">
+      <button onClick={onClick}
+        className="min-h-11 px-2 text-xs font-medium text-slate-400 underline underline-offset-2 hover:text-slate-600">
+        {label}
+      </button>
     </div>
   );
 }

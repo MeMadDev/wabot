@@ -253,14 +253,17 @@ func (s *PostgresStore) RecentDismissals(wsID string, since time.Time) (map[stri
 	return out, rows.Err()
 }
 
-// unhandledComplaintPredicate is the shared SQL test for an open low-rating /
-// feedback response — the single source (R1) for the complaint threshold that the
-// address-complaint lane selects on and every promo lane excludes on. Only the
-// rating/route test is shared; the correlation to customer_profiles differs per
-// lane (rr.customer_profile_id=cp.id vs the phone-matched launch lane), so each
-// site supplies its own join/exists and concatenates this. Mirrors orderItemKeySQL
-// (intel_snapshot.go). Change the threshold here and all six lanes move together.
-const unhandledComplaintPredicate = "(rr.rating<=3 or rr.route='feedback')"
+// unhandledComplaintPredicate is the shared SQL test (alias rr) for a complaint
+// response — the single source (R1) that the address-complaint lane selects on,
+// every promo lane excludes on, and the snapshot counts. A complaint is PRIVATE
+// FEEDBACK rated 0–3★ (0 = no stars given; the owner can mark it handled). A public
+// Google review (any rating) is the customer's own choice and the CRM can't mark it
+// handled, so it never counts; a 4–5★ private note is a compliment. Only this test
+// is shared; the correlation to customer_profiles differs per lane
+// (rr.customer_profile_id=cp.id vs the phone-matched launch lane), so each site
+// supplies its own join/exists and concatenates this. Mirrors orderItemKeySQL
+// (intel_snapshot.go).
+const unhandledComplaintPredicate = "(rr.route='feedback' and rr.rating<=3)"
 
 // audienceSQL returns the spine query that resolves the exact recipients for a
 // capability (name + normalized phone). Empty ⇒ no audience concept for it.

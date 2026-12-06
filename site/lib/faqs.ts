@@ -25,7 +25,7 @@ export const FAQS: { q: string; a: string }[] = [
   },
   {
     q: "How do Google reviews work?",
-    a: "You get a scan-to-review QR code for your counter, bills or deliveries. Happy customers scan it, SmartSeller drafts the review text for them and takes them straight to your Google page. Low ratings come to you privately instead, so you can fix things quietly.",
+    a: "You get a scan-to-review QR code for your counter, bills or deliveries. Customers scan it, SmartSeller drafts an honest review that matches their rating and takes them straight to your Google page. Anyone who'd rather tell you privately can send feedback only you see instead.",
   },
   {
     q: "How does pricing work?",

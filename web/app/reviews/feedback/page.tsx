@@ -42,7 +42,7 @@ export default function ReviewsFeedback() {
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Smart Reviews</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Feedback &amp; testimonials</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Private feedback from unhappy customers never reaches Google. Approve great reviews to show them on your website.
+          An optional private note a customer can choose to leave, straight to you. Approve great reviews to show them on your website.
         </p>
       </div>
 
@@ -58,14 +58,16 @@ export default function ReviewsFeedback() {
         <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>
       ) : tab === "feedback" ? (
         feedback.length === 0 ? (
-          <Empty text="No private feedback yet. When a customer rates you below your threshold, their message lands here." />
+          <Empty text="No private feedback yet. When a customer chooses to leave an optional private note instead of posting publicly, it lands here." />
         ) : (
           <div className="space-y-3">
             {feedback.map((r) => (
               <div key={r.id} className="rounded-2xl p-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", opacity: r.handled ? 0.6 : 1 }}>
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <Stars value={r.rating} size={16} />
+                    {r.rating > 0
+                      ? <Stars value={r.rating} size={16} />
+                      : <p className="text-xs" style={{ color: "var(--text-muted)" }}>No rating given</p>}
                     {r.feedback && <p className="mt-2 text-sm whitespace-pre-wrap" style={{ color: "var(--text-primary)" }}>{r.feedback}</p>}
                     {r.contact && <p className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>Contact: <span style={{ color: "var(--text-secondary)" }}>{r.contact}</span></p>}
                     <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{fmtDate(r.created_at)}</p>
@@ -84,7 +86,7 @@ export default function ReviewsFeedback() {
         )
       ) : (
         testimonials.length === 0 ? (
-          <Empty text="No 5★ reviews captured yet. High-rated customers' chosen text appears here to approve for your website." />
+          <Empty text="No review text captured yet. When a customer posts on Google through your review page, the text they chose appears here for you to approve for your website." />
         ) : (
           <div className="space-y-3">
             <p className="text-xs" style={{ color: "var(--text-muted)" }}>

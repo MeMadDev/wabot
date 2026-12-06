@@ -98,10 +98,10 @@ export default function ReviewsOverview() {
             <ul className="mt-3 space-y-2 text-sm" style={{ color: "var(--text-secondary)" }}>
               <li>🧾 On receipts / bills</li>
               <li>🪑 A small card on the counter or each table</li>
-              <li>🚪 At the exit, with a friendly &ldquo;Loved it? Scan to review!&rdquo;</li>
+              <li>🚪 At the exit, with a friendly &ldquo;How did we do? Scan to review!&rdquo;</li>
             </ul>
             <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-              Low ratings (below your threshold) go to <Link href="/reviews/feedback" style={{ color: "var(--brand)" }}>Feedback</Link> privately — they never hit Google.
+              Every customer is invited to review on Google. Anyone who prefers to tell you privately can — that lands in <Link href="/reviews/feedback" style={{ color: "var(--brand)" }}>Feedback</Link>.
             </p>
           </div>
         </div>
