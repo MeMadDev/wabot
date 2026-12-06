@@ -20,6 +20,7 @@ export const WA_IN = "#202C33"; // incoming (customer) bubble
 export const WA_OUT = "#005C4B"; // outgoing (SmartSeller) bubble
 export const WA_MUTED = "#8696A0";
 export const WA_TICK_READ = "#53BDEB";
+export const WA_TEXT = "#E9EDEF"; // primary message text
 
 /** WhatsApp delivery ticks (grey sent → blue read). Shared with the DailyBrief
     payoff rows so every chat mockup speaks the same tick language. */

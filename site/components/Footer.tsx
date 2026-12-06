@@ -7,6 +7,7 @@ const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: "See it work", href: "/#demo" },
     { label: "Pricing", href: "/#pricing" },
     { label: "FAQ", href: "/#faq" },
+    { label: "Pet shops (coming soon)", href: "/pet-shop" },
   ],
   Company: [
     { label: "About us", href: "#" },
