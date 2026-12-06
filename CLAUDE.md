@@ -20,7 +20,7 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 >   freeze" mentioned throughout older docs is **over**. Sends use one permanent admin System-User
 >   token (`WHATSAPP_GRAPH_TOKEN`); Embedded Signup tokens are only used for the onboarding handshake.
 > - **Go-live rule:** Test chat is free; **real WhatsApp messages flow only for a live workspace** — paid
->   on `/billing` (platform Razorpay; keys not yet set on Render) or admin-granted free
+>   on `/billing` (platform Razorpay; keys set on Render + tested live 2026-12-06) or admin-granted free
 >   (`/admin/users/<id>` → Grant, no end date). Enforced on every real send (`Processor.CheckWhatsAppSend`,
 >   `internal/bot/quota.go`); kill switch `WHATSAPP_ENFORCE_PLAN=off`. **10,000 messages/month included;
 >   packs of 1,000 = ₹100** (CRM popup / admin top-up); at the limit the bot stops replying. Each
@@ -38,9 +38,9 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 >   Meta bills template fees to the business's own WhatsApp account (`MetaBillingNote`). The Brain /
 >   Daily Brief advises on WhatsApp only (`intel.LaunchedPillars`). AI calls have a daily per-workspace
 >   budget (`ai_usage`, `bot.AIDailyLimit`).
-> - Latest migration **0047** (`0045_teach_your_bot.sql`, `0046_unanswered_askers.sql`, `0047_self_serve_bots.sql`). 0043/0044 are one-time data migrations
+> - Latest migration **0048** (`0045_teach_your_bot.sql`, `0046_unanswered_askers.sql`, `0047_self_serve_bots.sql`, `0048_whatsapp_usage_daily.sql`). 0043/0044 are one-time data migrations
 >   (grandfathered live bots, price book, Meera's copy) — **never edit them**. `rank-on-google` (unmerged,
->   not Phase 1) owns 0040/0041 — next free number is **0048**.
+>   not Phase 1) owns 0040/0041 — next free number is **0049**.
 > - **Teach your bot** (`internal/knowledge`, `/bots/{id}/teach`, `/api/bots/{id}/knowledge*`): the bot never
 >   guesses a business detail — it emits notify kind `unanswered`, says it'll check with the team, and the
 >   question is captured (deduped per bot) + the chat flagged. Owner facts (`bot_knowledge`) are injected
@@ -54,7 +54,10 @@ For the product spec & phased plan see [PRD.md](docs/reference/PRD.md); for how 
 >   a hot lead, Meera `complaints` tool). Unified inbox metrics (`internal/bot/metrics.go`). Meera uses the
 >   fast model (~2.5 s), mirrors the question's language, renders markdown. Live hotel eval:
 >   `GEMINI_API_KEY=… go test -run TestLiveHotelEval ./internal/bot/ -v`. Marketing pricing = WhatsApp AI
->   only, three term cards (`site/components/Pricing.tsx`).
+>   only, three term cards (`site/components/Pricing.tsx`). CRM **Subscriptions** (`/billing`) leads with
+>   "My subscription" (`GET /api/billing/overview`: plan, dates, usage + daily bars, packs, payments).
+>   **Connections is locked** for Phase 1 (`web/app/connector/layout.tsx` coming-soon; Sidebar `locked`).
+>   Bot Overview has no Disable/Delete (Enable shows only for an already-disabled bot).
 > - **AI reliability (2026-11-22):** provider errors are typed (`llm.ErrProviderUnavailable`; billing = only
 >   "prepayment/credits depleted"/`insufficient_quota`, normal 429s still retry); a per-provider circuit
 >   breaker fails fast for 30 s on hard errors; fallback replies flag the chat for staff; Test chat returns
@@ -175,7 +178,7 @@ web pages:              app/page.tsx (dashboard), app/bots/[id]/{chats,orders,pr
 internal/httpapi/       webhook (msgs + statuses) + /api routes (admin.go) + CORS + auth.go (JWKS)
 internal/store/         in-memory ConvoLog (file mode); Postgres ConvoLog persists messages
 migrations/             THE single schema source: numbered, additive, idempotent *.sql files
-                        (0001–0039, 0042–0047; rank-on-google owns 0040/0041; next free 0048), embedded via embed.go and ALL applied in
+                        (0001–0039, 0042–0048; rank-on-google owns 0040/0041; next free 0049), embedded via embed.go and ALL applied in
                         order on boot by PostgresStore.Migrate (schema_migrations records name+hash;
                         an EDITED file re-runs next boot — add a new file instead). Two files share 0006 (both apply; don't
                         renumber); 0021 is unused. Verified 2026-11-21 to migrate cleanly from an

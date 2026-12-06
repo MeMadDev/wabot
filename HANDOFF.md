@@ -17,9 +17,14 @@ complaints never hot leads, Hinglish detection strong/weak markers), and the mar
 6. Re-run the full hotel QA on the live test account (Hotel Royal Orbit, `memadmax0309`) after this deploy.
 7. Storefront order-confirmation missing space (`StorefrontApp.tsx:634`) — awaiting founder OK (storefront freeze).
 
-**Founder actions:** Vercel primary domain → `smartseller.in`; Razorpay keys + webhook on Render;
-confirm `SUPABASE_SERVICE_ROLE_KEY` on Render (photo upload); Gemini auto-recharge; pick lines from
-`docs/plans/COPY_RECOMMENDATIONS.md`.
+**Also shipped 2026-12-06:** CRM Subscriptions "My subscription" view (migration 0048), storefront
+"order is confirmed" spacing, Connections locked for Phase 1, Disable/Delete removed from bot Overview,
+no limit popup on `/billing`. Item 7 above is done.
+
+**Founder status:** Razorpay keys set + live payment tested ✅ · `SUPABASE_SERVICE_ROLE_KEY` set ✅ ·
+Gemini credits recharged ✅ (consider auto-recharge) · Vercel primary domain → `smartseller.in` (later) ·
+pick lines from `docs/plans/COPY_RECOMMENDATIONS.md`.
+**Small open item:** website Meera replied in Hinglish to an English question ("I want the yearly plan").
 
 **QA test data (Hotel Royal Orbit, workspace `c4b0deb6…`):** products 1241–1246 (3 with photos), 8 fake
 WhatsApp customers 919000000101–108 (55 messages, ids `wamid.QAIN.*` / `wamid.QAFAKE.*`), events incl.
