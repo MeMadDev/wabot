@@ -3,7 +3,7 @@
 // middleware, robots, and sitemap to tell them apart.
 import { ROOT_DOMAIN } from "./config";
 
-const RESERVED = new Set(["app", "www", "api", "admin", "mail", "static", "assets"]);
+const RESERVED = new Set(["app", "www", "api", "admin", "mail", "static", "assets", "pets", "clinic"]);
 
 // storefrontSlug returns the store slug for a <slug>.smartseller.in host, or null
 // for the CRM/apex/reserved/dev hosts.

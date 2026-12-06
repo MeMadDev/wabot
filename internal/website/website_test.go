@@ -110,6 +110,8 @@ func TestValidSlug(t *testing.T) {
 		"UPPER":      false,
 		"admin":      false, // reserved
 		"www":        false, // reserved
+		"pets":       false, // reserved: pet shop CRM host
+		"clinic":     false, // reserved: clinic CRM host
 		"good123":    true,
 	}
 	for in, want := range cases {

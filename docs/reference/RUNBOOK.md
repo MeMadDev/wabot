@@ -163,7 +163,9 @@ to the AI suggestions. It's a no-op when unset.
 ### 4.3 Custom domain (next)
 `api.<domain>` → Render (custom domain + DNS), `app.<domain>` → Vercel. Then set the Meta
 webhook to `https://api.<domain>/webhook` once (stable). Optionally tighten CORS via
-`ADMIN_CORS_ORIGIN=https://app.<domain>` on Render.
+`ADMIN_CORS_ORIGIN=https://app.<domain>` on Render. It accepts a comma-separated list
+(e.g. `https://app.<domain>,https://pets.<domain>`): the request's Origin is echoed when
+listed (with `Vary: Origin`); a single value is sent as-is.
 
 ---
 

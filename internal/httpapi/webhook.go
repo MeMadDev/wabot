@@ -47,7 +47,7 @@ type Server struct {
 	uploads              storage.Uploader    // owner image uploads (Supabase Storage); Disabled when unconfigured
 	places               *reputation.Places  // Reviews pillar: Google Places enrichment (no-op without a key)
 	customerSessions     *customer.Sessions  // signs storefront customer bearer tokens (W-E)
-	allowOrigin          string              // CORS origin for the management UI ("" => "*")
+	allowOrigins         []string            // CORS origins for the management UI (empty => "*")
 	keyFunc              jwt.Keyfunc         // verifies Supabase JWTs; nil => API unauthenticated (dev)
 	obslog               *obs.Writer         // async inbound/outbound/AI logger (nil => logging disabled)
 	captureBodies        bool                // store inbound request + response bodies (redacted, capped)
@@ -171,7 +171,7 @@ func NewServer(
 		uploads:              uploads,
 		places:               reputation.NewPlaces(placesKey, log),
 		customerSessions:     customer.NewSessions(customerSessionSecret),
-		allowOrigin:          allowOrigin,
+		allowOrigins:         parseOrigins(allowOrigin),
 		keyFunc:              keyFunc,
 		log:                  log,
 	}

@@ -242,6 +242,8 @@ var (
 		"public": true, "storefront": true, "login": true, "signup": true,
 		"dashboard": true, "settings": true, "help": true, "static": true,
 		"assets": true, "mail": true, "blog": true, "shop": true, "support": true,
+		// Vertical CRMs served by the web app (PETSHOP_PLAN §5b).
+		"pets": true, "clinic": true,
 	}
 )
 

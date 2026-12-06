@@ -44,6 +44,8 @@ services:
       # 32-byte hex key for encrypting per-bot WhatsApp tokens (openssl rand -hex 32)
       - key: ENCRYPTION_KEY
         sync: false
+      # CRM origin(s) allowed to call /api — a comma-separated list is accepted
+      # (e.g. https://app.smartseller.in,https://pets.smartseller.in); blank = "*".
       - key: ADMIN_CORS_ORIGIN
         sync: false
       # Smart Reviews — Google Places API (New) key (optional enrichment). Enter the
