@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/memaddev/wabot/internal/llm"
@@ -160,8 +159,7 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 		   whatsapp_number=nullif($10,'')`,
 		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" { // unique_violation
+		if isUniqueViolation(err) {
 			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
 		}
 		return BotConfig{}, err
@@ -266,8 +264,7 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 		 where bots.workspace_id is null or bots.workspace_id = $11`,
 		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID)
 	if err != nil {
-		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		if isUniqueViolation(err) {
 			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
 		}
 		return BotConfig{}, err
@@ -297,16 +294,16 @@ func (s *PostgresStore) GetOrCreateWorkspace(ownerID string) (Workspace, error) 
 		insert into workspaces (owner_id, name, plan)
 		values ($1, '', 'free_trial')
 		on conflict (owner_id) do update set owner_id = excluded.owner_id
-		returning id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at
-	`, ownerID).Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
+		returning id, owner_id, name, plan, pause_resume_minutes, vertical, created_at, updated_at
+	`, ownerID).Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.Vertical, &ws.CreatedAt, &ws.UpdatedAt)
 	return ws, err
 }
 
 func (s *PostgresStore) GetWorkspace(id string) (Workspace, error) {
 	var ws Workspace
 	err := s.pool.QueryRow(context.Background(),
-		`select id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at from workspaces where id=$1`, id).
-		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
+		`select id, owner_id, name, plan, pause_resume_minutes, vertical, created_at, updated_at from workspaces where id=$1`, id).
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.Vertical, &ws.CreatedAt, &ws.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Workspace{}, fmt.Errorf("workspace %q not found", id)
 	}
@@ -317,15 +314,33 @@ func (s *PostgresStore) UpdateWorkspace(ws Workspace) (Workspace, error) {
 	err := s.pool.QueryRow(context.Background(), `
 		update workspaces set name=$2, plan=$3, pause_resume_minutes=$4
 		where id=$1
-		returning id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at
+		returning id, owner_id, name, plan, pause_resume_minutes, vertical, created_at, updated_at
 	`, ws.ID, ws.Name, ws.Plan, ws.PauseResumeMinutes).
-		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt)
+		Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.Vertical, &ws.CreatedAt, &ws.UpdatedAt)
 	return ws, err
+}
+
+// SetWorkspaceVertical sets (or clears, with VerticalNone) the workspace's
+// vertical. It is the only writer of workspaces.vertical. A missing workspace is
+// ErrNotFound; a value outside the known set is ErrUnknownVertical.
+func (s *PostgresStore) SetWorkspaceVertical(ctx context.Context, wsID, vertical string) error {
+	vertical = strings.TrimSpace(vertical)
+	if !IsKnownVertical(vertical) {
+		return fmt.Errorf("%w: %q", ErrUnknownVertical, vertical)
+	}
+	tag, err := s.pool.Exec(ctx, `update workspaces set vertical=$2 where id=$1`, wsID, vertical)
+	if err != nil {
+		return notFoundIfBadRef(err, ErrNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id, owner_id, name, plan, pause_resume_minutes, created_at, updated_at from workspaces order by created_at desc`)
+		`select id, owner_id, name, plan, pause_resume_minutes, vertical, created_at, updated_at from workspaces order by created_at desc`)
 	if err != nil {
 		return nil, err
 	}
@@ -333,7 +348,7 @@ func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 	var out []Workspace
 	for rows.Next() {
 		var ws Workspace
-		if err := rows.Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.CreatedAt, &ws.UpdatedAt); err != nil {
+		if err := rows.Scan(&ws.ID, &ws.OwnerID, &ws.Name, &ws.Plan, &ws.PauseResumeMinutes, &ws.Vertical, &ws.CreatedAt, &ws.UpdatedAt); err != nil {
 			return nil, err
 		}
 		out = append(out, ws)

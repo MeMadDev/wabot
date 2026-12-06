@@ -80,6 +80,10 @@ services:
       # workspaces with messages left this month. "off" = emergency kill switch.
       - key: WHATSAPP_ENFORCE_PLAN
         value: "on"
+      # --- Scheduled-message worker (pet shop reminders). Inert for workspaces
+      # without a vertical. "off" = kill switch.
+      - key: SCHEDULER_ENABLED
+        value: "on"
       # --- Platform billing (Razorpay): plans on /billing + 1,000-message packs.
       # Unset = no online payment ("contact us"); activate / top up from /admin.
       - key: RAZORPAY_KEY_ID

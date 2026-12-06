@@ -30,6 +30,7 @@ import (
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/safego"
+	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/storage"
 	"github.com/memaddev/wabot/internal/store"
 	"github.com/memaddev/wabot/internal/website"
@@ -218,6 +219,20 @@ func main() {
 		log.Info("whatsapp plan gate", "enforced", cfg.EnforceWhatsAppPlan,
 			"included_monthly", bot.IncludedMonthlyMessages, "pack_size", bot.MessagePackSize)
 	}
+
+	// Scheduled-message worker (pet shop v1, internal/scheduler): every minute,
+	// re-check consent / STOP / pet / vertical / quota / send window at send time,
+	// then send the approved template. Never calls the LLM.
+	pgSched, isPG := botStore.(*bot.PostgresStore)
+	schedulerOn := isPG && cfg.SchedulerEnabled
+	if schedulerOn {
+		worker := scheduler.NewWorker(pgSched, bot.NewSchedulerEnv(pgSched), processor,
+			scheduler.NewTemplateSender(pgSched, pgSched, sender), log, bot.VerticalPetShop)
+		go safego.Every(ctx, log, "scheduled messages", scheduler.TickInterval, func() {
+			worker.Tick(ctx)
+		})
+	}
+	log.Info("scheduled-message worker", "enabled", schedulerOn)
 
 	var keyFunc jwt.Keyfunc
 	if cfg.SupabaseURL == "" {

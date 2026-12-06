@@ -581,6 +581,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 		return false // a lookup error must never swallow a normal reply
 	}
 	if status == string(marketing.OptedOut) {
+		p.revokeScheduledOnOptOut(ctx, b, phone)
 		p.log.Info("stop keyword from already-opted-out contact, no re-confirm", "bot", b.Name, "from", in.SenderID)
 		return true
 	}
@@ -588,6 +589,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 		p.log.Error("marketing opt-out write failed", "bot", b.Name, "error", err)
 		return false // couldn't record it — fall through rather than lie to the user
 	}
+	p.revokeScheduledOnOptOut(ctx, b, phone)
 	if msgID, serr := send(ctx, outbound.Text(optOutConfirm)); serr != nil {
 		p.log.Error("opt-out confirm send failed", "error", serr, "to", in.SenderID)
 	} else {
@@ -595,6 +597,31 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 	}
 	p.log.Info("marketing opt-out recorded via whatsapp stop", "bot", b.Name, "from", in.SenderID)
 	return true
+}
+
+// scheduledOptOutRevoker is the optional pet-shop side of a WhatsApp STOP
+// (PostgresStore implements it): revoke reminders consent + cancel open
+// scheduled messages. A no-op for workspaces without the pet shop vertical.
+type scheduledOptOutRevoker interface {
+	RevokeOnWhatsAppOptOut(ctx context.Context, wsID, phone string) (int, error)
+}
+
+// revokeScheduledOnOptOut runs after the opt-out is recorded (also for an
+// already-opted-out contact, so a consent granted since is still revoked). Its
+// errors are logged only — the STOP reply is never affected.
+func (p *Processor) revokeScheduledOnOptOut(ctx context.Context, b *Bot, phone string) {
+	r, ok := p.optOut.(scheduledOptOutRevoker)
+	if !ok {
+		return
+	}
+	n, err := r.RevokeOnWhatsAppOptOut(ctx, b.WorkspaceID, phone)
+	if err != nil {
+		p.log.Error("revoke scheduled messages on opt-out failed", "bot", b.Name, "error", err)
+		return
+	}
+	if n > 0 {
+		p.log.Info("scheduled messages cancelled on opt-out", "bot", b.Name, "count", n)
+	}
 }
 
 // isWholeMessageStop reports whether this inbound is a whole free-text STOP

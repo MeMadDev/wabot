@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/scheduler"
 )
 
 // The writable side of Customer 360 (EXECUTION_PLAN Slice 3b): an owner can correct a
@@ -85,6 +86,12 @@ func (s *PostgresStore) MergeProfiles(wsID, keepPhone, mergePhone string) (Profi
 		}
 	}
 
+	// Pet shop spine rows (0051/0053/0054) reference the profile with ON DELETE NO
+	// ACTION, so the delete below fails unless every one is carried over first.
+	if err := mergeVerticalRows(ctx, tx, wsID, keep.ID, merge.ID); err != nil {
+		return Profile{}, err
+	}
+
 	// Union identity (fill-if-empty email/name, merge channels + storefront link).
 	applyProfileMerge(&keep, merge.Email, merge.Name, "")
 	keep.Channels = mergeChannels(keep.Channels, merge.Channels...)
@@ -108,4 +115,51 @@ func (s *PostgresStore) MergeProfiles(wsID, keepPhone, mergePhone string) (Profi
 	// Recompute rollups for the kept profile from its now-complete linked rows.
 	_ = s.rollupProfiles(ctx, wsID)
 	return s.GetProfileByPhone(wsID, kp)
+}
+
+// mergeVerticalRows moves the merged profile's subjects, scheduled messages and
+// consents onto the kept profile, inside MergeProfiles' transaction.
+//   - subjects: re-pointed; the scheduled_messages subject FK is ON UPDATE CASCADE,
+//     so each pet's queued rows follow it.
+//   - scheduled_messages without a subject: re-pointed (a key both profiles hold
+//     open keeps the kept profile's row; the merged one is cancelled as superseded).
+//   - contact_consents: per category the MOST RESTRICTIVE state wins — revoked
+//     beats granted; same status → the newer capture wins. A revoke is never lost.
+func mergeVerticalRows(ctx context.Context, tx pgx.Tx, wsID, keepID, mergeID string) error {
+	// Dedupe is per customer: an open row of the merged profile whose key the kept
+	// profile already holds open would collide once re-pointed — the kept one wins.
+	if _, err := cancelOpen(ctx, tx, `workspace_id=$2 and customer_profile_id=$3 and dedupe_key in (
+		select k.dedupe_key from scheduled_messages k
+		 where k.workspace_id=$2 and k.customer_profile_id=$4 and k.dedupe_key is not null
+		   and k.status in ('pending', 'deferred'))`,
+		scheduler.ReasonSuperseded, wsID, mergeID, keepID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx,
+		`update subjects set customer_profile_id=$2 where workspace_id=$1 and customer_profile_id=$3`,
+		wsID, keepID, mergeID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx,
+		`update scheduled_messages set customer_profile_id=$2 where workspace_id=$1 and customer_profile_id=$3`,
+		wsID, keepID, mergeID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		insert into contact_consents (workspace_id, customer_profile_id, category, status, source,
+		                              captured_by, captured_at, created_at)
+		select workspace_id, $2, category, status, source, captured_by, captured_at, created_at
+		  from contact_consents where workspace_id=$1 and customer_profile_id=$3
+		on conflict (workspace_id, customer_profile_id, category)
+		do update set status=excluded.status, source=excluded.source,
+		              captured_by=excluded.captured_by, captured_at=excluded.captured_at
+		 where (excluded.status = 'revoked' and contact_consents.status = 'granted')
+		    or (excluded.status = contact_consents.status
+		        and excluded.captured_at > contact_consents.captured_at)`,
+		wsID, keepID, mergeID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx,
+		`delete from contact_consents where workspace_id=$1 and customer_profile_id=$2`, wsID, mergeID)
+	return err
 }

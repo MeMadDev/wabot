@@ -486,10 +486,7 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, t := range templates {
-		key := t.MetaTemplateName
-		if key == "" {
-			key = t.Name
-		}
+		key := t.MetaName()
 		info, found := byName[key]
 		if !found {
 			continue
@@ -838,10 +835,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("unknown audience segment"))
 		return
 	}
-	metaName := tpl.MetaTemplateName
-	if metaName == "" {
-		metaName = tpl.Name
-	}
+	metaName := tpl.MetaName()
 	saved, err := cs.CreateMarketingCampaign(wsID, marketing.Campaign{
 		Name:         strings.TrimSpace(body.Name),
 		TemplateID:   tpl.ID,
@@ -1199,13 +1193,6 @@ func buildBaseTemplateMessage(metaName, language string, tpl marketing.Template)
 		}
 	}
 	return m
-}
-
-func templateMetaName(t marketing.Template) string {
-	if t.MetaTemplateName != "" {
-		return t.MetaTemplateName
-	}
-	return t.Name
 }
 
 // ── Automations (M3) ─────────────────────────────────────────────────────────

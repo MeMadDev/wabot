@@ -226,7 +226,7 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 		Amount:       formatINR(order.Amount),
 		Status:       order.Status,
 	}
-	msg := buildBaseTemplateMessage(templateMetaName(tpl), tpl.Language, tpl)
+	msg := buildBaseTemplateMessage(tpl.MetaName(), tpl.Language, tpl)
 	msg.BodyParams = marketing.ResolveOrderVariables(auto.Variables, octx)
 	if err := s.checkWhatsAppSend(wsID, 1); err != nil {
 		s.log.Warn("order lifecycle skip: whatsapp plan gate", "event", auto.Event, "order", order.ID, "reason", err.Error())

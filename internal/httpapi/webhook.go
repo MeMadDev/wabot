@@ -278,6 +278,7 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 	// Delivery/read status updates (sent → delivered → read/failed).
 	if statuses, serr := whatsapp.ParseStatuses(body); serr == nil {
 		campaigns, hasCampaigns := s.store.(marketing.CampaignStore)
+		scheduled, hasScheduled := s.store.(scheduledFailureRecorder)
 		for _, st := range statuses {
 			s.processor.UpdateStatus(st.MessageID, st.Status, st.Reason)
 			// A wamid may belong to a marketing campaign send; advance its status too
@@ -285,6 +286,26 @@ func (s *Server) receive(w http.ResponseWriter, r *http.Request) {
 			if hasCampaigns {
 				campaigns.UpdateCampaignSendByWAMID(st.MessageID, st.Status, st.Reason)
 			}
+			// Only failures matter to the scheduler (131049 retry-once), so every
+			// other status costs no query.
+			if hasScheduled && st.Status == "failed" {
+				s.recordScheduledFailure(scheduled, st.MessageID, st.Reason)
+			}
 		}
+	}
+}
+
+// scheduledFailureRecorder applies a failed delivery status to a scheduled
+// (pet shop) message; PostgresStore implements it. A wamid that isn't a
+// scheduled send matches nothing.
+type scheduledFailureRecorder interface {
+	RecordScheduledFailure(ctx context.Context, wamid, reason string) (bool, error)
+}
+
+func (s *Server) recordScheduledFailure(rec scheduledFailureRecorder, wamid, reason string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if _, err := rec.RecordScheduledFailure(ctx, wamid, reason); err != nil {
+		s.log.Warn("scheduled message failure status not recorded", "error", err)
 	}
 }

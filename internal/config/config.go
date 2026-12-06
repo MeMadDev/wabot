@@ -151,6 +151,11 @@ type Config struct {
 	// messages left this month. WHATSAPP_ENFORCE_PLAN=off is the emergency kill
 	// switch (sends are still counted). Default on.
 	EnforceWhatsAppPlan bool
+
+	// SchedulerEnabled runs the scheduled-message worker (pet shop reminders,
+	// internal/scheduler). SCHEDULER_ENABLED=off is the kill switch. Default on —
+	// it only ever sends for workspaces with a vertical, so it is inert otherwise.
+	SchedulerEnabled bool
 }
 
 // DefaultInboundConcurrency is the inbound-message concurrency cap when
@@ -206,6 +211,7 @@ func Load() (Config, error) {
 		DeliveryProvider:      getenv("DELIVERY_PROVIDER", "shiprocket"),
 		InboundConcurrency:    getenvInt("INBOUND_CONCURRENCY", DefaultInboundConcurrency),
 		EnforceWhatsAppPlan:   !strings.EqualFold(strings.TrimSpace(os.Getenv("WHATSAPP_ENFORCE_PLAN")), "off"),
+		SchedulerEnabled:      !strings.EqualFold(strings.TrimSpace(os.Getenv("SCHEDULER_ENABLED")), "off"),
 	}
 	if c.InboundConcurrency <= 0 {
 		c.InboundConcurrency = DefaultInboundConcurrency

@@ -107,6 +107,35 @@ type Template struct {
 	UpdatedAt string `json:"updated_at"`
 }
 
+// MetaName is the name the template is registered under at Meta (the local name
+// until it has been submitted).
+func (t Template) MetaName() string {
+	if t.MetaTemplateName != "" {
+		return t.MetaTemplateName
+	}
+	return t.Name
+}
+
+// ParameterFree reports whether the template can be sent with body parameters
+// alone: no media header, no header {{1}}, no dynamic-URL or copy-code button.
+func (t Template) ParameterFree() bool {
+	switch t.HeaderFormat {
+	case HeaderNone:
+	case HeaderText:
+		if TemplateVariableCount(t.Header) > 0 {
+			return false
+		}
+	default:
+		return false
+	}
+	for _, b := range t.Buttons {
+		if b.Type == ButtonCopyCode || (b.Type == ButtonURL && TemplateVariableCount(b.URL) > 0) {
+			return false
+		}
+	}
+	return true
+}
+
 var (
 	templateVarRe  = regexp.MustCompile(`\{\{\s*(\d+)\s*\}\}`)
 	templateNameRe = regexp.MustCompile(`[^a-z0-9_]+`)

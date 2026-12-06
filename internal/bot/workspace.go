@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"errors"
 	"time"
 )
 
@@ -17,10 +18,29 @@ type Workspace struct {
 	// PauseResumeMinutes is the AI auto-resume window: after staff take over a
 	// WhatsApp thread the bot stays silent this many minutes, then resumes. It is
 	// read at expiry-check time, so changing it applies to already-paused threads.
-	PauseResumeMinutes int       `json:"pause_resume_minutes"`
-	CreatedAt          time.Time `json:"created_at"`
-	UpdatedAt          time.Time `json:"updated_at"`
+	PauseResumeMinutes int `json:"pause_resume_minutes"`
+	// Vertical is the business system the workspace runs (migration 0050):
+	// VerticalNone ("") = the generic product, exactly today's behaviour. Read-only
+	// here — SetWorkspaceVertical is the ONLY writer (UpdateWorkspace ignores it).
+	Vertical  string    `json:"vertical"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
+
+// Verticals. knownVerticals mirrors the CHECK in migration 0050 — adding one
+// needs both a new migration and an entry here.
+const (
+	VerticalNone    = ""
+	VerticalPetShop = "pet_shop"
+)
+
+var knownVerticals = map[string]bool{VerticalNone: true, VerticalPetShop: true}
+
+// IsKnownVertical reports whether v is an allowed workspaces.vertical value.
+func IsKnownVertical(v string) bool { return knownVerticals[v] }
+
+// ErrUnknownVertical: SetWorkspaceVertical got a value outside the known set.
+var ErrUnknownVertical = errors.New("unknown vertical")
 
 // Workspace.PauseResumeMinutes policy. The DB CHECK (migration 0028) only guards
 // the stable invariant (>0); these tunable product bounds are enforced in code on

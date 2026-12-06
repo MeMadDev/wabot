@@ -235,13 +235,6 @@ func (s *PostgresStore) updateProfileTx(ctx context.Context, tx pgx.Tx, p *Profi
 	).Scan(&p.ID, &p.FirstSeenAt, &p.LastActivityAt)
 }
 
-// isUniqueViolation reports whether err is a Postgres unique-constraint violation
-// (SQLSTATE 23505) — used to recover from a concurrent insert race.
-func isUniqueViolation(err error) bool {
-	var pgErr interface{ SQLState() string }
-	return errors.As(err, &pgErr) && pgErr.SQLState() == "23505"
-}
-
 // --- Write-time linkage. These run AFTER a row is persisted and are best-effort:
 // a normalization failure or transient error leaves the FK null (the backfill or the
 // next touch repairs it) and NEVER fails the underlying write. The customer record

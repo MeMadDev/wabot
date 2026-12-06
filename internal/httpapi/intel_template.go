@@ -106,10 +106,7 @@ func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Requ
 	}
 
 	// (5) Create the DRAFT campaign against the template, targeting the dynamic segment.
-	metaName := tpl.MetaTemplateName
-	if metaName == "" {
-		metaName = tpl.Name
-	}
+	metaName := tpl.MetaName()
 	audienceFilter, aerr := s.campaignAudience(wsID, rec, phones, seg, st)
 	if aerr != nil {
 		s.cleanupDraftTemplate(wsID, ms, tpl.ID, mode)
