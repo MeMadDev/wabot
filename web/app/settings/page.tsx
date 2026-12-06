@@ -118,9 +118,12 @@ export default function Settings() {
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
   const [ents, setEnts] = useState<Record<string, string>>({});
-  const [newPassword, setNewPassword] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [msg, setMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  // Password changes go through an emailed recovery link, never an in-session form,
+  // so a hijacked session can't take over the account.
+  const RESET_COOLDOWN_SECONDS = 60;
+  const [resetSending, setResetSending] = useState(false);
+  const [resetCooldown, setResetCooldown] = useState(0);
+  const [resetMsg, setResetMsg] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   // Editable business / workspace name.
   const [wsName, setWsName] = useState("");
   const [wsSaving, setWsSaving] = useState(false);
@@ -179,21 +182,24 @@ export default function Settings() {
     } finally { setPauseSaving(false); }
   };
 
-  const changePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newPassword || newPassword.length < 8) {
-      setMsg({ type: "err", text: "Password must be at least 8 characters." });
-      return;
-    }
-    setSaving(true);
-    setMsg(null);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setSaving(false);
+  useEffect(() => {
+    if (resetCooldown <= 0) return;
+    const t = setTimeout(() => setResetCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [resetCooldown]);
+
+  const sendPasswordReset = async () => {
+    setResetSending(true);
+    setResetMsg(null);
+    const { error } = await supabase.auth.resetPasswordForEmail(email!, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+    setResetSending(false);
     if (error) {
-      setMsg({ type: "err", text: error.message });
+      setResetMsg({ type: "err", text: error.message });
     } else {
-      setMsg({ type: "ok", text: "Password updated." });
-      setNewPassword("");
+      setResetMsg({ type: "ok", text: `Check your inbox — we've sent a link to ${email}. It expires in about an hour.` });
+      setResetCooldown(RESET_COOLDOWN_SECONDS);
     }
   };
 
@@ -290,40 +296,34 @@ export default function Settings() {
           <p className="text-xs mt-1" style={{ color: "var(--text-muted)" }}>Your login email cannot be changed here.</p>
         </div>
 
-        <form onSubmit={changePassword} className="space-y-3">
+        <div className="space-y-3">
           <div>
-            <label
-              className="block text-xs font-semibold uppercase tracking-wider mb-1.5"
-              style={{ color: "var(--text-muted)" }}
-            >
-              New password
-            </label>
-            <input
-              type="password"
-              autoComplete="new-password"
-              className="w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all"
-              style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
-              value={newPassword}
-              onChange={(e) => setNewPassword(e.target.value)}
-              placeholder="At least 8 characters"
-            />
+            <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Change password</p>
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              We&apos;ll email a secure link to <strong style={{ color: "var(--text-primary)" }}>{email ?? "your login email"}</strong> to set a new password.
+            </p>
           </div>
 
-          {msg && (
-            <Alert variant={msg.type === "ok" ? "success" : "error"} size="sm">
-              {msg.text}
+          {resetMsg && (
+            <Alert variant={resetMsg.type === "ok" ? "success" : "error"} size="sm">
+              {resetMsg.text}
             </Alert>
           )}
 
           <button
-            type="submit"
-            disabled={saving || !newPassword}
+            type="button"
+            onClick={sendPasswordReset}
+            disabled={!email || resetSending || resetCooldown > 0}
             className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
             style={{ backgroundColor: "var(--brand)" }}
           >
-            {saving ? "Saving…" : "Update password"}
+            {resetSending
+              ? "Sending…"
+              : resetCooldown > 0
+                ? `Email sent — resend in ${resetCooldown}s`
+                : "Send password reset email"}
           </button>
-        </form>
+        </div>
       </section>
 
       {/* Subscription */}

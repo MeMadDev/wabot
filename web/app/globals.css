@@ -65,6 +65,19 @@
   --success: #34D399;
   --success-soft:   rgba(16, 185, 129, 0.12);
   --success-border: rgba(16, 185, 129, 0.24);
+
+  /* Auth pages (login, signup, password recovery) are always dark, in both CRM
+     themes — these are deliberately NOT overridden under [data-theme="light"]. */
+  --auth-surface:        rgba(255, 255, 255, 0.04);
+  --auth-border:         rgba(255, 255, 255, 0.08);
+  --auth-input-bg:       rgba(255, 255, 255, 0.05);
+  --auth-muted:          rgba(255, 255, 255, 0.55);
+  --auth-glow-brand:     rgba(84, 72, 217, 0.08);
+  --auth-glow-blue:      rgba(59, 130, 246, 0.06);
+  --auth-danger-soft:    rgba(248, 113, 113, 0.1);
+  --auth-danger-border:  rgba(248, 113, 113, 0.2);
+  --auth-success-soft:   rgba(16, 185, 129, 0.1);
+  --auth-success-border: rgba(16, 185, 129, 0.2);
 }
 
 /* Light mode overrides */

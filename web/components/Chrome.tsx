@@ -15,7 +15,9 @@ import { BrandMark } from "@/components/Logo";
 import AdminShell from "@/components/AdminShell";
 
 // Chrome renders the CRM shell. Public /chat/* pages bypass it entirely.
-// /login and /signup render full-screen without the sidebar.
+// Auth pages (login, signup, password recovery) render full-screen without the sidebar.
+const AUTH_PAGES = new Set(["/login", "/signup", "/forgot-password", "/reset-password"]);
+
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
@@ -30,7 +32,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   if (pathname?.startsWith("/admin")) return <AdminShell>{children}</AdminShell>;
 
   // Auth pages — centered full-screen, no sidebar, no auth-guard
-  if (pathname === "/login" || pathname === "/signup") {
+  if (pathname && AUTH_PAGES.has(pathname)) {
     return <>{children}</>;
   }
 

@@ -156,16 +156,17 @@ export const articles: HelpArticle[] = [
     slug: "account-basics",
     category: "billing",
     title: "Account basics",
-    summary: "Change your business name and password, and find your login email.",
-    keywords: "account settings password email business name change login profile workspace",
-    updated: "2026-07-04",
+    summary: "Change your business name, reset your password by email, and find your login email.",
+    keywords: "account settings password reset forgot email business name change login profile workspace",
+    updated: "2026-12-06",
     body: (
       <>
         <P>Open <strong>Settings</strong> to manage your account:</P>
         <UL>
           <li><strong>Business name</strong> — shown across your dashboard and used as the default name for your website and bot. Changing it is safe: your website address and bot links stay the same. Tap <strong>Save name</strong>.</li>
           <li><strong>Email</strong> — your login email is shown here. It can&apos;t be changed on this screen.</li>
-          <li><strong>Password</strong> — enter a new password (at least 8 characters) and tap <strong>Update password</strong>.</li>
+          <li><strong>Password</strong> — tap <strong>Send password reset email</strong>. We email a secure link to your login email; open it and set a new password (at least 8 characters). The link works once and expires after about an hour, and changing your password signs you out on every device.</li>
+          <li><strong>Forgot your password?</strong> — on the sign-in page, tap <strong>Forgot password?</strong>, enter your login email and follow the link we send you.</li>
         </UL>
         <Tip>Signed in on a shared device? Use the sign-out button at the bottom of the sidebar when you&apos;re done.</Tip>
       </>
