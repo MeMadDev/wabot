@@ -20,7 +20,8 @@ name, type (dog/cat/other), breed + birthday optional; one owner, many pets.
 - **Users.** Owner/staff at a busy counter (phone or laptop; shared login in v1) · pet parent on WhatsApp
   only (no app).
 - **Money story.** One retained food customer ≈ ₹2,000–4,500 every 30–60 days [Needs pilot]. If ~40
-  customers stay one extra cycle, that alone pays the ₹999/month. The counter bill is the hook — it is
+  customers stay one extra cycle, that alone pays for the pet shop service (sold as its own product,
+  separate from the ₹999 WhatsApp AI plan; price TBD after the pilot). The counter bill is the hook — it is
   how history gets captured, with no POS hardware.
 - **Pilot success metrics (4 weeks/shop):** ≥ 60 % of counter sales get a WhatsApp bill · ≥ 50 % of
   billed customers opt into reminders · refill reminder → purchase within 10 days ≥ 25 % · bill ≤ 30 s ·
@@ -36,8 +37,10 @@ saved even if WhatsApp fails. Refill reminders are scheduled at bill time for pr
 "+ Quick item" (name + price) saves to Products so the first bill never waits on catalogue setup.
 
 **B. Refill reminder.** Due = bill date + cycle × qty − lead days. Sent only in allowed hours, never on
-the closed day. Buttons: **Reorder · Remind later · Stop reminders**. Reorder → "Same as last time?
-{item} × {qty} — ₹{today's price}" → Pickup / Home delivery → lands in Orders for the owner to confirm.
+the closed day. **v1 is a nudge only — no Reorder button and no order created** (founder, 2026-12-06).
+Buttons: **Remind later · Stop reminders**. If the customer replies ("send one", "keep 2 ready"), it lands
+in the normal WhatsApp inbox and the owner handles it like any chat. Success = the next counter bill for
+that customer within 10 days of the nudge. A one-tap Reorder flow is a v2 idea if pilots ask for it.
 
 **C. Grooming.** Customer asks on WhatsApp (next 7 days → Morning / Afternoon / Evening) or the owner
 books at the counter. Reuses existing bookings (`orders.kind='booking'` + `scheduled_at`,
@@ -81,9 +84,10 @@ advice; health questions go to staff via the existing `unanswered` path (pet rep
   `Processor.CheckWhatsAppSend` — the worker must call it.
 - **Consent** (per category, stored with who/when/source): *receipt* = handing over the number for the
   bill · *reminders* = explicit opt-in · *offers* = not in v1. STOP honoured per category and
-  **re-checked at send time**. **Open decision (§7 Q2):** owner toggle at the counter (default **off**,
-  owner asks) vs the customer tapping "Yes, remind me" themselves. A button on the receipt is the
-  stronger consent but may push the receipt template into marketing.
+  **re-checked at send time**. **Decided (§7):** the customer taps "Yes, remind me" themselves. Send it as a
+  separate in-window question after the receipt (the bill opens no window, so: ask at the counter and
+  record source='counter_verbal' until the customer replies once, then the button) — keep the receipt
+  template free of buttons so it stays utility.
 - **Template pack.** Templates are per WhatsApp account and today are only submitted when the owner acts
   (`internal/httpapi/automation_drafts.go` → `whatsapp.CreateTemplate`). Plan: a curated **pet template
   pack** (receipt, refill, grooming confirmed, grooming reminder, grooming due, care due), zero LLM,
@@ -96,7 +100,7 @@ advice; health questions go to staff via the existing `unanswered` path (pet rep
 | Moment | English | Hinglish | Buttons | Type |
 |---|---|---|---|---|
 | Bill | Thanks for shopping at {1}! Bill #{2}, {3}: {4}. Total ₹{5}. | {1} se kharidari ke liye shukriya! Bill #{2}, {3}: {4}. Total ₹{5}. | Stop reminders (only if opted in) | utility |
-| Refill due | Hi {1}, {2}'s {3} should be running low soon. Want us to keep one ready? | Namaste {1}, {2} ka {3} jaldi khatam hone wala hoga. Ek pack ready rakhein? | Reorder · Remind later · Stop reminders | marketing (likely) |
+| Refill due | Hi {1}, {2}'s {3} may be running low soon. Drop by {shop} or reply here if you need some. | Namaste {1}, {2} ka {3} jaldi khatam ho sakta hai. Zaroorat ho to {shop} aayein ya yahin reply karein. | Remind later · Stop reminders | marketing (likely) |
 | Remind later | Sure — when should we remind you? | Kab yaad dilayein? | In 3 days · In a week · Don't remind | in-window |
 | Grooming confirmed | ✅ {pet}'s grooming is booked for {day} at {time} at {shop}. | ✅ {pet} ki grooming {day}, {time} baje pakki. | Change time · Cancel booking | utility |
 | Day before | Reminder: {pet}'s grooming is tomorrow at {time}, {shop}. | Yaad dilana: kal {time} baje {pet} ki grooming hai. | I'll come · Change time · Cancel booking | utility |
@@ -134,8 +138,8 @@ order is created without the other stages.
 - **Pet shop nav section** (shown when `vertical='pet_shop'` + entitlement; Sidebar `locked()` pattern):
   **Today · New bill · Reminders · Grooming · Pet parents**, then shared Products, Orders, WhatsApp,
   Settings. Sticky "+ New bill" (56 px) on every `/pet/*` screen on mobile.
-- **Today (vertical home at `/`):** bills today + ₹, repeat rate (90 d), reminders → reorders (30 d),
-  Needs you (reorders to confirm, grooming requests, couldn't-reach), grooming today, reminders today /
+- **Today (vertical home at `/`):** bills today + ₹, repeat rate (90 d), nudges → repeat bills within
+  10 d (30 d), Needs you (customer replies to nudges, grooming requests, couldn't-reach), grooming today, reminders today /
   this week, recent bills with delivery status.
 - **Shared screens via slots only:** Customers → "Pet parents" + Pets column + Pets side panel (pet
   cards, care timeline, next dues, consent, In memory) · Products → "Refill every N days" (category
@@ -143,7 +147,7 @@ order is created without the other stages.
   Conversations → pet panel · Settings → pet settings + template-pack status.
 - **Pet settings:** reminder types (refill ✓ grooming ✓ care ✓ birthday ✗), send time, quiet hours,
   refill lead days, default grooming interval, default cycles by category, max reminders per customer
-  per week (2), reorder fulfilment (pickup / delivery).
+  per week (2).
 - **Onboarding (first bill in 2 minutes):** add 5 best-sellers or scan a price list (existing vision
   extract) → accept suggested refill cycles in one tap → send a test bill to yourself.
 - Laptop keyboard flow for the counter (`/` search, Enter add, Ctrl+Enter send, U undo). Existing theme
@@ -180,14 +184,22 @@ number and opens the free window) · "cancel" is a STOP word · bills must not f
 Render cold start delays sends by minutes (worker catches up) · DPDP consent wording needs counsel ·
 building beside Phase 1 touches the live bot path (live-bot gate on every slice).
 
-**Open questions for the founder**
-1. Build alongside Phase 1 now, or after Phase 1 exit? (Concierge pilot can start either way.)
-2. Reminder consent: owner toggle at the counter (default off) **or** the customer's own "Yes, remind me"
-   tap?
-3. Packaging: pet shop features included in ₹999 WhatsApp AI, or a paid add-on?
-4. Shared login at the counter acceptable for v1?
-5. Defaults: refill lead days 5 (designer suggested 3)? Quiet hours 10:00–20:00?
-6. "Reorder" from a reminder: create a draft bill for the owner, or just an order to confirm in Orders?
+**Founder decisions (2026-12-06)**
+1. **Timing:** founder said "keep developing" — build **now**, alongside Phase 1, but **dark**: every
+   pet feature is behind `workspaces.vertical='pet_shop'` + the pet shop entitlement, so the live
+   WhatsApp product is untouched (live-bot gate on every slice). It goes live for pilot shops only after
+   the concierge pilot (Slice 0, no code) runs in parallel.
+2. **Consent:** the customer's own "Yes, remind me" tap (founder "ok" — confirm once more before Slice 1).
+3. **Packaging:** a **separate service / product** with its own price and entitlement (own SKU in the
+   price book, "Coming soon" on the site until it ships) — not part of the ₹999 WhatsApp AI plan.
+4. **Login:** a shared owner login at the counter is fine for v1.
+5. **Reorder:** none in v1 — refill reminders are a **nudge only** (see Journey B).
+6. **Website:** the marketing site shows **how the pet shop system will work** (the bill → nudge →
+   grooming → care flow) as a clearly labelled **"Coming soon" concept** — never as live, no invented
+   results or testimonials, no medical claims.
+
+**Still open:** defaults — refill lead days 5 (designer suggested 3)? Quiet hours 10:00–20:00? Price
+of the pet shop service (set after the pilot).
 
 ## Sources
 - Meta — WhatsApp pricing: https://developers.facebook.com/docs/whatsapp/pricing
