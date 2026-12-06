@@ -153,6 +153,30 @@ order is created without the other stages.
 - Laptop keyboard flow for the counter (`/` search, Enter add, Ctrl+Enter send, U undo). Existing theme
   tokens, ≥ 44 px targets, text + colour status chips.
 
+## 5b. Hosting — the pet shop CRM on `pets.smartseller.in` (founder, 2026-12-07)
+
+**One CRM codebase, host-aware — not a fork.** `pets.smartseller.in` is a second domain on the same
+`web/` Vercel project as `app.smartseller.in`. On the pets host the CRM shows the pet shop shell (pet nav
+section, Today home, pet branding on login/signup; signup there creates a `vertical='pet_shop'`
+workspace). Everything shared keeps working unchanged on both hosts: WhatsApp bot + inbox, Brain / Daily
+Brief, broadcasts, products, orders, billing, Meera. `app.smartseller.in` behaves exactly as today.
+
+What must change (and why) — each is backward-compatible:
+1. **Reserve the subdomain.** Today every `<x>.smartseller.in` is a storefront (`web/middleware.ts` +
+   `web/lib/host.ts` RESERVED). Add `pets` (and `clinic` for vertical #2) to the CRM's reserved set **and**
+   to `internal/website/templates.go` `reservedSlug`, so no store can claim it. ⚠ Founder check: no
+   existing store already uses the slug `pets`/`clinic` (prod read needed).
+2. **Backend CORS allow-list.** `Server.cors` sends ONE origin (`ADMIN_CORS_ORIGIN`). Make it a
+   comma-separated allow-list that echoes the request's origin only if listed (+ `Vary: Origin`); a single
+   value behaves exactly as today. Render env becomes `https://app.smartseller.in,https://pets.smartseller.in`.
+3. **Supabase Auth:** add `https://pets.smartseller.in/**` to Redirect URLs (signup confirm, reset
+   password). Sessions are per-domain: a user logs in on the domain they use.
+4. **Vercel:** add `pets.smartseller.in` to the CRM project (an explicit domain wins over the wildcard).
+5. **Links the backend sends** (`APP_BASE_URL`) — pet workspaces should get `pets.` links (later slice).
+
+Rule: nothing pet-specific renders unless host = pets **or** `workspaces.vertical='pet_shop'`; a live-bot
+regression check on `app.` is part of every slice's review.
+
 ## 6. Build order
 
 | Slice | What | Owners | Exit |
