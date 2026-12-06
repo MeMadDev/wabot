@@ -80,7 +80,8 @@ function Shell({ children }: { children: React.ReactNode }) {
             <ProductBootstrap />
             <PaywallModal />
             <RenewBanner />
-            <MessageLimitModal />
+            {/* /billing has its own usage + Add messages card — no popup over it. */}
+            {!pathname?.startsWith("/billing") && <MessageLimitModal />}
             <SetupGuide />
             <MeeraAssistant />
             {children}

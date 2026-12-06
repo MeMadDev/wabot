@@ -856,7 +856,7 @@ export default function Billing() {
 
           {/* Trust strip — matches the promises made on the marketing site. */}
           <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 pt-1">
-            {["Free to build & test", "Pay only to go live", "Nothing charged automatically"].map((t) => (
+            {["Free to build & test", "Pay only to go live", "Cancel auto-renew anytime"].map((t) => (
               <span key={t} className="inline-flex items-center gap-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
                 <CheckIcon /> {t}
               </span>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
 import Link from "next/link";
 import Alert from "@/components/Alert";
 import { api, type BotConfig, type BotStats, type Product } from "@/lib/api";
@@ -103,7 +103,6 @@ function ActionCard({
 
 export default function Overview() {
   const { id } = useParams<{ id: string }>();
-  const router = useRouter();
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [stats, setStats] = useState<BotStats | null>(null);
   const [products, setProducts] = useState<Product[] | null>(null);
@@ -137,16 +136,6 @@ export default function Overview() {
     try {
       await api.updateBot(id, { ...bot, disabled: !bot.disabled });
       load();
-    } catch (e) {
-      alert((e as Error).message);
-    }
-  };
-
-  const onDelete = async () => {
-    if (!bot || !confirm(`Delete "${bot.name}"? This cannot be undone.`)) return;
-    try {
-      await api.deleteBot(id);
-      router.push("/");
     } catch (e) {
       alert((e as Error).message);
     }
@@ -192,13 +181,18 @@ export default function Overview() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">
-          <button
-            onClick={onToggle}
-            className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all hover:opacity-80 sm:min-h-0"
-            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-          >
-            {bot.disabled ? "Enable" : "Disable"}
-          </button>
+          {/* Disable/Delete were removed from the owner's Overview (founder 2026-12-06).
+              Only "Enable" remains, and only for a bot that is already disabled, so an
+              owner is never stuck with a bot that ignores every message. */}
+          {bot.disabled && (
+            <button
+              onClick={onToggle}
+              className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all hover:opacity-80 sm:min-h-0"
+              style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            >
+              Enable
+            </button>
+          )}
           <Link
             href={`/bots/${id}/settings`}
             className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 font-medium text-white transition-all hover:opacity-90 sm:min-h-0"
@@ -206,13 +200,6 @@ export default function Overview() {
           >
             Edit settings
           </Link>
-          <button
-            onClick={onDelete}
-            className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all sm:min-h-0"
-            style={{ color: "var(--danger)", border: "1px solid var(--danger-border)" }}
-          >
-            Delete
-          </button>
         </div>
       </div>
 

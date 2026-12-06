@@ -536,10 +536,10 @@ export default function Sidebar() {
             Non-exact so the /customers/[phone] profile keeps the nav highlighted. */}
         <NavItem href="/customers" icon={<IconCustomers />} label="Customers" />
 
-        {/* Connections — the connector hub: link an external store (products/orders)
-            + a courier (delivery). Top-level + ungated: it feeds WhatsApp, Website AND
-            fulfilment, so it must not be locked behind any single pillar's plan. */}
-        <NavItem href="/connector" icon={<IconConnections />} label="Connections" />
+        {/* Connections — the connector hub (external store + courier). LOCKED for
+            Phase 1 (WhatsApp-only launch, founder 2026-12-06): shown with a lock and
+            routed to Subscriptions like the other coming-soon pillars. */}
+        <NavItem href="/connector" icon={<IconConnections />} label="Connections" locked lockedHref="/billing" />
 
         {/* Website (Phase G1) */}
         <NavSection icon={<IconWebsite />} label="Website" activePrefix={["/website"]} locked={locked("website")} lockedHref="/billing">
