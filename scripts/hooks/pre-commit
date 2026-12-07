@@ -1,0 +1,36 @@
+#!/bin/sh
+# Blocks a commit that stages a secret. Enable once per clone:
+#   git config core.hooksPath scripts/hooks
+# CI runs gitleaks on every push as the second line of defence.
+
+fail=0
+
+# Real env files must never be committed (.env.example is the only allowed one).
+for f in $(git diff --cached --name-only --diff-filter=ACMR); do
+  case "$f" in
+    .env|*/.env|.env.*|*/.env.*)
+      case "$f" in *.example) ;; *) echo "BLOCKED: $f is an env file — never commit it."; fail=1 ;; esac ;;
+  esac
+done
+
+# Secret-shaped values in the added lines of the staged diff.
+added=$(git diff --cached -U0 --no-color | grep '^+' | grep -v '^+++')
+check() {
+  if printf '%s\n' "$added" | grep -Eq -- "$2"; then
+    echo "BLOCKED: staged change contains what looks like a $1."
+    fail=1
+  fi
+}
+check "Google API key"            'AIza[0-9A-Za-z_-]{35}'
+check "Meta access token"         'EAA[A-Za-z0-9]{60,}'
+check "OpenAI key"                'sk-(proj-)?[A-Za-z0-9_-]{32,}'
+check "Razorpay key"              'rzp_(live|test)_[A-Za-z0-9]{10,}'
+check "GitHub token"              'gh[pousr]_[A-Za-z0-9]{30,}'
+check "private key"               '-----BEGIN [A-Z ]*PRIVATE KEY-----'
+check "JWT (e.g. Supabase key)"   'eyJhbGciOi[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}'
+check "Supabase DB URL with password" 'postgres(ql)?://[^:@/ ]+:[^@ ]+@[^ ]*(supabase|pooler)'
+
+if [ "$fail" -ne 0 ]; then
+  echo "Remove the secret (keep it in .env / Render env), then commit again."
+  exit 1
+fi

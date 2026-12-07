@@ -341,7 +341,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
   - `GET /api/admin/workspaces` returns `AdminWorkspaceDetail` (owner email, bots, WA/Web/IG/Mkt status)
 - **Phase F — still remaining**: 5-step onboarding tour (`react-joyride`); workspace name in Settings
 - Documents media type + native Shadow-DOM widget — on demand.
-- **Rotate the Gemini key before heavy public traffic.**
+- **Rotate the Gemini key — it is exposed in public git history (see Gotchas).**
 - Later: billing (Razorpay), custom domain (`api.`/`app.`), River queue, per-conversation agent-mode.
 
 ## Current live bindings (Supabase `bots` table)
@@ -359,7 +359,7 @@ Working end-to-end in production (Render + Vercel + Supabase):
 
 - `web/` is Next.js **16** — `params` is a Promise; client components use `useParams()`.
   See `web/AGENTS.md`. `NEXT_PUBLIC_*` vars bake in at **build** → must redeploy after changing.
-- Don't commit secrets. Real keys go in `.env` (gitignored), never `.env.example`.
+- Don't commit secrets. Real keys go in `.env` (gitignored), never `.env.example`. **A Gemini key leaked via `.env.example` history (commit 47e0ac5, flagged by GitGuardian 2026-12-07) — it must be rotated.** Guards: `git config core.hooksPath scripts/hooks` (pre-commit secret block, run once per clone) + the `secrets` gitleaks job in CI.
 - **Bot config lives in Postgres now** (deployed). Editing `bots/<id>/` files does NOT update
   the running bot — run `DATABASE_URL=… go run ./cmd/syncbots` to push file edits to the DB,
   then redeploy Render (it reloads config from the DB at startup).
