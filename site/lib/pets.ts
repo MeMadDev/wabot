@@ -30,8 +30,8 @@ export const PET_MEDIA = {
   peekKitten: `${MEDIA}/img/peek-kitten-v1.webp`,
   sitKitten: `${MEDIA}/img/sit-kitten-v1.webp`,
   happyDog: `${MEDIA}/img/happy-dog-portrait-v1.webp`,
-  // Walkthrough narration (macOS "Rishi" voice, 64 kbps mono), one clip per scene.
-  sceneAudio: [1, 2, 3, 4, 5].map((n) => `${MEDIA}/audio/scene${n}-v1.mp3`),
+  // Walkthrough narration (macOS "Samantha" female voice, 64 kbps mono), one clip per scene.
+  sceneAudio: [1, 2, 3, 4, 5].map((n) => `${MEDIA}/audio/scene${n}-v2.mp3`),
 } as const;
 
 // ── Pilot contact + the WhatsApp message card (ExampleChat) ───────────────────
