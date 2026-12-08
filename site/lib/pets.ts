@@ -30,6 +30,8 @@ export const PET_MEDIA = {
   peekKitten: `${MEDIA}/img/peek-kitten-v1.webp`,
   sitKitten: `${MEDIA}/img/sit-kitten-v1.webp`,
   happyDog: `${MEDIA}/img/happy-dog-portrait-v1.webp`,
+  // Walkthrough narration (macOS "Rishi" voice, 64 kbps mono), one clip per scene.
+  sceneAudio: [1, 2, 3, 4, 5].map((n) => `${MEDIA}/audio/scene${n}-v1.mp3`),
 } as const;
 
 // ── Pilot contact + the WhatsApp message card (ExampleChat) ───────────────────
@@ -95,7 +97,11 @@ export type Scene = {
   status: PetStatus;
   tag: string;
   title: string;
+  /** Shown under the stage AND spoken by the narration clip — word for word, so the
+   *  captions stay the source of truth for the audio. Re-record the clip if you edit it. */
   caption: string;
+  /** Narration clip for this scene (fits inside `duration`). */
+  audio: string;
   benefit: string;
   highlights: [string, string];
 };
@@ -103,6 +109,10 @@ export type Scene = {
 export const WALKTHROUGH_HEADING = {
   title: "How SmartSeller Pets works.",
   sub: "One live today. Four coming to early-access shops.",
+  play: "Play",
+  pause: "Pause",
+  soundOn: "Sound on",
+  soundOff: "Sound off",
 };
 
 export const SCENES: Scene[] = [
@@ -114,7 +124,8 @@ export const SCENES: Scene[] = [
     tag: "WhatsApp Desk",
     title: "Every customer answered",
     caption:
-      "SmartSeller replies to pet parents on your WhatsApp number, day and night. Prices come from your own product list. You can step in any time.",
+      "Customers message any time. SmartSeller replies on your WhatsApp with your exact prices. You can step in whenever you like.",
+    audio: PET_MEDIA.sceneAudio[0],
     benefit: "No missed chats after closing time",
     highlights: ["Replies 24/7 with your exact prices", "Step into any chat yourself"],
   },
@@ -126,7 +137,8 @@ export const SCENES: Scene[] = [
     tag: "Pet Profiles",
     title: "Every pet, remembered",
     caption:
-      "Open a chat and see the customer's pets: breed, age, notes and what they usually buy.",
+      "Every customer's pets, in one place. Breed, notes and what they usually buy, right next to the chat.",
+    audio: PET_MEDIA.sceneAudio[1],
     benefit: "Know every regular at a glance",
     highlights: ["Pets saved under each customer", "Notes and past purchases"],
   },
@@ -138,7 +150,8 @@ export const SCENES: Scene[] = [
     tag: "Counter Bill",
     title: "The bill, on WhatsApp",
     caption:
-      "Tap the items, type the number, send. Your customer gets a clean receipt on their phone. Their purchase history builds itself.",
+      "Tap the items, type the number, send. Your customer gets the bill on WhatsApp, and you keep the history.",
+    audio: PET_MEDIA.sceneAudio[2],
     benefit: "No paper slips, no lost history",
     highlights: ["Receipt sent on WhatsApp", "Every sale saved to the customer"],
   },
@@ -150,7 +163,8 @@ export const SCENES: Scene[] = [
     tag: "Refill Nudge",
     title: "A nudge before the bag runs out",
     caption:
-      "You set how long a bag lasts. Around then, your customer gets a friendly reminder. If they reply, the chat comes to you.",
+      "Around the time a bag runs out, your customer gets a gentle nudge. If they reply, you take it from there.",
+    audio: PET_MEDIA.sceneAudio[3],
     benefit: "Regulars come back on time",
     highlights: ["You set it: 3 kg = 30 days", "Replies land in your inbox"],
   },
@@ -162,7 +176,8 @@ export const SCENES: Scene[] = [
     tag: "Care Reminders",
     title: "Grooming and vaccination reminders",
     caption:
-      "Grooming due? Vaccination date you noted? Your customer is reminded a few days before. Only customers who said yes get reminders.",
+      "Grooming and vaccination reminders, only for customers who asked. They can stop them with one tap.",
+    audio: PET_MEDIA.sceneAudio[4],
     benefit: "Pet parents never forget a date",
     highlights: ["Only after they tap 'Yes, remind me'", "One tap to stop, any time"],
   },

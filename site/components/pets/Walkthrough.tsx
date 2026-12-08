@@ -12,6 +12,7 @@ const TICK_MS = 100;
 const TOTAL = SCENES.reduce((sum, s) => sum + s.duration, 0);
 const STARTS = SCENES.reduce<number[]>((acc, s, i) => [...acc, i === 0 ? 0 : acc[i - 1] + SCENES[i - 1].duration], []);
 const PANEL_ID = "walkthrough-stage";
+const SOUND_KEY = "pets-walkthrough-sound";
 const tabId = (id: string) => `walkthrough-tab-${id}`;
 
 function advance(pos: { index: number; t: number }) {
@@ -26,24 +27,94 @@ export default function Walkthrough() {
   const reduceMotion = usePrefersReducedMotion();
   const [{ index, t }, setPos] = useState({ index: 0, t: 0 });
   const [playing, setPlaying] = useState(false);
+  const [inView, setInView] = useState(false);
+  const [pageVisible, setPageVisible] = useState(true);
+  const [soundOn, setSoundOn] = useState(false);
+  const sectionRef = useRef<HTMLElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const autoplayed = useRef(false);
+  const tRef = useRef(t);
   const scene = SCENES[index];
   const live = scene.status === "live";
   const atEnd = index === SCENES.length - 1 && t >= scene.duration;
+  // The timer (and voice) only run while the stage is on screen in a visible tab.
+  const running = playing && inView && pageVisible;
 
   useEffect(() => {
-    if (!playing) return;
+    tRef.current = t;
+  }, [t]);
+
+  useEffect(() => {
+    if (!running) return;
     const id = window.setInterval(() => setPos(advance), TICK_MS);
     return () => window.clearInterval(id);
-  }, [playing]);
+  }, [running]);
 
   useEffect(() => {
     if (atEnd) setPlaying(false);
   }, [atEnd]);
 
+  // Sound is a per-session choice; it always starts off (browsers block autoplay with sound).
+  useEffect(() => {
+    if (window.sessionStorage.getItem(SOUND_KEY) === "on") setSoundOn(true);
+  }, []);
+
+  useEffect(() => {
+    const el = sectionRef.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([entry]) => setInView(Boolean(entry?.isIntersecting)), { threshold: 0.35 });
+    io.observe(el);
+    const onVisibility = () => setPageVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      io.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, []);
+
+  // Autoplay once, the first time the walkthrough scrolls into view (never under reduced motion).
+  useEffect(() => {
+    if (!inView || autoplayed.current || reduceMotion) return;
+    autoplayed.current = true;
+    setPlaying(true);
+  }, [inView, reduceMotion]);
+
+  // One <audio> element: it plays the current scene's narration from the scene's current
+  // offset while the walkthrough runs with sound on (or, under reduced motion, whenever
+  // sound is on and the stage is visible), and pauses otherwise — voices never overlap.
+  const voiceActive = soundOn && inView && pageVisible && (playing || reduceMotion);
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    if (!voiceActive) {
+      audio.pause();
+      return;
+    }
+    if (audio.getAttribute("src") !== scene.audio) {
+      audio.src = scene.audio;
+      audio.currentTime = reduceMotion ? 0 : tRef.current;
+    }
+    audio.play().catch((err: unknown) => {
+      // Autoplay with sound was blocked (no user gesture yet): show the true state.
+      if (err instanceof DOMException && err.name === "NotAllowedError") setSoundOn(false);
+    });
+  }, [voiceActive, scene.audio, reduceMotion]);
+
+  const toggleSound = () => {
+    const next = !soundOn;
+    setSoundOn(next);
+    window.sessionStorage.setItem(SOUND_KEY, next ? "on" : "off");
+    if (next && !playing && !reduceMotion) {
+      if (atEnd) setPos({ index: 0, t: 0 });
+      setPlaying(true);
+    }
+  };
+
   const progress = Math.min(100, ((STARTS[index] + t) / TOTAL) * 100);
 
   const togglePlay = () => {
     if (reduceMotion) return;
+    autoplayed.current = true;
     if (playing) {
       setPlaying(false);
       return;
@@ -73,7 +144,8 @@ export default function Walkthrough() {
   const visual = useMemo(() => <View t={t} playing={playing} />, [View, t, playing]);
 
   return (
-    <section id="walkthrough" className="bg-pet-soft py-12 sm:py-20">
+    <section ref={sectionRef} id="walkthrough" className="bg-pet-soft py-12 sm:py-20">
+      <audio ref={audioRef} preload="none" aria-hidden="true" />
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
         <div className="mb-5 sm:mb-8">
           <h2 className="text-2xl leading-tight font-extrabold text-pet-ink sm:text-4xl">{WALKTHROUGH_HEADING.title}</h2>
@@ -93,28 +165,43 @@ export default function Walkthrough() {
           </div>
 
           <div className="relative flex flex-col gap-4 p-4 sm:gap-5 sm:p-7">
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2.5">
               <div className="flex min-w-0 items-center gap-2.5 text-xs font-bold">
                 <span className="shrink-0 rounded-full bg-pet-ink px-2.5 py-1 font-pet-mono text-[10px] text-white">
                   {scene.number} / {String(SCENES.length).padStart(2, "0")}
                 </span>
-                <StatusPill status={scene.status} className="truncate" />
+                <StatusPill status={scene.status} className="whitespace-nowrap" />
               </div>
-              {!reduceMotion && (
+              <div className="flex shrink-0 items-center gap-2">
                 <button
                   type="button"
-                  onClick={togglePlay}
-                  aria-label={playing ? "Pause walkthrough" : "Play walkthrough"}
-                  className={`flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
-                    playing
-                      ? "border border-pet-line bg-pet-soft text-pet-ink hover:bg-pet-line-faint"
-                      : "bg-pet-coral-deep text-white shadow-sm hover:bg-pet-coral-dark"
+                  onClick={toggleSound}
+                  aria-pressed={soundOn}
+                  className={`flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-colors ${
+                    soundOn
+                      ? "border-pet-ink bg-pet-ink text-white hover:bg-pet-ink-2"
+                      : "border-pet-line bg-pet-soft text-pet-ink hover:bg-pet-line-faint"
                   }`}
                 >
-                  <Icon name={playing ? "pause" : "play"} filled className="h-3.5 w-3.5" />
-                  <span>{playing ? "Pause" : "Play"}</span>
+                  <Icon name={soundOn ? "volume" : "volume-off"} className="h-4 w-4" />
+                  <span>{soundOn ? WALKTHROUGH_HEADING.soundOn : WALKTHROUGH_HEADING.soundOff}</span>
                 </button>
-              )}
+                {!reduceMotion && (
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={playing ? "Pause walkthrough" : "Play walkthrough"}
+                    className={`flex h-11 shrink-0 cursor-pointer items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold transition-colors ${
+                      playing
+                        ? "border border-pet-line bg-pet-soft text-pet-ink hover:bg-pet-line-faint"
+                        : "bg-pet-coral-deep text-white shadow-sm hover:bg-pet-coral-dark"
+                    }`}
+                  >
+                    <Icon name={playing ? "pause" : "play"} filled className="h-3.5 w-3.5" />
+                    <span>{playing ? WALKTHROUGH_HEADING.pause : WALKTHROUGH_HEADING.play}</span>
+                  </button>
+                )}
+              </div>
             </div>
 
             <div
