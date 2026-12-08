@@ -155,6 +155,14 @@ order is created without the other stages.
 
 ## 5b. Hosting — the pet shop CRM on `pets.smartseller.in` (founder, 2026-12-07)
 
+> **Superseded 2026-12-08 (founder):** `pets.smartseller.in` is now a **landing page** on the `site/`
+> Vercel project (spec: [PETS_LANDING_SPEC.md](PETS_LANDING_SPEC.md)); its Log in / Start free go to
+> `app.smartseller.in`, where the CRM stays. Items 2–4 below (CORS allow-list, Supabase redirect, CRM
+> Vercel domain) are therefore **not needed now**; item 1 (reserve `pets`/`clinic`) still applies. Pet CRM
+> screens, when built, live on app.smartseller.in gated by vertical and match the landing's coral theme.
+> Counter-bill receipts always go as an approved `ss_` UTILITY template via the scheduler queue
+> (not an in-window free-form `order_receipt`) — see [PET_API.md](../reference/PET_API.md).
+
 **One CRM codebase, host-aware — not a fork.** `pets.smartseller.in` is a second domain on the same
 `web/` Vercel project as `app.smartseller.in`. On the pets host the CRM shows the pet shop shell (pet nav
 section, Today home, pet branding on login/signup; signup there creates a `vertical='pet_shop'`

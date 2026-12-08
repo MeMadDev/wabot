@@ -31,6 +31,11 @@ const (
 const (
 	CategoryReceipt   = "receipt"
 	CategoryReminders = "reminders"
+	// CategoryWhatsApp is the customer's full WhatsApp opt-out (a typed STOP),
+	// kept here as well as in marketing_contacts: only a stop_keyword /
+	// customer_tap source may write it back to granted, so no staff edit of
+	// the contact list can undo it. Never granted by staff.
+	CategoryWhatsApp = "whatsapp"
 )
 
 // Source is how a consent state was captured. Allow-listed in code.

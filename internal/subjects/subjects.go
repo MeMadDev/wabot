@@ -32,6 +32,12 @@ func (st Status) Valid() bool {
 // KindPet is the only kind in v1.
 const KindPet = "pet"
 
+// Field caps (the store refuses longer ones with ErrInvalid).
+const (
+	MaxNameRunes  = 80      // name and breed
+	MaxAttrsBytes = 4 << 10 // the free-form attrs JSON object
+)
+
 var (
 	// ErrNotFound: no such subject in the workspace, or the customer profile is
 	// not in the workspace. Fail closed.

@@ -71,8 +71,10 @@ func (s *PostgresStore) ListConsents(ctx context.Context, wsID, profileID string
 // Precedence (enforced atomically in the upsert's WHERE): a revoke the CUSTOMER
 // made (source customer_tap / stop_keyword) can only be flipped to granted by the
 // customer's own tap — a counter_verbal or owner grant over it is ErrLocked and
-// leaves the row untouched. Revoking cancels that customer's OPEN scheduled
-// messages of the same category in the same transaction (returned count).
+// leaves the row untouched. A staff revoke over it is a no-op that returns the
+// customer's row unchanged (their source must survive, or a later staff grant
+// could override them). Revoking cancels that customer's OPEN scheduled messages
+// of the same category in the same transaction (returned count).
 func (s *PostgresStore) SetConsent(ctx context.Context, c consent.Consent) (consent.Consent, int, error) {
 	c.Category, c.CapturedBy = strings.TrimSpace(c.Category), strings.TrimSpace(c.CapturedBy)
 	if c.WorkspaceID == "" || c.CustomerProfileID == "" || c.Category == "" {
@@ -97,13 +99,18 @@ func (s *PostgresStore) SetConsent(ctx context.Context, c consent.Consent) (cons
 		              captured_by=excluded.captured_by, captured_at=now()
 		 where not (contact_consents.status = 'revoked'
 		            and contact_consents.source in ('customer_tap', 'stop_keyword')
-		            and excluded.status = 'granted'
-		            and excluded.source <> 'customer_tap')
+		            and (excluded.source not in ('customer_tap', 'stop_keyword')
+		                 or (excluded.status = 'granted' and excluded.source <> 'customer_tap')))
 		returning `+consentColumns,
 		c.WorkspaceID, c.CustomerProfileID, c.Category, string(c.Status), string(c.Source), c.CapturedBy))
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The row exists (the insert conflicted) but the precedence guard refused.
-		return consent.Consent{}, 0, consent.ErrLocked
+		if c.Status == consent.StatusGranted {
+			return consent.Consent{}, 0, consent.ErrLocked
+		}
+		out, err = scanConsent(tx.QueryRow(ctx, `select `+consentColumns+` from contact_consents
+			 where workspace_id=$1 and customer_profile_id=$2 and category=$3`,
+			c.WorkspaceID, c.CustomerProfileID, c.Category))
 	}
 	if err != nil {
 		return consent.Consent{}, 0, notFoundIfBadRef(err, consent.ErrNotFound)

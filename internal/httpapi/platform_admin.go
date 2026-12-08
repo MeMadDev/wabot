@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -50,6 +51,7 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Put("/pricing/{sku}", s.adminSetPrice)
 		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
 		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
+		r.Put("/workspaces/{wsID}/vertical", s.adminSetWorkspaceVertical)
 		r.Get("/workspaces/{wsID}/billing", s.adminWorkspaceBilling)
 		// Comp extra WhatsApp messages (friends & family / support) + view usage.
 		r.Get("/workspaces/{wsID}/usage", s.adminWorkspaceUsage)
@@ -225,6 +227,37 @@ func (s *Server) adminCleanupOrphanWorkspaces(w http.ResponseWriter, r *http.Req
 	}
 	s.log.Info("admin cleaned up orphan workspaces", "workspaces", res.Workspaces, "bots", res.Bots)
 	writeJSON(w, http.StatusOK, res)
+}
+
+// adminSetWorkspaceVertical sets (or clears with "") the business system a
+// workspace runs — PUT /api/admin/workspaces/{wsID}/vertical {"vertical":"pet_shop"}.
+// Platform-admin only; the self-serve path is POST /api/pet/activate.
+func (s *Server) adminSetWorkspaceVertical(w http.ResponseWriter, r *http.Request) {
+	vs, ok := s.store.(interface {
+		SetWorkspaceVertical(ctx context.Context, wsID, vertical string) error
+	})
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, errorString("verticals require Postgres — set DATABASE_URL"))
+		return
+	}
+	var body struct {
+		Vertical string `json:"vertical"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	switch err := vs.SetWorkspaceVertical(r.Context(), chi.URLParam(r, "wsID"), body.Vertical); {
+	case errors.Is(err, bot.ErrUnknownVertical):
+		writeErr(w, http.StatusBadRequest, errorString("unknown vertical"))
+	case errors.Is(err, bot.ErrNotFound):
+		writeErr(w, http.StatusNotFound, errorString("workspace not found"))
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err)
+	default:
+		s.log.Info("admin set workspace vertical", "ws", chi.URLParam(r, "wsID"), "vertical", body.Vertical)
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // errorString is a convenience so we can return plain errors inline.

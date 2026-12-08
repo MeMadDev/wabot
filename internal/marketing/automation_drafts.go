@@ -181,7 +181,8 @@ func DraftToTemplate(draft LifecycleDraft, storeName string) (Template, []Variab
 
 // ConvertBody turns an owner-facing {token} body into a submittable UTILITY Template:
 // it rewrites each named token to Meta's {{n}} (first-appearance order), builds one
-// sample per distinct token and the ordered []VariableBinding, and validates the result.
+// sample per distinct token and the ordered []VariableBinding, and validates the result
+// as an owner template (never a SmartSeller-reserved ss_ name).
 // Unknown tokens are rejected. storeName fills the {store_name} literal + sample (a
 // blank store name falls back to a safe default so the sample is never empty).
 // Deterministic and zero-LLM.
@@ -238,7 +239,7 @@ func ConvertBody(name, body, storeName string) (Template, []VariableBinding, err
 		VariableSamples: samples,
 		Source:          "curated",
 	})
-	if err := ValidateTemplate(tpl); err != nil {
+	if err := ValidateOwnerTemplate(tpl); err != nil {
 		return Template{}, nil, err
 	}
 	return tpl, bindings, nil

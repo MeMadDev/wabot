@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"time"
 
 	"github.com/memaddev/wabot/internal/marketing"
@@ -70,7 +71,9 @@ func (s *PostgresStore) CreateExternalOrder(o Order, buyerEmail string) (Order, 
 
 	// Pre-seed the exactly-once ledger for EVERY lifecycle stage so a synced order can
 	// never fire a customer message (idempotent — safe on both insert and re-poll).
-	s.preSeedOrderNotifications(o.ID)
+	if err := preSeedOrderNotifications(context.Background(), s.pool, o.ID); err != nil {
+		slog.Warn("pre-seed order notifications failed", "order", o.ID, "error", err)
+	}
 
 	// Spine enrichment: fold the buyer (incl. email) into the one customer profile.
 	s.linkOrderProfile(o, buyerEmail)
@@ -78,12 +81,13 @@ func (s *PostgresStore) CreateExternalOrder(o Order, buyerEmail string) (Order, 
 }
 
 // preSeedOrderNotifications claims every lifecycle event for an order in the
-// exactly-once ledger up front, so no send path (a future status change, a re-poll)
-// can ever message the customer for a synced order. Best-effort — the caller never
-// sends for a synced order regardless, this is defence in depth.
-func (s *PostgresStore) preSeedOrderNotifications(orderID string) {
-	_, _ = s.pool.Exec(context.Background(),
-		`insert into order_notifications (order_id, event)
+// exactly-once ledger up front, so no send path (a later status change, a re-poll)
+// can ever message the customer about it. The single no-lifecycle rule for orders
+// that must never fire one (synced external orders, counter bills); db is the
+// pool or the caller's transaction.
+func preSeedOrderNotifications(ctx context.Context, db execer, orderID string) error {
+	_, err := db.Exec(ctx, `insert into order_notifications (order_id, event)
 		 select $1, unnest($2::text[]) on conflict do nothing`,
 		orderID, marketing.AutomationEvents)
+	return err
 }

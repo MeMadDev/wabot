@@ -1,6 +1,12 @@
 package bot
 
-import "testing"
+import (
+	"errors"
+	"log/slog"
+	"testing"
+
+	"github.com/memaddev/wabot/internal/outbound"
+)
 
 // memStore is a minimal in-memory Store for registry tests.
 type memStore struct{ cfgs []BotConfig }
@@ -80,6 +86,34 @@ func TestBuildRegistry_SkipsInvalidTemplateBotNotFatal(t *testing.T) {
 	}
 	if reg.Lookup("222") != nil {
 		t.Error("skipped bot must not participate in WhatsApp routing")
+	}
+}
+
+// An owner template may not carry a platform-reserved button id (the pet:
+// consent namespace): save/publish validation refuses it, expansion drops it on
+// every reply, but a live bot that already has one keeps loading.
+func TestReservedButtonIDTemplate(t *testing.T) {
+	forged := Template{Name: "fake-consent", Type: "buttons", Body: "Remind you?",
+		Buttons: []ButtonSpec{{ID: "pet:remind:yes", Title: "Yes"}}}
+	if err := ValidateTemplates([]Template{forged}); !errors.Is(err, outbound.ErrReservedID) {
+		t.Fatalf("ValidateTemplates = %v, want ErrReservedID", err)
+	}
+	reg, err := LoadRegistry(&memStore{cfgs: []BotConfig{{ID: "live", Name: "Live", PhoneNumberID: "333",
+		Templates: []Template{{Name: "greet", Response: "hi"}, forged}}}})
+	if err != nil || reg.Lookup("333") == nil {
+		t.Fatalf("a live bot with a reserved-id template must still load: %v", err)
+	}
+	// A reserved id can't hide a genuinely invalid template on the same bot.
+	reg, err = LoadRegistry(&memStore{cfgs: []BotConfig{{ID: "mixed", Name: "Mixed", PhoneNumberID: "444",
+		Templates: []Template{forged, {Name: "broken", Response: ""}}}}})
+	if err != nil || reg.ByID("mixed") != nil {
+		t.Fatalf("a bot with an invalid template behind a reserved-id one must be skipped (err %v)", err)
+	}
+	reg, _ = LoadRegistry(&memStore{cfgs: []BotConfig{{ID: "live", Name: "Live", PhoneNumberID: "333",
+		Templates: []Template{{Name: "greet", Response: "hi"}, forged}}}})
+	out := reg.Lookup("333").expandTemplates([]outbound.Message{{Type: outbound.TypeTemplate, TemplateName: "fake-consent"}}, slog.Default())
+	if len(out) != 0 {
+		t.Fatalf("reserved-id template expanded to %+v", out)
 	}
 }
 

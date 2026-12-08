@@ -9,17 +9,24 @@
 // contact audience + opt-in; templates and campaigns land in later files.
 package marketing
 
-import "strings"
+import (
+	"errors"
+	"strings"
+)
+
+// ErrOptOutLocked: the contact opted out of WhatsApp themselves (a typed STOP);
+// staff can't delete that record (editing it keeps the opt-out).
+var ErrOptOutLocked = errors.New("this contact opted out on WhatsApp themselves — their opt-out can't be removed")
 
 // Caps keep stored text bounded.
 const (
-	MaxName        = 120
-	MaxTag         = 40
-	MaxTags        = 20
-	MaxImportRows  = 50000 // a single CSV import is capped to protect memory + DB
-	MaxAttrKey     = 60
-	MaxAttrValue   = 500
-	MaxAttrPerRow  = 30
+	MaxName       = 120
+	MaxTag        = 40
+	MaxTags       = 20
+	MaxImportRows = 50000 // a single CSV import is capped to protect memory + DB
+	MaxAttrKey    = 60
+	MaxAttrValue  = 500
+	MaxAttrPerRow = 30
 )
 
 // OptInStatus is a contact's marketing consent. Campaigns send ONLY to OptedIn —
@@ -86,7 +93,8 @@ type Store interface {
 	// UpsertMarketingContact inserts or (on a matching workspace+phone) updates a
 	// single contact, returning the stored row. Phone must already be normalized.
 	UpsertMarketingContact(wsID string, c Contact) (Contact, error)
-	// DeleteMarketingContact removes one contact by id (workspace-scoped).
+	// DeleteMarketingContact removes one contact by id (workspace-scoped);
+	// ErrOptOutLocked for a customer's own WhatsApp STOP.
 	DeleteMarketingContact(wsID, id string) error
 	// ImportMarketingContacts upserts a batch (CSV import); existing phones are
 	// updated, new ones added. Returns the add/update/skip counts.
@@ -105,6 +113,9 @@ type Store interface {
 	// SetMarketingTemplateMeta records the Meta registration + review state after a
 	// submit or a status sync.
 	SetMarketingTemplateMeta(wsID, id, metaName, status, reason string) error
+	// SetMarketingTemplateFacts records Meta's category and body for a template
+	// ("" leaves that fact unchanged).
+	SetMarketingTemplateFacts(wsID, id, category, body string) error
 }
 
 // Connection resolves a workspace's WhatsApp sending credentials (from its
@@ -145,6 +156,8 @@ func NormalizePhone(raw string) string {
 		return "91" + d // bare Indian mobile
 	case len(d) == 11 && d[0] == '0':
 		return "91" + d[1:] // 0 + 10-digit local
+	case len(d) == 13 && strings.HasPrefix(d, "910") && strings.IndexByte("6789", d[3]) >= 0:
+		return "91" + d[3:] // +91 0 98765 43210: trunk 0 kept after the country code
 	case len(d) == 12 && strings.HasPrefix(d, "91"):
 		return d // already 91XXXXXXXXXX
 	case len(d) >= 8 && len(d) <= 15:

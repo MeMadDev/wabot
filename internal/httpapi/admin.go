@@ -215,6 +215,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/instagram/funnels", s.instagramFunnelsList)
 		r.Post("/instagram/funnels", s.instagramFunnelsUpsert)
 		r.Delete("/instagram/funnels/{id}", s.instagramFunnelsDelete)
+
+		// Pet shop vertical (petshop.go) — 404 unless the workspace runs it.
+		r.Route("/pet", s.petRoutes)
 	})
 }
 
@@ -664,8 +667,9 @@ const maxBotDraftBody = 64 << 10
 
 // saveBotDraft autosaves the working prompt+templates to the bot's DRAFT (#7). The
 // live/running bot is untouched and the registry is deliberately NOT reloaded — a
-// draft is invisible to the live webhook until Publish. No validation here
-// (autosave stores work-in-progress; Publish is the gate).
+// draft is invisible to the live webhook until Publish. Only SmartSeller-reserved
+// button/row ids are refused here; the WhatsApp limits are Publish's gate
+// (autosave stores work-in-progress).
 func (s *Server) saveBotDraft(w http.ResponseWriter, r *http.Request) {
 	cfg, ok := s.requireBotInWorkspace(w, r)
 	if !ok {
@@ -678,6 +682,10 @@ func (s *Server) saveBotDraft(w http.ResponseWriter, r *http.Request) {
 	// Cap the autosave body (prompt + templates) like the other authed writers —
 	// 64 KiB matches the website config draft, well above a real prompt+template set.
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBotDraftBody)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := bot.CheckReservedIDs(body.Templates); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -1248,7 +1256,7 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Name != nil {
-		workspace.Name = *body.Name
+		workspace.Name = bot.CleanWorkspaceName(*body.Name)
 	}
 	if body.PauseResumeMinutes != nil {
 		if v := *body.PauseResumeMinutes; v < bot.MinPauseResumeMinutes || v > bot.MaxPauseResumeMinutes {

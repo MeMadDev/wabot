@@ -4,9 +4,10 @@ import "fmt"
 
 // BuildPayload converts a (validated) Message into the exact Cloud API JSON
 // body for POST /{phone_number_id}/messages. Call Validate first; BuildPayload
-// also validates defensively and returns an error for unknown types.
+// also validates defensively (ValidateSend: reserved ids only on a
+// PlatformButtons message) and returns an error for unknown types.
 func (m Message) BuildPayload(to string) (map[string]any, error) {
-	if err := m.Validate(); err != nil {
+	if err := m.ValidateSend(); err != nil {
 		return nil, err
 	}
 

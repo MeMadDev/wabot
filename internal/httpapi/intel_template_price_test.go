@@ -188,6 +188,9 @@ func TestBuildBrainTemplate(t *testing.T) {
 	if ok(intel.DraftedTemplate{Body: "Hi {{1}}, your code is {{2}}."}) {
 		t.Error("a two-variable body must be rejected")
 	}
+	if ok(intel.DraftedTemplate{Name: "SS_pet_receipt", Body: "Hi {{1}}, we miss you!"}) {
+		t.Error("a model-picked SmartSeller-reserved ss_ name must be rejected")
+	}
 }
 
 // TestAcquireBrainTemplatePriceCage is the adversarial end-to-end of the cage: a price in

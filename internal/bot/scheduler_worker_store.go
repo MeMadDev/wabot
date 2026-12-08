@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/memaddev/wabot/internal/consent"
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/subjects"
 )
@@ -36,7 +38,9 @@ func (s *PostgresStore) SentScheduledRecently(ctx context.Context, wsID, profile
 // scheduled row with that wamid (no-op, false, for any other wamid). Meta's
 // per-user marketing limit (131049) usually arrives here, after the send API said
 // OK: the first one re-opens the row as deferred for 24 h (retry once), unless it
-// was superseded (newerOpenExists); anything else marks it failed.
+// was superseded (newerOpenExists) or its category would be stale by then
+// (scheduler.NoRetryCategories — a receipt): those fail now as meta_131049.
+// Anything else marks it failed.
 func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reason string) (bool, error) {
 	perUser := scheduler.IsPerUserLimitReason(reason)
 	final := scheduler.ReasonDeliveryFailed
@@ -45,7 +49,9 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 	}
 	tag, err := s.pool.Exec(ctx, `
 		with r as (
-		    select m.id, ($2::bool and m.attempts <= 1 and not `+newerOpenExists+`) as retry
+		    select m.id, ($2::bool and m.attempts <= 1) as first,
+		           ($2::bool and m.attempts <= 1 and not m.category = any($6)
+		            and not `+newerOpenExists+`) as retry
 		      from scheduled_messages m
 		     where m.wa_message_id = $1 and m.status = 'sent')
 		update scheduled_messages m
@@ -53,10 +59,11 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 		       due_at        = case when r.retry then now() + make_interval(secs => $3) else m.due_at end,
 		       wa_message_id = case when r.retry then null else m.wa_message_id end,
 		       sent_at       = case when r.retry then null else m.sent_at end,
-		       last_error    = case when r.retry then $4 else $5 end
+		       last_error    = case when r.first then $4 else $5 end
 		  from r
 		 where m.id = r.id`,
-		wamid, perUser, scheduler.PerUserLimitRetry.Seconds(), scheduler.ReasonPerUserLimit, final)
+		wamid, perUser, scheduler.PerUserLimitRetry.Seconds(), scheduler.ReasonPerUserLimit, final,
+		scheduler.NoRetryCategories(scheduler.PerUserLimitRetry))
 	if err != nil {
 		return false, err
 	}
@@ -65,7 +72,8 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 
 // RevokeOnWhatsAppOptOut is the pet-shop side of the existing WhatsApp STOP — a
 // FULL opt-out (marketing_contacts opted_out), which also blocks receipts: it
-// revokes the customer's 'reminders' consent (source stop_keyword) and cancels
+// records the opt-out as a 'whatsapp' consent revoke (staff can't edit it — see
+// WhatsAppOptedOut), revokes 'reminders' (source stop_keyword) and cancels
 // every OPEN scheduled message for them. Only pet-shop workspaces with a profile
 // for that phone are touched; for everyone else it is a single read and a no-op.
 // (A reminders-only stop is a plain SetConsent revoke of that category.)
@@ -82,10 +90,14 @@ func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, phone 
 	if err != nil {
 		return 0, err
 	}
-	_, n, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: wsID, CustomerProfileID: profileID,
-		Category: consent.CategoryReminders, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword})
-	if err != nil {
-		return 0, fmt.Errorf("revoke reminders consent: %w", err)
+	n := 0
+	for _, cat := range []string{consent.CategoryWhatsApp, consent.CategoryReminders} {
+		_, c, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: wsID, CustomerProfileID: profileID,
+			Category: cat, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword})
+		if err != nil {
+			return 0, fmt.Errorf("revoke %s consent: %w", cat, err)
+		}
+		n += c
 	}
 	m, err := s.CancelScheduledByCustomer(ctx, wsID, profileID, "", scheduler.ReasonOptedOut)
 	return n + m, err
@@ -156,16 +168,28 @@ func (e SchedulerEnv) CustomerPhone(ctx context.Context, wsID, profileID string)
 	return marketing.NormalizePhone(phone), err
 }
 
-// OptedOut reads the same marketing_contacts state as MarketingOptInStatus (the
-// live STOP path), with the worker's context.
+// OptedOut is WhatsAppOptedOut with the worker's context.
 func (e SchedulerEnv) OptedOut(ctx context.Context, wsID, phone string) (bool, error) {
-	var status string
-	err := e.s.pool.QueryRow(ctx,
-		`select opt_in_status from marketing_contacts where workspace_id=$1 and phone=$2`, wsID, phone).Scan(&status)
+	return e.s.WhatsAppOptedOut(ctx, wsID, phone)
+}
+
+// WhatsAppOptedOut is THE full-opt-out check for platform sends (receipts, the
+// consent question, the scheduler): the contact list says opted_out, OR the
+// customer's own STOP is on record as a 'whatsapp' consent revoke — which no
+// staff edit of the contact list can undo. Phone must be normalized.
+func (s *PostgresStore) WhatsAppOptedOut(ctx context.Context, wsID, phone string) (bool, error) {
+	var out bool
+	err := s.pool.QueryRow(ctx, `
+		select exists (select 1 from marketing_contacts
+		                where workspace_id=$1 and phone=$2 and opt_in_status=$3)
+		    or exists (select 1 from contact_consents cc
+		                 join customer_profiles cp on cp.workspace_id = cc.workspace_id and cp.id = cc.customer_profile_id
+		                where cc.workspace_id=$1 and cp.phone_normalized=$2 and cc.category=$4 and cc.status=$5)`,
+		wsID, phone, string(marketing.OptedOut), consent.CategoryWhatsApp, string(consent.StatusRevoked)).Scan(&out)
 	if isMissing(err) {
 		return false, nil
 	}
-	return status == string(marketing.OptedOut), err
+	return out, err
 }
 
 func (e SchedulerEnv) SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error) {
@@ -183,6 +207,25 @@ func (e SchedulerEnv) Vertical(ctx context.Context, wsID string) (string, error)
 	var v string
 	err := e.s.pool.QueryRow(ctx, `select vertical from workspaces where id=$1`, wsID).Scan(&v)
 	return v, notFoundIfBadRef(err, ErrNotFound)
+}
+
+// Entitled: a vertical with no product SKU is never live.
+func (e SchedulerEnv) Entitled(ctx context.Context, wsID, vertical string) (bool, error) {
+	sku, ok := VerticalSKU(vertical)
+	if !ok {
+		return false, nil
+	}
+	return e.s.entitledTo(ctx, wsID, sku)
+}
+
+// Voided: a counter receipt whose bill was cancelled — by Undo or by any other
+// path, e.g. a status edit in Orders — must not go out.
+func (e SchedulerEnv) Voided(ctx context.Context, m scheduler.Message) (bool, error) {
+	orderID, ok := strings.CutPrefix(m.DedupeKey, petshop.ReceiptDedupePrefix)
+	if m.Kind != petshop.ReceiptKind || !ok {
+		return false, nil
+	}
+	return e.s.counterBillVoided(ctx, m.WorkspaceID, orderID)
 }
 
 func (e SchedulerEnv) SendWindow(ctx context.Context, wsID string) (scheduler.SendWindow, error) {

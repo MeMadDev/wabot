@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 
@@ -42,6 +43,12 @@ func cleanSubject(sub *subjects.Subject) (string, error) {
 	if sub.Name == "" {
 		return "", fmt.Errorf("%w: name is required", subjects.ErrInvalid)
 	}
+	if utf8.RuneCountInString(sub.Name) > subjects.MaxNameRunes || utf8.RuneCountInString(sub.Breed) > subjects.MaxNameRunes {
+		return "", fmt.Errorf("%w: name and breed can be at most %d characters", subjects.ErrInvalid, subjects.MaxNameRunes)
+	}
+	if len(sub.Attrs) > subjects.MaxAttrsBytes {
+		return "", fmt.Errorf("%w: attrs is too large (max %d bytes)", subjects.ErrInvalid, subjects.MaxAttrsBytes)
+	}
 	if sub.Birthday != "" {
 		if _, err := time.Parse("2006-01-02", sub.Birthday); err != nil {
 			return "", fmt.Errorf("%w: birthday must be YYYY-MM-DD", subjects.ErrInvalid)
@@ -58,6 +65,32 @@ func cleanSubject(sub *subjects.Subject) (string, error) {
 }
 
 func (s *PostgresStore) CreateSubject(ctx context.Context, wsID string, sub subjects.Subject) (subjects.Subject, error) {
+	return insertSubject(ctx, s.pool, wsID, sub)
+}
+
+// CreateSubjectForPhone adds a subject to the customer with this phone, creating
+// the customer (named customerName; an existing name is never overwritten) in the
+// same transaction — so concurrent first pets for a new number both succeed and
+// a rejected pet leaves no customer behind. ErrNoPhone for an unusable phone.
+func (s *PostgresStore) CreateSubjectForPhone(ctx context.Context, wsID, phone, customerName string, sub subjects.Subject) (subjects.Subject, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return subjects.Subject{}, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+	p, err := resolveProfileTx(ctx, tx, wsID, phone, "", customerName, "")
+	if err != nil {
+		return subjects.Subject{}, err
+	}
+	sub.CustomerProfileID = p.ID
+	out, err := insertSubject(ctx, tx, wsID, sub)
+	if err != nil {
+		return subjects.Subject{}, err
+	}
+	return out, tx.Commit(ctx)
+}
+
+func insertSubject(ctx context.Context, db queryRower, wsID string, sub subjects.Subject) (subjects.Subject, error) {
 	attrs, err := cleanSubject(&sub)
 	if err != nil {
 		return subjects.Subject{}, err
@@ -71,7 +104,7 @@ func (s *PostgresStore) CreateSubject(ctx context.Context, wsID string, sub subj
 	if !sub.Status.Valid() {
 		return subjects.Subject{}, fmt.Errorf("%w: status %q", subjects.ErrInvalid, sub.Status)
 	}
-	out, err := scanSubject(s.pool.QueryRow(ctx, `
+	out, err := scanSubject(db.QueryRow(ctx, `
 		insert into subjects (workspace_id, customer_profile_id, kind, name, species, breed,
 		                      birthday, status, attrs)
 		values ($1, $2, $3, $4, $5, $6, nullif($7, '')::date, $8, $9::jsonb)

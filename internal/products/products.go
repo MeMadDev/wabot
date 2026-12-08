@@ -19,6 +19,9 @@ const (
 	Instagram SKU = "instagram"
 	Marketing SKU = "marketing"
 	AllAccess SKU = "all_access"
+	// PetShop is the pet shop vertical service (PETSHOP_PLAN §7.3): its own price
+	// and entitlement, NOT a pillar — All-Access does not grant it (EntitledTo).
+	PetShop SKU = "pet_shop"
 )
 
 // Status is whether a product can be bought yet.
@@ -89,16 +92,21 @@ var Defaults = []Product{
 	{Instagram, "Instagram Automation", 9900, 0, 94800, StatusComingSoon},
 	{Marketing, "Digital Marketing", 9900, 0, 94800, StatusComingSoon},
 	{AllAccess, "All-Access", 29900, 0, 298800, StatusComingSoon},
+	// Placeholder price (same terms as WhatsApp AI) until the pilot sets it;
+	// coming soon = not purchasable (billing refuses non-live SKUs) — pilots are
+	// admin-granted. The CRM and the marketing site only render the SKUs they
+	// know, so this row is shown nowhere but /admin/pricing.
+	{PetShop, "Pet Shop", 99900, 249900, 899900, StatusComingSoon},
 }
 
 // Pillars are the five product SKUs a workspace can be entitled to (excludes the
 // bundle). An active AllAccess entitlement grants every pillar; see EntitledTo.
 var Pillars = []SKU{Website, WhatsApp, Reviews, Instagram, Marketing}
 
-// Valid reports whether s is a known SKU (pillar or bundle).
+// Valid reports whether s is a known SKU (pillar, bundle or vertical service).
 func Valid(s SKU) bool {
 	switch s {
-	case Website, WhatsApp, Reviews, Instagram, Marketing, AllAccess:
+	case Website, WhatsApp, Reviews, Instagram, Marketing, AllAccess, PetShop:
 		return true
 	}
 	return false
@@ -196,7 +204,7 @@ type Store interface {
 	// RemoveEntitlement deletes a (workspace, sku) row (hard revoke).
 	RemoveEntitlement(workspaceID string, sku SKU) error
 	// EntitledTo reports whether the workspace may use the LIVE features of sku
-	// (active sku OR active all_access).
+	// (active sku, OR active all_access when sku is a pillar).
 	EntitledTo(workspaceID string, sku SKU) (bool, error)
 	// LogBilling appends a ledger entry.
 	LogBilling(workspaceID string, ev BillingEvent) error

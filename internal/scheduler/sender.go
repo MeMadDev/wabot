@@ -18,8 +18,9 @@ import (
 // the key (the pet template pack, slice 2, submits them under fixed names). The
 // payload is {"body_params": ["…", …]}: one pre-formatted string per body {{n}}
 // (money already as "₹1,250" — never raw paise). Only parameter-free templates
-// (marketing.Template.ParameterFree) are sendable; anything else is
-// ErrTemplateUnavailable.
+// (marketing.Template.ParameterFree) are sendable, and a reserved platform key
+// (marketing.PlatformNamePrefix) only resolves to a platform-pack UTILITY row;
+// anything else is ErrTemplateUnavailable.
 type TemplateSender struct {
 	creds     Creds
 	templates Templates
@@ -85,8 +86,10 @@ func (s *TemplateSender) approvedTemplate(wsID, key string) (marketing.Template,
 	if err != nil {
 		return marketing.Template{}, fmt.Errorf("%w: %v", ErrTemplateLookup, err)
 	}
+	platform := marketing.IsPlatformName(key)
 	for _, t := range tpls {
-		if t.MetaName() == key && t.MetaStatus == marketing.TemplateApproved && t.ParameterFree() {
+		if t.MetaName() == key && t.MetaStatus == marketing.TemplateApproved && t.ParameterFree() &&
+			(!platform || t.IsPlatformPack()) {
 			return t, nil
 		}
 	}

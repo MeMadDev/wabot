@@ -212,6 +212,34 @@ func validateConfig(cfg *BotConfig) error {
 // registry boot check, and the draft Publish path (#7), so a malformed draft is
 // rejected before it can go live.
 func ValidateTemplates(templates []Template) error {
+	return validateTemplates(templates, outbound.Message.Validate)
+}
+
+// CheckReservedIDs refuses any template button or list-row id in a
+// platform-reserved namespace (outbound.ErrReservedID) — the one rule a draft
+// autosave enforces (an in-progress draft may still be incomplete otherwise).
+func CheckReservedIDs(templates []Template) error {
+	for _, t := range templates {
+		ids := make([]string, 0, len(t.Buttons))
+		for _, b := range t.Buttons {
+			ids = append(ids, b.ID)
+		}
+		for _, sec := range t.Sections {
+			for _, r := range sec.Rows {
+				ids = append(ids, r.ID)
+			}
+		}
+		for _, id := range ids {
+			if outbound.IsReservedID(id) {
+				return fmt.Errorf("template %q: id %q: %w", t.Name, id, outbound.ErrReservedID)
+			}
+		}
+	}
+	return nil
+}
+
+// validateTemplates checks every template, judging built messages with check.
+func validateTemplates(templates []Template, check func(outbound.Message) error) error {
 	for _, t := range templates {
 		if t.Type == "" || t.Type == string(outbound.TypeText) {
 			if strings.TrimSpace(t.Response) == "" {
@@ -223,7 +251,7 @@ func ValidateTemplates(templates []Template) error {
 		if err != nil {
 			return fmt.Errorf("template %q: %w", t.Name, err)
 		}
-		if err := m.Validate(); err != nil {
+		if err := check(m); err != nil {
 			return fmt.Errorf("template %q: %w", t.Name, err)
 		}
 	}

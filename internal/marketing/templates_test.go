@@ -1,6 +1,7 @@
 package marketing
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -166,4 +167,35 @@ func TestValidateButtons(t *testing.T) {
 			t.Errorf("valid button mix should pass: %v", err)
 		}
 	})
+}
+
+func TestValidateOwnerTemplateReservesPlatformPrefix(t *testing.T) {
+	ok := Template{Name: "Diwali offer", Category: CategoryMarketing, Language: "en", Body: "Hi {{1}}, our sale is on.", VariableSamples: []string{"Asha"}}
+	if err := ValidateOwnerTemplate(ok); err != nil {
+		t.Fatalf("owner template rejected: %v", err)
+	}
+	for _, name := range []string{"ss_pet_receipt", "SS Pet Receipt", " ss_anything"} {
+		bad := ok
+		bad.Name = name
+		if err := ValidateOwnerTemplate(bad); !errors.Is(err, ErrReservedName) {
+			t.Errorf("%q: err = %v, want ErrReservedName", name, err)
+		}
+	}
+	if IsPlatformName("boss_sale") || !IsPlatformName("ss_x") {
+		t.Fatal("IsPlatformName prefix match")
+	}
+}
+
+// Meta echoes a quick-reply button's text as its payload when none is set, so an
+// owner template can't use text in a reserved payload namespace (pet:…).
+func TestOwnerTemplateReservedQuickReplyText(t *testing.T) {
+	base := Template{Name: "visit_us", Category: CategoryUtility, Language: "en", Body: "See you soon!"}
+	for text, reserved := range map[string]bool{"pet:remind:yes": true, " PET:remind:stop": true, "Pet food": false} {
+		tpl := base
+		tpl.Buttons = []TemplateButton{{Type: ButtonQuickReply, Text: text}}
+		err := ValidateOwnerTemplate(tpl)
+		if reserved != errors.Is(err, ErrReservedButton) {
+			t.Errorf("%q: err = %v", text, err)
+		}
+	}
 }

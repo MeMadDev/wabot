@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -94,17 +95,25 @@ func (s *PostgresStore) ListMarketingContacts(wsID string) ([]marketing.Contact,
 	return out, rows.Err()
 }
 
+// customerStopped is true for a row whose opt-out the customer made themselves
+// (a WhatsApp STOP): staff can neither overwrite its status nor delete it.
+const customerStopped = `(marketing_contacts.opt_in_status = 'opted_out' and marketing_contacts.opt_in_source = '` +
+	marketing.SourceWhatsApp + `')`
+
 // UpsertMarketingContact inserts or updates one contact (manual edit / single add).
 // On a matching (workspace, phone) it honours the passed opt-in status — this is
 // the explicit-control path, distinct from import which never re-opts-in an
-// opted-out contact. Phone must already be normalized by the caller.
+// opted-out contact — EXCEPT over a customer's own STOP, whose status and source
+// are kept (the rest of the edit applies). Phone must already be normalized.
 func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact) (marketing.Contact, error) {
 	row := s.pool.QueryRow(context.Background(),
 		`insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source, tags, attributes)
 		 values ($1,$2,$3,$4,$5,$6,$7)
 		 on conflict (workspace_id, phone) do update set
-		   name=excluded.name, opt_in_status=excluded.opt_in_status,
-		   opt_in_source=excluded.opt_in_source, tags=excluded.tags, attributes=excluded.attributes
+		   name=excluded.name,
+		   opt_in_status = case when `+customerStopped+` then marketing_contacts.opt_in_status else excluded.opt_in_status end,
+		   opt_in_source = case when `+customerStopped+` then marketing_contacts.opt_in_source else excluded.opt_in_source end,
+		   tags=excluded.tags, attributes=excluded.attributes
 		 returning `+marketingContactCols,
 		wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
 		marshalJSONArray(c.Tags), marshalJSONObject(c.Attributes))
@@ -117,10 +126,20 @@ func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact)
 }
 
 // DeleteMarketingContact removes one contact (workspace-scoped — a foreign id is a
-// no-op, never another workspace's row).
+// no-op, never another workspace's row). A customer's own STOP is never erased:
+// marketing.ErrOptOutLocked.
 func (s *PostgresStore) DeleteMarketingContact(wsID, id string) error {
-	_, err := s.pool.Exec(context.Background(),
-		`delete from marketing_contacts where id=$1 and workspace_id=$2`, id, wsID)
+	var stopped bool
+	err := s.pool.QueryRow(context.Background(),
+		`with d as (delete from marketing_contacts where id=$1 and workspace_id=$2 and not `+customerStopped+` returning 1)
+		 select exists (select 1 from marketing_contacts where id=$1 and workspace_id=$2 and `+customerStopped+`)`,
+		id, wsID).Scan(&stopped)
+	if isMissing(err) {
+		return nil // not a uuid: no such contact
+	}
+	if err == nil && stopped {
+		return marketing.ErrOptOutLocked
+	}
 	return err
 }
 
@@ -182,7 +201,9 @@ func (s *PostgresStore) ImportMarketingContacts(wsID string, contacts []marketin
 			   -- preserve an existing opt-out; otherwise take the imported status
 			   opt_in_status = case when marketing_contacts.opt_in_status='opted_out'
 			                        then 'opted_out' else excluded.opt_in_status end,
-			   opt_in_source=excluded.opt_in_source, tags=excluded.tags, attributes=excluded.attributes
+			   opt_in_source = case when marketing_contacts.opt_in_status='opted_out'
+			                        then marketing_contacts.opt_in_source else excluded.opt_in_source end,
+			   tags=excluded.tags, attributes=excluded.attributes
 			 returning (xmax = 0)`, // xmax=0 ⇒ a fresh insert, not an update
 			wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
 			marshalJSONArray(c.Tags), marshalJSONObject(c.Attributes)).Scan(&inserted)
@@ -278,7 +299,7 @@ func marshalJSONObject(in map[string]string) []byte {
 const marketingTemplateCols = `id::text, workspace_id::text, name, category, language,
 	header_format, header, header_sample, header_media_url, body, footer,
 	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason,
-	source, origin_capability, created_at, updated_at`
+	meta_category, meta_body, source, origin_capability, created_at, updated_at`
 
 func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Template, error) {
 	var t marketing.Template
@@ -287,7 +308,7 @@ func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Templ
 	if err := row.Scan(&t.ID, &t.WorkspaceID, &t.Name, &t.Category, &t.Language,
 		&t.HeaderFormat, &t.Header, &t.HeaderSample, &t.HeaderMediaURL, &t.Body, &t.Footer,
 		&buttons, &samples, &t.MetaTemplateName, &t.MetaStatus, &t.MetaRejectReason,
-		&t.Source, &t.OriginCapability, &created, &updated); err != nil {
+		&t.MetaCategory, &t.MetaBody, &t.Source, &t.OriginCapability, &created, &updated); err != nil {
 		return marketing.Template{}, err
 	}
 	if len(buttons) > 0 {
@@ -393,6 +414,16 @@ func (s *PostgresStore) SetMarketingTemplateMeta(wsID, id, metaName, status, rea
 	_, err := s.pool.Exec(context.Background(),
 		`update marketing_templates set meta_template_name=$3, meta_status=$4, meta_reject_reason=$5
 		 where id=$1 and workspace_id=$2`, id, wsID, metaName, status, reason)
+	return err
+}
+
+// SetMarketingTemplateFacts records Meta's category (lower-cased) and body text
+// for a template; an empty argument keeps the stored value.
+func (s *PostgresStore) SetMarketingTemplateFacts(wsID, id, category, body string) error {
+	_, err := s.pool.Exec(context.Background(),
+		`update marketing_templates set meta_category = coalesce(nullif($3,''), meta_category),
+		        meta_body = coalesce(nullif($4,''), meta_body)
+		 where id=$1 and workspace_id=$2`, id, wsID, strings.ToLower(category), body)
 	return err
 }
 

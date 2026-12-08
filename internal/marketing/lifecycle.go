@@ -24,6 +24,15 @@ const (
 	TokenReviewLink   = "review_link"
 )
 
+// OrderNumber is the short order reference customers see (lifecycle messages,
+// counter-bill receipts): the order id's first 8 characters, upper-cased.
+func OrderNumber(orderID string) string {
+	if len(orderID) > 8 {
+		orderID = orderID[:8]
+	}
+	return strings.ToUpper(orderID)
+}
+
 // droppableTokens map to true when an empty value should drop the whole line.
 var droppableTokens = map[string]bool{TokenTrackingLink: true, TokenReviewLink: true}
 

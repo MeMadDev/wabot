@@ -278,10 +278,16 @@ func buildRegistry(store Store) (byPhoneID, byBotID map[string]*Bot, err error) 
 		// mid-conversation. A bad row is SKIPPED and logged at Error — NEVER fatal:
 		// one misconfigured bot must not abort LoadRegistry and take the whole
 		// multi-tenant fleet offline. The offending bot is simply absent (offline)
-		// until fixed; every valid bot still loads.
-		if err := ValidateTemplates(c.Templates); err != nil {
+		// until fixed; every valid bot still loads. Boot judges the WhatsApp limits
+		// only: a template that merely uses a platform-reserved button id is not
+		// worth taking a live bot offline for — it loads with a warning, and
+		// expandTemplates drops that template on every reply.
+		if err := validateTemplates(c.Templates, outbound.Message.ValidateLimits); err != nil {
 			slog.Error("skipping bot with invalid template config", "bot", c.ID, "error", err)
 			continue
+		}
+		if err := ValidateTemplates(c.Templates); err != nil {
+			slog.Warn("bot template uses a reserved button id; that template is never sent", "bot", c.ID, "error", err)
 		}
 		b := c.toBot()
 		byBotID[c.ID] = b

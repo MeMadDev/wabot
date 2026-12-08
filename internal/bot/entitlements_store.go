@@ -137,16 +137,22 @@ func (s *PostgresStore) RemoveEntitlement(workspaceID string, sku products.SKU) 
 }
 
 // EntitledTo reports whether the workspace may use sku's LIVE features — an
-// active (or in-grace past_due) row for sku, or for All-Access. past_due counts
+// active (or in-grace past_due) row for sku, or for All-Access when sku is a
+// pillar (a vertical service like pet_shop is sold separately). past_due counts
 // as live so a lapsed customer keeps serving through the grace window (P-D8);
 // ProcessLapses flips it to canceled (not live) once grace expires.
 func (s *PostgresStore) EntitledTo(workspaceID string, sku products.SKU) (bool, error) {
+	return s.entitledTo(context.Background(), workspaceID, sku)
+}
+
+func (s *PostgresStore) entitledTo(ctx context.Context, workspaceID string, sku products.SKU) (bool, error) {
 	var ok bool
-	err := s.pool.QueryRow(context.Background(),
+	err := s.pool.QueryRow(ctx,
 		`select exists (
 		   select 1 from workspace_products
-		    where workspace_id=$1 and state in ('active','past_due') and (sku=$2 or sku='all_access'))`,
-		workspaceID, string(sku)).Scan(&ok)
+		    where workspace_id=$1 and state in ('active','past_due')
+		      and (sku=$2 or (sku='all_access' and $3)))`,
+		workspaceID, string(sku), products.IsPillar(sku)).Scan(&ok)
 	return ok, err
 }
 

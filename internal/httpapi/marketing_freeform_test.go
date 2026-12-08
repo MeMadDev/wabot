@@ -143,7 +143,8 @@ func (p *previewTestStore) SetMarketingTemplateMeta(_, _, _, _, _ string) error 
 func (p *previewTestStore) MarketingCreds(string) (string, string, string, bool) {
 	return p.pnid, "tok", "waba", p.connected
 }
-func (p *previewTestStore) SetMarketingWABA(string, string) error { return nil }
+func (p *previewTestStore) SetMarketingTemplateFacts(_, _, _, _ string) error { return nil }
+func (p *previewTestStore) SetMarketingWABA(string, string) error             { return nil }
 
 func TestCampaignSendPreview(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))

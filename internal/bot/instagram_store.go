@@ -222,7 +222,7 @@ func (s *PostgresStore) profileByIdentityTx(ctx context.Context, tx pgx.Tx, wsID
 }
 
 // insertPhonelessProfileTx inserts a customer_profiles row with a NULL phone (the
-// IG path — no phone exists). Distinct from insertProfileTx, which always writes a
+// IG path — no phone exists). Distinct from resolveProfileTx, which always writes a
 // normalized phone. The partial unique index on (workspace_id, phone_normalized)
 // only covers non-null phones, so phone-less rows never collide.
 func (s *PostgresStore) insertPhonelessProfileTx(ctx context.Context, tx pgx.Tx, p *Profile) error {

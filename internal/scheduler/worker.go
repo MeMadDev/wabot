@@ -29,7 +29,8 @@ const (
 	PerUserLimitRetry = 24 * time.Hour   // Meta 131049: retry once after >= 24 h
 	QuotaRetryAfter   = 24 * time.Hour   // plan not live / monthly limit reached
 	QuotaGiveUpAfter  = 7 * 24 * time.Hour
-	DedupeWindow      = time.Hour // same customer + dedupe_key already sent this recently → skip
+	DedupeWindow      = time.Hour     // same customer + dedupe_key already sent this recently → skip
+	ReceiptMaxAge     = 6 * time.Hour // a receipt not out by then is dropped, never sent late
 	markTimeout       = 10 * time.Second
 )
 
@@ -41,6 +42,7 @@ const (
 	ReasonNoPhone             = "no_phone"
 	ReasonSubjectInactive     = "subject_inactive"
 	ReasonVerticalOff         = "vertical_off"
+	ReasonNotEntitled         = "not_entitled" // the vertical's service is not live (not paid / not granted)
 	ReasonDuplicate           = "duplicate_recent_send"
 	ReasonSuperseded          = "superseded" // a newer open row of the same customer holds the dedupe key
 	ReasonQuotaBlocked        = "quota_blocked"
@@ -56,6 +58,8 @@ const (
 	ReasonInternal            = "internal_error"
 	ReasonTickBudget          = "tick_budget_exhausted"
 	ReasonInterrupted         = "interrupted" // stuck in 'sending' (crash); outcome unknown, not retried
+	ReasonReceiptStale        = "receipt_stale"
+	ReasonBillVoided          = "bill_voided" // the sale the message is about was undone or cancelled
 )
 
 // Sender errors. ErrPerUserLimit (Meta 131049) is retried once; the others are
@@ -91,16 +95,35 @@ type CategoryPolicy struct {
 	ImpliedConsent bool
 	// AnyHour: sent the moment it is due, ignoring the send window / closed day.
 	AnyHour bool
+	// MaxAge > 0: a row older than this (since it was queued) is cancelled with
+	// StaleReason instead of being sent late.
+	MaxAge      time.Duration
+	StaleReason string
+}
+
+// NoRetryCategories are the categories whose MaxAge is no longer than retry: a
+// row of theirs that would have to wait that long is dropped instead (the status
+// webhook's 131049 path, which has no worker clock to compare against). Never
+// nil: it is bound to "= any($n)", where NULL would block every retry.
+func NoRetryCategories(retry time.Duration) []string {
+	out := []string{}
+	for c, p := range DefaultPolicies() {
+		if p.MaxAge > 0 && p.MaxAge <= retry {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // DefaultPolicies: a receipt's consent is the customer handing over the number at
 // the counter (PETSHOP_PLAN §3), and it answers a purchase that just happened, so
-// it ignores the send window. Every other category is strict: an explicit grant
-// and the send window. A full WhatsApp opt-out (a typed STOP → marketing
+// it ignores the send window — and is dropped rather than sent hours late. Every
+// other category is strict: an explicit grant and the send window. A full WhatsApp opt-out (a typed STOP → marketing
 // opted_out) blocks every category, receipts included; a category-only revoke
 // (e.g. the slice-2 "Stop reminders" button) blocks only its own category.
 func DefaultPolicies() map[string]CategoryPolicy {
-	return map[string]CategoryPolicy{consent.CategoryReceipt: {ImpliedConsent: true, AnyHour: true}}
+	return map[string]CategoryPolicy{consent.CategoryReceipt: {ImpliedConsent: true, AnyHour: true,
+		MaxAge: ReceiptMaxAge, StaleReason: ReasonReceiptStale}}
 }
 
 // Env answers the send-time checks. All reads are workspace-scoped.
@@ -114,6 +137,13 @@ type Env interface {
 	// SubjectActive: false when the subject is gone, in memory or archived.
 	SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error)
 	Vertical(ctx context.Context, wsID string) (string, error)
+	// Voided reports whether the record the message is about no longer stands
+	// (e.g. a receipt's bill was undone or cancelled in Orders) — whatever path
+	// caused it. false for messages that aren't about such a record.
+	Voided(ctx context.Context, m Message) (bool, error)
+	// Entitled reports whether the workspace's service for vertical is live
+	// (active / in-grace entitlement).
+	Entitled(ctx context.Context, wsID, vertical string) (bool, error)
 	SendWindow(ctx context.Context, wsID string) (SendWindow, error)
 	// SentRecently reports whether a row of this customer with this dedupe key was
 	// sent at or after since.
@@ -195,6 +225,7 @@ func deferred(until time.Time, reason string, attempted bool) outcome {
 // tickCache memoises per-workspace reads within one tick.
 type tickCache struct {
 	verticals map[string]string
+	entitled  map[string]bool
 	windows   map[string]SendWindow
 }
 
@@ -213,7 +244,7 @@ func (w *Worker) Tick(ctx context.Context) {
 		return
 	}
 	deadline := start.Add(TickBudget)
-	c := &tickCache{verticals: map[string]string{}, windows: map[string]SendWindow{}}
+	c := &tickCache{verticals: map[string]string{}, entitled: map[string]bool{}, windows: map[string]SendWindow{}}
 	counts := map[outcomeKind]int{}
 	for _, m := range rows {
 		var o outcome
@@ -252,13 +283,31 @@ func (w *Worker) process(ctx context.Context, m Message, c *tickCache) (o outcom
 
 func (w *Worker) checkFailed(m Message, check string, err error) outcome {
 	w.log.Warn("scheduler check failed, retrying later", "id", m.ID, "workspace", m.WorkspaceID, "check", check, "error", err)
-	return deferred(w.now().Add(CheckRetryAfter), ReasonCheckFailed, false)
+	return w.retryOrDrop(m, w.now().Add(CheckRetryAfter), ReasonCheckFailed, false)
+}
+
+// retryOrDrop defers m to until — unless until is past its category's MaxAge,
+// in which case it is dropped now with the same reason (failed when Meta was
+// already called, so the attempt is counted; cancelled otherwise) instead of
+// sitting "delayed" until it goes stale.
+func (w *Worker) retryOrDrop(m Message, until time.Time, reason string, attempted bool) outcome {
+	if pol := w.policies[m.Category]; pol.MaxAge > 0 && until.After(m.CreatedAt.Add(pol.MaxAge)) {
+		if attempted {
+			return failed(reason, true)
+		}
+		return cancelled(reason)
+	}
+	return deferred(until, reason, attempted)
 }
 
 // blocked runs the send-time re-checks (cheapest, per-workspace first). stop=true
 // means "don't send now" with o as the outcome; otherwise phone is the recipient.
 // Nothing here calls Meta, so no outcome from it is an attempt.
 func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone string, o outcome, stop bool) {
+	pol := w.policies[m.Category]
+	if pol.MaxAge > 0 && w.now().Sub(m.CreatedAt) > pol.MaxAge {
+		return "", cancelled(pol.StaleReason), true
+	}
 	v, ok := c.verticals[m.WorkspaceID]
 	if !ok {
 		var err error
@@ -270,8 +319,23 @@ func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone st
 	if !w.verticals[v] {
 		return "", cancelled(ReasonVerticalOff), true
 	}
+	live, ok := c.entitled[m.WorkspaceID]
+	if !ok {
+		var err error
+		if live, err = w.env.Entitled(ctx, m.WorkspaceID, v); err != nil {
+			return "", w.checkFailed(m, "entitlement", err), true
+		}
+		c.entitled[m.WorkspaceID] = live
+	}
+	if !live {
+		return "", cancelled(ReasonNotEntitled), true
+	}
+	if voided, err := w.env.Voided(ctx, m); err != nil {
+		return "", w.checkFailed(m, "voided", err), true
+	} else if voided {
+		return "", cancelled(ReasonBillVoided), true
+	}
 
-	pol := w.policies[m.Category]
 	st, found, err := w.env.Consent(ctx, m.WorkspaceID, m.CustomerProfileID, m.Category)
 	if err != nil {
 		return "", w.checkFailed(m, "consent", err), true
@@ -323,7 +387,7 @@ func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone st
 			c.windows[m.WorkspaceID] = win
 		}
 		if next := win.NextAllowed(now); next.After(now) {
-			return "", deferred(next, ReasonOutsideWindow, false), true
+			return "", w.retryOrDrop(m, next, ReasonOutsideWindow, false), true
 		}
 	}
 
@@ -332,7 +396,7 @@ func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone st
 		if now.Sub(m.CreatedAt) > QuotaGiveUpAfter {
 			return "", failed(ReasonQuotaBlocked, false), true
 		}
-		return "", deferred(now.Add(QuotaRetryAfter), ReasonQuotaBlocked, false), true
+		return "", w.retryOrDrop(m, now.Add(QuotaRetryAfter), ReasonQuotaBlocked, false), true
 	}
 	return phone, outcome{}, false
 }
@@ -364,7 +428,7 @@ func (w *Worker) send(ctx, checkCtx context.Context, m Message, phone string) ou
 	case errors.Is(err, ErrPerUserLimit):
 		// Meta rejected it outright, so it definitely was not delivered.
 		if m.Attempts == 0 {
-			return deferred(w.now().Add(PerUserLimitRetry), ReasonPerUserLimit, true)
+			return w.retryOrDrop(m, w.now().Add(PerUserLimitRetry), ReasonPerUserLimit, true)
 		}
 		return failed(ReasonPerUserLimitTwice, true)
 	case errors.Is(err, ErrTemplateLookup):

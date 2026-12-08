@@ -123,55 +123,62 @@ func applyProfileMerge(p *Profile, email, name, channel string) {
 // observed email/name and the channel, bumping last_activity_at, and returning the
 // resolved row. Phone is normalized via the single marketing.NormalizePhone. Returns
 // ErrNoPhone (and no row) when the phone is unusable — the caller leaves its FK null.
-//
-// Concurrency: the read-merge-write runs in a transaction; the unique index on
-// (workspace_id, phone_normalized) guarantees one row per person. On a concurrent
-// insert race the INSERT conflicts and we re-select, so the last writer's merge wins.
 func (s *PostgresStore) ResolveProfile(wsID, rawPhone, email, name, channel string) (Profile, error) {
-	phone := marketing.NormalizePhone(rawPhone)
-	if phone == "" {
-		return Profile{}, ErrNoPhone
-	}
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return Profile{}, err
 	}
-	defer tx.Rollback(ctx)
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
+	p, err := resolveProfileTx(ctx, tx, wsID, rawPhone, email, name, channel)
+	if err != nil {
+		return Profile{}, err
+	}
+	return p, tx.Commit(ctx)
+}
 
-	p, err := scanProfileRow(tx.QueryRow(ctx, profileSelectByPhone, wsID, phone))
-	switch {
-	case err == nil:
-		applyProfileMerge(&p, email, name, channel)
-		if err := s.updateProfileTx(ctx, tx, &p); err != nil {
-			return Profile{}, err
-		}
-	case errors.Is(err, pgx.ErrNoRows):
+// resolveProfileTx is ResolveProfile inside the caller's transaction (a counter
+// bill, a pet created by phone), so the customer and the row that needs it commit
+// together. Concurrency-safe without aborting the transaction: the insert is
+// ON CONFLICT DO NOTHING (it waits for a concurrent inserter of the same phone),
+// and a lost race re-reads the now-committed row under a row lock and merges into
+// it — the unique index on (workspace_id, phone_normalized) keeps one row per person.
+func resolveProfileTx(ctx context.Context, tx queryRower, wsID, rawPhone, email, name, channel string) (Profile, error) {
+	phone := marketing.NormalizePhone(rawPhone)
+	if phone == "" {
+		return Profile{}, ErrNoPhone
+	}
+	p, err := scanProfileRow(tx.QueryRow(ctx, profileSelectByPhone+` for update`, wsID, phone))
+	if errors.Is(err, pgx.ErrNoRows) {
 		p = Profile{WorkspaceID: wsID, Phone: phone, OptInStatus: "unknown"}
 		applyProfileMerge(&p, email, name, channel)
-		if err := s.insertProfileTx(ctx, tx, &p); err != nil {
-			// Lost an insert race: another tx created it first. Re-select and merge.
-			if isUniqueViolation(err) {
-				p2, err2 := scanProfileRow(tx.QueryRow(ctx, profileSelectByPhone, wsID, phone))
-				if err2 != nil {
-					return Profile{}, err2
-				}
-				applyProfileMerge(&p2, email, name, channel)
-				if err2 := s.updateProfileTx(ctx, tx, &p2); err2 != nil {
-					return Profile{}, err2
-				}
-				p = p2
-			} else {
-				return Profile{}, err
-			}
+		err = tx.QueryRow(ctx,
+			`insert into customer_profiles (workspace_id, phone_normalized, email, name, channels, last_activity_at)
+			 values ($1, $2, nullif($3,''), $4, $5, now())
+			 on conflict (workspace_id, phone_normalized) where phone_normalized is not null do nothing
+			 returning id, first_seen_at, last_activity_at`,
+			p.WorkspaceID, p.Phone, p.Email, p.Name, p.Channels,
+		).Scan(&p.ID, &p.FirstSeenAt, &p.LastActivityAt)
+		switch {
+		case err == nil:
+			return p, nil
+		case !errors.Is(err, pgx.ErrNoRows):
+			return Profile{}, err
 		}
-	default:
+		p, err = scanProfileRow(tx.QueryRow(ctx, profileSelectByPhone+` for update`, wsID, phone))
+	}
+	if err != nil {
 		return Profile{}, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return Profile{}, err
-	}
-	return p, nil
+	applyProfileMerge(&p, email, name, channel)
+	err = tx.QueryRow(ctx,
+		`update customer_profiles set
+		   email = nullif($3,''), name = $4, channels = $5, last_activity_at = now()
+		 where workspace_id=$1 and phone_normalized=$2
+		 returning id, first_seen_at, last_activity_at`,
+		p.WorkspaceID, p.Phone, p.Email, p.Name, p.Channels,
+	).Scan(&p.ID, &p.FirstSeenAt, &p.LastActivityAt)
+	return p, err
 }
 
 // GetProfileByID returns one profile in a workspace, or pgx.ErrNoRows.
@@ -214,25 +221,6 @@ func scanProfileRow(row rowScanner) (Profile, error) {
 		return Profile{}, err
 	}
 	return p, nil
-}
-
-func (s *PostgresStore) insertProfileTx(ctx context.Context, tx pgx.Tx, p *Profile) error {
-	return tx.QueryRow(ctx,
-		`insert into customer_profiles (workspace_id, phone_normalized, email, name, channels, last_activity_at)
-		 values ($1, $2, nullif($3,''), $4, $5, now())
-		 returning id, first_seen_at, last_activity_at`,
-		p.WorkspaceID, p.Phone, p.Email, p.Name, p.Channels,
-	).Scan(&p.ID, &p.FirstSeenAt, &p.LastActivityAt)
-}
-
-func (s *PostgresStore) updateProfileTx(ctx context.Context, tx pgx.Tx, p *Profile) error {
-	return tx.QueryRow(ctx,
-		`update customer_profiles set
-		   email = nullif($3,''), name = $4, channels = $5, last_activity_at = now()
-		 where workspace_id=$1 and phone_normalized=$2
-		 returning id, first_seen_at, last_activity_at`,
-		p.WorkspaceID, p.Phone, p.Email, p.Name, p.Channels,
-	).Scan(&p.ID, &p.FirstSeenAt, &p.LastActivityAt)
 }
 
 // --- Write-time linkage. These run AFTER a row is persisted and are best-effort:

@@ -164,7 +164,12 @@ func (s *Server) deleteContact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	if err := ms.DeleteMarketingContact(wsID, chi.URLParam(r, "id")); err != nil {
+	err := ms.DeleteMarketingContact(wsID, chi.URLParam(r, "id"))
+	if errors.Is(err, marketing.ErrOptOutLocked) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -341,7 +346,7 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	t := body.toTemplate()
-	if err := marketing.ValidateTemplate(t); err != nil {
+	if err := marketing.ValidateOwnerTemplate(t); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -384,7 +389,7 @@ func (s *Server) registerExistingTemplate(w http.ResponseWriter, r *http.Request
 		return
 	}
 	t := body.toTemplate()
-	if err := marketing.ValidateTemplate(t); err != nil {
+	if err := marketing.ValidateOwnerTemplate(t); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -496,6 +501,7 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 			reason = info.RejectedReason
 		}
 		_ = ms.SetMarketingTemplateMeta(wsID, t.ID, key, mapMetaStatus(info.Status), reason)
+		_ = ms.SetMarketingTemplateFacts(wsID, t.ID, info.Category, info.BodyText())
 	}
 	refreshed, _ := ms.ListMarketingTemplates(wsID)
 	if refreshed == nil {

@@ -43,12 +43,15 @@ func (t serverLifecycleTransport) template(ctx context.Context, wsID string, ord
 
 // deliverOrderLifecycle is the testable core: claim exactly-once, honour opt-out,
 // resolve the owner's automation, and route by the 24h window. tx performs the actual
-// send.
+// send. The order's phone may be typed any way ("98765 43210"); opt-outs, the
+// window and both sends are keyed by WhatsApp's wa_id, so it is normalized once
+// here and only that value is used below.
 func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order bot.Order, event string, tx orderLifecycleTransport) {
-	if event == "" || strings.TrimSpace(order.CustomerPhone) == "" {
+	phone := marketing.NormalizePhone(order.CustomerPhone)
+	if event == "" || phone == "" {
 		return
 	}
-	phone := order.CustomerPhone
+	order.CustomerPhone = phone
 
 	// 1. Exactly-once. Claim BEFORE any send so a re-fired courier webhook or a
 	// re-saved status can never double-send. No ledger (file mode) → no guard, dev only.
@@ -132,6 +135,11 @@ func (s *Server) orderContactInWindow(wsID, phone string) bool {
 	if !connected {
 		return true
 	}
+	// Inbound rows are keyed by WhatsApp's wa_id (91XXXXXXXXXX).
+	phone = marketing.NormalizePhone(phone)
+	if phone == "" {
+		return false
+	}
 	in, err := ws.InWindowPhones(wsID, phoneNumberID, []string{phone})
 	if err != nil {
 		s.log.Warn("order lifecycle window check failed — assuming in window", "workspace", wsID, "error", err)
@@ -147,7 +155,7 @@ func (s *Server) orderContactInWindow(wsID, phone string) bool {
 func (s *Server) lifecycleTokens(ctx context.Context, wsID string, order bot.Order, body string) map[string]string {
 	v := map[string]string{
 		marketing.TokenCustomerName: firstName(order.CustomerName),
-		marketing.TokenOrderNumber:  orderNumber(order),
+		marketing.TokenOrderNumber:  marketing.OrderNumber(order.ID),
 		marketing.TokenAmount:       formatINR(order.Amount),
 		// Populated by "approve & ship" (B1): a shipped order carries its courier
 		// tracking URL. Empty (unshipped) → the {tracking_link} line drops cleanly.
@@ -184,15 +192,6 @@ func (s *Server) storeNameFor(wsID string) string {
 	return ""
 }
 
-// orderNumber is the short, upper-cased order reference used in customer messages.
-func orderNumber(o bot.Order) string {
-	id := o.ID
-	if len(id) > 8 {
-		id = id[:8]
-	}
-	return strings.ToUpper(id)
-}
-
 // orderNoun is "booking" for a service booking, else "order".
 func orderNoun(o bot.Order) string {
 	if o.Kind == "booking" {
@@ -222,7 +221,7 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 	}
 	octx := marketing.OrderContext{
 		CustomerName: order.CustomerName,
-		OrderNumber:  orderNumber(order),
+		OrderNumber:  marketing.OrderNumber(order.ID),
 		Amount:       formatINR(order.Amount),
 		Status:       order.Status,
 	}

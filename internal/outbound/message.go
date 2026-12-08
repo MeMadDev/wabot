@@ -6,6 +6,7 @@
 package outbound
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
@@ -110,6 +111,18 @@ type Message struct {
 
 	// catalogue (optional): restrict the catalogue list to one category
 	Category string // TypeCatalogue: optional category filter
+
+	// platform marks a message SmartSeller itself built with reserved ids
+	// (PlatformButtons). Unexported: JSON parsing, owner templates and the AI can
+	// never set it, so only platform code gets past the reserved-id check.
+	platform bool
+}
+
+// PlatformButtons builds a reply-buttons message that may use platform-reserved
+// ids (e.g. the pet shop consent question). For platform code only — its call
+// sites are pinned by TestPlatformButtonsCallSites.
+func PlatformButtons(body string, buttons ...Button) Message {
+	return Message{Type: TypeButtons, BodyText: body, Buttons: buttons, platform: true}
 }
 
 // NotifyUnanswered is the notify kind for a business question the bot could not
@@ -136,9 +149,63 @@ func Document(link, filename, caption string) Message {
 	return Message{Type: TypeDocument, DocumentLink: link, DocumentFilename: filename, DocumentCaption: caption}
 }
 
-// Validate enforces the WhatsApp limits for the message's type and returns a
-// descriptive error if the payload would be rejected.
+// PetIDPrefix starts every pet shop consent button id (petshop.Button*). Ids
+// under a reserved prefix are platform-only: a tap on one changes the
+// customer's consent, so neither an owner's template nor the AI may emit one.
+const PetIDPrefix = "pet:"
+
+var reservedIDPrefixes = []string{PetIDPrefix}
+
+// ErrReservedID: a button or list-row id uses a platform-reserved prefix.
+var ErrReservedID = errors.New("button/row ids starting with a reserved prefix (" +
+	strings.Join(reservedIDPrefixes, ", ") + ") are reserved for SmartSeller")
+
+// IsReservedID reports whether an interactive id is in a platform-reserved
+// namespace (case-insensitive, ignoring surrounding spaces).
+func IsReservedID(id string) bool {
+	id = strings.ToLower(strings.TrimSpace(id))
+	for _, p := range reservedIDPrefixes {
+		if strings.HasPrefix(id, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate enforces the WhatsApp limits for the message's type and refuses any
+// platform-reserved button/row id (ErrReservedID) — the check every owner
+// template, AI reply and staff message passes through.
 func (m Message) Validate() error {
+	if err := m.ValidateLimits(); err != nil {
+		return err
+	}
+	for _, b := range m.Buttons {
+		if IsReservedID(b.ID) {
+			return fmt.Errorf("buttons: id %q: %w", b.ID, ErrReservedID)
+		}
+	}
+	for _, s := range m.Sections {
+		for _, r := range s.Rows {
+			if IsReservedID(r.ID) {
+				return fmt.Errorf("list: row id %q: %w", r.ID, ErrReservedID)
+			}
+		}
+	}
+	return nil
+}
+
+// ValidateSend is the send-time check (BuildPayload): Validate, except that a
+// PlatformButtons message is held to the WhatsApp limits only.
+func (m Message) ValidateSend() error {
+	if m.platform {
+		return m.ValidateLimits()
+	}
+	return m.Validate()
+}
+
+// ValidateLimits enforces the WhatsApp limits only — no reserved-id check. Use
+// Validate (or ValidateSend) to decide whether a message may be sent.
+func (m Message) ValidateLimits() error {
 	switch m.Type {
 	case TypeText:
 		if strings.TrimSpace(m.Body) == "" {

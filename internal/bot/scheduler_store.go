@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/memaddev/wabot/internal/scheduler"
 )
@@ -64,6 +63,10 @@ func scanSched(row pgx.Row) (scheduler.Message, error) {
 }
 
 func (s *PostgresStore) EnqueueScheduled(ctx context.Context, m scheduler.Message) (scheduler.Message, error) {
+	return enqueueScheduled(ctx, s.pool, m)
+}
+
+func enqueueScheduled(ctx context.Context, db queryRower, m scheduler.Message) (scheduler.Message, error) {
 	m.Kind, m.Category = strings.TrimSpace(m.Kind), strings.TrimSpace(m.Category)
 	if m.WorkspaceID == "" || m.CustomerProfileID == "" || m.Kind == "" || m.Category == "" || m.DueAt.IsZero() {
 		return scheduler.Message{}, fmt.Errorf("%w: workspace, customer, kind, category and due_at are required", scheduler.ErrInvalid)
@@ -80,7 +83,7 @@ func (s *PostgresStore) EnqueueScheduled(ctx context.Context, m scheduler.Messag
 	// overwrite it in place (id kept; attempts reset: a new reminder is a new
 	// message). A NULL key never conflicts. A row already 'sending' is outside the
 	// arbiter index, so it is never mutated here.
-	row := s.pool.QueryRow(ctx, `
+	row := db.QueryRow(ctx, `
 		insert into scheduled_messages
 		       (workspace_id, customer_profile_id, subject_id, kind, category, template_key,
 		        payload, due_at, dedupe_key)
@@ -214,12 +217,6 @@ func (s *PostgresStore) ReapStaleScheduled(ctx context.Context, olderThan time.D
 	return int(tag.RowsAffected()), nil
 }
 
-// execer is satisfied by both the pool and a pgx.Tx, so callers with their own
-// transaction (SetSubjectStatus, SetConsent, MergeProfiles) share one cancel path.
-type execer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
 // cancelOpen is THE cancel path: it moves OPEN rows matching where to
 // 'cancelled'. $1 is the reason; where's own placeholders start at $2 (args).
 func cancelOpen(ctx context.Context, db execer, where, reason string, args ...any) (int, error) {
@@ -261,9 +258,15 @@ func (s *PostgresStore) GetScheduled(ctx context.Context, wsID, id string) (sche
 	return m, nil
 }
 
+// ListScheduledByCustomer page size: the default, and the cap.
+const (
+	defaultScheduledList = 100
+	maxScheduledList     = 500
+)
+
 func (s *PostgresStore) ListScheduledByCustomer(ctx context.Context, wsID, profileID string, limit int) ([]scheduler.Message, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
+	if limit <= 0 || limit > maxScheduledList {
+		limit = defaultScheduledList
 	}
 	rows, err := s.pool.Query(ctx, `
 		select `+schedColumns+` from scheduled_messages

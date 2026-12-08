@@ -1,6 +1,7 @@
 package outbound
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -100,5 +101,51 @@ func TestBuildPayloadText(t *testing.T) {
 	txt, _ := p["text"].(map[string]any)
 	if txt["body"] != "hi" || txt["preview_url"] != true {
 		t.Errorf("unexpected text payload: %v", txt)
+	}
+}
+
+// Platform-reserved ids (pet consent buttons) can't come from an owner template,
+// the AI or staff: Validate — and BuildPayload, the single send choke point —
+// refuses them in buttons and list rows, in any case. Only a PlatformButtons
+// message gets through, and only within the WhatsApp limits.
+func TestReservedIDs(t *testing.T) {
+	for _, m := range []Message{
+		{Type: TypeButtons, BodyText: "Remind you?", Buttons: []Button{{ID: "pet:remind:yes", Title: "Yes"}}},
+		{Type: TypeButtons, BodyText: "Remind you?", Buttons: []Button{{ID: " PET:remind:yes", Title: "Yes"}}},
+		{Type: TypeList, BodyText: "Pick", ListCTA: "Open", Sections: []Section{{Rows: []Row{{ID: "pet:remind:no", Title: "No"}}}}},
+	} {
+		if err := m.Validate(); !errors.Is(err, ErrReservedID) {
+			t.Errorf("%+v: Validate = %v, want ErrReservedID", m, err)
+		}
+		if _, err := m.BuildPayload("919820012345"); !errors.Is(err, ErrReservedID) {
+			t.Errorf("%+v: BuildPayload = %v, want ErrReservedID", m, err)
+		}
+		if err := m.ValidateLimits(); err != nil {
+			t.Errorf("%+v: ValidateLimits = %v", m, err)
+		}
+	}
+	// An LLM reply is parsed from JSON: it can't set the platform flag.
+	parsed, err := ParseMessages(`{"messages":[{"type":"buttons","body_text":"Remind you?","buttons":[{"id":"pet:remind:yes","title":"Yes"}]}]}`)
+	if err != nil || len(parsed) != 1 {
+		t.Fatalf("parse: %v %+v", err, parsed)
+	}
+	if _, err := parsed[0].BuildPayload("919820012345"); !errors.Is(err, ErrReservedID) {
+		t.Fatalf("parsed LLM message: BuildPayload = %v, want ErrReservedID", err)
+	}
+
+	pm := PlatformButtons("Remind you?", Button{ID: "pet:remind:yes", Title: "Yes"})
+	if _, err := pm.BuildPayload("919820012345"); err != nil {
+		t.Fatalf("platform message refused: %v", err)
+	}
+	if !errors.Is(pm.Validate(), ErrReservedID) {
+		t.Fatal("Validate must stay strict even for a platform message")
+	}
+	tooLong := PlatformButtons("x", Button{ID: "pet:a", Title: strings.Repeat("t", MaxButtonTitle+1)})
+	if _, err := tooLong.BuildPayload("919820012345"); err == nil {
+		t.Fatal("platform message skipped the WhatsApp limits")
+	}
+	ok := Message{Type: TypeButtons, BodyText: "Hi", Buttons: []Button{{ID: "petfood", Title: "Pet food"}}}
+	if err := ok.Validate(); err != nil {
+		t.Fatalf("an ordinary id was refused: %v", err)
 	}
 }

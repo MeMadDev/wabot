@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/memaddev/wabot/internal/outbound"
 )
 
 // WhatsApp template component limits (Cloud API), enforced before submit so Meta
@@ -94,6 +96,11 @@ type Template struct {
 	MetaTemplateName string `json:"meta_template_name,omitempty"`
 	MetaStatus       string `json:"meta_status"`
 	MetaRejectReason string `json:"meta_reject_reason,omitempty"`
+	// MetaCategory / MetaBody are what Meta currently holds (recorded on submit
+	// and sync; "" = not known yet). Meta may recategorise a template, and an
+	// owner can edit it in WhatsApp Manager — see IsPlatformPack.
+	MetaCategory string `json:"meta_category,omitempty"`
+	MetaBody     string `json:"meta_body,omitempty"`
 
 	// Source records who authored the template: "" = owner-authored in the builder,
 	// "brain" = drafted by the Growth Brain's campaign loop. OriginCapability is the
@@ -105,6 +112,49 @@ type Template struct {
 
 	CreatedAt string `json:"created_at"`
 	UpdatedAt string `json:"updated_at"`
+}
+
+// Platform template packs (e.g. the pet shop pack) are registered under names
+// with PlatformNamePrefix. Owners can't create templates under the prefix, and a
+// send by such a key only ever uses a platform-authored UTILITY row.
+const (
+	PlatformNamePrefix = "ss_"
+	SourcePetPack      = "pet_pack"
+)
+
+// ErrReservedName: an owner template may not use the platform prefix.
+var ErrReservedName = errors.New(`template names starting with "` + PlatformNamePrefix + `" are reserved for SmartSeller — choose another name`)
+
+// IsPlatformName reports whether a template name/key is in the reserved namespace.
+func IsPlatformName(name string) bool {
+	return strings.HasPrefix(NormalizeTemplateName(name), PlatformNamePrefix)
+}
+
+// IsPlatformPack reports whether t is a platform-pack template safe to send by a
+// reserved key: authored by the pack, categorised UTILITY by us AND by Meta, and
+// — when Meta returned the body — still the body we submitted.
+func (t Template) IsPlatformPack() bool {
+	return t.Source == SourcePetPack && t.Category == CategoryUtility &&
+		strings.EqualFold(t.MetaCategory, CategoryUtility) && (t.MetaBody == "" || t.MetaBody == t.Body)
+}
+
+// ErrReservedButton: an owner quick-reply button's text is in a reserved
+// payload namespace (Meta echoes the text as the payload when none is set).
+var ErrReservedButton = fmt.Errorf("quick-reply button text can't start with a SmartSeller-reserved prefix: %w", outbound.ErrReservedID)
+
+// ValidateOwnerTemplate is ValidateTemplate plus the owner-only rules (the
+// reserved platform namespaces: template names, and quick-reply text that would
+// come back as a reserved payload).
+func ValidateOwnerTemplate(t Template) error {
+	if IsPlatformName(t.Name) {
+		return ErrReservedName
+	}
+	for _, b := range t.Buttons {
+		if b.Type == ButtonQuickReply && outbound.IsReservedID(b.Text) {
+			return ErrReservedButton
+		}
+	}
+	return ValidateTemplate(t)
 }
 
 // MetaName is the name the template is registered under at Meta (the local name

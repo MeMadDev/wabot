@@ -1,6 +1,7 @@
 package marketing
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -106,6 +107,13 @@ func TestConvertBodyRejectsMalformedToken(t *testing.T) {
 
 // TestConvertBodyBlankStoreName falls back to a non-empty sample so ValidateTemplate
 // (which rejects empty samples) still passes and the literal is never empty.
+// An owner-named lifecycle draft can't take a SmartSeller-reserved ss_ name.
+func TestConvertBodyRejectsReservedName(t *testing.T) {
+	if _, _, err := ConvertBody("ss_pet_receipt_en", "Hi {customer_name}, order {order_number} is ready.", "S"); !errors.Is(err, ErrReservedName) {
+		t.Fatalf("reserved name = %v, want ErrReservedName", err)
+	}
+}
+
 func TestConvertBodyBlankStoreName(t *testing.T) {
 	tpl, bindings, err := ConvertBody("x", "Hi {customer_name}, thanks from {store_name} for order {order_number}.", "")
 	if err != nil {

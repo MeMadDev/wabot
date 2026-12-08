@@ -91,6 +91,9 @@ type fakeEnv struct {
 	panicCheck   string          // name of the check that panics
 	calls        []string
 	verticalHits int
+	notEntitled  map[string]bool // workspace
+	entitledHits int
+	voided       map[string]bool // message id
 }
 
 func (e *fakeEnv) hit(name string) error {
@@ -121,6 +124,13 @@ func (e *fakeEnv) SubjectActive(_ context.Context, _, id string) (bool, error) {
 func (e *fakeEnv) Vertical(_ context.Context, ws string) (string, error) {
 	e.verticalHits++
 	return e.verticals[ws], e.hit("vertical")
+}
+func (e *fakeEnv) Entitled(_ context.Context, ws, _ string) (bool, error) {
+	e.entitledHits++
+	return !e.notEntitled[ws], e.hit("entitlement")
+}
+func (e *fakeEnv) Voided(_ context.Context, m Message) (bool, error) {
+	return e.voided[m.ID], e.hit("voided")
 }
 func (e *fakeEnv) SendWindow(_ context.Context, ws string) (SendWindow, error) {
 	w, ok := e.windows[ws]
@@ -231,7 +241,7 @@ func TestTickSendsWhenEveryCheckPasses(t *testing.T) {
 		t.Fatalf("reap window = %s", h.store.reapedFor)
 	}
 	// Vertical first (cheapest, cached); STOP re-checked right before the send.
-	want := "vertical consent phone opt_out send_window opt_out"
+	want := "vertical entitlement voided consent phone opt_out send_window opt_out"
 	if got := strings.Join(h.env.calls, " "); got != want {
 		t.Fatalf("check order = %q, want %q", got, want)
 	}
@@ -297,7 +307,9 @@ func TestDedupeIsPerCustomer(t *testing.T) {
 }
 
 func TestReceiptNeedsNoConsentRowAndIgnoresWindow(t *testing.T) {
-	h := newHarness(receipt("rc"))
+	rc := receipt("rc")
+	rc.CreatedAt = ist(2026, 12, 7, 21, 29)
+	h := newHarness(rc)
 	h.env.consents["p1|reminders"] = consent.StatusRevoked         // a reminders-only stop
 	h.w.now = func() time.Time { return ist(2026, 12, 7, 21, 30) } // after hours
 	h.w.Tick(context.Background())
@@ -419,7 +431,7 @@ func TestSendErrorsAndAttempts(t *testing.T) {
 }
 
 func TestLookupErrorDefersWithoutAttempt(t *testing.T) {
-	for _, check := range []string{"vertical", "consent", "phone", "opt_out", "subject", "dedupe", "send_window"} {
+	for _, check := range []string{"vertical", "entitlement", "consent", "phone", "opt_out", "subject", "dedupe", "send_window"} {
 		t.Run(check, func(t *testing.T) {
 			msg := reminder("r1")
 			msg.SubjectID, msg.DedupeKey = "pet1", "k"
@@ -501,6 +513,99 @@ func TestMixedBatchExactlyOneMarkPerRow(t *testing.T) {
 	}
 	if h.env.verticalHits != 2 { // cached per workspace per tick (wsPet + wsPlain)
 		t.Fatalf("vertical lookups = %d, want 2", h.env.verticalHits)
+	}
+	if h.env.entitledHits != 1 { // only wsPet has the vertical; cached per tick
+		t.Fatalf("entitlement lookups = %d, want 1", h.env.entitledHits)
+	}
+}
+
+// A pet workspace whose pet shop service is not live (never granted, or lapsed)
+// never sends — receipts included — and the row is cancelled before Meta is called.
+func TestTickCancelsWhenServiceNotLive(t *testing.T) {
+	h := newHarness(reminder("r1"), receipt("r2"))
+	h.env.notEntitled = map[string]bool{wsPet: true}
+	h.w.Tick(context.Background())
+	for _, id := range []string{"r1", "r2"} {
+		if m := h.only(t, id); m.kind != "cancelled" || m.reason != ReasonNotEntitled || m.attempted {
+			t.Fatalf("%s mark = %+v, want cancelled/%s", id, m, ReasonNotEntitled)
+		}
+	}
+	if len(h.sender.sent) != 0 || h.quota.checked != 0 {
+		t.Fatalf("sent %d / quota checks %d, want 0/0", len(h.sender.sent), h.quota.checked)
+	}
+}
+
+// A receipt that couldn't go out within ReceiptMaxAge is dropped, never sent
+// late — before any read; reminders keep the quota rule (7 days).
+func TestTickCancelsStaleReceipt(t *testing.T) {
+	old := receipt("r1")
+	old.CreatedAt = noon.Add(-ReceiptMaxAge - time.Minute)
+	fresh := receipt("r2")
+	fresh.CreatedAt = noon.Add(-ReceiptMaxAge + time.Minute)
+	oldReminder := reminder("r3")
+	oldReminder.CreatedAt = noon.Add(-ReceiptMaxAge - time.Minute)
+	h := newHarness(old, fresh, oldReminder)
+	h.w.Tick(context.Background())
+	if m := h.only(t, "r1"); m.kind != "cancelled" || m.reason != ReasonReceiptStale || m.attempted {
+		t.Fatalf("stale receipt = %+v", m)
+	}
+	for _, id := range []string{"r2", "r3"} {
+		if m := h.only(t, id); m.kind != "sent" {
+			t.Fatalf("%s = %+v, want sent", id, m)
+		}
+	}
+}
+
+// A receipt whose bill was undone or cancelled (by any path — Undo, Orders) is
+// cancelled at send time as bill_voided; other rows go out.
+func TestTickCancelsVoidedReceipt(t *testing.T) {
+	h := newHarness(receipt("r1"), receipt("r2"))
+	h.env.voided = map[string]bool{"r1": true}
+	h.w.Tick(context.Background())
+	if m := h.only(t, "r1"); m.kind != "cancelled" || m.reason != ReasonBillVoided || m.attempted {
+		t.Fatalf("voided receipt = %+v", m)
+	}
+	if m := h.only(t, "r2"); m.kind != "sent" {
+		t.Fatalf("r2 = %+v, want sent", m)
+	}
+	if len(h.sender.sent) != 1 {
+		t.Fatalf("sent %d, want 1", len(h.sender.sent))
+	}
+}
+
+// A retry that would land past a receipt's MaxAge drops it now with the reason
+// (quota blocked: cancelled, not attempted; Meta 131049: failed, attempt counted)
+// instead of parking it "delayed" until it goes stale. Reminders still defer.
+func TestReceiptRetryPastMaxAgeDropsNow(t *testing.T) {
+	h := newHarness(receipt("q"), reminder("rq"))
+	h.quota.err = errors.New("limit reached")
+	h.w.Tick(context.Background())
+	if m := h.only(t, "q"); m.kind != "cancelled" || m.reason != ReasonQuotaBlocked || m.attempted {
+		t.Fatalf("quota-blocked receipt = %+v, want cancelled now", m)
+	}
+	if m := h.only(t, "rq"); m.kind != "deferred" || m.reason != ReasonQuotaBlocked {
+		t.Fatalf("quota-blocked reminder = %+v, want deferred", m)
+	}
+
+	h = newHarness(receipt("p"))
+	h.sender.err = fmt.Errorf("%w: boom", ErrPerUserLimit)
+	h.w.Tick(context.Background())
+	if m := h.only(t, "p"); m.kind != "failed" || m.reason != ReasonPerUserLimit || !m.attempted {
+		t.Fatalf("131049 receipt = %+v, want failed now (attempted)", m)
+	}
+
+	// A short retry that still lands inside MaxAge is kept (check failed: 15 min).
+	h = newHarness(receipt("c"))
+	h.env.failCheck = "consent"
+	h.w.Tick(context.Background())
+	if m := h.only(t, "c"); m.kind != "deferred" || m.reason != ReasonCheckFailed {
+		t.Fatalf("check-failed receipt = %+v, want deferred", m)
+	}
+	if got := NoRetryCategories(PerUserLimitRetry); len(got) != 1 || got[0] != consent.CategoryReceipt {
+		t.Fatalf("no-retry categories = %v", got)
+	}
+	if got := NoRetryCategories(time.Minute); got == nil || len(got) != 0 {
+		t.Fatalf("no-retry categories for a short retry = %#v, want an empty non-nil slice", got)
 	}
 }
 

@@ -653,17 +653,7 @@ func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
 	if phone == "" || text == "" || s.processor == nil {
 		return
 	}
-	bots, err := s.store.ListByWorkspace(wsID)
-	if err != nil {
-		return
-	}
-	var b *bot.BotConfig
-	for i := range bots {
-		if bots[i].PhoneNumberID != "" {
-			b = &bots[i]
-			break
-		}
-	}
+	b := s.connectedBot(wsID)
 	if b == nil {
 		s.log.Info("order notify skipped: no connected WhatsApp bot", "workspace", wsID)
 		return
@@ -674,6 +664,20 @@ func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
 	if err := s.processor.ManualReply(ctx, b.ID, b.PhoneNumberID, phone, text); err != nil {
 		s.log.Warn("order WhatsApp notify not sent", "workspace", wsID, "error", err)
 	}
+}
+
+// connectedBot returns the workspace's first bot with a WhatsApp number (nil if none).
+func (s *Server) connectedBot(wsID string) *bot.BotConfig {
+	bots, err := s.store.ListByWorkspace(wsID)
+	if err != nil {
+		return nil
+	}
+	for i := range bots {
+		if bots[i].PhoneNumberID != "" {
+			return &bots[i]
+		}
+	}
+	return nil
 }
 
 func orderPaidMessage(o bot.Order) string {

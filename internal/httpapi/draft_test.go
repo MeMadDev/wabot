@@ -117,3 +117,28 @@ func TestSaveBot_UpdatePreservesLiveBehaviour(t *testing.T) {
 		t.Errorf("templates = %+v, want preserved", live.Templates)
 	}
 }
+
+// Autosave refuses a SmartSeller-reserved button id (pet: …) — such a button
+// would be swallowed by the pet consent gate — and stores nothing; an ordinary
+// draft still autosaves.
+func TestSaveBotDraft_RejectsReservedButtonID(t *testing.T) {
+	s, fs := draftServer(t)
+	body := `{"system_prompt":"DRAFT","templates":[{"name":"ask","type":"buttons","body":"Remind?",
+		"buttons":[{"id":" PET:remind:yes","title":"Yes"}]}]}`
+	w := httptest.NewRecorder()
+	s.saveBotDraft(w, reqWithParams("PUT", map[string]string{"id": "b1"}, "", body))
+	if w.Code != 400 {
+		t.Fatalf("reserved id draft status = %d, want 400", w.Code)
+	}
+	if wd, _ := fs.GetBotWithDraft("b1", ""); wd.HasDraft {
+		t.Fatal("a rejected draft must not be stored")
+	}
+
+	ok := `{"system_prompt":"DRAFT","templates":[{"name":"ask","type":"buttons","body":"Book?",
+		"buttons":[{"id":"book","title":"Book"}]}]}`
+	w = httptest.NewRecorder()
+	s.saveBotDraft(w, reqWithParams("PUT", map[string]string{"id": "b1"}, "", ok))
+	if w.Code != 200 {
+		t.Fatalf("ordinary draft status = %d, want 200: %s", w.Code, w.Body)
+	}
+}

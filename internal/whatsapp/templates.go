@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // This file adds WhatsApp message-template (HSM) MANAGEMENT against the Graph API:
@@ -52,7 +53,7 @@ type CreateTemplateRequest struct {
 // CreateTemplateResult is Meta's response to a create/submit.
 type CreateTemplateResult struct {
 	ID       string `json:"id"`
-	Status   string `json:"status"`   // PENDING | APPROVED | REJECTED
+	Status   string `json:"status"` // PENDING | APPROVED | REJECTED
 	Category string `json:"category"`
 }
 
@@ -63,6 +64,20 @@ type TemplateInfo struct {
 	Category       string `json:"category"`
 	Language       string `json:"language"`
 	RejectedReason string `json:"rejected_reason"`
+	Components     []struct {
+		Type string `json:"type"` // HEADER | BODY | FOOTER | BUTTONS
+		Text string `json:"text"`
+	} `json:"components"`
+}
+
+// BodyText is the template's body as Meta currently holds it ("" if not listed).
+func (t TemplateInfo) BodyText() string {
+	for _, c := range t.Components {
+		if strings.EqualFold(c.Type, "BODY") {
+			return c.Text
+		}
+	}
+	return ""
 }
 
 // CreateTemplate submits a template to Meta for approval against the seller's WABA.
@@ -109,7 +124,7 @@ func (c *Client) ListTemplates(ctx context.Context, token, wabaID string, limit 
 		limit = 100
 	}
 	q := url.Values{}
-	q.Set("fields", "name,status,category,language,rejected_reason")
+	q.Set("fields", "name,status,category,language,rejected_reason,components")
 	q.Set("limit", fmt.Sprintf("%d", limit))
 	endpoint := fmt.Sprintf("https://graph.facebook.com/%s/%s/message_templates?%s", graphAPIVersion, wabaID, q.Encode())
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
@@ -139,15 +154,15 @@ func (c *Client) ListTemplates(ctx context.Context, token, wabaID string, limit 
 // TemplateMessage is a fully-resolved approved-template send for one recipient.
 // Only the fields the template actually uses need be set.
 type TemplateMessage struct {
-	Name           string
-	Language       string
-	HeaderImageURL string   // media header (image)
-	HeaderVideoURL string   // media header (video)
-	HeaderDocURL   string   // media header (document)
-	HeaderTextParam string  // value for a header text {{1}}
-	BodyParams     []string // values for body {{1}}..{{n}}
-	URLButtonParam string   // dynamic-URL button suffix value (first URL button)
-	CopyCode       string   // value for a copy-code button
+	Name            string
+	Language        string
+	HeaderImageURL  string   // media header (image)
+	HeaderVideoURL  string   // media header (video)
+	HeaderDocURL    string   // media header (document)
+	HeaderTextParam string   // value for a header text {{1}}
+	BodyParams      []string // values for body {{1}}..{{n}}
+	URLButtonParam  string   // dynamic-URL button suffix value (first URL button)
+	CopyCode        string   // value for a copy-code button
 }
 
 // SendTemplate sends an APPROVED template message to one recipient, resolving the

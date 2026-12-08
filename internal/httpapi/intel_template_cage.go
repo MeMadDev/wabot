@@ -130,7 +130,7 @@ func brainTemplateName(base, capabilityID, recID string) string {
 
 // newBrainTemplate assembles a marketing template with the Brain's fixed shape (no
 // header, name binding sample, marketing/en, source=brain) and normalizes it. It does
-// NOT validate — the caller runs ValidateTemplate.
+// NOT validate — the caller runs ValidateOwnerTemplate.
 func newBrainTemplate(wsID, capabilityID, recID, nameBase, body, footer string, buttonIDs []string) marketing.Template {
 	return marketing.CleanTemplate(marketing.Template{
 		WorkspaceID:      wsID,
@@ -149,8 +149,8 @@ func newBrainTemplate(wsID, capabilityID, recID, nameBase, body, footer string, 
 
 // buildBrainTemplate turns a model draft into a stored-ready template, or ok=false when
 // the draft is unusable: the body must carry exactly the {{1}} name variable, the visible
-// text must be price-free, and the assembled template must pass the Meta validator (the
-// exact server gate the builder uses). A final price scan guards against CleanTemplate
+// text must be price-free, and the assembled template must pass the owner-template
+// gate the builder uses (Meta limits + no SmartSeller-reserved ss_ name or button). A final price scan guards against CleanTemplate
 // ever reintroducing one.
 func buildBrainTemplate(wsID, capabilityID, recID string, d intel.DraftedTemplate) (marketing.Template, bool) {
 	body := strings.TrimSpace(d.Body)
@@ -161,7 +161,7 @@ func buildBrainTemplate(wsID, capabilityID, recID string, d intel.DraftedTemplat
 		return marketing.Template{}, false
 	}
 	t := newBrainTemplate(wsID, capabilityID, recID, d.Name, body, d.Footer, d.Buttons)
-	if marketing.ValidateTemplate(t) != nil {
+	if marketing.ValidateOwnerTemplate(t) != nil {
 		return marketing.Template{}, false
 	}
 	if containsPrice(t.Header, t.Body, t.Footer) {

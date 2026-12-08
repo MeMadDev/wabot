@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/consent"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/subjects"
 )
@@ -246,6 +247,9 @@ func TestWorkerTickEndToEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.SetSendWindow(ctx, ws, scheduler.SendWindow{OpenMinute: 0, CloseMinute: 1440}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateActive}); err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := s.ResolveProfile(ws, "919811000007", "", "Ravi", "whatsapp")

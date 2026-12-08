@@ -3,8 +3,28 @@ package bot
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/products"
 )
+
+// MaxWorkspaceNameRunes caps the business name (it is printed in customer
+// messages: order updates, pet shop receipts).
+const MaxWorkspaceNameRunes = 80
+
+// CleanWorkspaceName is a business name as stored: control and format
+// characters (newlines, bidi overrides, zero-width marks) removed, whitespace
+// collapsed, capped at MaxWorkspaceNameRunes. Links and numbers are kept — a
+// receipt strips those itself (petshop.ReceiptShopName).
+func CleanWorkspaceName(s string) string {
+	s = strings.Join(strings.Fields(outbound.StripControl(s)), " ")
+	if r := []rune(s); len(r) > MaxWorkspaceNameRunes {
+		s = strings.TrimSpace(string(r[:MaxWorkspaceNameRunes]))
+	}
+	return s
+}
 
 // Workspace is the top-level tenant boundary. Every Supabase user gets one
 // workspace (1:1 now; relaxed to 1:many for teams/agencies in a future phase).
@@ -38,6 +58,15 @@ var knownVerticals = map[string]bool{VerticalNone: true, VerticalPetShop: true}
 
 // IsKnownVertical reports whether v is an allowed workspaces.vertical value.
 func IsKnownVertical(v string) bool { return knownVerticals[v] }
+
+// verticalSKUs maps each vertical to the price-book product that entitles it.
+var verticalSKUs = map[string]products.SKU{VerticalPetShop: products.PetShop}
+
+// VerticalSKU returns the product SKU that entitles vertical (ok=false for none).
+func VerticalSKU(vertical string) (products.SKU, bool) {
+	sku, ok := verticalSKUs[vertical]
+	return sku, ok
+}
 
 // ErrUnknownVertical: SetWorkspaceVertical got a value outside the known set.
 var ErrUnknownVertical = errors.New("unknown vertical")

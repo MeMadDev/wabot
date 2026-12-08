@@ -119,6 +119,36 @@ func TestParseInbound_InteractiveIDSurfaced(t *testing.T) {
 	}
 }
 
+// A template quick-reply tap (type "button") surfaces its payload as the
+// InteractiveID and its label as the body, flagged TemplateReply; interactive
+// taps and text stay TemplateReply=false.
+func TestParseInbound_TemplateButtonTap(t *testing.T) {
+	body := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{
+	  "metadata":{"phone_number_id":"PNID"},
+	  "messages":[
+	    {"from":"919","id":"wamid.q","type":"button","button":{"payload":"pet:remind:stop","text":"Stop reminders"}},
+	    {"from":"919","id":"wamid.i","type":"interactive","interactive":{"type":"button_reply","button_reply":{"id":"btn_yes","title":"Yes"}}},
+	    {"from":"919","id":"wamid.t","type":"text","text":{"body":"stop"}},
+	    {"from":"919","id":"wamid.e","type":"button","button":{"payload":"x"}}]}}]}]}`)
+	msgs, err := ParseInbound(body)
+	if err != nil {
+		t.Fatalf("ParseInbound: %v", err)
+	}
+	if len(msgs) != 3 {
+		t.Fatalf("want 3 messages (a label-less template tap is skipped), got %d", len(msgs))
+	}
+	q, i, txt := msgs[0], msgs[1], msgs[2]
+	if !q.TemplateReply || !q.Interactive || q.InteractiveID != "pet:remind:stop" || q.Body != "Stop reminders" || q.MediaKind != "" {
+		t.Errorf("template tap = %+v", q)
+	}
+	if i.TemplateReply || !i.Interactive || i.InteractiveID != "btn_yes" || i.Body != "Yes" {
+		t.Errorf("interactive tap changed: %+v", i)
+	}
+	if txt.TemplateReply || txt.Interactive || txt.InteractiveID != "" || txt.Body != "stop" {
+		t.Errorf("text changed: %+v", txt)
+	}
+}
+
 func TestParseStatuses_FailedCarriesReason(t *testing.T) {
 	body := []byte(`{"object":"whatsapp_business_account","entry":[{"id":"1","changes":[{"field":"messages","value":{"statuses":[
 	  {"id":"wamid.failed","status":"failed","timestamp":"1","recipient_id":"91999","errors":[

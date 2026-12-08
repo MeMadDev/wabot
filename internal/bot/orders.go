@@ -22,6 +22,9 @@ type OrderItem struct {
 	AmountEach int64  `json:"amount_each"`       // minor units (paise)
 	Qty        int    `json:"qty"`
 	Kind       string `json:"kind"` // product | service
+	// SubjectID is the pet (subjects row) a counter-bill line was bought for;
+	// empty for every other order (pet shop slice 2).
+	SubjectID string `json:"subject_id,omitempty"`
 }
 
 // Order is a structured web (or, later, whatsapp) order. Money is in paise.
@@ -315,24 +318,32 @@ func (s *PostgresStore) UpdateOrderStatus(wsID, id, status string) (Order, error
 	return s.GetOrderInWorkspace(wsID, id)
 }
 
-const orderSelect = `select id::text, workspace_id::text, source, kind, customer_name, customer_phone,
+const orderSelect = `select ` + orderColumns + ` from orders`
+
+// orderColumns is the projection scanOrder reads, in order.
+const orderColumns = `id::text, workspace_id::text, source, kind, customer_name, customer_phone,
 	customer_addr, coalesce(customer_id::text,''), note, items, amount, currency, status, payment_status, payment_provider, payment_ref,
 	subtotal, discount, delivery_fee, tax, tax_label, coupon_code, scheduled_at,
 	delivery_provider, shipment_id, awb, tracking_url,
 	external_source, external_id, external_status,
-	created_at, updated_at from orders`
+	created_at, updated_at`
 
-func scanOrder(row pgx.Row) (Order, error) {
+func scanOrder(row pgx.Row) (Order, error) { return scanOrderWith(row) }
+
+// scanOrderWith scans the orderSelect columns followed by extra destinations for
+// any columns a caller selects after them.
+func scanOrderWith(row pgx.Row, extra ...any) (Order, error) {
 	var o Order
 	var items []byte
 	var created, updated time.Time
 	// scheduled_at is nullable: pgx sets o.ScheduledAt to nil on SQL NULL (untimed
 	// order/booking) and allocates it otherwise — NULL round-trips as nil.
-	if err := row.Scan(&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
+	dest := []any{&o.ID, &o.WorkspaceID, &o.Source, &o.Kind, &o.CustomerName, &o.CustomerPhone,
 		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &o.Subtotal, &o.Discount, &o.DeliveryFee, &o.Tax, &o.TaxLabel, &o.CouponCode,
 		&o.ScheduledAt, &o.DeliveryProvider, &o.ShipmentID, &o.AWB, &o.TrackingURL,
-		&o.ExternalSource, &o.ExternalID, &o.ExternalStatus, &created, &updated); err != nil {
+		&o.ExternalSource, &o.ExternalID, &o.ExternalStatus, &created, &updated}
+	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Order{}, err
 	}
 	if len(items) > 0 {

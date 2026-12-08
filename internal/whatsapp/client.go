@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -20,6 +21,18 @@ import (
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/safehttp"
 )
+
+// ErrNotSent marks a send that certainly never reached the customer: the
+// message failed to build/validate, or Meta refused the request (4xx). A
+// transport error, timeout or 5xx is NOT marked — Meta may have accepted it.
+var ErrNotSent = errors.New("whatsapp: message not sent")
+
+type notSentError struct{ error }
+
+func (e notSentError) Unwrap() []error { return []error{e.error, ErrNotSent} }
+
+// NotSent wraps err so errors.Is(err, ErrNotSent) holds; the message is unchanged.
+func NotSent(err error) error { return notSentError{err} }
 
 // maxMediaBytes caps how much we'll download+upload for an image (WhatsApp's
 // image limit is 5MB).
@@ -160,7 +173,7 @@ func (c *Client) SendAs(ctx context.Context, token, phoneNumberID, to string, ms
 	}
 	payload, err := msg.BuildPayload(to)
 	if err != nil {
-		return "", fmt.Errorf("build %s payload: %w", msg.Type, err)
+		return "", NotSent(fmt.Errorf("build %s payload: %w", msg.Type, err))
 	}
 
 	buf, err := json.Marshal(payload)
@@ -184,7 +197,11 @@ func (c *Client) SendAs(ctx context.Context, token, phoneNumberID, to string, ms
 
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("send %s failed (status %d): %s", msg.Type, resp.StatusCode, string(body))
+		err := fmt.Errorf("send %s failed (status %d): %s", msg.Type, resp.StatusCode, string(body))
+		if resp.StatusCode/100 == 4 {
+			err = NotSent(err)
+		}
+		return "", err
 	}
 
 	var out struct {

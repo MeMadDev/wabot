@@ -98,11 +98,16 @@ func (f *lifecycleFake) SetMarketingWABA(string, string) error { return nil }
 type fakeTransport struct {
 	freeforms []string
 	templates int
+	to        []string // recipient phone of every send, in order
 }
 
-func (t *fakeTransport) freeform(_ context.Context, _, _, text string) { t.freeforms = append(t.freeforms, text) }
-func (t *fakeTransport) template(context.Context, string, bot.Order, marketing.Automation) {
+func (t *fakeTransport) freeform(_ context.Context, _, phone, text string) {
+	t.freeforms = append(t.freeforms, text)
+	t.to = append(t.to, phone)
+}
+func (t *fakeTransport) template(_ context.Context, _ string, order bot.Order, _ marketing.Automation) {
 	t.templates++
+	t.to = append(t.to, order.CustomerPhone)
 }
 
 func lifecycleServer(f *lifecycleFake) *Server {
@@ -176,6 +181,53 @@ func TestDeliverOrderLifecycle(t *testing.T) {
 		}
 	})
 
+	// The order phone as typed at a counter or a storefront form: opt-outs, the
+	// window and both sends are keyed by the normalized wa_id.
+	typed := testOrder("confirmed")
+	typed.CustomerPhone = "98765 43210"
+
+	t.Run("a typed phone honours the opt-out of its wa_id", func(t *testing.T) {
+		f := newLifecycleFake()
+		f.inWindow[phone] = true
+		f.optedOut[phone] = true
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", typed, marketing.EventOrderConfirmed, tx)
+		if len(tx.to) != 0 {
+			t.Fatalf("opted-out contact (typed phone) must get nothing, got sends to %v", tx.to)
+		}
+	})
+
+	t.Run("a typed phone in window gets the free-form at its wa_id", func(t *testing.T) {
+		f := newLifecycleFake()
+		f.inWindow[phone] = true
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", typed, marketing.EventOrderConfirmed, tx)
+		if len(tx.freeforms) != 1 || tx.templates != 0 || tx.to[0] != phone {
+			t.Fatalf("want 1 free-form to %s, got %d/%d to %v", phone, len(tx.freeforms), tx.templates, tx.to)
+		}
+	})
+
+	t.Run("a typed phone out of window gets the template at its wa_id", func(t *testing.T) {
+		f := newLifecycleFake()
+		_ = f.SaveMarketingAutomation("wsA", marketing.Automation{Event: marketing.EventOrderConfirmed, Enabled: true, TemplateID: "tpl-1"})
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", typed, marketing.EventOrderConfirmed, tx)
+		if tx.templates != 1 || tx.to[0] != phone {
+			t.Fatalf("want 1 template to %s, got %d to %v", phone, tx.templates, tx.to)
+		}
+	})
+
+	t.Run("an unusable phone sends nothing and claims nothing", func(t *testing.T) {
+		f := newLifecycleFake()
+		bad := testOrder("confirmed")
+		bad.CustomerPhone = "12-34"
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", bad, marketing.EventOrderConfirmed, tx)
+		if len(tx.to) != 0 || len(f.claims) != 0 {
+			t.Fatalf("unusable phone: sends %v, claims %v", tx.to, f.claims)
+		}
+	})
+
 	t.Run("an explicitly disabled stage sends nothing", func(t *testing.T) {
 		f := newLifecycleFake()
 		f.inWindow[phone] = true
@@ -241,4 +293,20 @@ func TestDeliverOrderLifecycle(t *testing.T) {
 			t.Errorf("packed maps to no event and must send nothing, got %d/%d", len(tx.freeforms), tx.templates)
 		}
 	})
+}
+
+// The 24h-window check normalizes the order's phone: inbound rows carry WhatsApp's
+// wa_id (91XXXXXXXXXX), so "98765 43210" / "+91 98765 43210" must match it.
+func TestOrderContactInWindowNormalizesPhone(t *testing.T) {
+	f := newLifecycleFake()
+	f.inWindow["919876543210"] = true
+	s := lifecycleServer(f)
+	for _, raw := range []string{"919876543210", "9876543210", "+91 98765 43210", "098765 43210"} {
+		if !s.orderContactInWindow("ws", raw) {
+			t.Errorf("%q: not in window", raw)
+		}
+	}
+	if s.orderContactInWindow("ws", "9876500000") || s.orderContactInWindow("ws", "12") {
+		t.Fatal("an unknown / unusable phone counted as in window")
+	}
 }

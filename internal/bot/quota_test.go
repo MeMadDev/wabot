@@ -191,9 +191,30 @@ func TestManualReplyGated(t *testing.T) {
 	} {
 		p, _ := gatedProcessor(t, &fakeQuota{a: a})
 		p.registry = reg // sender is nil: reaching SendAs would panic
-		err := p.ManualReply(context.Background(), "b1", "pnid", "919800000007", "hi")
-		if !errors.Is(err, ErrWhatsAppNotLive) && !errors.Is(err, ErrMessageLimitReached) {
-			t.Errorf("%s: ManualReply = %v, want a gate error", name, err)
+		ctx := context.Background()
+		for send, err := range map[string]error{
+			"text":        p.ManualReply(ctx, "b1", "pnid", "919800000007", "hi"),
+			"media":       p.ManualReplyMedia(ctx, "b1", "pnid", "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
+			"consent ask": p.SendConsentAsk(ctx, "b1", "pnid", "919800000007", "Paws"),
+		} {
+			if !errors.Is(err, ErrWhatsAppNotLive) && !errors.Is(err, ErrMessageLimitReached) {
+				t.Errorf("%s/%s = %v, want a gate error", name, send, err)
+			}
+		}
+	}
+}
+
+// Every metered send refuses a bot with no WhatsApp number before the gate.
+func TestMeteredSendsNeedNumber(t *testing.T) {
+	p, _ := gatedProcessor(t, &fakeQuota{a: Allowance{Live: true, Included: 10}})
+	ctx := context.Background()
+	for send, err := range map[string]error{
+		"text":        p.ManualReply(ctx, "b1", "", "919800000007", "hi"),
+		"media":       p.ManualReplyMedia(ctx, "b1", "", "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
+		"consent ask": p.SendConsentAsk(ctx, "b1", "", "919800000007", "Paws"),
+	} {
+		if !errors.Is(err, ErrWhatsAppNotConnected) {
+			t.Errorf("%s = %v, want ErrWhatsAppNotConnected", send, err)
 		}
 	}
 }

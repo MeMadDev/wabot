@@ -12,6 +12,7 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -86,6 +87,9 @@ type Inbound struct {
 	// "photo", …), empty for a normal text/interactive message. When set, the core
 	// sends a deterministic ack + flags for staff instead of calling the LLM.
 	MediaKind string
+	// ReplyToID is the upstream id of the message this one replies to ("" if
+	// none): WhatsApp sets it on every button/list tap.
+	ReplyToID string
 }
 
 // InboundSender delivers one outbound message for a channel and returns the
@@ -273,18 +277,10 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
 	}
-	if !HasWhatsAppNumber(phoneNumberID) {
-		return ErrWhatsAppNotConnected
-	}
-	wsID := p.workspaceOf(botID)
-	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
-		return err
-	}
-	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, outbound.Text(text))
+	wamid, err := p.sendMetered(ctx, botID, phoneNumberID, to, outbound.Text(text))
 	if err != nil {
 		return err
 	}
-	p.RecordWhatsAppSends(wsID, 1)
 	p.convos.RecordOutbound(botID, to, text, wamid, ChannelWhatsApp)
 	p.convos.SetHandled(botID, to)
 	// Staff replied by hand — pause the bot on this thread so it doesn't answer over
@@ -294,6 +290,24 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 		p.log.Error("pause on manual reply failed", "bot", botID, "to", to, "error", err)
 	}
 	return nil
+}
+
+// sendMetered sends one free-form message from the bot's number: plan + monthly
+// allowance gated before the send and counted after it (every staff-initiated send).
+func (p *Processor) sendMetered(ctx context.Context, botID, phoneNumberID, to string, msg outbound.Message) (string, error) {
+	if !HasWhatsAppNumber(phoneNumberID) {
+		return "", ErrWhatsAppNotConnected
+	}
+	wsID := p.workspaceOf(botID)
+	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
+		return "", err
+	}
+	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, msg)
+	if err != nil {
+		return "", err
+	}
+	p.RecordWhatsAppSends(wsID, 1)
+	return wamid, nil
 }
 
 // Media kinds a staff member can send from the inbox, mirroring the messages
@@ -328,18 +342,10 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 	default:
 		return fmt.Errorf("unsupported media kind %q", kind)
 	}
-	if !HasWhatsAppNumber(phoneNumberID) {
-		return ErrWhatsAppNotConnected
-	}
-	wsID := p.workspaceOf(botID)
-	if err := p.CheckWhatsAppSend(wsID, 1); err != nil {
-		return err
-	}
-	wamid, err := p.sender.SendAs(ctx, p.botToken(botID), phoneNumberID, to, msg)
+	wamid, err := p.sendMetered(ctx, botID, phoneNumberID, to, msg)
 	if err != nil {
 		return err
 	}
-	p.RecordWhatsAppSends(wsID, 1)
 	p.convos.RecordOutboundMedia(botID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
 	p.convos.SetHandled(botID, to)
 	if err := p.convos.SetPaused(botID, to, true); err != nil {
@@ -355,6 +361,11 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 // shared logic — dedup, the reply engine, notify/sendable split, persistence —
 // lives in HandleInbound, which Instagram (a later ticket) reuses unchanged.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
+	// Template quick-reply taps are only routed for the pet shop's own buttons;
+	// every other one is dropped unprocessed, as before they were parsed at all.
+	if msg.TemplateReply && !strings.HasPrefix(msg.InteractiveID, petshop.ButtonPrefix) {
+		return
+	}
 	b := p.registry.Lookup(msg.PhoneNumberID)
 	if b == nil {
 		p.log.Warn("no bot for phone_number_id", "phone_number_id", msg.PhoneNumberID)
@@ -396,6 +407,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		Interactive:   msg.Interactive,
 		InteractiveID: msg.InteractiveID,
 		MediaKind:     msg.MediaKind,
+		ReplyToID:     msg.ReplyToID,
 	}, ChannelWhatsApp, send)
 }
 
@@ -443,6 +455,12 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// sender and confirms it, never reaching the AI. Kept first so opt-out (a
 	// compliance duty) fires even on a paused thread. Return-early + side-effect-safe.
 	if p.handleStopKeyword(ctx, b, in, channel, send) {
+		return
+	}
+
+	// Pet shop reminders-consent button (pet:* ids only; inert elsewhere). Before
+	// the plan gate, like STOP: a customer's "Stop reminders" is always honoured.
+	if p.petConsentGate(ctx, b, in, channel, send) {
 		return
 	}
 

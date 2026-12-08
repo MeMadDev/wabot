@@ -8,17 +8,19 @@ import (
 
 func TestNormalizePhone(t *testing.T) {
 	cases := []struct{ in, want string }{
-		{"98765 43210", "919876543210"},     // bare Indian mobile → +91
-		{"9876543210", "919876543210"},       // bare, no spaces
+		{"98765 43210", "919876543210"},       // bare Indian mobile → +91
+		{"9876543210", "919876543210"},        // bare, no spaces
 		{"098765 43210", "919876543210"},      // 0 + 10-digit local
 		{"+91 98765 43210", "919876543210"},   // already international
 		{"91-98765-43210", "919876543210"},    // 91 + dashes
+		{"+91 0 98765 43210", "919876543210"}, // trunk 0 after the country code
+		{"0091 098765 43210", "919876543210"}, // 00 + 91 + trunk 0
 		{"00971501234567", "971501234567"},    // 00 intl access code stripped
 		{"971501234567", "971501234567"},      // foreign number kept as-is
 		{"  (987) 654-3210 ", "919876543210"}, // punctuation + spaces
-		{"123", ""},                            // too short
-		{"", ""},                               // empty
-		{"12345678901234567", ""},              // too long
+		{"123", ""},                           // too short
+		{"", ""},                              // empty
+		{"12345678901234567", ""},             // too long
 	}
 	for _, c := range cases {
 		if got := NormalizePhone(c.in); got != c.want {

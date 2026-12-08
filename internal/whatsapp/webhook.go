@@ -97,6 +97,18 @@ type InboundMessage struct {
 			Description string `json:"description"`
 		} `json:"list_reply"`
 	} `json:"interactive"`
+	// Context names the message this one replies to (Meta sets it on every
+	// button/list tap): ID is the wamid of our message that carried the button.
+	Context struct {
+		ID string `json:"id"`
+	} `json:"context"`
+	// Button is present when the user taps a quick-reply button on a TEMPLATE
+	// message (type == "button"): Payload is the payload set at send time (the
+	// button text when none was set), Text the button's label.
+	Button struct {
+		Payload string `json:"payload"`
+		Text    string `json:"text"`
+	} `json:"button"`
 }
 
 // body returns the text to process for this message, flattening interactive
@@ -112,6 +124,8 @@ func (m InboundMessage) body() string {
 		case "list_reply":
 			return m.Interactive.ListReply.Title
 		}
+	case "button":
+		return m.Button.Text
 	}
 	return ""
 }
@@ -121,6 +135,9 @@ func (m InboundMessage) body() string {
 // (e.g. a catalogue "See more" cursor) we set on the outbound row. "" for text /
 // media / unknown interactive types.
 func (m InboundMessage) interactiveID() string {
+	if m.Type == "button" {
+		return m.Button.Payload
+	}
 	if m.Type != "interactive" {
 		return ""
 	}
@@ -155,6 +172,12 @@ type ParsedMessage struct {
 	// "photo", …); "" for a text/interactive message. It drives the deterministic
 	// media ack downstream.
 	MediaKind string
+	// TemplateReply is true for a quick-reply tap on a template message (Meta type
+	// "button"); InteractiveID then carries the button's payload.
+	TemplateReply bool
+	// ReplyToID is the wamid of the message this one replies to (context.id), ""
+	// when absent — set on every button/list tap.
+	ReplyToID string
 }
 
 // ParseStatuses decodes the webhook body and returns delivery/read status
@@ -238,9 +261,11 @@ func ParseInbound(body []byte) ([]ParsedMessage, error) {
 					Name:          name,
 					Body:          body,
 					MessageID:     m.ID,
-					Interactive:   m.Type == "interactive",
+					Interactive:   m.Type == "interactive" || m.Type == "button",
 					InteractiveID: m.interactiveID(),
 					MediaKind:     kind,
+					TemplateReply: m.Type == "button",
+					ReplyToID:     m.Context.ID,
 				})
 			}
 		}

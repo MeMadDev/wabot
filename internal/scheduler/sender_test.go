@@ -95,3 +95,37 @@ func TestTemplateSender(t *testing.T) {
 		t.Fatalf("template message = %+v to %s", client.got, client.to)
 	}
 }
+
+// A reserved platform key (ss_…) resolves only to a platform-pack UTILITY row: an
+// owner-authored, re-categorised (by us or Meta) or Meta-edited template under
+// that name is never sent.
+func TestTemplateSenderPlatformKey(t *testing.T) {
+	pack := refillTemplate()
+	pack.MetaTemplateName, pack.Category, pack.Source = "ss_pet_refill_due", marketing.CategoryUtility, marketing.SourcePetPack
+	pack.MetaCategory = "utility"
+	out := Outgoing{WorkspaceID: "ws", To: "919800000001", TemplateKey: "ss_pet_refill_due",
+		Payload: []byte(`{"body_params":["Asha","Bruno's food"]}`)}
+
+	owner := pack
+	owner.Source = ""
+	marketingCat := pack
+	marketingCat.Category = marketing.CategoryMarketing
+	metaMarketing := pack
+	metaMarketing.MetaCategory = "marketing"
+	metaEdited := pack
+	metaEdited.MetaBody = "Huge sale {{1}}! {{2}}"
+	for name, tpl := range map[string]marketing.Template{"owner-authored": owner, "re-categorised": marketingCat,
+		"re-categorised by Meta": metaMarketing, "edited at Meta": metaEdited} {
+		s := NewTemplateSender(fakeCreds{true}, fakeTemplates{tpl}, &fakeClient{})
+		if _, err := s.Send(context.Background(), out); !errors.Is(err, ErrTemplateUnavailable) {
+			t.Errorf("%s: err = %v, want ErrTemplateUnavailable", name, err)
+		}
+	}
+	client := &fakeClient{}
+	if _, err := NewTemplateSender(fakeCreds{true}, fakeTemplates{owner, pack}, client).Send(context.Background(), out); err != nil {
+		t.Fatalf("pack template: %v", err)
+	}
+	if client.got.Name != "ss_pet_refill_due" {
+		t.Fatalf("sent %+v", client.got)
+	}
+}

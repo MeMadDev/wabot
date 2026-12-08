@@ -38,3 +38,7 @@ func notFoundIfBadRef(err, want error) error {
 	}
 	return err
 }
+
+// IsNotFound reports a "no such row" lookup result (see isMissing) for callers
+// outside the package that must tell a miss from a real failure.
+func IsNotFound(err error) bool { return isMissing(err) }

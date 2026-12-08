@@ -73,6 +73,7 @@ func (d *draftTestStore) SetMarketingTemplateMeta(_, id, metaName, status, reaso
 	d.templates[id] = t
 	return nil
 }
+func (d *draftTestStore) SetMarketingTemplateFacts(_, _, _, _ string) error { return nil }
 
 // marketing.AutomationStore
 func (d *draftTestStore) ListMarketingAutomations(string) ([]marketing.Automation, error) {

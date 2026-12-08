@@ -6,6 +6,18 @@ import (
 	"unicode"
 )
 
+// StripControl replaces control and format characters (newlines, tabs, bidi
+// overrides, zero-width marks) with spaces — for free text that ends up inside a
+// customer message (a business name, an item name).
+func StripControl(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return ' '
+		}
+		return r
+	}, s)
+}
+
 // wordCutMinShare is the share of the limit a clipped label must keep for Clip
 // to prefer cutting at the last space over cutting mid-word.
 const wordCutMinShare = 0.6

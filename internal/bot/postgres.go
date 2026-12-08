@@ -1138,10 +1138,8 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 		return p, err
 	}
 	if p.ID == 0 {
-		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit).Scan(&p.ID)
+		var err error
+		p.ID, err = insertProduct(ctx, s.pool, wsID, p)
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
@@ -1156,6 +1154,17 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 		return Product{}, ErrNotFound // not in this workspace → fail closed
 	}
 	return p, nil
+}
+
+// insertProduct adds a new workspace product; db is the pool or the caller's
+// transaction (a counter bill adds its quick items atomically with the bill).
+func insertProduct(ctx context.Context, db queryRower, wsID string, p Product) (int64, error) {
+	var id int64
+	err := db.QueryRow(ctx,
+		`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`,
+		wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit).Scan(&id)
+	return id, err
 }
 
 // DeleteProductInWorkspace removes a product only when it belongs to the workspace.
