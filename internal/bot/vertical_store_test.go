@@ -83,6 +83,31 @@ func TestWorkspaceVertical(t *testing.T) {
 	}
 }
 
+// AdoptWorkspaceVertical (self-serve "turn on pet mode"): set-if-empty only.
+func TestAdoptWorkspaceVertical(t *testing.T) {
+	s := knowledgeTestStore(t)
+	ctx := context.Background()
+	ws, _ := verticalFixture(t, s, "919800000009")
+	for _, v := range []string{VerticalNone, "petshop", "clinic"} {
+		if _, err := s.AdoptWorkspaceVertical(ctx, ws, v); !errors.Is(err, ErrUnknownVertical) {
+			t.Errorf("adopt %q err = %v, want ErrUnknownVertical", v, err)
+		}
+	}
+	for _, id := range []string{"00000000-0000-0000-0000-000000000000", "not-a-uuid"} {
+		if _, err := s.AdoptWorkspaceVertical(ctx, id, VerticalPetShop); !errors.Is(err, ErrNotFound) {
+			t.Errorf("adopt on workspace %q err = %v, want ErrNotFound", id, err)
+		}
+	}
+	for i := 0; i < 2; i++ { // '' → pet_shop, then a no-op
+		if got, err := s.AdoptWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil || got != VerticalPetShop {
+			t.Fatalf("adopt #%d = %q, %v", i+1, got, err)
+		}
+		if w, _ := s.GetWorkspace(ws); w.Vertical != VerticalPetShop {
+			t.Fatalf("adopt #%d stored %q", i+1, w.Vertical)
+		}
+	}
+}
+
 func TestSubjectsCRUDAndTenancy(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()

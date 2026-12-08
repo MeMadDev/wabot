@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/devflow"
+	"github.com/memaddev/wabot/internal/ids"
 )
 
 // Dev-flow read API (development DEV-001, ticket T2). READ-ONLY — all writes go
@@ -45,7 +46,7 @@ func (s *Server) adminGetDevelopment(w http.ResponseWriter, r *http.Request) {
 	}
 	// Reject a malformed id before the store: a non-UUID would otherwise reach
 	// `id=$1::uuid` and surface as a Postgres 22P02 → raw-text 500. Validate → 400.
-	if !devflow.ValidUUID(id) {
+	if !ids.ValidUUID(id) {
 		writeErr(w, http.StatusBadRequest, errorString("invalid development id"))
 		return
 	}

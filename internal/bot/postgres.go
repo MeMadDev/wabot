@@ -321,7 +321,7 @@ func (s *PostgresStore) UpdateWorkspace(ws Workspace) (Workspace, error) {
 }
 
 // SetWorkspaceVertical sets (or clears, with VerticalNone) the workspace's
-// vertical. It is the only writer of workspaces.vertical. A missing workspace is
+// vertical (the admin path; AdoptWorkspaceVertical is the self-serve one). A missing workspace is
 // ErrNotFound; a value outside the known set is ErrUnknownVertical.
 func (s *PostgresStore) SetWorkspaceVertical(ctx context.Context, wsID, vertical string) error {
 	vertical = strings.TrimSpace(vertical)
@@ -336,6 +336,30 @@ func (s *PostgresStore) SetWorkspaceVertical(ctx context.Context, wsID, vertical
 		return ErrNotFound
 	}
 	return nil
+}
+
+// AdoptWorkspaceVertical sets the vertical only while the workspace has none,
+// and returns the workspace's vertical afterwards: a vertical already set (this
+// one or another) is never overwritten, and none is ever cleared here — the
+// self-serve "turn on" path; SetWorkspaceVertical stays the admin path. The
+// conditional UPDATE makes concurrent calls safe. A missing workspace is
+// ErrNotFound; VerticalNone or an unknown value is ErrUnknownVertical.
+func (s *PostgresStore) AdoptWorkspaceVertical(ctx context.Context, wsID, vertical string) (string, error) {
+	if vertical == VerticalNone || !IsKnownVertical(vertical) {
+		return "", fmt.Errorf("%w: %q", ErrUnknownVertical, vertical)
+	}
+	tag, err := s.pool.Exec(ctx, `update workspaces set vertical=$2 where id=$1 and vertical=''`, wsID, vertical)
+	if err != nil {
+		return "", notFoundIfBadRef(err, ErrNotFound)
+	}
+	if tag.RowsAffected() == 1 {
+		return vertical, nil
+	}
+	var cur string
+	if err := s.pool.QueryRow(ctx, `select vertical from workspaces where id=$1`, wsID).Scan(&cur); err != nil {
+		return "", notFoundIfBadRef(err, ErrNotFound)
+	}
+	return cur, nil
 }
 
 func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {

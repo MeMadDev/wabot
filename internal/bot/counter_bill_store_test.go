@@ -94,15 +94,22 @@ func TestCounterBillCreateIdempotentNoLifecycle(t *testing.T) {
 		t.Fatalf("bad id err = %v", err)
 	}
 
-	list, err := s.ListCounterBills(ctx, ws, time.Now().Add(-time.Hour), 10)
+	hour := time.Now().Add(-time.Hour)
+	list, err := s.ListCounterBills(ctx, ws, CounterBillFilter{Since: hour, Limit: 10})
 	if err != nil || len(list) != 1 || list[0].Receipt == nil || list[0].ProfileID != prof.ID {
 		t.Fatalf("list = %+v err=%v", list, err)
+	}
+	// Per customer: theirs only; another workspace's or an unknown customer matches nothing.
+	for id, want := range map[string]int{prof.ID: 1, b3.ProfileID: 0, "00000000-0000-4000-8000-000000000000": 0} {
+		if got, err := s.ListCounterBills(ctx, ws, CounterBillFilter{Since: hour, Limit: 10, CustomerID: id}); err != nil || len(got) != want {
+			t.Errorf("bills of customer %s = %d (%v), want %d", id, len(got), err, want)
+		}
 	}
 	// A normal order is never listed as a counter bill.
 	if _, err := s.CreateOrder(Order{WorkspaceID: ws, CustomerPhone: "919813000002", Amount: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if list, _ := s.ListCounterBills(ctx, ws, time.Now().Add(-time.Hour), 10); len(list) != 1 {
+	if list, _ := s.ListCounterBills(ctx, ws, CounterBillFilter{Since: hour, Limit: 10}); len(list) != 1 {
 		t.Fatalf("list includes non-counter orders: %d", len(list))
 	}
 }
@@ -202,8 +209,52 @@ func TestListPetParents(t *testing.T) {
 		}
 	}
 	got, err := s.ListPetParents(ctx, ws, 10)
-	if err != nil || len(got) != 1 || got[0].Profile.ID != owner || len(got[0].Pets) != 2 || got[0].Pets[0].Name != "Alfie" {
+	if err != nil || len(got) != 1 || got[0].Profile.ID != owner || len(got[0].Pets) != 2 || got[0].Pets[0].Name != "Alfie" ||
+		got[0].Reminders != nil || got[0].WhatsAppOptedOut {
 		t.Fatalf("pet parents = %+v err=%v", got, err)
+	}
+	// A customer with only a counter bill (no pet) is listed too, with consent + opt-out.
+	bill, _, err := s.CreateCounterBill(ctx, ws, counterInput("pp-1", "919813000034", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: ws, CustomerProfileID: owner,
+		Category: consent.CategoryReminders, Status: consent.StatusGranted, Source: consent.SourceCounterVerbal}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `insert into marketing_contacts (workspace_id, phone, name, opt_in_status)
+		values ($1, '919813000034', 'Buyer', $2)`, ws, string(marketing.OptedOut)); err != nil {
+		t.Fatal(err)
+	}
+	// A customer whose only bill was voided is not a pet parent (QA D3).
+	undone, _, err := s.CreateCounterBill(ctx, ws, counterInput("pp-2", "919813000035", false))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateOrderStatus(ws, undone.Order.ID, petshop.OrderVoidStatus); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.ListPetParents(ctx, ws, 10)
+	if err != nil || len(got) != 2 {
+		t.Fatalf("with a bill-only customer = %+v err=%v", got, err)
+	}
+	for _, p := range got {
+		switch p.Profile.ID {
+		case owner:
+			if p.Reminders == nil || p.Reminders.Status != consent.StatusGranted ||
+				p.Reminders.Source != consent.SourceCounterVerbal || p.WhatsAppOptedOut {
+				t.Fatalf("owner row = %+v", p)
+			}
+		case bill.ProfileID:
+			if len(p.Pets) != 0 || p.Reminders != nil || !p.WhatsAppOptedOut {
+				t.Fatalf("bill-only row = %+v", p)
+			}
+		default:
+			t.Fatalf("unexpected row %+v (no-pet customers without a live bill must be left out)", p)
+		}
+	}
+	if got, _ := s.ListPetParents(ctx, ws, 1); len(got) != 1 {
+		t.Fatalf("limit 1 returned %d", len(got))
 	}
 	ws2, _ := verticalFixture(t, s, "919813000033")
 	if got, _ := s.ListPetParents(ctx, ws2, 10); len(got) != 0 {

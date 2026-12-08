@@ -51,7 +51,8 @@ func decodeInto(t *testing.T, w *httptest.ResponseRecorder, v any) {
 	}
 }
 
-// petWorkspace makes a fresh workspace; pet=true switches it to the vertical.
+// petWorkspace makes a fresh workspace; pet=true switches it to the vertical and
+// grants a trial ("test") pet_shop entitlement, so the pet tools answer.
 func petWorkspace(t *testing.T, pg *bot.PostgresStore, pet bool) string {
 	t.Helper()
 	ws, err := pg.GetOrCreateWorkspace(randomTestUUID(t))
@@ -60,6 +61,9 @@ func petWorkspace(t *testing.T, pg *bot.PostgresStore, pet bool) string {
 	}
 	if pet {
 		if err := pg.SetWorkspaceVertical(context.Background(), ws.ID, bot.VerticalPetShop); err != nil {
+			t.Fatal(err)
+		}
+		if err := pg.SetEntitlement(ws.ID, products.Entitlement{SKU: products.PetShop, State: products.StateTest}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -152,15 +156,25 @@ func TestPetGatingAndActivation(t *testing.T) {
 	var st petStatusJSON
 	w := petCall(s, ws, http.MethodGet, "/pet/status", nil)
 	decodeInto(t, w, &st)
-	if w.Code != http.StatusOK || st.Enabled || st.CanActivate || st.Entitlement != "" {
+	if w.Code != http.StatusOK || st.Enabled || !st.CanActivate || st.Granted || st.Entitlement != "" {
 		t.Fatalf("status = %d %+v", w.Code, st)
 	}
-	// Self-serve activation needs a pet_shop entitlement; All-Access doesn't count.
+	// Turning on pet mode needs no entitlement (it is only the look) and is idempotent.
+	for i := 0; i < 2; i++ {
+		w = petCall(s, ws, http.MethodPost, "/pet/activate", nil)
+		decodeInto(t, w, &st)
+		if w.Code != http.StatusOK || !st.Enabled || st.Vertical != bot.VerticalPetShop || st.CanActivate || st.Granted || st.Live {
+			t.Fatalf("activate #%d = %d %+v", i+1, w.Code, st)
+		}
+	}
+	// Pet mode alone keeps every tool dark — a pets-host signup sees nothing; All-Access doesn't count.
 	if err := pg.SetEntitlement(ws, products.Entitlement{SKU: products.AllAccess, State: products.StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	if w := petCall(s, ws, http.MethodPost, "/pet/activate", nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), petCodeNotGranted) {
-		t.Fatalf("activate without grant = %d %s", w.Code, w.Body)
+	for _, rt := range petGatedRoutes {
+		if w := petCall(s, ws, rt.method, rt.path, nil); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s in pet mode without a grant = %d, want 404", rt.method, rt.path, w.Code)
+		}
 	}
 	if live, _ := pg.EntitledTo(ws, products.PetShop); live {
 		t.Fatal("All-Access must not entitle the pet shop service")
@@ -168,20 +182,48 @@ func TestPetGatingAndActivation(t *testing.T) {
 	if live, _ := pg.EntitledTo(ws, products.WhatsApp); !live {
 		t.Fatal("All-Access must still entitle every pillar")
 	}
-	if err := pg.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateTest}); err != nil {
+	// test / active / past_due unlock the tools; canceled locks them again.
+	for _, c := range []struct {
+		state         products.State
+		granted, live bool
+	}{
+		{products.StateTest, true, false},
+		{products.StateActive, true, true},
+		{products.StatePastDue, true, true},
+		{products.StateCanceled, false, false},
+	} {
+		if err := pg.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: c.state}); err != nil {
+			t.Fatal(err)
+		}
+		decodeInto(t, petCall(s, ws, http.MethodGet, "/pet/status", nil), &st)
+		if st.Entitlement != string(c.state) || st.Granted != c.granted || st.Live != c.live || !st.Enabled {
+			t.Errorf("status with %s = %+v", c.state, st)
+		}
+		want := http.StatusNotFound
+		if c.granted {
+			want = http.StatusOK
+		}
+		for _, p := range []string{"/pet/today", "/pet/customers"} {
+			if w := petCall(s, ws, http.MethodGet, p, nil); w.Code != want {
+				t.Errorf("%s with %s = %d, want %d", p, c.state, w.Code, want)
+			}
+		}
+	}
+	// A grant without pet mode still keeps the tools dark (the vertical is required too).
+	granted := petWorkspace(t, pg, false)
+	if err := pg.SetEntitlement(granted, products.Entitlement{SKU: products.PetShop, State: products.StateActive}); err != nil {
 		t.Fatal(err)
 	}
-	w = petCall(s, ws, http.MethodPost, "/pet/activate", nil)
-	decodeInto(t, w, &st)
-	if w.Code != http.StatusOK || !st.Enabled || st.Live || st.Entitlement != "test" {
-		t.Fatalf("activate = %d %+v", w.Code, st)
+	if w := petCall(s, granted, http.MethodGet, "/pet/today", nil); w.Code != http.StatusNotFound {
+		t.Fatalf("grant without pet mode = %d", w.Code)
 	}
-	if w := petCall(s, ws, http.MethodGet, "/pet/today", nil); w.Code != http.StatusOK {
-		t.Fatalf("today after activate = %d", w.Code)
+	decodeInto(t, petCall(s, granted, http.MethodGet, "/pet/status", nil), &st)
+	if st.Enabled || !st.Granted || !st.Live || !st.CanActivate {
+		t.Fatalf("granted, not in pet mode: %+v", st)
 	}
 
-	// Admin can set and clear the vertical.
-	ws2 := petWorkspace(t, pg, false)
+	// Admin can set and clear the vertical (ws2 holds a grant, so only the vertical gates it).
+	ws2 := granted
 	if w := petCall(s, "", http.MethodPut, "/admin/workspaces/"+ws2+"/vertical", map[string]string{"vertical": "petshop"}); w.Code != http.StatusBadRequest {
 		t.Fatalf("admin unknown vertical = %d", w.Code)
 	}
@@ -197,6 +239,28 @@ func TestPetGatingAndActivation(t *testing.T) {
 	_ = petCall(s, "", http.MethodPut, "/admin/workspaces/"+ws2+"/vertical", map[string]string{"vertical": ""})
 	if w := petCall(s, ws2, http.MethodGet, "/pet/customers", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("after admin clear = %d", w.Code)
+	}
+}
+
+// otherVerticalStore is a store whose workspace already runs another vertical
+// (only none and pet_shop exist today).
+type otherVerticalStore struct{ *bot.PostgresStore }
+
+func (otherVerticalStore) AdoptWorkspaceVertical(context.Context, string, string) (string, error) {
+	return "clinic", nil
+}
+
+// Self-serve activation never overwrites a different vertical: 409, nothing written.
+func TestPetActivateOtherVertical(t *testing.T) {
+	s, pg := knowledgeServer(t)
+	ws := petWorkspace(t, pg, false)
+	other := &Server{store: otherVerticalStore{pg}, log: s.log}
+	w := petCall(other, ws, http.MethodPost, "/pet/activate", nil)
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"code":"`+petCodeVerticalConflict+`"`) {
+		t.Fatalf("activate over another vertical = %d %s", w.Code, w.Body)
+	}
+	if got, _ := pg.GetWorkspace(ws); got.Vertical != bot.VerticalNone {
+		t.Fatalf("vertical written: %q", got.Vertical)
 	}
 }
 
@@ -302,10 +366,39 @@ func TestPetPetsCustomersAndIDOR(t *testing.T) {
 		t.Fatalf("ask while not live = %d", w.Code)
 	}
 
-	var list struct{ Customers []map[string]any }
+	// The list: pet parents AND bill-only customers, each with consent + opt-out state.
+	if w := petCall(s, a, http.MethodPost, "/pet/bills", map[string]any{"phone": "9820022222", "name": "Ravi",
+		"payment": "cash", "idempotency_key": "list-1",
+		"items": []map[string]any{{"name": "Toy", "unit_price_paise": 100, "qty": 1}}}); w.Code != http.StatusCreated {
+		t.Fatalf("bill-only customer bill = %d %s", w.Code, w.Body)
+	}
+	ravi, err := pg.GetProfileByPhone(a, "919820022222")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := pg.SetConsent(context.Background(), consent.Consent{WorkspaceID: a, CustomerProfileID: ravi.ID,
+		Category: consent.CategoryWhatsApp, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword}); err != nil {
+		t.Fatal(err)
+	}
+	type listRow struct {
+		ID               string
+		Pets             []subjects.Subject
+		Reminders        petConsentJSON
+		WhatsAppOptedOut bool `json:"whatsapp_opted_out"`
+	}
+	var list struct{ Customers []listRow }
 	decodeInto(t, petCall(s, a, http.MethodGet, "/pet/customers", nil), &list)
-	if len(list.Customers) != 1 {
-		t.Fatalf("pet parents = %+v", list)
+	byID := map[string]listRow{}
+	for _, c := range list.Customers {
+		byID[c.ID] = c
+	}
+	asha, rv := byID[cid], byID[ravi.ID]
+	if len(list.Customers) != 2 || len(asha.Pets) != 1 || asha.Reminders.Status != "revoked" ||
+		asha.Reminders.Source != string(consent.SourceCustomerTap) || asha.Reminders.CapturedAt == nil || asha.WhatsAppOptedOut {
+		t.Fatalf("pet parent row = %+v (list %+v)", asha, list)
+	}
+	if rv.ID == "" || len(rv.Pets) != 0 || rv.Reminders.Status != "not_asked" || !rv.WhatsAppOptedOut {
+		t.Fatalf("bill-only row = %+v", rv)
 	}
 	decodeInto(t, petCall(s, b, http.MethodGet, "/pet/customers", nil), &list)
 	if len(list.Customers) != 0 {

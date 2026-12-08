@@ -9,6 +9,8 @@
 // however, are true constants and are the authority for entitlement checks.
 package products
 
+import "slices"
+
 // SKU identifies a sellable product (a pillar) or the bundle.
 type SKU string
 
@@ -150,6 +152,15 @@ const (
 	StatePastDue  State = "past_due"
 	StateCanceled State = "canceled"
 )
+
+// VerticalGrantedStates are the states in which a vertical service (pet_shop —
+// sold separately, never self-seeded) is switched on for the workspace: an admin
+// grant, a trial "test" included (tools unlocked, live sends still need
+// active / past_due).
+var VerticalGrantedStates = []State{StateTest, StateActive, StatePastDue}
+
+// VerticalGranted reports whether s is one of VerticalGrantedStates.
+func VerticalGranted(s State) bool { return slices.Contains(VerticalGrantedStates, s) }
 
 // Entitlement is a workspace's relationship to one product.
 type Entitlement struct {

@@ -150,6 +150,12 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sku := products.SKU(body.Sku)
+	// The pet shop service is admin-granted only, whatever its price-book status:
+	// its entitlement is the tools' real on/off switch (PET_API.md "Gating").
+	if sku == products.PetShop {
+		writeErr(w, http.StatusBadRequest, errorString("the pet shop service is not sold self-serve yet — contact SmartSeller"))
+		return
+	}
 	if !products.Valid(sku) || !s.buyable(sku) {
 		writeErr(w, http.StatusBadRequest, errorString("this product is not purchasable yet"))
 		return

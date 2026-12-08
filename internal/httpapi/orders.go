@@ -155,7 +155,7 @@ func (s *Server) buildOrderItems(ps bot.ProductStore, wsID string, reqItems []or
 				priceStr = v.Price
 			}
 		}
-		each := bot.PriceToPaise(priceStr)
+		each := bot.LenientPriceToPaise(priceStr)
 		kind := bot.NormalizeKind(p.Kind)
 		if kind == "service" {
 			hasService = true

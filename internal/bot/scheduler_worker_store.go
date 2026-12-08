@@ -179,17 +179,30 @@ func (e SchedulerEnv) OptedOut(ctx context.Context, wsID, phone string) (bool, e
 // staff edit of the contact list can undo. Phone must be normalized.
 func (s *PostgresStore) WhatsAppOptedOut(ctx context.Context, wsID, phone string) (bool, error) {
 	var out bool
-	err := s.pool.QueryRow(ctx, `
-		select exists (select 1 from marketing_contacts
-		                where workspace_id=$1 and phone=$2 and opt_in_status=$3)
-		    or exists (select 1 from contact_consents cc
-		                 join customer_profiles cp on cp.workspace_id = cc.workspace_id and cp.id = cc.customer_profile_id
-		                where cc.workspace_id=$1 and cp.phone_normalized=$2 and cc.category=$4 and cc.status=$5)`,
-		wsID, phone, string(marketing.OptedOut), consent.CategoryWhatsApp, string(consent.StatusRevoked)).Scan(&out)
+	err := s.pool.QueryRow(ctx, `select `+whatsAppOptedOutSQL("$1", "$2", 3),
+		append([]any{wsID, phone}, whatsAppOptedOutArgs()...)...).Scan(&out)
 	if isMissing(err) {
 		return false, nil
 	}
 	return out, err
+}
+
+// whatsAppOptedOutSQL is the full-opt-out predicate for the workspace and
+// normalized phone SQL expressions ws / phone (WhatsAppOptedOut). Its constants
+// are bound as $first..$first+2 — pass whatsAppOptedOutArgs() at that position.
+func whatsAppOptedOutSQL(ws, phone string, first int) string {
+	status, category, revoked := fmt.Sprintf("$%d", first), fmt.Sprintf("$%d", first+1), fmt.Sprintf("$%d", first+2)
+	return `(exists (select 1 from marketing_contacts oo_mc
+	                   where oo_mc.workspace_id = ` + ws + ` and oo_mc.phone = ` + phone + ` and oo_mc.opt_in_status = ` + status + `)
+	     or exists (select 1 from contact_consents oo_cc
+	                  join customer_profiles oo_cp on oo_cp.workspace_id = oo_cc.workspace_id and oo_cp.id = oo_cc.customer_profile_id
+	                 where oo_cc.workspace_id = ` + ws + ` and oo_cp.phone_normalized = ` + phone + `
+	                   and oo_cc.category = ` + category + ` and oo_cc.status = ` + revoked + `))`
+}
+
+// whatsAppOptedOutArgs are whatsAppOptedOutSQL's bound constants, in order.
+func whatsAppOptedOutArgs() []any {
+	return []any{string(marketing.OptedOut), consent.CategoryWhatsApp, string(consent.StatusRevoked)}
 }
 
 func (e SchedulerEnv) SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error) {

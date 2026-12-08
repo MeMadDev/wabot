@@ -12,6 +12,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/consent"
+	"github.com/memaddev/wabot/internal/ids"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/scheduler"
@@ -51,6 +52,8 @@ type billJSON struct {
 	RemindersConsent string `json:"reminders_consent,omitempty"` // granted | locked_by_customer
 }
 
+// toBillJSON: receipt.reason here is the reason key Today's receipts_not_out
+// counts by (bot.CounterDaySummary) — change both together.
 func toBillJSON(b bot.CounterBill) billJSON {
 	o := b.Order
 	out := billJSON{ID: o.ID, Number: marketing.OrderNumber(o.ID), CustomerID: b.ProfileID,
@@ -162,7 +165,8 @@ func priceBill(ps petStore, wsID string, items []petshop.BillItem) ([]petshop.Li
 	cat := make(map[int64]petshop.CatalogueItem, len(list))
 	byName := make(map[string]int64, len(list))
 	for _, p := range list {
-		cat[p.ID] = petshop.CatalogueItem{ID: p.ID, Name: p.Name, Kind: p.Kind, PricePaise: bot.PriceToPaise(p.Price), Active: p.Active}
+		paise, priced := bot.ParsePricePaise(p.Price)
+		cat[p.ID] = petshop.CatalogueItem{ID: p.ID, Name: p.Name, Kind: p.Kind, PricePaise: paise, Priced: priced, Active: p.Active}
 		byName[strings.ToLower(strings.TrimSpace(p.Name))] = p.ID
 	}
 	added := map[string]bool{}
@@ -236,13 +240,16 @@ func (s *Server) petVoidBill(w http.ResponseWriter, r *http.Request) {
 }
 
 const (
+	petBillsMaxDays      = 366 // the furthest back ?since= may reach
 	petBillsDefaultDays  = 30
 	petBillsDefaultLimit = 50
 	petTodayRecent       = 20
 )
 
-// GET /api/pet/bills?since=RFC3339&limit=N — counter bills, newest first
-// (default: the last 30 days, 50 bills).
+// GET /api/pet/bills?since=RFC3339&limit=N&customer_id=uuid — counter bills,
+// newest first (default: the last 30 days, at most a year back; 50 bills),
+// optionally one customer's. Another workspace's customer_id or a non-uuid
+// matches nothing: an empty list.
 func (s *Server) petListBills(w http.ResponseWriter, r *http.Request) {
 	ps, _ := s.petStore()
 	since := time.Now().AddDate(0, 0, -petBillsDefaultDays)
@@ -254,11 +261,20 @@ func (s *Server) petListBills(w http.ResponseWriter, r *http.Request) {
 		}
 		since = t
 	}
+	if floor := time.Now().AddDate(0, 0, -petBillsMaxDays); since.Before(floor) {
+		since = floor
+	}
+	customer := r.URL.Query().Get("customer_id")
+	if customer != "" && !ids.ValidUUID(customer) {
+		writeJSON(w, http.StatusOK, map[string]any{"bills": []billJSON{}})
+		return
+	}
 	limit := petBillsDefaultLimit
 	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 {
 		limit = v // the store clamps it
 	}
-	bills, err := ps.ListCounterBills(r.Context(), workspaceFromCtx(r.Context()), since, limit)
+	bills, err := ps.ListCounterBills(r.Context(), workspaceFromCtx(r.Context()), bot.CounterBillFilter{
+		Since: since, Limit: limit, CustomerID: customer})
 	if err != nil {
 		s.petInternal(w, err)
 		return
@@ -280,7 +296,7 @@ func (s *Server) petToday(w http.ResponseWriter, r *http.Request) {
 		s.petInternal(w, err)
 		return
 	}
-	bills, err := ps.ListCounterBills(ctx, wsID, start, petTodayRecent)
+	bills, err := ps.ListCounterBills(ctx, wsID, bot.CounterBillFilter{Since: start, Limit: petTodayRecent})
 	if err != nil {
 		s.petInternal(w, err)
 		return
@@ -291,6 +307,8 @@ func (s *Server) petToday(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"date": start.Format("2006-01-02"), "bills_count": day.Bills, "total_paise": day.TotalPaise,
-		"total": petshop.FormatRupees(day.TotalPaise), "receipts_failed": day.ReceiptsFailed, "recent_bills": recent,
+		"total": petshop.FormatRupees(day.TotalPaise), "receipts_failed": day.ReceiptsFailed,
+		"receipts_sent": day.ReceiptsSent, "receipts_on_the_way": day.ReceiptsOnWay, "receipts_not_out": day.NotOut,
+		"recent_bills": recent,
 	})
 }

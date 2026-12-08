@@ -114,9 +114,10 @@ func TestNormalize(t *testing.T) {
 
 func TestPriceLinesComputesServerSide(t *testing.T) {
 	cat := map[int64]CatalogueItem{
-		1: {ID: 1, Name: "Food 10kg", Kind: "product", PricePaise: 320000, Active: true},
+		1: {ID: 1, Name: "Food 10kg", Kind: "product", PricePaise: 320000, Priced: true, Active: true},
 		2: {ID: 2, Name: "Shampoo", Kind: "product", PricePaise: 0, Active: true},
-		3: {ID: 3, Name: "Old collar", Kind: "product", PricePaise: 9900},
+		3: {ID: 3, Name: "Old collar", Kind: "product", PricePaise: 9900, Priced: true},
+		4: {ID: 4, Name: "Sample", Kind: "product", PricePaise: 0, Priced: true, Active: true},
 	}
 	lines, total, err := PriceLines([]BillItem{
 		{ProductID: 1, Qty: 2, PetID: "pet-1"},
@@ -136,6 +137,10 @@ func TestPriceLinesComputesServerSide(t *testing.T) {
 	}
 	if _, _, err := PriceLines([]BillItem{{ProductID: 99, Qty: 1}}, cat); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("unknown product err = %v", err)
+	}
+	// A catalogue "Free" product bills at 0 without a per-bill price.
+	if lines, total, err := PriceLines([]BillItem{{ProductID: 4, Qty: 3}}, cat); err != nil || total != 0 || lines[0].UnitPricePaise != 0 {
+		t.Fatalf("free catalogue line = %+v %d %v", lines, total, err)
 	}
 	// An explicit 0 override is a free line.
 	if lines, total, err := PriceLines([]BillItem{{ProductID: 1, Qty: 2, UnitPricePaise: paise(0)}}, cat); err != nil || total != 0 || lines[0].UnitPricePaise != 0 {
@@ -235,8 +240,11 @@ func TestReceiptStatesAndPhones(t *testing.T) {
 	if ReceiptState(scheduler.StatusDeferred) != ReceiptDelayed || ReceiptState(scheduler.StatusPending) != ReceiptQueued {
 		t.Fatal("ReceiptState")
 	}
-	if got := strings.Join(ReceiptMissedStatuses(), ","); got != "cancelled,deferred,failed" {
-		t.Fatalf("missed statuses = %s", got)
+	for st, onWay := range map[string]bool{ReceiptQueued: true, ReceiptSending: true, ReceiptSent: true,
+		ReceiptDelayed: false, ReceiptFailed: false, ReceiptCancelled: false, ReceiptNotQueued: false} {
+		if ReceiptOnItsWay(st) != onWay {
+			t.Errorf("ReceiptOnItsWay(%s) != %v", st, onWay)
+		}
 	}
 	for phone, ok := range map[string]bool{"919820012345": true, "915820012345": false, "971501234567": false, "91982001234": false} {
 		if ReceiptPhoneOK(phone) != ok {

@@ -59,6 +59,15 @@ type CounterBill struct {
 // maxCounterBillList caps one ListCounterBills page.
 const maxCounterBillList = 500
 
+// CounterBillFilter selects counter bills: created at or after Since, at most
+// Limit (clamped to 1..maxCounterBillList), only CustomerID's when set (a uuid —
+// callers validate it; another workspace's id simply matches nothing).
+type CounterBillFilter struct {
+	Since      time.Time
+	Limit      int
+	CustomerID string
+}
+
 const counterSelect = `select ` + orderColumns +
 	`, coalesce(customer_profile_id::text, ''), coalesce(receipt_skip, '') from orders`
 
@@ -281,13 +290,15 @@ func (s *PostgresStore) oneCounterBill(ctx context.Context, where string, args .
 	return b, nil
 }
 
-// ListCounterBills returns the workspace's counter bills created at or after
-// since, newest first (limit clamped to 1..maxCounterBillList).
-func (s *PostgresStore) ListCounterBills(ctx context.Context, wsID string, since time.Time, limit int) ([]CounterBill, error) {
-	limit = min(max(limit, 1), maxCounterBillList)
-	rows, err := s.pool.Query(ctx, counterSelect+`
-		 where workspace_id=$1 and source=$4 and created_at >= $2
-		 order by created_at desc limit $3`, wsID, since, limit, petshop.OrderSource)
+// ListCounterBills returns the workspace's counter bills matching f, newest first.
+func (s *PostgresStore) ListCounterBills(ctx context.Context, wsID string, f CounterBillFilter) ([]CounterBill, error) {
+	limit := min(max(f.Limit, 1), maxCounterBillList)
+	where, args := `where workspace_id=$1 and source=$4 and created_at >= $2`,
+		[]any{wsID, f.Since, limit, petshop.OrderSource}
+	if f.CustomerID != "" {
+		where, args = where+` and customer_profile_id = $5::uuid`, append(args, f.CustomerID)
+	}
+	rows, err := s.pool.Query(ctx, counterSelect+` `+where+` order by created_at desc limit $3`, args...)
 	if err != nil {
 		return nil, err
 	}

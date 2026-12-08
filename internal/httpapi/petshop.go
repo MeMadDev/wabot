@@ -23,8 +23,10 @@ import (
 // The pet shop API (PETSHOP_PLAN slice 2; contract: docs/reference/PET_API.md).
 // Everything under /api/pet is workspace-scoped and DARK: every route except
 // /status and /activate answers 404 unless the caller's workspace has
-// vertical='pet_shop'. Actions that put a real WhatsApp message (or a Meta
-// template) out additionally need the pet_shop entitlement to be live (403).
+// vertical='pet_shop' (pet mode — the look, self-serve) AND a granted pet_shop
+// entitlement (admin-granted: test/active/past_due). Actions that put a real
+// WhatsApp message (or a Meta template) out additionally need the entitlement
+// to be live (403).
 
 // petStore is the store surface the pet shop API uses (PostgresStore).
 type petStore interface {
@@ -34,7 +36,7 @@ type petStore interface {
 	marketing.Connection
 	marketing.OptOutStore
 	GetWorkspace(id string) (bot.Workspace, error)
-	SetWorkspaceVertical(ctx context.Context, wsID, vertical string) error
+	AdoptWorkspaceVertical(ctx context.Context, wsID, vertical string) (string, error)
 	Entitlements(wsID string) ([]products.Entitlement, error)
 	EntitledTo(wsID string, sku products.SKU) (bool, error)
 	CreateSubjectForPhone(ctx context.Context, wsID, phone, customerName string, sub subjects.Subject) (subjects.Subject, error)
@@ -48,7 +50,7 @@ type petStore interface {
 	CounterDaySummary(ctx context.Context, wsID string, since time.Time) (bot.CounterDay, error)
 	SetMarketingTemplateFacts(wsID, id, category, body string) error
 	GetCounterBill(ctx context.Context, wsID, id string) (bot.CounterBill, error)
-	ListCounterBills(ctx context.Context, wsID string, since time.Time, limit int) ([]bot.CounterBill, error)
+	ListCounterBills(ctx context.Context, wsID string, f bot.CounterBillFilter) ([]bot.CounterBill, error)
 	VoidCounterBill(ctx context.Context, wsID, id string, window time.Duration) (bot.CounterBill, error)
 	ListPetParents(ctx context.Context, wsID string, limit int) ([]bot.PetParent, error)
 	ListScheduledByCustomer(ctx context.Context, wsID, profileID string, limit int) ([]scheduler.Message, error)
@@ -60,21 +62,21 @@ var _ petStore = (*bot.PostgresStore)(nil)
 
 // Error codes returned in {"error": "...", "code": "..."} (PET_API.md).
 const (
-	petCodeNotFound      = "not_found"
-	petCodeInvalid       = "invalid"
-	petCodeNotGranted    = "pet_shop_not_granted"
-	petCodeNotLive       = "pet_shop_not_live"
-	petCodeNotConnected  = "whatsapp_not_connected"
-	petCodeOptedOut      = "opted_out"
-	petCodeOutsideWindow = "outside_window"
-	petCodeConsentLocked = "consent_locked"
-	petCodeUndoExpired   = "undo_expired"
-	petCodeSendBlocked   = "send_blocked"
-	petCodePetNotFound   = "pet_not_found"
-	petCodeInternal      = "internal"
-	petCodeUnavailable   = "unavailable"
-	petCodeRateLimited   = "rate_limited"
-	petCodeTooLarge      = "request_too_large"
+	petCodeNotFound         = "not_found"
+	petCodeInvalid          = "invalid"
+	petCodeVerticalConflict = "vertical_conflict"
+	petCodeNotLive          = "pet_shop_not_live"
+	petCodeNotConnected     = "whatsapp_not_connected"
+	petCodeOptedOut         = "opted_out"
+	petCodeOutsideWindow    = "outside_window"
+	petCodeConsentLocked    = "consent_locked"
+	petCodeUndoExpired      = "undo_expired"
+	petCodeSendBlocked      = "send_blocked"
+	petCodePetNotFound      = "pet_not_found"
+	petCodeInternal         = "internal"
+	petCodeUnavailable      = "unavailable"
+	petCodeRateLimited      = "rate_limited"
+	petCodeTooLarge         = "request_too_large"
 )
 
 const petMaxBody = 64 << 10
@@ -137,8 +139,9 @@ func (s *Server) petRoutes(r chi.Router) {
 	})
 }
 
-// requirePetShop answers 404 unless the caller's workspace runs the pet shop
-// vertical — the routes behave as if they did not exist for everyone else.
+// requirePetShop answers 404 unless the caller's workspace is in pet mode AND
+// holds a granted pet_shop entitlement — the routes behave as if they did not
+// exist for everyone else (a pets-host signup alone sees nothing).
 func (s *Server) requirePetShop(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ps, ok := s.petStore()
@@ -149,6 +152,15 @@ func (s *Server) requirePetShop(next http.Handler) http.Handler {
 		}
 		ws, err := ps.GetWorkspace(wsID)
 		if err != nil || ws.Vertical != bot.VerticalPetShop {
+			petNotFound(w)
+			return
+		}
+		state, err := petEntitlementState(ps, wsID)
+		if err != nil {
+			s.petInternal(w, err)
+			return
+		}
+		if !petGranted(state) {
 			petNotFound(w)
 			return
 		}
@@ -176,10 +188,11 @@ func (s *Server) requirePetLive(w http.ResponseWriter, ps petStore, wsID string)
 
 type petStatusJSON struct {
 	Vertical    string `json:"vertical"`
-	Enabled     bool   `json:"enabled"`
+	Enabled     bool   `json:"enabled"`     // pet mode is on (vertical = pet_shop)
 	Entitlement string `json:"entitlement"` // "" (none) | test | active | past_due | canceled
+	Granted     bool   `json:"granted"`     // the entitlement unlocks the pet tools
 	Live        bool   `json:"live"`
-	CanActivate bool   `json:"can_activate"`
+	CanActivate bool   `json:"can_activate"` // pet mode can be turned on (no vertical yet)
 }
 
 // GET /api/pet/status — available to every workspace (the pets host uses it to
@@ -204,34 +217,42 @@ func (s *Server) petStatusOf(ps petStore, wsID string) (petStatusJSON, error) {
 	if err != nil {
 		return petStatusJSON{}, err
 	}
-	ents, err := ps.Entitlements(wsID)
+	state, err := petEntitlementState(ps, wsID)
 	if err != nil {
 		return petStatusJSON{}, err
 	}
-	st := petStatusJSON{Vertical: ws.Vertical, Enabled: ws.Vertical == bot.VerticalPetShop}
+	return petStatusJSON{
+		Vertical:    ws.Vertical,
+		Enabled:     ws.Vertical == bot.VerticalPetShop,
+		Entitlement: state,
+		Granted:     petGranted(state),
+		Live:        state == string(products.StateActive) || state == string(products.StatePastDue),
+		CanActivate: ws.Vertical == bot.VerticalNone,
+	}, nil
+}
+
+// petEntitlementState is the workspace's pet_shop entitlement state ("" = none).
+func petEntitlementState(ps petStore, wsID string) (string, error) {
+	ents, err := ps.Entitlements(wsID)
+	if err != nil {
+		return "", err
+	}
 	for _, e := range ents {
 		if e.SKU == products.PetShop {
-			st.Entitlement = string(e.State)
+			return string(e.State), nil
 		}
 	}
-	st.Live = st.Entitlement == string(products.StateActive) || st.Entitlement == string(products.StatePastDue)
-	st.CanActivate = !st.Enabled && petActivatable(st.Entitlement)
-	return st, nil
+	return "", nil
 }
 
-// petActivatable: a granted (or trial "test") pet_shop entitlement may switch the
-// workspace to the vertical; none / canceled may not.
-func petActivatable(state string) bool {
-	switch products.State(state) {
-	case products.StateTest, products.StateActive, products.StatePastDue:
-		return true
-	}
-	return false
-}
+// petGranted: an admin-granted pet_shop entitlement (products.VerticalGranted:
+// test, active, past_due) unlocks the pet tools; none / canceled does not.
+func petGranted(state string) bool { return products.VerticalGranted(products.State(state)) }
 
-// POST /api/pet/activate — switch the caller's workspace to the pet shop
-// vertical. Only with a pet_shop entitlement (granted by an admin), so a plain
-// signup can never turn it on by itself. Idempotent.
+// POST /api/pet/activate — turn on pet mode (the pets look) for the caller's
+// workspace. No entitlement needed: the tools stay dark until an admin grants
+// pet_shop. Only sets an empty vertical; idempotent when already pet_shop; 409
+// for any other vertical (never overwritten). Turning it off is admin-only.
 func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.petStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -239,21 +260,22 @@ func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 		petNotFound(w)
 		return
 	}
+	cur, err := ps.AdoptWorkspaceVertical(r.Context(), wsID, bot.VerticalPetShop)
+	switch {
+	case errors.Is(err, bot.ErrNotFound):
+		petNotFound(w)
+		return
+	case err != nil:
+		s.petInternal(w, err)
+		return
+	case cur != bot.VerticalPetShop:
+		petErr(w, http.StatusConflict, petCodeVerticalConflict, "this account already runs a different business system")
+		return
+	}
 	st, err := s.petStatusOf(ps, wsID)
 	if err != nil {
 		s.petInternal(w, err)
 		return
-	}
-	if !st.Enabled {
-		if !petActivatable(st.Entitlement) {
-			petErr(w, http.StatusForbidden, petCodeNotGranted, "the pet shop service has not been enabled for this account")
-			return
-		}
-		if err := ps.SetWorkspaceVertical(r.Context(), wsID, bot.VerticalPetShop); err != nil {
-			s.petInternal(w, err)
-			return
-		}
-		st.Vertical, st.Enabled, st.CanActivate = bot.VerticalPetShop, true, false
 	}
 	writeJSON(w, http.StatusOK, st)
 }

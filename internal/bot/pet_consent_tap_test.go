@@ -11,6 +11,7 @@ import (
 	"github.com/memaddev/wabot/internal/consent"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/petshop"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -134,6 +135,23 @@ func TestRecordPetConsentTap(t *testing.T) {
 		t.Fatalf("non-pet workspace handled=%v err=%v", ok, err)
 	}
 	if err := s.SetWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	// Pet mode without a granted pet_shop service (none, then canceled): still ignored.
+	for _, st := range []products.State{"", products.StateCanceled} {
+		if st != "" {
+			if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: st}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, true); err != nil || ok {
+			t.Fatalf("pet mode, entitlement %q: handled=%v err=%v", st, ok, err)
+		}
+	}
+	if _, found, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders); found {
+		t.Fatal("an ungranted pet shop recorded a consent tap")
+	}
+	if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateTest}); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := s.RecordPetConsentTap(ctx, ws, "919800009999", ask, true); err != nil || ok {

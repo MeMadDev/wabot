@@ -17,7 +17,7 @@ func prod(id int64, name, cat string, active bool) bot.Product {
 	return bot.Product{ID: id, Name: name, Category: cat, Active: active}
 }
 
-func ids(ps []bot.Product) []int64 {
+func productIDs(ps []bot.Product) []int64 {
 	out := make([]int64, len(ps))
 	for i, p := range ps {
 		out[i] = p.ID
@@ -53,7 +53,7 @@ func TestReferencedProducts_CollectsHomePagesTemplate(t *testing.T) {
 			Sections: []website.Section{{Type: "services", ProductIDs: []int64{3}}}, // inactive → skipped
 		},
 	}
-	got := ids(referencedProducts(cfg, all))
+	got := productIDs(referencedProducts(cfg, all))
 	if !eqIDs(got, 1, 2, 4) {
 		t.Fatalf("referenced = %v, want [1 2 4] (home, then page, deduped, inactive excluded)", got)
 	}
@@ -62,7 +62,7 @@ func TestReferencedProducts_CollectsHomePagesTemplate(t *testing.T) {
 func TestReferencedProducts_LegacyIsHomeOnly(t *testing.T) {
 	all := []bot.Product{prod(1, "One", "A", true), prod(2, "Two", "B", true)}
 	cfg := website.Config{Sections: []website.Section{{Type: "services", ProductIDs: []int64{2}}}}
-	got := ids(referencedProducts(cfg, all))
+	got := productIDs(referencedProducts(cfg, all))
 	if !eqIDs(got, 2) {
 		t.Fatalf("legacy referenced = %v, want [2] (home only, unchanged behaviour)", got)
 	}
@@ -76,12 +76,12 @@ func TestRelatedProducts_SameCategoryFirstActiveExcludeSelf(t *testing.T) {
 		prod(4, "InactiveA", "A", false),
 		prod(5, "SameA2", "A", true),
 	}
-	got := ids(relatedProducts(all, all[0], 8))
+	got := productIDs(relatedProducts(all, all[0], 8))
 	if !eqIDs(got, 2, 5, 3) {
 		t.Fatalf("related = %v, want [2 5 3] (same-cat first, self+inactive excluded)", got)
 	}
 	// The cap bounds the row.
-	if capped := ids(relatedProducts(all, all[0], 2)); !eqIDs(capped, 2, 5) {
+	if capped := productIDs(relatedProducts(all, all[0], 2)); !eqIDs(capped, 2, 5) {
 		t.Fatalf("capped related = %v, want [2 5]", capped)
 	}
 	// A self product with no category still fills from the rest (no same-cat group).
@@ -162,7 +162,7 @@ func TestAggregateRating(t *testing.T) {
 func TestReferencedProducts_DropsMissingIDsDefensively(t *testing.T) {
 	all := []bot.Product{prod(1, "One", "A", true)}
 	cfg := website.Config{Sections: []website.Section{{Type: "services", ProductIDs: []int64{1, 42}}}}
-	got := ids(referencedProducts(cfg, all))
+	got := productIDs(referencedProducts(cfg, all))
 	if !eqIDs(got, 1) {
 		t.Fatalf("referenced = %v, want [1] (unknown id 42 dropped)", got)
 	}

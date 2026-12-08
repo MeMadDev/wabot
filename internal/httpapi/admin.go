@@ -292,10 +292,22 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if list == nil {
-		list = []bot.Product{}
+	out := make([]productJSON, len(list))
+	for i, p := range list {
+		out[i] = productJSON{Product: p}
+		if paise, ok := bot.ParsePricePaise(p.Price); ok {
+			out[i].PricePaise = &paise
+		}
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// productJSON is a catalogue product plus its price in paise as the server
+// reads it (bot.ParsePricePaise — the parser counter bills price lines with), so
+// a client estimate matches the bill. Null = no usable price; "Free" = 0.
+type productJSON struct {
+	bot.Product
+	PricePaise *int64 `json:"price_paise"`
 }
 
 func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {

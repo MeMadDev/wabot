@@ -117,7 +117,7 @@ func (s *Server) petGetCustomer(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, view)
 }
 
-// GET /api/pet/customers — pet parents (customers with at least one pet).
+// GET /api/pet/customers — customers with at least one pet or counter bill.
 func (s *Server) petListParents(w http.ResponseWriter, r *http.Request) {
 	ps, _ := s.petStore()
 	parents, err := ps.ListPetParents(r.Context(), workspaceFromCtx(r.Context()), 0) // 0 = the store default
@@ -126,16 +126,23 @@ func (s *Server) petListParents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	type row struct {
-		ID             string             `json:"id"`
-		Name           string             `json:"name"`
-		Phone          string             `json:"phone"`
-		LastActivityAt *time.Time         `json:"last_activity_at,omitempty"`
-		Pets           []subjects.Subject `json:"pets"`
+		ID               string             `json:"id"`
+		Name             string             `json:"name"`
+		Phone            string             `json:"phone"`
+		LastActivityAt   *time.Time         `json:"last_activity_at,omitempty"`
+		Pets             []subjects.Subject `json:"pets"`
+		Reminders        petConsentJSON     `json:"reminders"`
+		WhatsAppOptedOut bool               `json:"whatsapp_opted_out"`
 	}
 	out := make([]row, 0, len(parents))
 	for _, p := range parents {
+		var c consent.Consent
+		if p.Reminders != nil {
+			c = *p.Reminders
+		}
 		out = append(out, row{ID: p.Profile.ID, Name: p.Profile.Name, Phone: p.Profile.Phone,
-			LastActivityAt: p.Profile.LastActivityAt, Pets: p.Pets})
+			LastActivityAt: p.Profile.LastActivityAt, Pets: p.Pets,
+			Reminders: consentJSON(c, p.Reminders != nil), WhatsAppOptedOut: p.WhatsAppOptedOut})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"customers": out})
 }

@@ -1,7 +1,6 @@
 package petshop
 
 import (
-	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -61,8 +60,7 @@ const (
 	ReceiptCancelled = "cancelled"
 )
 
-// receiptStates maps a queue row's status onto the counter's receipt state; the
-// single definition behind both ReceiptState and ReceiptMissedStatuses.
+// receiptStates maps a queue row's status onto the counter's receipt state.
 var receiptStates = map[scheduler.Status]string{
 	scheduler.StatusPending:   ReceiptQueued,
 	scheduler.StatusSending:   ReceiptSending,
@@ -86,19 +84,6 @@ func ReceiptState(st scheduler.Status) string {
 // "receipts didn't go out".
 func ReceiptOnItsWay(state string) bool {
 	return state == ReceiptQueued || state == ReceiptSending || state == ReceiptSent
-}
-
-// ReceiptMissedStatuses are the queue statuses whose receipt is not on its way
-// (the SQL side of ReceiptOnItsWay; a bill with no receipt row counts as well).
-func ReceiptMissedStatuses() []string {
-	var out []string
-	for st, state := range receiptStates {
-		if !ReceiptOnItsWay(state) {
-			out = append(out, string(st))
-		}
-	}
-	slices.Sort(out)
-	return out
 }
 
 // ReceiptPhoneOK reports whether a normalized phone can get a receipt: an Indian

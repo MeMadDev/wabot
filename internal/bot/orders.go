@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -194,25 +193,6 @@ func ValidOrderStatus(s string) bool {
 		}
 	}
 	return false
-}
-
-var priceDigits = regexp.MustCompile(`[0-9]+(?:\.[0-9]{1,2})?`)
-
-// PriceToPaise extracts the first number from a display price string and returns
-// it in minor units (paise). "₹1,799" → 179900; "From ₹500" → 50000; "" → 0.
-// Amounts are always computed server-side from the catalogue, never trusted from
-// the client — this is the single place a display price becomes money.
-func PriceToPaise(display string) int64 {
-	s := strings.ReplaceAll(display, ",", "")
-	m := priceDigits.FindString(s)
-	if m == "" {
-		return 0
-	}
-	f, err := strconv.ParseFloat(m, 64)
-	if err != nil {
-		return 0
-	}
-	return int64(f*100 + 0.5)
 }
 
 // CreateOrder inserts a new order and returns it with id + timestamps populated.

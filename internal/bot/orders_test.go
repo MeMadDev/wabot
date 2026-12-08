@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-func TestPriceToPaise(t *testing.T) {
+func TestLenientPriceToPaise(t *testing.T) {
 	cases := map[string]int64{
 		"₹1,799":    179900,
 		"₹500":      50000,
@@ -19,8 +19,8 @@ func TestPriceToPaise(t *testing.T) {
 		"₹1,00,000": 10000000, // Indian grouping
 	}
 	for in, want := range cases {
-		if got := PriceToPaise(in); got != want {
-			t.Errorf("PriceToPaise(%q) = %d, want %d", in, got, want)
+		if got := LenientPriceToPaise(in); got != want {
+			t.Errorf("LenientPriceToPaise(%q) = %d, want %d", in, got, want)
 		}
 	}
 }

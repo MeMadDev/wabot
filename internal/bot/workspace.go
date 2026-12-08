@@ -41,7 +41,8 @@ type Workspace struct {
 	PauseResumeMinutes int `json:"pause_resume_minutes"`
 	// Vertical is the business system the workspace runs (migration 0050):
 	// VerticalNone ("") = the generic product, exactly today's behaviour. Read-only
-	// here — SetWorkspaceVertical is the ONLY writer (UpdateWorkspace ignores it).
+	// here — SetWorkspaceVertical (admin) and AdoptWorkspaceVertical (self-serve,
+	// set-if-empty) are the ONLY writers (UpdateWorkspace ignores it).
 	Vertical  string    `json:"vertical"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

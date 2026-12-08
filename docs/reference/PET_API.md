@@ -20,9 +20,9 @@ pack, consent buttons), `internal/bot/counter_bill_store.go`, `pet_consent_tap.g
 |---|---|---|
 | 400 | `invalid` | bad/missing field — `error` is safe to show |
 | 400 | `pet_not_found` | a bill line names a pet that isn't an active pet of this customer |
-| 403 | `pet_shop_not_granted` | `/activate` without a pet shop entitlement |
 | 403 | `pet_shop_not_live` | action sends to WhatsApp/Meta but the service isn't active (paid / admin-granted) |
-| 404 | `not_found` | not this workspace's id — **or the workspace isn't a pet shop** |
+| 404 | `not_found` | not this workspace's id — **or the workspace isn't in pet mode with a granted pet shop service** |
+| 409 | `vertical_conflict` | `/activate` on a workspace that already runs a different business system (never overwritten) |
 | 409 | `consent_locked` | the customer stopped reminders themselves; only their own tap re-enables |
 | 409 | `opted_out` | the customer opted out of WhatsApp (typed STOP) |
 | 409 | `outside_window` | customer hasn't messaged in 24 h, so the consent question can't be sent |
@@ -37,7 +37,10 @@ pack, consent buttons), `internal/bot/counter_bill_store.go`, `pet_consent_tap.g
 ## Gating (the feature is dark by default)
 
 1. Every route **except** `GET /status` and `POST /activate` answers **404** unless the caller's workspace
-   has `vertical = 'pet_shop'`. A normal SmartSeller workspace sees nothing; nothing is written.
+   has **both** `vertical = 'pet_shop'` (pet mode — the look, self-serve) **and** a granted `pet_shop`
+   entitlement (state `test`, `active` or `past_due` — admin-granted; `canceled`/none = not granted).
+   A normal SmartSeller workspace — and a pets-host signup before an admin grant — sees nothing;
+   nothing is written.
 2. Things that put a message on WhatsApp or submit to Meta also need the **`pet_shop` entitlement to
    be live** (state `active` or `past_due`) → otherwise **403 `pet_shop_not_live`**:
    template submit, consent question. Bills are still saved when not live; only the receipt is skipped
@@ -52,14 +55,27 @@ pack, consent buttons), `internal/bot/counter_bill_store.go`, `pet_consent_tap.g
 
 ### How a workspace becomes a pet shop
 
-- **Admin (pilot):** grant **both** products, then switch the vertical:
-  - `PUT /api/admin/workspaces/{wsID}/products/pet_shop` `{"state":"active"}` (existing grant UI; `"test"` = trial, no real sends)
+Two independent switches: **pet mode** (`vertical = 'pet_shop'`, drives the look) and the **grant**
+(`pet_shop` entitlement, unlocks the tools). Signup from `pets.smartseller.in` turns on pet mode only —
+**never** the grant.
+
+- **Pet mode (self-serve):** after signup the pets host calls `GET /status`; if `can_activate`
+  (the workspace has no vertical yet), `POST /activate`. No entitlement needed. It only ever sets an
+  empty vertical to `pet_shop` (atomic set-if-empty); it never overwrites another vertical (409
+  `vertical_conflict`) and never clears one.
+- **Grant (admin only):** grant **both** products:
+  - `PUT /api/admin/workspaces/{wsID}/products/pet_shop` `{"state":"active"}` (existing grant UI; `"test"` = trial: tools unlocked, no real sends)
   - `PUT /api/admin/workspaces/{wsID}/products/whatsapp` `{"state":"active"}` — the WhatsApp plan every real
     send needs (receipts and the consent question included); without it bills save with no receipt
-  - `PUT /api/admin/workspaces/{wsID}/vertical` `{"vertical":"pet_shop"}` → 204 (`""` turns it off; 400 unknown, 404 missing)
-- **Self-serve on the pets host:** after signup, the frontend calls `GET /status`; if `can_activate`,
-  `POST /activate`. Activation only works when the workspace already has a `pet_shop` entitlement
-  (`test`/`active`/`past_due`) — a plain signup can't turn it on by itself (see Decisions).
+- **Admin vertical switch:** `PUT /api/admin/workspaces/{wsID}/vertical` `{"vertical":"pet_shop"}` → 204
+  (`""` turns pet mode off; 400 unknown, 404 missing).
+- **The real off switch is the entitlement.** The vertical is only the look: an admin who clears it
+  while the grant stays can be undone by the owner (`POST /activate` sets it again) — accepted (QA D4).
+  To switch a shop's tools off, revoke / cancel its `pet_shop` entitlement. The service can't be bought
+  self-serve: `POST /api/billing/checkout` refuses `pet_shop` (400) whatever its price-book status, and
+  it is not a pillar, so signup can't seed it.
+- The customer's reminders consent tap (webhook) is recorded only for a workspace in pet mode **with**
+  a granted entitlement — the same gate as the routes.
 
 ## Screens → endpoints
 
@@ -67,7 +83,7 @@ pack, consent buttons), `internal/bot/counter_bill_store.go`, `pet_consent_tap.g
 |---|---|
 | Host bootstrap / activation | `GET /status`, `POST /activate` |
 | **Today** | `GET /today`, `GET /bills` |
-| **New bill** | `GET /customers/lookup`, `POST /pets` (+ Pet), `POST /bills`, `DELETE /bills/{id}` (Undo), `GET /api/products` (existing catalogue) |
+| **New bill** | `GET /customers/lookup`, `POST /pets` (+ Pet), `POST /bills`, `DELETE /bills/{id}` (Undo), `GET /api/products` (existing catalogue; each product carries `price_paise` — see below) |
 | **Reminders** | `GET /customers/{id}/scheduled` (per customer; workspace-wide list comes with slice 3) |
 | **Grooming** | none yet (slice 4) — templates already in the pack |
 | **Pet parents** | `GET /customers`, `GET /customers/{id}`, `PUT /customers/{id}/consent`, `POST /customers/{id}/consent/ask`, `GET/PUT /pets/{id}`, `PUT /pets/{id}/status` |
@@ -79,24 +95,34 @@ pack, consent buttons), `internal/bot/counter_bill_store.go`, `pet_consent_tap.g
 
 ### `GET /status` (any workspace)
 ```json
-{ "vertical": "pet_shop", "enabled": true, "entitlement": "active", "live": true, "can_activate": false }
+{ "vertical": "pet_shop", "enabled": true, "entitlement": "active", "granted": true, "live": true, "can_activate": false }
 ```
-`entitlement`: `""` (none) · `test` · `active` · `past_due` · `canceled`. `live` = active or past_due.
+`enabled` = pet mode on. `entitlement`: `""` (none) · `test` · `active` · `past_due` · `canceled`.
+`granted` = the tools are unlocked (test / active / past_due) — with `enabled`, the pet routes answer.
+`live` = active or past_due (real sends). `can_activate` = the workspace has no vertical yet.
+Pets host: `!enabled && can_activate` → turn on pet mode; `enabled && !granted` → "waiting for SmartSeller
+to switch on your tools" screen; `enabled && granted` → Today.
 
-### `POST /activate` (any workspace)
-No body. 200 with the status object above (idempotent). 403 `pet_shop_not_granted` without an entitlement.
+### `POST /activate` (any workspace) — turn on pet mode
+No body, no entitlement needed. 200 with the status object above; calling it again is a 200 no-op.
+409 `vertical_conflict` if the workspace already runs a different vertical (unchanged).
 
 ## Today
 
 ### `GET /today`
 ```json
 { "date": "2026-12-07", "bills_count": 14, "total_paise": 3245000, "total": "₹32,450",
-  "receipts_failed": 1, "recent_bills": [ <bill>, … up to 20 ] }
+  "receipts_sent": 11, "receipts_on_the_way": 2, "receipts_failed": 1,
+  "receipts_not_out": { "pet_shop_not_live": 1 },
+  "recent_bills": [ <bill>, … up to 20 ] }
 ```
-Voided bills are excluded from count/total but appear in `recent_bills` with `status:"cancelled"`.
-`receipts_failed` counts today's live bills whose receipt is **not on its way**: `not_queued`,
-`delayed`, `failed` or `cancelled` (the same rule as `receipt.status` — one definition in code,
-`petshop.ReceiptOnItsWay`) — show it as "N receipts didn't go out".
+Voided bills are excluded from the counts and total but appear in `recent_bills` with `status:"cancelled"`.
+Every live bill today counts in exactly one of `receipts_sent` (sent), `receipts_on_the_way` (queued /
+sending) or `receipts_failed` — its receipt is **not on its way**: `not_queued`, `delayed`, `failed` or
+`cancelled` (one rule in code, `petshop.ReceiptOnItsWay`); show it as "N receipts didn't go out".
+`receipts_not_out` splits `receipts_failed` by reason — the bill's `receipt.reason` (the not-queued
+reasons table below, or the worker's code such as `send_failed`), or the receipt state (`delayed`,
+`failed`, …) when there is none. Always an object (`{}` when none).
 
 ## Pet parents
 
@@ -119,8 +145,10 @@ Counter lookup while typing the number (any Indian format). `{"found": true, "cu
 400 `pet_not_found`).
 
 ### `GET /customers`
-`{"customers": [{"id","name","phone","last_activity_at","pets":[…]}]}` — customers with ≥ 1 pet, most
-recent first (max 200). `pets` includes `in_memory` / `archived` pets too — filter on `status`.
+`{"customers": [{"id","name","phone","last_activity_at","pets":[…],"reminders":{…},"whatsapp_opted_out":false}]}`
+— customers with ≥ 1 pet **or** ≥ 1 live (not undone / cancelled) counter bill (a bill-only customer
+has `"pets": []`), most recent first (max 200). `reminders` / `whatsapp_opted_out` are the same as in the customer shape above.
+`pets` includes `in_memory` / `archived` pets too — filter on `status`.
 
 ### `GET /customers/{id}` → the customer shape. 404 if not this workspace's.
 
@@ -278,8 +306,25 @@ Within `undo_until` (server window 10 s; show an 8 s Undo) and before the receip
 voids the bill (`status:"cancelled"`) and cancels its receipt → 200 bill. Idempotent. Later → 409
 `undo_expired`. The receipt is queued due at `undo_until`, so it never goes out while Undo is possible.
 
-### `GET /bills/{id}` → bill · `GET /bills?since=<RFC3339>&limit=50`
-List newest first; default last 30 days, limit ≤ 200: `{"bills": [ <bill>, … ]}`.
+### `GET /bills/{id}` → bill · `GET /bills?since=<RFC3339>&limit=50&customer_id=<uuid>`
+List newest first; default last 30 days, `since` reaches back at most 366 days (earlier is clamped),
+limit ≤ 500 (default 50): `{"bills": [ <bill>, … ]}`.
+`customer_id` (optional) = only that customer's bills; another workspace's customer or a malformed id
+returns an empty list (200), never someone else's bills.
+
+### Catalogue prices for the counter estimate
+`GET /api/products` (the existing catalogue route) returns each product with `price_paise`: the
+product's `price` text read by **the same strict parser counter bills use** (`bot.ParsePricePaise`), or
+`null` when it has no usable price (a bill line for it then needs `unit_price_paise`). Use it for the
+on-screen estimate; the server still prices the bill.
+
+The parser accepts exactly **one** amount: optional `₹` / `Rs` / `Rs.` / `INR`, digits with Indian
+(`1,00,000`) or Western (`100,000`) grouping, up to 2 decimals, an optional `k` / `thousand` (×1,000),
+`lakh` / `lakhs` / `lac` / `lacs` (×1,00,000 — a bare `L` is **not** lakh: at a pet shop `5 L` means
+litres, so `₹5L` is no price) or `cr` / `crore` (×1,00,00,000) multiplier, and an optional trailing
+`/-` or `only`. `Free` = 0. Anything else is **no price** (`null`): several amounts (`2 for ₹300`,
+`MRP ₹999, now ₹799`), ranges (`₹100-200`), `From ₹500`, `₹500 per kg` (put the unit in the product's
+`unit` field), or a 3-digit decimal (`₹1.299`). (`₹25k` = ₹25,000, `₹1.5 lakh` = ₹1,50,000.)
 
 ## Settings
 
@@ -353,9 +398,9 @@ reminders start sending; slice 2 sends only the receipt, which has no buttons.
 
 ## Decisions needed (safest default chosen — founder to confirm)
 
-1. **Self-serve activation** requires an admin-granted `pet_shop` entitlement (`test` is enough to
-   explore; `active` to send). A pets-host signup cannot self-enable. Open: auto-grant `test` on pets-host
-   signups?
+1. **Decided (founder, petshop-v1 S0):** pets-host signup / `POST /activate` turns on pet mode (the
+   look) only; the tools unlock only when an admin grants `pet_shop` (`test` to explore, `active` to
+   send). Signup never grants the entitlement.
 2. **Entitlement lapse** cancels queued pet messages at send time (`not_entitled`), receipts included —
    never a late send. Refill reminders are re-created by the next bill (slice 3).
 3. **All-Access does not include** the pet shop service (separate SKU `pet_shop`; placeholder price

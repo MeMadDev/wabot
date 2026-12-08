@@ -1,10 +1,12 @@
 package bot
 
 import (
+	"cmp"
 	"context"
 	"time"
 
 	"github.com/memaddev/wabot/internal/petshop"
+	"github.com/memaddev/wabot/internal/scheduler"
 )
 
 // Counter-bill receipts (scheduled_messages kind petshop.ReceiptKind): loading
@@ -42,30 +44,63 @@ func (s *PostgresStore) attachReceipts(ctx context.Context, wsID string, bills [
 	return rows.Err()
 }
 
-// CounterDay is the counter's summary since a moment (the Today screen).
+// CounterDay is the counter's summary since a moment (the Today screen). Every
+// live bill's receipt lands in exactly one of Sent, OnTheWay or NotOut.
 type CounterDay struct {
 	Bills          int
 	TotalPaise     int64
-	ReceiptsFailed int // live bills whose receipt is not on its way (petshop.ReceiptOnItsWay)
+	ReceiptsSent   int
+	ReceiptsOnWay  int            // queued or sending — will go out without anyone acting
+	ReceiptsFailed int            // live bills whose receipt is not on its way (petshop.ReceiptOnItsWay)
+	NotOut         map[string]int // ReceiptsFailed by reason: the skip / worker code, else the receipt state
 }
 
-// CounterDaySummary counts the live (not voided) counter bills created at or
-// after since, their total, and how many of their receipts are not on the way.
+// CounterDaySummary summarises the live (not voided) counter bills created at or
+// after since: count, total, and where each one's latest receipt stands. The
+// NotOut reason is the bill's receipt.reason as httpapi toBillJSON reports it
+// (the row's last_error, else the bill's receipt_skip), falling back to the
+// receipt state when there is none — change both together.
 func (s *PostgresStore) CounterDaySummary(ctx context.Context, wsID string, since time.Time) (CounterDay, error) {
-	var d CounterDay
-	err := s.pool.QueryRow(ctx, `
-		select count(*), coalesce(sum(o.amount), 0),
-		       count(*) filter (where r.status is null or r.status = any($6))
+	rows, err := s.pool.Query(ctx, `
+		select r.status, coalesce(nullif(r.last_error, ''), o.receipt_skip, ''), count(*), coalesce(sum(o.amount), 0)
 		  from orders o
 		  left join lateral (
-		        select status from scheduled_messages
+		        select status, last_error from scheduled_messages
 		         where workspace_id = o.workspace_id and dedupe_key = $3 || o.id::text
 		         order by created_at desc limit 1) r on true
-		 where o.workspace_id=$1 and o.source=$4 and o.created_at >= $2 and o.status <> $5`,
-		wsID, since, petshop.ReceiptDedupePrefix, petshop.OrderSource, petshop.OrderVoidStatus,
-		petshop.ReceiptMissedStatuses()).
-		Scan(&d.Bills, &d.TotalPaise, &d.ReceiptsFailed)
-	return d, err
+		 where o.workspace_id=$1 and o.source=$4 and o.created_at >= $2 and o.status <> $5
+		 group by 1, 2`,
+		wsID, since, petshop.ReceiptDedupePrefix, petshop.OrderSource, petshop.OrderVoidStatus)
+	if err != nil {
+		return CounterDay{}, err
+	}
+	defer rows.Close()
+	d := CounterDay{NotOut: map[string]int{}}
+	for rows.Next() {
+		var status *string
+		var reason string
+		var n int
+		var paise int64
+		if err := rows.Scan(&status, &reason, &n, &paise); err != nil {
+			return CounterDay{}, err
+		}
+		d.Bills += n
+		d.TotalPaise += paise
+		state := petshop.ReceiptNotQueued
+		if status != nil {
+			state = petshop.ReceiptState(scheduler.Status(*status))
+		}
+		switch {
+		case state == petshop.ReceiptSent:
+			d.ReceiptsSent += n
+		case petshop.ReceiptOnItsWay(state):
+			d.ReceiptsOnWay += n
+		default:
+			d.ReceiptsFailed += n
+			d.NotOut[cmp.Or(reason, state)] += n
+		}
+	}
+	return d, rows.Err()
 }
 
 // countReceiptsSince counts the counter receipts queued since a moment for the

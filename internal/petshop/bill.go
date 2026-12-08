@@ -120,6 +120,7 @@ type CatalogueItem struct {
 	Name       string
 	Kind       string
 	PricePaise int64
+	Priced     bool // false = no usable catalogue price (the line needs a per-bill price); "Free" is priced at 0
 	Active     bool
 }
 
@@ -170,7 +171,7 @@ func priceLine(i int, it BillItem, catalogue map[int64]CatalogueItem) (Line, err
 	unit := p.PricePaise
 	if it.UnitPricePaise != nil {
 		unit = *it.UnitPricePaise
-	} else if unit <= 0 {
+	} else if !p.Priced {
 		return Line{}, invalid("%s has no price in Products — enter a price for this bill (0 for a free item)", p.Name)
 	}
 	if unit < 0 || unit > MaxUnitPricePaise {
