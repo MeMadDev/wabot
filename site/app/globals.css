@@ -1,4 +1,8 @@
 @import "tailwindcss";
+/* The pets.smartseller.in landing has its own stylesheet (app/(pets)/pets.css);
+   keep its classes out of this one (note orange-* is remapped to indigo here). */
+@source not "../components/pets";
+@source not "./(pets)";
 
 /* ============================================================================
    SmartSeller marketing — design system
@@ -15,6 +19,7 @@
   --color-brand-dark: #4a3fc4;
   --color-live: #23b486;         /* Live Green — active/online accent ONLY */
   --color-slate-ink: #3a4047;    /* Dark Slate — wordmark / body text */
+  --color-pets-mark: #d83e16;    /* SmartSeller Pets paw — icon use only (Solutions) */
 
   /* Dark surfaces (hero, how-it-works, CTA) — indigo-tinted */
   --color-ink: #0c0a16;

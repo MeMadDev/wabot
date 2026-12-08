@@ -30,3 +30,8 @@ export const SUPPORT_MAILTO = `mailto:${SUPPORT_EMAIL}`;
  *  Override per-environment with NEXT_PUBLIC_ASSISTANT_BOT_ID. */
 export const ASSISTANT_BOT_ID =
   process.env.NEXT_PUBLIC_ASSISTANT_BOT_ID ?? "smartseller-assistant";
+
+/** SmartSeller Pets — the pet clinic / pet shop landing, served from its own subdomain
+ *  by this same app (site/proxy.ts rewrites the host to the app/(pets) route group). */
+export const PETS_HOST = `pets.${ROOT_DOMAIN}`;
+export const PETS_URL = `https://${PETS_HOST}`;

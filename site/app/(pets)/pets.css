@@ -1,0 +1,143 @@
+/* SmartSeller Pets (pets.smartseller.in) — a stylesheet separate from the main
+   site's globals.css. Only the pets components and routes are scanned, so no
+   main-site class (or its orange→indigo remap) leaks in, and vice versa. */
+@import "tailwindcss" source(none);
+@source "../../components/pets";
+@source ".";
+
+@theme {
+  /* Coral: #FF5B2E is decorative only; text on white and white-on-coral use coral-deep. */
+  --color-pet-coral: #ff5b2e;
+  --color-pet-coral-deep: #d83e16;
+  --color-pet-coral-dark: #b8320f;
+  --color-pet-coral-soft: #fff0ec;
+  --color-pet-coral-tint: #fff8f5;
+
+  --color-pet-ink: #16141a;
+  --color-pet-ink-2: #312d38;
+  --color-pet-ink-muted: #5c5866;
+
+  --color-pet-gold: #ffd447;
+  --color-pet-gold-soft: #fff5d6;
+  --color-pet-gold-line: #ffe18d;
+  --color-pet-amber: #9e5b00;
+
+  --color-pet-green: #12b76a;
+  --color-pet-green-deep: #0b7a43;
+  --color-pet-green-darker: #086135;
+  --color-pet-green-ink: #062314;
+  --color-pet-green-soft: #e8faf0;
+  --color-pet-green-line: #a7ebc7;
+  --color-pet-mint: #5ee8a2;
+
+  --color-pet-violet: #4c2ec4;
+  --color-pet-violet-line: #dcd2ff;
+  --color-pet-lilac: #f2eeff;
+
+  --color-pet-canvas: #ffffff;
+  --color-pet-soft: #faf7f2;
+  --color-pet-sand: #efeae1;
+  --color-pet-line: #e6dfd3;
+  --color-pet-line-warm: #e5dec9;
+  --color-pet-line-soft: #eae3d7;
+  --color-pet-line-faint: #efece6;
+  --color-pet-line-strong: #d7cfc2;
+
+  --font-sans: var(--font-pet-body), ui-sans-serif, system-ui, sans-serif;
+  --font-pet-display: var(--font-pet-display-face), ui-sans-serif, system-ui, sans-serif;
+  --font-pet-mono: var(--font-pet-mono-face), ui-monospace, monospace;
+
+  --animate-pet-wag: pet-wag 0.85s ease-in-out infinite;
+  --animate-pet-float: pet-float 5s ease-in-out infinite;
+  --animate-pet-shimmer: pet-shimmer 1.4s ease-in-out infinite;
+
+  @keyframes pet-wag {
+    0%,
+    100% {
+      transform: rotate(-8deg);
+    }
+    50% {
+      transform: rotate(16deg);
+    }
+  }
+  @keyframes pet-float {
+    0%,
+    100% {
+      transform: translateY(0);
+    }
+    50% {
+      transform: translateY(-6px);
+    }
+  }
+  @keyframes pet-shimmer {
+    0% {
+      background-position: 100% 0;
+    }
+    100% {
+      background-position: -100% 0;
+    }
+  }
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--color-pet-canvas);
+    color: var(--color-pet-ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-pet-display);
+    letter-spacing: -0.03em;
+  }
+
+  /* Anchor targets clear the sticky 68px nav. */
+  section[id] {
+    scroll-margin-top: 68px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .animate-pet-wag,
+  .animate-pet-float,
+  .animate-pet-shimmer {
+    animation: none !important;
+  }
+}
+
+@utility pet-shadow-card {
+  box-shadow: 0 18px 45px -18px rgb(22 20 26 / 0.12);
+}
+
+@utility pet-shadow-float {
+  box-shadow: 0 20px 50px -12px rgb(22 20 26 / 0.18);
+}
+
+@utility pet-drop {
+  filter: drop-shadow(0 12px 20px rgb(22 20 26 / 0.22));
+}
+
+@utility pet-no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* Loading placeholder for live prices (never a ₹0). */
+@utility pet-shimmer {
+  background-image: linear-gradient(
+    90deg,
+    var(--color-pet-sand) 0%,
+    var(--color-pet-soft) 50%,
+    var(--color-pet-sand) 100%
+  );
+  background-size: 200% 100%;
+}

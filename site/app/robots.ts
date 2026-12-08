@@ -1,10 +1,13 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/config";
+import { headers } from "next/headers";
+import { PETS_URL, SITE_URL } from "@/lib/config";
+import { isPetsHost } from "@/lib/host";
 
-export default function robots(): MetadataRoute.Robots {
+export default async function robots(): Promise<MetadataRoute.Robots> {
+  const base = isPetsHost((await headers()).get("host")) ? PETS_URL : SITE_URL;
   return {
     rules: { userAgent: "*", allow: "/" },
-    sitemap: `${SITE_URL}/sitemap.xml`,
-    host: SITE_URL,
+    sitemap: `${base}/sitemap.xml`,
+    host: base,
   };
 }

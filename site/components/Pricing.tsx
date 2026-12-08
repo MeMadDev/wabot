@@ -14,6 +14,11 @@ import {
   saving,
   savingPct,
   termTotal,
+  BILLED_MONTHLY_LINE,
+  PLAN_TERMS,
+  paidOnceLine,
+  savingLabel,
+  termMonthsLabel,
 } from "@/lib/products";
 import Reveal, { RevealGroup, RevealItem } from "@/components/Reveal";
 import CountUp from "@/components/CountUp";
@@ -33,13 +38,7 @@ function CheckIcon() {
   );
 }
 
-const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-
-const TERMS: { b: Billing; name: string; months: string; badge?: string }[] = [
-  { b: "monthly", name: "Monthly", months: "1 month" },
-  { b: "quarterly", name: "3 Months", months: "3 months", badge: "Popular" },
-  { b: "yearly", name: "Yearly", months: "12 months", badge: "Best value" },
-];
+const TERMS = PLAN_TERMS.map((t) => ({ b: t.billing, name: t.name, badge: t.badge, months: termMonthsLabel(t.billing) }));
 
 export default function Pricing() {
   // Seed with code defaults (so SSR shows real numbers, never ₹0), then swap in the
@@ -116,12 +115,12 @@ export default function Pricing() {
                     <span className="text-sm font-medium text-slate-400">/month</span>
                   </div>
                   <p className="mt-1 min-h-5 text-sm text-slate-500">
-                    {t.b === "monthly" ? "Billed every month · auto-renews" : `${rs(total)} paid once for ${t.months}`}
+                    {t.b === "monthly" ? BILLED_MONTHLY_LINE : paidOnceLine(total, t.b)}
                   </p>
                   <p className="mt-2 min-h-6">
                     {save > 0 && (
                       <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">
-                        Save {rs(save)} ({pct}%)
+                        {savingLabel(save, pct)}
                       </span>
                     )}
                   </p>

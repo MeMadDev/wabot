@@ -1,4 +1,4 @@
-import { LOGIN_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/config";
+import { LOGIN_URL, PETS_URL, SUPPORT_EMAIL, SUPPORT_MAILTO } from "@/lib/config";
 import { BrandMark, Wordmark } from "@/components/Logo";
 
 const footerLinks: Record<string, { label: string; href: string }[]> = {
@@ -7,7 +7,7 @@ const footerLinks: Record<string, { label: string; href: string }[]> = {
     { label: "See it work", href: "/#demo" },
     { label: "Pricing", href: "/#pricing" },
     { label: "FAQ", href: "/#faq" },
-    { label: "Pet shops (coming soon)", href: "/pet-shop" },
+    { label: "Pet shops (early access)", href: PETS_URL },
   ],
   Company: [
     { label: "About us", href: "#" },

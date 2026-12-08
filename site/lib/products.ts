@@ -66,6 +66,24 @@ export type Money = { monthly: number; quarterly: number; annual: number };
 export type Billing = "monthly" | "quarterly" | "yearly";
 export const BILLING_MONTHS: Record<Billing, number> = { monthly: 1, quarterly: 3, yearly: 12 };
 
+/** "₹8,999" — the one ₹ formatter for prices on the site. */
+export const formatRupees = (n: number) => `₹${n.toLocaleString("en-IN")}`;
+
+// ── Plan-term wording (one source for the main Pricing and the pets pricing) ──
+/** The three plan terms as cards show them; a term with no price is not shown. */
+export const PLAN_TERMS: readonly { billing: Billing; name: string; badge?: string }[] = [
+  { billing: "monthly", name: "Monthly" },
+  { billing: "quarterly", name: "3 Months", badge: "Popular" },
+  { billing: "yearly", name: "Yearly", badge: "Best value" },
+];
+/** "1 month" · "3 months" · "12 months". */
+export const termMonthsLabel = (b: Billing) => `${BILLING_MONTHS[b]} month${BILLING_MONTHS[b] === 1 ? "" : "s"}`;
+export const BILLED_MONTHLY_LINE = "Billed every month · auto-renews";
+/** "₹2,499 paid once for 3 months". */
+export const paidOnceLine = (total: number, b: Billing) => `${formatRupees(total)} paid once for ${termMonthsLabel(b)}`;
+/** "Save ₹2,989 (25%)". */
+export const savingLabel = (amount: number, pct: number) => `Save ${formatRupees(amount)} (${pct}%)`;
+
 /** ₹ total charged for the term (0 = not offered). */
 export const termTotal = (m: Money, b: Billing) => (b === "monthly" ? m.monthly : b === "quarterly" ? m.quarterly : m.annual);
 /** Effective ₹ per month on the term (rounded). */
@@ -75,16 +93,6 @@ export const saving = (m: Money, b: Billing) =>
   b === "monthly" || termTotal(m, b) <= 0 || m.monthly <= 0 ? 0 : Math.max(m.monthly * BILLING_MONTHS[b] - termTotal(m, b), 0);
 export const savingPct = (m: Money, b: Billing) =>
   m.monthly > 0 && saving(m, b) > 0 ? Math.round((saving(m, b) / (m.monthly * BILLING_MONTHS[b])) * 100) : 0;
-/** The line under the per-month price. */
-export function termLine(m: Money, b: Billing): string {
-  if (b === "monthly") return "billed monthly · auto-renews";
-  const t = termTotal(m, b);
-  if (t <= 0) return "not available on this plan";
-  const s = saving(m, b);
-  const rs = (n: number) => `₹${n.toLocaleString("en-IN")}`;
-  return `${rs(t)} ${b === "quarterly" ? "for 3 months" : "a year"} · one payment${s > 0 ? ` · save ${rs(s)}` : ""}`;
-}
-
 /** Whether a product is buyable today. Mirror of the backend price-book status
  *  (products.Status) — "hidden" means don't show it at all. */
 export type ProductStatus = "live" | "coming_soon" | "hidden";
@@ -122,7 +130,7 @@ export const DEFAULT_PRICES: LivePrices = {
   allAccessStatus: "coming_soon",
 };
 
-type PlanRow = {
+export type PlanRow = {
   sku: string;
   monthly_paise: number;
   quarterly_paise?: number;
@@ -132,30 +140,56 @@ type PlanRow = {
 
 const toRupees = (paise: number) => Math.round(paise / 100);
 
+/** A price-book row as ₹ totals per term. */
+export function moneyFromRow(r: PlanRow): Money {
+  return {
+    monthly: toRupees(r.monthly_paise),
+    quarterly: toRupees(r.quarterly_paise ?? 0),
+    annual: toRupees(r.annual_paise ?? 0),
+  };
+}
+
 /** Coerce a raw backend status string into a known ProductStatus. */
 function toStatus(raw: string | undefined, fallback: ProductStatus): ProductStatus {
   return raw === "live" || raw === "coming_soon" || raw === "hidden" ? raw : fallback;
+}
+
+// One request per 60 s per tab: every section shares the same in-flight/settled fetch
+// (the backend rate-limits /public/plans per IP). A failed fetch is never cached.
+const PLANS_TTL_MS = 60_000;
+let plans: { at: number; rows: Promise<PlanRow[]> } | null = null;
+
+/** The raw live price book (GET /public/plans). Rejects on any failure — callers that
+ *  must never show a code price (the pets landing) handle the error themselves.
+ *  `fresh` skips the shared result (a user-initiated retry). */
+export function fetchPlanRows({ fresh = false }: { fresh?: boolean } = {}): Promise<PlanRow[]> {
+  if (!fresh && plans && Date.now() - plans.at < PLANS_TTL_MS) return plans.rows;
+  const rows = (async () => {
+    const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = (await res.json()) as { products?: PlanRow[] };
+    return data.products ?? [];
+  })();
+  const entry = { at: Date.now(), rows };
+  plans = entry;
+  rows.catch(() => {
+    if (plans === entry) plans = null;
+  });
+  return rows;
 }
 
 /** Fetch the live, admin-editable price book (GET /public/plans) and keep EACH
  *  product's own price AND status. Falls back to DEFAULT_PRICES on any error. */
 export async function fetchLivePrices(): Promise<LivePrices> {
   try {
-    const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const data = (await res.json()) as { products?: PlanRow[] };
-    const rows = data.products ?? [];
+    const rows = await fetchPlanRows();
 
     // Start from defaults, then overlay every SKU the backend returns.
     const bySku: Record<ProductSku, Money> = { ...DEFAULT_PRICES.bySku };
     const statusBySku: Record<ProductSku, ProductStatus> = { ...DEFAULT_PRICES.statusBySku };
     for (const r of rows) {
       if (r.sku in bySku) {
-        bySku[r.sku as ProductSku] = {
-          monthly: toRupees(r.monthly_paise),
-          quarterly: toRupees(r.quarterly_paise ?? 0),
-          annual: toRupees(r.annual_paise ?? 0),
-        };
+        bySku[r.sku as ProductSku] = moneyFromRow(r);
         statusBySku[r.sku as ProductSku] = toStatus(r.status, statusBySku[r.sku as ProductSku]);
       }
     }
@@ -163,9 +197,7 @@ export async function fetchLivePrices(): Promise<LivePrices> {
     return {
       bySku,
       statusBySku,
-      allAccess: bundle
-        ? { monthly: toRupees(bundle.monthly_paise), quarterly: toRupees(bundle.quarterly_paise ?? 0), annual: toRupees(bundle.annual_paise ?? 0) }
-        : DEFAULT_PRICES.allAccess,
+      allAccess: bundle ? moneyFromRow(bundle) : DEFAULT_PRICES.allAccess,
       allAccessStatus: toStatus(bundle?.status, DEFAULT_PRICES.allAccessStatus),
     };
   } catch {

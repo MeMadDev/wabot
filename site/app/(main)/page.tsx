@@ -3,6 +3,7 @@ import Hero from "@/components/Hero";
 import TrustBand from "@/components/TrustBand";
 import Problem from "@/components/Problem";
 import Deliverables from "@/components/Deliverables";
+import Solutions from "@/components/Solutions";
 import MindSection from "@/components/MindSection";
 import GrowthLifecycle from "@/components/GrowthLifecycle";
 import Showcase from "@/components/Showcase";
@@ -23,7 +24,8 @@ import Footer from "@/components/Footer";
 //
 // Band rhythm (no two same-colour bands adjacent): ink → white (TrustBand) →
 // orange-50 tint (Problem) → paper-warm (Showcase) → orange-50 tint (Deliverables)
-// → ink (MindSection — the dark mid-page beat that makes the indigo orb pop)
+// → white (Solutions — one SmartSeller per business type; pet shops link out to
+// pets.smartseller.in) → ink (MindSection — the dark mid-page beat that makes the indigo orb pop)
 // → white (Pricing) → orange-50 tint (Lifecycle — retinted in v2.5 so it neither
 // clashes with Pricing's white above nor FAQ's paper-warm below) → paper-warm
 // (FAQ) → ink (CTA).
@@ -37,6 +39,7 @@ export default function Home() {
         <Problem />
         <Showcase />
         <Deliverables />
+        <Solutions />
         <MindSection />
         <Pricing />
         <GrowthLifecycle />

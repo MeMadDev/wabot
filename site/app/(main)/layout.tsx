@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { Inter } from "next/font/google";
-import "./globals.css";
+import "../globals.css";
 import { SITE_URL, SUPPORT_EMAIL } from "@/lib/config";
 import { PRICE_RANGE, PRODUCTS } from "@/lib/products";
 import { FAQS } from "@/lib/faqs";

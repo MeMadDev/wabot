@@ -1,10 +1,14 @@
 import type { MetadataRoute } from "next";
-import { SITE_URL } from "@/lib/config";
+import { headers } from "next/headers";
+import { PETS_URL, SITE_URL } from "@/lib/config";
+import { isPetsHost } from "@/lib/host";
 
-export default function sitemap(): MetadataRoute.Sitemap {
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  if (isPetsHost((await headers()).get("host"))) {
+    return [{ url: `${PETS_URL}/`, changeFrequency: "weekly", priority: 1 }];
+  }
   return [
     { url: SITE_URL, changeFrequency: "weekly", priority: 1 },
-    { url: `${SITE_URL}/pet-shop`, changeFrequency: "monthly", priority: 0.6 },
     { url: `${SITE_URL}/privacy`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/terms`, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/refund`, changeFrequency: "yearly", priority: 0.3 },
