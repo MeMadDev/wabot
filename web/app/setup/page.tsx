@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
+import { api, primaryBot, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
 import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
 import ImproveWithAI, { OWNER_CHARS_MAX } from "@/components/ImproveWithAI";
@@ -93,7 +93,7 @@ export default function SetupWizard() {
   const [forceNew, setForceNew] = useState(false);
   useEffect(() => {
     api.listBots()
-      .then((bots) => setExistingBot(bots.find((b) => !b.disabled) ?? bots[0] ?? null))
+      .then((bots) => setExistingBot(primaryBot(bots)))
       .catch(() => setExistingBot(null));
   }, []);
 

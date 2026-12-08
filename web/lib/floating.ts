@@ -5,10 +5,23 @@
 // buttons themselves get out of the way while the owner scrolls down.
 
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
+import { useVertical } from "@/components/VerticalProvider";
+import { PET_BILL } from "./pets";
 
-/** Pages whose own composer owns the bottom edge on phones (chat inbox, test chat). */
-export function isComposerPage(pathname: string | null | undefined): boolean {
-  return /^\/bots\/[^/]+\/(chats|test)/.test(pathname ?? "");
+/** Pages whose own composer owns the bottom edge on phones: chat inbox, test chat, and
+ *  the pet counter bill's send bar — that one only when the bill actually renders
+ *  (`petBill` = pet tools granted; otherwise the page is the Early access card). */
+export function isComposerPage(pathname: string | null | undefined, petBill = false): boolean {
+  const p = pathname ?? "";
+  return /^\/bots\/[^/]+\/(chats|test)/.test(p) || (petBill && p === PET_BILL);
+}
+
+/** isComposerPage for the current route + vertical (use inside the CRM shell). */
+export function useComposerPage(): boolean {
+  const pathname = usePathname();
+  const { granted } = useVertical();
+  return isComposerPage(pathname, granted);
 }
 
 /** On composer pages both floating buttons dock at the TOP-right so they never cover

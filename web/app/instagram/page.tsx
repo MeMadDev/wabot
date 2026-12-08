@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { api, type InstagramFunnel } from "@/lib/api";
+import { api, primaryBot, type InstagramFunnel } from "@/lib/api";
 import { Callout } from "@/components/Guidance";
 
 /* ── Instagram icon (matches the sidebar/teaser glyph) ─────────────────────── */
@@ -39,7 +39,7 @@ export default function Instagram() {
     // Conversations live on the WhatsApp bot — grab one to deep-link into its
     // chats filtered to Instagram.
     api.listBots().then((bots) => {
-      const b = bots.find((x) => !x.disabled) ?? bots[0];
+      const b = primaryBot(bots);
       if (b?.id) setBotId(b.id);
     }).catch(() => {});
     // Meta lands the browser back on /instagram?connected=1 after OAuth.

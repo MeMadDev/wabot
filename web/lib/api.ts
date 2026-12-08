@@ -147,6 +147,11 @@ export interface BotConfig {
   draft_templates?: Template[];
 }
 
+/** The workspace's working bot: the first enabled one, else the first. One rule everywhere. */
+export function primaryBot(bots: BotConfig[]): BotConfig | null {
+  return bots.find((b) => !b.disabled) ?? bots[0] ?? null;
+}
+
 // isWhatsAppConnected is THE "is this bot's WhatsApp number live" rule (a real
 // phone_number_id, not the seed placeholder) — the same derivation the dashboard
 // uses. Prefer this over re-writing the check inline.
@@ -157,7 +162,10 @@ export function isWhatsAppConnected(bot: Pick<BotConfig, "phone_number_id"> | nu
 /** An error thrown by req(): the HTTP status plus the server's stable `code`, when any. */
 export type ApiError = Error & { status?: number; code?: string };
 
-async function req<T>(path: string, init?: RequestInit): Promise<T> {
+/** The authed JSON fetch every API client uses (this file and the domain clients, e.g.
+ *  lib/petApi.ts): Supabase bearer token, no-store, and a thrown ApiError carrying the
+ *  HTTP status + server `code` on any non-2xx (a 402 also opens the paywall). */
+export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   // Attach the Supabase access token so the Go API can authorize the request.
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;

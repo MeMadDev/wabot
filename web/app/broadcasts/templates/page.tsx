@@ -7,6 +7,7 @@ import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
 import {
   api,
+  primaryBot,
   type MarketingTemplate,
   type MarketingConnection,
   type TemplateCategory,
@@ -111,7 +112,7 @@ export default function Templates() {
   useEffect(() => {
     load();
     api.listBots()
-      .then((bots) => setBotId((bots.find((b) => !b.disabled) ?? bots[0])?.id ?? null))
+      .then((bots) => setBotId(primaryBot(bots)?.id ?? null))
       .catch(() => {});
     try {
       const p = new URLSearchParams(window.location.search);

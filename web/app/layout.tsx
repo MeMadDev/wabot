@@ -1,16 +1,55 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
-import { Inter } from "next/font/google";
+import { Bricolage_Grotesque, Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Chrome from "@/components/Chrome";
 import { isStorefrontHost } from "@/lib/host";
+import { LIGHT_ONLY_VERTICALS, NO_VERTICAL_PREFIXES, THEME_KEY, VERTICAL_ATTR, VERTICAL_CACHE_KEY, VERTICALS } from "@/lib/vertical";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+
+// Pet mode faces (PET_MODE_PLAN App. B §1.3). preload:false + referenced only under
+// [data-vertical="pet_shop"] in globals.css, so a standard workspace downloads none of them.
+const petDisplay = Bricolage_Grotesque({
+  subsets: ["latin"],
+  axes: ["opsz"],
+  variable: "--font-pet-display-face",
+  display: "swap",
+  preload: false,
+});
+const petBody = Plus_Jakarta_Sans({
+  subsets: ["latin"],
+  variable: "--font-pet-body-face",
+  display: "swap",
+  preload: false,
+});
+const petMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-pet-mono-face",
+  display: "swap",
+  preload: false,
+});
 
 export const metadata: Metadata = {
   title: "SmartSeller — CRM Dashboard",
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
+
+// Anti-flash: light is the default (stamped statically on <html> so SSR HTML never
+// paints the :root dark values); this corrects to the saved preference before first paint.
+const THEME_SCRIPT = `try{var t=localStorage.getItem('${THEME_KEY}')||'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}`;
+
+// CRM hosts also stamp the cached vertical (lib/vertical.ts, VerticalProvider) so pet mode
+// paints coral from the first frame. A light-only vertical forces data-theme light without
+// touching the saved theme. Pages without VerticalProvider (NO_VERTICAL_PREFIXES: admin,
+// public, auth, website builder) never get a vertical.
+const CRM_SCRIPT =
+  `try{var d=document.documentElement,p=location.pathname,t=localStorage.getItem('${THEME_KEY}')||'light',` +
+  `v=localStorage.getItem('${VERTICAL_CACHE_KEY}');` +
+  `if(${JSON.stringify(VERTICALS)}.indexOf(v)>=0&&!${JSON.stringify(NO_VERTICAL_PREFIXES)}.some(function(x){return p.indexOf(x)===0})){` +
+  `d.setAttribute('${VERTICAL_ATTR}',v);if(${JSON.stringify(LIGHT_ONLY_VERTICALS)}.indexOf(v)>=0)t='light';}` +
+  `d.setAttribute('data-theme',t);}catch(e){}`;
 
 // A customer storefront is served from <slug>.smartseller.in. On those hosts we
 // render the page WITHOUT the CRM chrome/auth-guard (the middleware has rewritten
@@ -21,18 +60,14 @@ export default async function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
   const host = (await headers()).get("host") ?? "";
   const storefront = isStorefrontHost(host);
+  const fontVars = storefront
+    ? inter.variable
+    : `${inter.variable} ${petDisplay.variable} ${petBody.variable} ${petMono.variable}`;
 
   return (
-    <html lang="en" suppressHydrationWarning className={inter.variable} data-theme="light">
+    <html lang="en" suppressHydrationWarning className={fontVars} data-theme="light">
       <head>
-        {/* Anti-flash: light is the default (stamped statically above so SSR HTML
-            never paints the :root dark values); this script corrects to the saved
-            preference before first paint for users who chose dark. */}
-        <script
-          dangerouslySetInnerHTML={{
-            __html: `try{var t=localStorage.getItem('od-theme')||'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}`,
-          }}
-        />
+        <script dangerouslySetInnerHTML={{ __html: storefront ? THEME_SCRIPT : CRM_SCRIPT }} />
       </head>
       <body className="min-h-screen antialiased" style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)" }}>
         {storefront ? children : <Chrome>{children}</Chrome>}

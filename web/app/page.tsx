@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { QRCodeCanvas } from "qrcode.react";
-import { api, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
+import { api, primaryBot, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
 import { fetchLiveStatuses, PRODUCT_MAP, type ProductSku, type ProductStatus } from "@/lib/products";
 import { hasVisitedTestChat } from "@/lib/onboarding/useOnboarding";
@@ -13,6 +14,8 @@ import DailyBrief from "@/components/DailyBrief";
 import PublishModal from "@/components/website/editor/PublishModal";
 import Celebrate, { shouldCelebrate, markCelebrated } from "@/components/Celebrate";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import { useVertical } from "@/components/VerticalProvider";
+import { PET_HOME } from "@/lib/pets";
 
 /* ── Today's Pulse tile ─────────────────────────────────────────────────── */
 function PulseTile({
@@ -224,7 +227,19 @@ function timeAgo(ms: number): string {
 }
 
 /* ── page ────────────────────────────────────────────────────────────────── */
-export default function Dashboard() {
+// Pet mode's home is Today (/pet); the dashboard below is the standard CRM's. Nothing
+// renders until the cached vertical is read (before first paint), so a pet user's
+// reload never fires the dashboard's requests on the way to /pet.
+export default function Home() {
+  const { isPet, ready } = useVertical();
+  const router = useRouter();
+  useEffect(() => {
+    if (isPet) router.replace(PET_HOME);
+  }, [isPet, router]);
+  return !ready || isPet ? null : <Dashboard />;
+}
+
+function Dashboard() {
   const [bots, setBots] = useState<BotConfig[] | null>(null);
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [site, setSite] = useState<EditableSite | null>(null);
@@ -329,7 +344,7 @@ export default function Dashboard() {
   }, [loadOwned]);
 
   const bot = bots
-    ? (bots.find((b) => !b.disabled) ?? bots[0] ?? null)
+    ? primaryBot(bots)
     : null;
   const botId = bot?.id;
   const notConnected = !bot?.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");

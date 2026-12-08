@@ -26,6 +26,9 @@ const Ctx = createContext<SidebarState | null>(null);
 
 const STORAGE_KEY = "od-sidebar-collapsed";
 
+/** DOM id of the mobile top bar's hamburger: the drawer returns focus to it on close. */
+export const MENU_BUTTON_ID = "crm-menu-button";
+
 export function useSidebar(): SidebarState {
   const c = useContext(Ctx);
   if (!c) throw new Error("useSidebar must be used within <SidebarProvider>");

@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
-import { COMPOSER_MEERA_CLS, floatHideCls, isComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import { COMPOSER_MEERA_CLS, floatHideCls, useComposerPage, useHideOnScrollDown } from "@/lib/floating";
 import SimpleMarkdown from "@/components/SimpleMarkdown";
 
 // Meera inside the CRM — a read-only helper that explains what's going on with the
@@ -28,6 +28,7 @@ function suggestions(path: string): string[] {
 
 export default function MeeraAssistant() {
   const pathname = usePathname() || "/";
+  const composer = useComposerPage();
   const scrollHidden = useHideOnScrollDown();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -87,7 +88,7 @@ export default function MeeraAssistant() {
             // composer + list own the bottom edge, so dock at the TOP-right instead (in
             // the empty end of the phone top bar / beside the page title on desktop).
             // (#setup-guide-pill = SETUP_PILL_ID in lib/floating.)
-            isComposerPage(pathname)
+            composer
               ? COMPOSER_MEERA_CLS
               : `right-4 bottom-4 [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4 sm:[body:has(#setup-guide-pill)_&]:bottom-[4.25rem] ${floatHideCls(scrollHidden)}`
           }`}

@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
 import Sidebar from "@/components/Sidebar";
@@ -9,37 +11,54 @@ import RenewBanner from "@/components/RenewBanner";
 import MessageLimitModal from "@/components/MessageLimitModal";
 import MeeraAssistant from "@/components/MeeraAssistant";
 import SetupGuide from "@/components/onboarding/SetupGuide";
-import { isComposerPage } from "@/lib/floating";
-import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
+import { useComposerPage } from "@/lib/floating";
+import { MENU_BUTTON_ID, SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
 import AdminShell from "@/components/AdminShell";
+import { VerticalProvider, useVertical } from "@/components/VerticalProvider";
+import { PetMark, PetWordmark } from "@/components/pets/PetMark";
+import { IconReceipt } from "@/components/pets/PetIcons";
+import { PET_BILL } from "@/lib/pets";
+import {
+  ADMIN_PREFIX,
+  AUTH_PATHS,
+  FULLSCREEN_PATHS,
+  isNoVerticalPath,
+  PUBLIC_PREFIXES,
+  unstampVertical,
+} from "@/lib/vertical";
 
 // Chrome renders the CRM shell. Public /chat/* pages bypass it entirely.
 // Auth pages (login, signup, password recovery) render full-screen without the sidebar.
-const AUTH_PAGES = new Set(["/login", "/signup", "/forgot-password", "/reset-password"]);
+// The route lists live in lib/vertical.ts, shared with the anti-flash head script.
+const isOneOf = (list: readonly string[], p: string) => list.includes(p);
 
 export default function Chrome({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
+  // Pages outside the shell never carry a vertical's look (the head script skips them
+  // too); on a client-side move there, drop it. VerticalProvider re-stamps on return.
+  useLayoutEffect(() => {
+    if (isNoVerticalPath(pathname)) unstampVertical();
+  }, [pathname]);
+
   // Public chat widget + public storefront + review landing — no chrome, no auth
-  if (pathname?.startsWith("/chat/")) return <>{children}</>;
-  if (pathname?.startsWith("/storefront/")) return <>{children}</>;
-  if (pathname?.startsWith("/review/")) return <>{children}</>;
+  if (pathname && PUBLIC_PREFIXES.some((p) => pathname.startsWith(p))) return <>{children}</>;
 
   // Platform admin — its own dedicated panel with a separate left sidebar
   // (opened in its own tab from the CRM). The is_admin gate lives in
   // app/admin/layout.tsx. See AdminShell + ADMIN_TASKS_LOGGING_PLAN.md.
-  if (pathname?.startsWith("/admin")) return <AdminShell>{children}</AdminShell>;
+  if (pathname?.startsWith(ADMIN_PREFIX)) return <AdminShell>{children}</AdminShell>;
 
   // Auth pages — centered full-screen, no sidebar, no auth-guard
-  if (pathname && AUTH_PAGES.has(pathname)) {
+  if (pathname && isOneOf(AUTH_PATHS, pathname)) {
     return <>{children}</>;
   }
 
   // Website builder — full-screen immersive flow (auth-guarded, no sidebar).
   // PaywallModal is mounted here too so a 402 on Publish (free trial) opens the
   // upgrade modal → Subscriptions, instead of silently doing nothing.
-  if (pathname === "/website/new" || pathname === "/website/editor" || pathname === "/website/preview") {
+  if (pathname && isOneOf(FULLSCREEN_PATHS, pathname)) {
     return (
       <AuthGuard>
         <PaywallModal />
@@ -51,7 +70,9 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
   // CRM shell — collapsible sidebar (desktop) / drawer (mobile) + content area
   return (
     <SidebarProvider>
-      <Shell>{children}</Shell>
+      <VerticalProvider>
+        <Shell>{children}</Shell>
+      </VerticalProvider>
     </SidebarProvider>
   );
 }
@@ -59,7 +80,7 @@ export default function Chrome({ children }: { children: React.ReactNode }) {
 function Shell({ children }: { children: React.ReactNode }) {
   const { mobileOpen, setMobileOpen } = useSidebar();
   const pathname = usePathname();
-  const composer = isComposerPage(pathname);
+  const composer = useComposerPage();
 
   return (
     <div className="flex min-h-screen">
@@ -96,16 +117,22 @@ function Shell({ children }: { children: React.ReactNode }) {
 }
 
 // MobileTopBar shows only below lg — a hamburger to open the drawer + the brand.
+// Pet mode: the SmartSeller Pets lockup + a compact "New bill" pill (App. B §2.4).
 function MobileTopBar() {
   const { setMobileOpen } = useSidebar();
+  const { isPet, granted } = useVertical();
+  const composer = useComposerPage();
+  // Not on composer pages (the bill itself, chat inbox): Meera docks in this bar there.
+  const showNewBill = isPet && granted && !composer;
   return (
     <header
-      className="sticky top-0 z-30 flex items-center gap-3 px-4 py-3 lg:hidden"
+      className={`sticky top-0 z-30 flex items-center gap-3 px-4 lg:hidden ${isPet ? "py-2 on-ink" : "py-3"}`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
     >
       {/* h-11/w-11 = 44px tap target; -m-1 absorbs the extra 8px so the top bar's
           height and the icon's visual position are exactly as before. */}
       <button
+        id={MENU_BUTTON_ID}
         onClick={() => setMobileOpen(true)}
         aria-label="Open menu"
         className="-m-1 grid h-11 w-11 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
@@ -114,12 +141,29 @@ function MobileTopBar() {
           <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
         </svg>
       </button>
-      <div className="flex items-center gap-2">
-        <BrandMark className="h-7 w-7" />
-        <span className="text-sm font-bold text-white" style={{ letterSpacing: "-0.02em" }}>
-          SmartSeller
-        </span>
-      </div>
+      {isPet ? (
+        <div className="flex min-w-0 items-center gap-2">
+          <PetMark className="h-7 w-7" />
+          <PetWordmark className="text-sm" />
+        </div>
+      ) : (
+        <div data-shell-vertical="standard" className="flex items-center gap-2">
+          <BrandMark className="h-7 w-7" />
+          <span className="text-sm font-bold text-white" style={{ letterSpacing: "-0.02em" }}>
+            SmartSeller
+          </span>
+        </div>
+      )}
+      {showNewBill && (
+        <Link
+          href={PET_BILL}
+          aria-label="New bill"
+          className="pet-btn-primary -my-1 ml-auto inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold max-[359px]:px-3"
+        >
+          <IconReceipt className="h-4 w-4" />
+          <span className="max-[359px]:hidden">New bill</span>
+        </Link>
+      )}
     </header>
   );
 }

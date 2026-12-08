@@ -78,6 +78,19 @@
   --auth-danger-border:  rgba(248, 113, 113, 0.2);
   --auth-success-soft:   rgba(16, 185, 129, 0.1);
   --auth-success-border: rgba(16, 185, 129, 0.2);
+
+  /* Sidebar nav (always on the dark --bg-sidebar). Defaults = the core CRM's values;
+     a vertical (e.g. pet mode below) re-points them. */
+  --nav-fg:          oklch(70.4% 0.04 256.788); /* idle item text (= Tailwind slate-400) */
+  --nav-fg-active:   var(--brand);
+  --nav-bg-active:   var(--brand-soft);
+  --nav-icon-active: var(--brand);
+  --nav-coral-on-ink: var(--brand);            /* active sub-item + accents on the ink sidebar */
+  --nav-sub-fg:      oklch(55.4% 0.046 257.417); /* idle sub-item text + idle icons (= slate-500) */
+  --nav-locked-fg:   oklch(44.6% 0.043 257.281); /* locked item text + icon (= slate-600) */
+  --nav-badge-bg:    var(--brand-soft);          /* sub-item count badge ("needs reply") */
+  --nav-badge-fg:    var(--brand);
+  --nav-chip-bg:     rgba(255, 255, 255, 0.08);  /* mono status chip ("Soon") */
 }
 
 /* Light mode overrides */
@@ -342,4 +355,107 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   font-size: 10px;
   line-height: 1;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+
+/* ── Pet mode (workspace vertical = pet_shop) — PET_MODE_PLAN App. B §1 ──────────
+   Stamped on <html data-vertical="pet_shop"> by the head script / VerticalProvider.
+   Light-only in v1 (data-theme is forced light), so this one block carries the light
+   values; it sits last so it beats both :root and [data-theme="light"]. Token-only:
+   every shared screen re-skins with no call-site edits (the orange ramp included). */
+[data-vertical="pet_shop"] {
+  --color-orange-50:  #FFF8F5;
+  --color-orange-100: #FFF0EC;
+  --color-orange-200: #FFD9CC;
+  --color-orange-300: #FFB49C;
+  --color-orange-400: #FF5B2E; /* decorative only */
+  --color-orange-500: #C93812;
+  --color-orange-600: #B8320F;
+  --color-orange-700: #9E2A0C;
+  --color-orange-800: #84230A;
+  --color-orange-900: #6A1C08;
+
+  --bg-sidebar:  #16141A;
+  --bg-app:      #FAF7F2;
+  --bg-card:     #FFFFFF;
+  --bg-card-alt: #FAF7F2;
+  --bg-hover:    #F3EEE6;
+  --border:      #E6DFD3;
+  --border-soft: #EFECE6;
+  --text-primary:   #16141A;
+  --text-secondary: #5C5866;
+  --text-muted:     #6B6575;
+  --brand:       #C93812; /* AA on white, #FAF7F2 and #FFF0EC; white on it 5.18 */
+  --brand-2:     #FF5B2E; /* decorative fills only */
+  --brand-hover: #B8320F;
+  --brand-gradient: linear-gradient(135deg, #16141A 0%, #312D38 100%);
+  --brand-soft:  #FFF0EC;
+  --brand-glow:  rgba(216, 62, 22, 0.18);
+  --slate:       #16141A;
+  --input-bg:     #FFFFFF;
+  --input-border: #8F8778;
+  --warn:        #9E5B00;
+  --warn-soft:   #FFF5D6;
+  --warn-border: #FFE18D;
+  --success:        #0B7A43;
+  --success-soft:   #E8FAF0;
+  --success-border: #A7EBC7;
+  --info:        #4C2EC4;
+  --info-soft:   #F2EEFF;
+  --info-border: #DCD2FF;
+  --danger:        #C01F2F;
+  --danger-soft:   #FDF0F1;
+  --danger-border: rgba(192, 31, 47, 0.22);
+  --live-green:  #12B76A;
+  --emerald:     #12B76A;
+
+  --nav-fg:           #B8B2C0;
+  --nav-fg-active:    #16141A;
+  --nav-bg-active:    #FAF7F2;
+  --nav-icon-active:  #C93812;
+  --nav-coral-on-ink: #FF7A52;
+  --nav-sub-fg:       #9A93A3;
+  --nav-locked-fg:    #8A8494;
+  --nav-badge-bg:     #C93812;
+  --nav-badge-fg:     #FFFFFF;
+  --nav-chip-bg:      #312D38;
+  --pet-gold:   #FFD447;  /* brand-mark corner dot, badges on ink — never text on white */
+
+  --radius-card:    24px;
+  --radius-control: 9999px;
+
+  --font-pet-display: var(--font-pet-display-face), ui-sans-serif, system-ui, sans-serif;
+  --font-pet-body:    var(--font-pet-body-face), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-pet-mono:    var(--font-pet-mono-face), ui-monospace, monospace;
+}
+[data-vertical="pet_shop"] body { font-family: var(--font-pet-body); }
+[data-vertical="pet_shop"] h1,
+[data-vertical="pet_shop"] h2 {
+  font-family: var(--font-pet-display);
+  letter-spacing: -0.03em;
+  font-optical-sizing: auto;
+}
+[data-vertical="pet_shop"] .on-ink :focus-visible { outline-color: #FF7A52; }
+
+/* Before hydration the server HTML carries the standard nav; in pet mode keep it from
+   painting until the pet nav replaces it (a frame, not a flash of the wrong menu). */
+[data-vertical="pet_shop"] [data-shell-vertical="standard"] { visibility: hidden; }
+
+/* Primary coral pill (New bill, Set up WhatsApp). Owns its hover (an inline background
+   would block it) and keeps white text past the light-theme `main .text-white` rule. */
+[data-vertical="pet_shop"] .pet-btn-primary,
+[data-vertical="pet_shop"] main .pet-btn-primary {
+  background-color: var(--brand);
+  color: #FFFFFF;
+  transition: background-color .15s ease;
+}
+[data-vertical="pet_shop"] .pet-btn-primary:hover,
+[data-vertical="pet_shop"] main .pet-btn-primary:hover { background-color: var(--brand-hover); }
+
+.pet-display { font-family: var(--font-pet-display); letter-spacing: -0.03em; font-optical-sizing: auto; }
+.pet-mono {
+  font-family: var(--font-pet-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
 }

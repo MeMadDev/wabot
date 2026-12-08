@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { api, formatINR, isWhatsAppConnected, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
+import { api, formatINR, isWhatsAppConnected, primaryBot, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
 import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLabel } from "@/components/orders/ShipmentCard";
 
@@ -229,7 +229,7 @@ export default function Orders() {
   useEffect(() => {
     load();
     api.listBots().then((bs) => {
-      const bot = bs.find((b) => !b.disabled) ?? bs[0];
+      const bot = primaryBot(bs);
       setConnectHref(bot?.id ? `/bots/${bot.id}/settings` : "/setup");
       setWaConnected(isWhatsAppConnected(bot));
     }).catch(() => {});

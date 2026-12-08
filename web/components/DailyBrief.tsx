@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { api, formatINR, recLane, type Brief, type IntelAgent, type Recommendation } from "@/lib/api";
+import { api, formatINR, primaryBot, recLane, type Brief, type IntelAgent, type Recommendation } from "@/lib/api";
 import BriefAction, { type SendState, tierOf, TIER, type Urgency } from "./BriefAction";
 
 // ── selectBrief — pure, unit-testable ranking (spec §9) ────────────────────────
@@ -128,7 +128,7 @@ export default function DailyBrief() {
     api.getIntelAgents().then(setAgents).catch(() => setAgents([]));
     // Resolve the workspace's first active bot once — the "Connect WhatsApp to send" link
     // target + the inbox-lane fallback when /send returns an empty bot_id.
-    api.listBots().then((bs) => setBotId(bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? "")).catch(() => {});
+    api.listBots().then((bs) => setBotId(primaryBot(bs)?.id ?? "")).catch(() => {});
     return () => clearTimeout(slow);
   }, []);
 
@@ -197,7 +197,7 @@ export default function DailyBrief() {
       }
       let bid = res.bot_id || botId;
       if (!bid) {
-        try { const bs = await api.listBots(); bid = bs.find((b) => !b.disabled)?.id ?? bs[0]?.id ?? ""; } catch { /* ignore */ }
+        try { const bs = await api.listBots(); bid = primaryBot(bs)?.id ?? ""; } catch { /* ignore */ }
       }
       if (bid && res.nav === "teach_bot") router.push(`/bots/${bid}/teach`);
       else if (bid) router.push(`/bots/${bid}/chats?needs=1${q ? `&reply=${q}` : ""}`);

@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api, type ThemePreset, type WebsiteTemplate } from "@/lib/api";
+import { api, primaryBot, type ThemePreset, type WebsiteTemplate } from "@/lib/api";
 import VoiceInput from "@/components/website/VoiceInput";
 import { useImportJob, type ImportLane } from "@/components/import/useImportJob";
 
@@ -98,7 +98,7 @@ export default function NewWebsite() {
     // Pre-fill the scratch business name (workspace → bot) so it's never blank.
     api.getWorkspace().then((ws) => { if (ws.name) { setWsName(ws.name); setBusinessName((n) => n || ws.name); } }).catch(() => {});
     api.listBots().then((bots) => {
-      const b = bots.find((x) => !x.disabled) ?? bots[0];
+      const b = primaryBot(bots);
       if (b?.name) setBusinessName((n) => n || b.name);
     }).catch(() => {});
   }, []);

@@ -9,6 +9,7 @@ import OrderTemplateModal from "@/components/broadcasts/OrderTemplateModal";
 import { BODY_MAX, FREEFORM_TOKENS, resolveTokens } from "@/components/broadcasts/orderTokens";
 import {
   api,
+  primaryBot,
   type Automation,
   type AutomationEvent,
   type LifecycleDraft,
@@ -83,7 +84,7 @@ export default function Automations() {
     api.listAutomationDrafts().then(setDrafts).catch(() => {});
     api.getMarketingConnection().then(setConn).catch(() => {});
     api.listBots()
-      .then((bots) => setBotId((bots.find((b) => !b.disabled) ?? bots[0])?.id ?? null))
+      .then((bots) => setBotId(primaryBot(bots)?.id ?? null))
       .catch(() => {});
   }, []);
 

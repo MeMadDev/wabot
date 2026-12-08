@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Script from "next/script";
 import { supabase } from "@/lib/supabase";
-import { api, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
+import { api, primaryBot, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import MySubscription from "@/components/billing/MySubscription";
 import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
@@ -565,7 +565,7 @@ export default function Billing() {
         const em: Record<string, Entitlement> = {};
         (e.entitlements ?? []).forEach((x) => (em[x.sku] = x));
         setEnts(em);
-        setWaBot(bots.find((b) => !b.disabled) ?? bots[0] ?? null);
+        setWaBot(primaryBot(bots));
       } catch (err) {
         if (alive) setLoadErr((err as Error).message);
       } finally {
