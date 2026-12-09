@@ -1993,6 +1993,12 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  // Admin: switch a workspace's vertical ("pet_shop" = pet mode, "" = standard CRM).
+  adminSetWorkspaceVertical: (wsID: string, vertical: string) =>
+    req<void>(`/api/admin/workspaces/${wsID}/vertical`, {
+      method: "PUT",
+      body: JSON.stringify({ vertical }),
+    }),
   adminWorkspaceBilling: (wsID: string) =>
     req<{ events: BillingRecord[] }>(`/api/admin/workspaces/${wsID}/billing`),
   // Wipe a workspace's content (bots/products/website/orders/…) — keeps the
@@ -2462,6 +2468,8 @@ export interface AdminWorkspaceDetail {
   instagram_status: string;
   // always "premium"
   marketing_status: string;
+  // Business vertical: "" (standard CRM) | "pet_shop" (pet mode).
+  vertical: string;
 }
 
 // ── Admin task board ──────────────────────────────────────────────────────────

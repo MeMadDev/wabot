@@ -108,6 +108,71 @@ func TestAdoptWorkspaceVertical(t *testing.T) {
 	}
 }
 
+// The admin workspace list carries the vertical so the panel can show pet mode.
+func TestListAdminWorkspacesVertical(t *testing.T) {
+	s := knowledgeTestStore(t)
+	ctx := context.Background()
+	// auth.users is Supabase-owned; a local test Postgres needs a minimal stand-in.
+	// Never touch a real Supabase auth schema: only create the stand-in when absent,
+	// and skip if an existing auth.users isn't our 2-column stand-in.
+	var exists bool
+	if err := s.pool.QueryRow(ctx, `select to_regclass('auth.users') is not null`).Scan(&exists); err != nil {
+		t.Fatal(err)
+	}
+	if exists {
+		var cols int
+		if err := s.pool.QueryRow(ctx, `select count(*) from information_schema.columns
+			where table_schema='auth' and table_name='users'`).Scan(&cols); err != nil {
+			t.Fatal(err)
+		}
+		if cols != 2 {
+			t.Skip("auth.users is a real Supabase schema; this test needs a local test Postgres")
+		}
+	} else if _, err := s.pool.Exec(ctx, `create schema if not exists auth;
+		create table auth.users (id uuid primary key, email text)`); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := verticalFixture(t, s, "919800000040")
+	w, err := s.GetWorkspace(ws)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `insert into auth.users (id, email) values ($1, 'pets@example.test') on conflict do nothing`, w.OwnerID); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = s.pool.Exec(context.Background(), `delete from auth.users where id=$1`, w.OwnerID) })
+
+	vertical := func() string {
+		t.Helper()
+		list, err := s.ListAdminWorkspaces(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range list {
+			if d.ID == ws {
+				return d.Vertical
+			}
+		}
+		t.Fatalf("workspace %s missing from admin list", ws)
+		return ""
+	}
+	if v := vertical(); v != VerticalNone {
+		t.Fatalf("default admin vertical = %q, want none", v)
+	}
+	if err := s.SetWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	if v := vertical(); v != VerticalPetShop {
+		t.Fatalf("admin vertical = %q, want %q", v, VerticalPetShop)
+	}
+	if err := s.SetWorkspaceVertical(ctx, ws, VerticalNone); err != nil {
+		t.Fatal(err)
+	}
+	if v := vertical(); v != VerticalNone {
+		t.Fatalf("cleared admin vertical = %q, want none", v)
+	}
+}
+
 func TestSubjectsCRUDAndTenancy(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()

@@ -387,7 +387,7 @@ func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspaceDetail, error) {
 	// 1. All workspaces + owner email.
 	wsRows, err := s.pool.Query(ctx, `
-		SELECT w.id, w.owner_id, u.email, w.name, w.plan, w.created_at
+		SELECT w.id, w.owner_id, u.email, w.name, w.plan, w.vertical, w.created_at
 		FROM workspaces w
 		JOIN auth.users u ON u.id = w.owner_id
 		ORDER BY w.created_at DESC
@@ -401,7 +401,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 	wsIndex := map[string]int{} // workspace id → slice index
 	for wsRows.Next() {
 		var d AdminWorkspaceDetail
-		if err := wsRows.Scan(&d.ID, &d.OwnerID, &d.OwnerEmail, &d.Name, &d.Plan, &d.CreatedAt); err != nil {
+		if err := wsRows.Scan(&d.ID, &d.OwnerID, &d.OwnerEmail, &d.Name, &d.Plan, &d.Vertical, &d.CreatedAt); err != nil {
 			return nil, err
 		}
 		d.WebsiteStatus = "not_connected"   // updated below from website_config

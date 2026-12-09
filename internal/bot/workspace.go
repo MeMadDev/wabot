@@ -120,6 +120,7 @@ type AdminWorkspaceDetail struct {
 	OwnerEmail     string      `json:"owner_email"`
 	Name           string      `json:"name"`
 	Plan           string      `json:"plan"`
+	Vertical       string      `json:"vertical"` // VerticalNone ("") or e.g. VerticalPetShop
 	CreatedAt      time.Time   `json:"created_at"`
 	Bots           []BotConfig `json:"bots"`
 	BotCount       int         `json:"bot_count"`

@@ -236,7 +236,9 @@ func TestPetGatingAndActivation(t *testing.T) {
 	if w := petCall(s, ws2, http.MethodGet, "/pet/customers", nil); w.Code != http.StatusOK {
 		t.Fatalf("after admin set = %d", w.Code)
 	}
-	_ = petCall(s, "", http.MethodPut, "/admin/workspaces/"+ws2+"/vertical", map[string]string{"vertical": ""})
+	if w := petCall(s, "", http.MethodPut, "/admin/workspaces/"+ws2+"/vertical", map[string]string{"vertical": ""}); w.Code != http.StatusNoContent {
+		t.Fatalf("admin clear = %d", w.Code)
+	}
 	if w := petCall(s, ws2, http.MethodGet, "/pet/customers", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("after admin clear = %d", w.Code)
 	}

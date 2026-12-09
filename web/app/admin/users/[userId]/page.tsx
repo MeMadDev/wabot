@@ -6,6 +6,7 @@ import Link from "next/link";
 import { api, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
 import { PRODUCTS } from "@/lib/products";
 import WhatsAppUsageCard from "@/components/admin/WhatsAppUsageCard";
+import PetShopAdminCard from "@/components/admin/PetShopAdminCard";
 
 // Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
 const ALL_PRODUCTS: { sku: string; name: string; icon: string }[] = [
@@ -168,17 +169,20 @@ export default function AdminUserDetail() {
     }).catch(() => setLoading(false));
   }, [userId]);
 
-  // Load this workspace's per-product entitlements once we know the workspace id.
-  useEffect(() => {
-    if (!workspace?.id) return;
+  const loadEnts = (wsID: string) =>
     api
-      .adminWorkspaceProducts(workspace.id)
+      .adminWorkspaceProducts(wsID)
       .then((r) => {
         const m: Record<string, string> = {};
         r.entitlements.forEach((e) => { m[e.sku] = e.state; });
         setEnts(m);
       })
       .catch(() => {/* admin/Postgres only */});
+
+  // Load this workspace's per-product entitlements once we know the workspace id.
+  useEffect(() => {
+    if (!workspace?.id) return;
+    loadEnts(workspace.id);
     api.adminWorkspaceBilling(workspace.id).then((r) => setBilling(r.events)).catch(() => {});
   }, [workspace?.id]);
 
@@ -419,6 +423,17 @@ export default function AdminUserDetail() {
             })}
           </div>
         </section>
+      )}
+
+      {/* Pet shop pilot: pet mode (vertical) + pet tools (pet_shop entitlement) */}
+      {workspace?.id && (
+        <PetShopAdminCard
+          workspaceId={workspace.id}
+          vertical={workspace.vertical}
+          petState={ents.pet_shop}
+          onVerticalChange={(v) => setWorkspace((w) => (w ? { ...w, vertical: v } : w))}
+          onEntitlementsChange={() => loadEnts(workspace.id)}
+        />
       )}
 
       {/* WhatsApp message allowance — usage + free top-up */}
