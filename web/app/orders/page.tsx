@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { api, formatINR, isWhatsAppConnected, primaryBot, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
+import { useVertical } from "@/components/VerticalProvider";
+import { displayPhone } from "@/lib/pets/format";
 import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLabel } from "@/components/orders/ShipmentCard";
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
@@ -178,6 +180,7 @@ const SOURCE_META: Record<string, { label: string; tone: "success" | "info" | "n
   whatsapp: { label: "WhatsApp", tone: "success" },
   brain: { label: "Assistant", tone: "info" },
   recovery: { label: "Win-back", tone: "neutral" },
+  counter: { label: "Counter bill", tone: "neutral" },
 };
 
 function formatDate(iso: string): string {
@@ -194,6 +197,7 @@ function waHref(phone: string): string | null {
 }
 
 export default function Orders() {
+  const { isPet } = useVertical();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [selected, setSelected] = useState<Order | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -243,6 +247,17 @@ export default function Orders() {
     // "connect a courier" hint rather than the ship action.
     api.getDelivery().then(setDelivery).catch(() => setDelivery(null));
   }, []);
+
+  // Deep link (?order=<id>, e.g. "Open in Orders" from a pet counter bill): open that
+  // order's drawer once, when the list first arrives.
+  const deepLinked = useRef(false);
+  useEffect(() => {
+    if (!orders || deepLinked.current) return;
+    deepLinked.current = true;
+    const id = new URLSearchParams(window.location.search).get("order");
+    const o = id ? orders.find((x) => x.id === id) : undefined;
+    if (o) setSelected(o);
+  }, [orders]);
 
   const all = orders ?? [];
   const count = (pred: (o: Order) => boolean) => all.filter(pred).length;
@@ -315,13 +330,17 @@ export default function Orders() {
       .catch(() => {});
   };
 
+  const counter = selected?.source === "counter";
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Commerce</p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Orders</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Orders &amp; bookings from your website. Update the status and the customer is notified on WhatsApp.
+          {isPet
+            ? "Counter bills and WhatsApp orders. Counter bills never send status messages to the customer."
+            : <>Orders &amp; bookings from your website. Update the status and the customer is notified on WhatsApp.</>}
         </p>
       </div>
 
@@ -453,11 +472,13 @@ export default function Orders() {
               <div>
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
-                    Order #{selected.id.slice(0, 6).toUpperCase()}
+                    {counter ? <>Bill #{selected.id.slice(0, 8).toUpperCase()}</> : <>Order #{selected.id.slice(0, 6).toUpperCase()}</>}
                   </h2>
+                  {!counter && (
                   <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
                     {selected.kind === "booking" ? "Booking" : "Order"}
                   </span>
+                  )}
                   <SourceTag source={selected.source} />
                 </div>
                 <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{formatDate(selected.created_at)}</p>
@@ -468,12 +489,18 @@ export default function Orders() {
             <div className="flex-1 space-y-5 overflow-y-auto p-6">
               {/* Status + payment badges */}
               <div className="flex flex-wrap items-center gap-2">
+                {counter ? (
+                  <CounterBadges order={selected} />
+                ) : (
+                <>
                 <span className="rounded-full px-3 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: `${statusColor[selected.status]}22`, color: statusColor[selected.status] }}>
                   {statusLabel[selected.status] ?? selected.status}
                 </span>
                 <span className="rounded-full px-3 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: `${payColor[selected.payment_status]}22`, color: payColor[selected.payment_status] }}>
                   {selected.payment_status === "paid" ? "Paid" : selected.payment_status}
                 </span>
+                </>
+                )}
                 <span className="ml-auto text-lg font-extrabold" style={{ color: "var(--text-primary)" }}>{formatINR(selected.amount)}</span>
               </div>
 
@@ -482,10 +509,10 @@ export default function Orders() {
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{selected.customer_name || "Customer"}</div>
-                    {selected.customer_phone && <div className="text-xs" style={{ color: "var(--text-muted)" }}>{selected.customer_phone}</div>}
+                    {selected.customer_phone && <div className="text-xs" style={{ color: "var(--text-muted)" }}>{counter ? displayPhone(selected.customer_phone) : selected.customer_phone}</div>}
                   </div>
                   {waHref(selected.customer_phone) && (
-                    <a href={waHref(selected.customer_phone)!} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "var(--emerald)" }}>
+                    <a href={waHref(selected.customer_phone)!} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold" style={counter ? { backgroundColor: "var(--success-soft)", color: "var(--success)" } : { backgroundColor: "rgba(16,185,129,0.12)", color: "var(--emerald)" }}>
                       Message on WhatsApp
                     </a>
                   )}
@@ -529,7 +556,8 @@ export default function Orders() {
                 </div>
               </div>
 
-              {/* Shipment (courier) — sits between Items and Fulfilment */}
+              {/* Shipment (courier) — sits between Items and Fulfilment. Not for a counter bill. */}
+              {!counter && (
               <ShipmentCard
                 order={selected}
                 connected={deliveryReady}
@@ -538,8 +566,22 @@ export default function Orders() {
                 error={shipError}
                 onShip={() => ship(selected)}
               />
+              )}
 
-              {/* Fulfilment timeline */}
+              {/* Counter bill: handed over at the counter — no fulfilment steps. */}
+              {counter ? (
+                <div className="space-y-3">
+                  {selected.status === "cancelled" && (
+                    <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)", border: "1px solid var(--danger-border)" }}>
+                      This bill was cancelled.
+                    </div>
+                  )}
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    Counter bill — changing it here sends no WhatsApp message. Cancelling before the receipt goes stops the receipt.
+                  </p>
+                </div>
+              ) : (
+              /* Fulfilment timeline */
               <div>
                 <p className="mb-3 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Fulfilment</p>
                 {selected.status === "cancelled" || selected.status === "returned" ? (
@@ -569,11 +611,18 @@ export default function Orders() {
                   )}
                 </p>
               </div>
+              )}
             </div>
 
             {/* Footer actions */}
             <div className="flex shrink-0 items-center justify-between gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
-              {selected.status !== "cancelled" && selected.status !== "delivered" && selected.status !== "returned" ? (
+              {counter ? (
+                selected.status !== "cancelled" ? (
+                  <button onClick={() => { if (confirm("Cancel this bill? No WhatsApp message is sent. If its receipt hasn't gone yet, it won't go.")) advance(selected, "cancelled"); }} disabled={updating} className="min-h-11 text-sm font-medium disabled:opacity-40" style={{ color: "var(--danger)" }}>
+                    Cancel bill
+                  </button>
+                ) : <span />
+              ) : selected.status !== "cancelled" && selected.status !== "delivered" && selected.status !== "returned" ? (
                 <button onClick={() => { if (confirm("Cancel this order? The customer will be notified.")) advance(selected, "cancelled"); }} disabled={updating} className="text-sm font-medium text-red-400 disabled:opacity-40">
                   Cancel order
                 </button>
@@ -586,9 +635,9 @@ export default function Orders() {
   );
 }
 
-function Tag({ children }: { children: React.ReactNode }) {
+function Tag({ children, plain = false }: { children: React.ReactNode; plain?: boolean }) {
   return (
-    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
+    <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${plain ? "" : "capitalize"}`} style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
       {children}
     </span>
   );
@@ -600,7 +649,8 @@ function Tag({ children }: { children: React.ReactNode }) {
 function SourceTag({ source }: { source: Order["source"] }) {
   const meta = SOURCE_META[source];
   if (!meta) return null;
-  if (meta.tone === "neutral") return <Tag>{meta.label}</Tag>;
+  // "Counter bill" reads as written (sentence case), not title-cased.
+  if (meta.tone === "neutral") return <Tag plain={source === "counter"}>{meta.label}</Tag>;
   const c = meta.tone === "success"
     ? { bg: "var(--success-soft)", fg: "var(--success)", bd: "var(--success-border)" }
     : { bg: "var(--info-soft)", fg: "var(--info)", bd: "var(--info-border)" };
@@ -608,5 +658,23 @@ function SourceTag({ source }: { source: Order["source"] }) {
     <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: c.bg, color: c.fg, border: `1px solid ${c.bd}` }}>
       {meta.label}
     </span>
+  );
+}
+
+// A counter bill's badges: Paid or Due (and Cancelled) — no fulfilment status.
+function CounterBadges({ order }: { order: Order }) {
+  const paid = order.payment_status === "paid";
+  return (
+    <>
+      {order.status === "cancelled" && (
+        <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>Cancelled</span>
+      )}
+      <span
+        className="rounded-full px-3 py-1 text-xs font-semibold"
+        style={paid ? { backgroundColor: "var(--success-soft)", color: "var(--success)" } : { backgroundColor: "var(--warn-soft)", color: "var(--warn)" }}
+      >
+        {paid ? "Paid" : "Due"}
+      </span>
+    </>
   );
 }

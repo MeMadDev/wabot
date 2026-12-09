@@ -7,17 +7,23 @@ import { createPortal } from "react-dom";
 // centered on the viewport — never trapped/offset by an ancestor that creates a
 // containing block for position:fixed (a transform/filter/will-change, e.g. the
 // page's fade-up animation). Click-outside + Esc close it; body scroll is locked
-// while open. `className`/`style` apply to the inner panel.
+// while open. `className`/`style` apply to the inner panel. `sheet` docks the panel to
+// the bottom edge under 640px (a bottom sheet) and centres it from sm up.
 export default function Modal({
   onClose,
   children,
   className,
   style,
+  sheet = false,
+  label,
 }: {
   onClose?: () => void;
   children: ReactNode;
   className?: string;
   style?: CSSProperties;
+  sheet?: boolean;
+  /** Accessible name of the dialog (sets role="dialog" + aria-modal). */
+  label?: string;
 }) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
@@ -52,11 +58,16 @@ export default function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4"
+      className={sheet ? "fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4" : "fixed inset-0 z-[100] flex items-center justify-center p-4"}
       style={{ backgroundColor: "rgba(0,0,0,0.7)" }}
       onClick={onClose}
     >
-      <div className={panelClass} style={style} onClick={(e) => e.stopPropagation()}>
+      <div
+        className={panelClass}
+        style={style}
+        onClick={(e) => e.stopPropagation()}
+        {...(label ? { role: "dialog", "aria-modal": true, "aria-label": label } : {})}
+      >
         {children}
       </div>
     </div>,

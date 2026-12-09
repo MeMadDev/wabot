@@ -459,3 +459,49 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
+
+/* Pet screens (S2: Today, Counter bill, pet settings). Class-scoped: nothing here
+   matches an element on a standard CRM screen. */
+.pet-tabular { font-variant-numeric: tabular-nums; }
+.pet-shadow-float { box-shadow: 0 -8px 24px rgba(22, 20, 26, 0.08), 0 -1px 0 rgba(22, 20, 26, 0.04); }
+.pet-shadow-card { box-shadow: 0 1px 2px rgba(22, 20, 26, 0.05), 0 8px 24px rgba(22, 20, 26, 0.06); }
+.pet-input {
+  background-color: var(--input-bg, var(--bg-card));
+  border: 1px solid var(--input-border, var(--border));
+  color: var(--text-primary);
+  border-radius: 12px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.pet-input::placeholder { color: var(--text-muted); }
+.pet-input:focus, .pet-input:focus-within { outline: none; border-color: var(--brand); box-shadow: 0 0 0 2px var(--brand); }
+.pet-input:focus-visible, .pet-input :focus-visible { outline: none; }
+[data-vertical="pet_shop"] .pet-btn-primary:disabled,
+[data-vertical="pet_shop"] main .pet-btn-primary:disabled {
+  background-color: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+}
+.pet-btn-secondary {
+  background-color: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  transition: background-color .15s ease;
+}
+.pet-btn-secondary:hover:not(:disabled) { background-color: var(--bg-hover); }
+.pet-btn-secondary:disabled { opacity: .55; cursor: not-allowed; }
+.pet-seg { background-color: var(--bg-hover); border-radius: 9999px; padding: 4px; }
+.pet-seg > button[aria-pressed="true"],
+.pet-seg > button[aria-checked="true"] { background-color: var(--bg-card); color: var(--text-primary); box-shadow: 0 1px 3px rgba(22, 20, 26, .12); }
+@keyframes pet-qty-pulse { 0% { transform: scale(1); } 40% { transform: scale(1.25); } 100% { transform: scale(1); } }
+.pet-pulse { animation: pet-qty-pulse .3s ease-out; }
+@keyframes pet-ring { from { stroke-dashoffset: 0; } to { stroke-dashoffset: var(--ring-len); } }
+.pet-ring { animation: pet-ring var(--ring-ms) linear forwards; }
+@keyframes pet-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.pet-toast-in { animation: pet-toast-in .2s ease-out; }
+@media (prefers-reduced-motion: reduce) {
+  .pet-pulse, .pet-toast-in { animation: none; }
+}
+/* Pet mode, phones/tablets: Meera docked in the 52px ink top bar sits inside it, flat. */
+@media (max-width: 1023px) {
+  [data-vertical="pet_shop"] [data-meera-docked] { top: 4px; box-shadow: none; }
+}

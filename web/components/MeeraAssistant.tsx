@@ -82,6 +82,7 @@ export default function MeeraAssistant() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
+          data-meera-docked={composer ? "" : undefined}
           className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
             // With the Setup guide pill showing: beside it on phones (one compact row),
             // above it from sm up; otherwise take the corner. On chat/test pages the

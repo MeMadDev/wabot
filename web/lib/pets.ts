@@ -22,3 +22,11 @@ export const PET_HOME = "/pet";
 export const PET_BILL = "/pet/bill";
 export const PET_CUSTOMERS = "/pet/customers";
 export const PET_REMINDERS = "/pet/reminders";
+
+// ── Shared pet-screen copy (one constant each) ────────────────────────────────
+/** Any pet call that never got an answer (offline, timeout). */
+export const NETWORK_ERROR = "Couldn't reach SmartSeller. Check your internet and try again.";
+/** Trial (`test`) shops: sending and submitting wait for the pilot. */
+export const PILOT_STARTS = "You can submit once your pilot starts.";
+/** Settings → Appearance in pet mode (light-only, ruling 4). */
+export const PET_APPEARANCE_NOTE = "SmartSeller Pets uses the light look so bills and prices stay easy to read at the counter.";

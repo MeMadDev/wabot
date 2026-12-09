@@ -47,6 +47,9 @@ export interface Product {
   name: string;
   description?: string;
   price?: string;
+  // Read-only, from GET /api/products: `price` parsed by the server's strict bill parser;
+  // null = no usable price. Used for the pet counter bill's pre-send estimate only.
+  price_paise?: number | null;
   mrp?: string; // optional original price; when higher than price, shows a strikethrough + "% off"
   unit?: string; // optional pricing unit the bot quotes after the price ("per night", "per kg")
   image_url?: string;
@@ -1114,8 +1117,9 @@ export interface Order {
   workspace_id: string;
   // What created the order: web = storefront checkout, whatsapp = the bot (staff-created
   // orders are also stamped whatsapp), brain = the Assistant's growth loop, recovery =
-  // win-back. The courier only advances status — it never creates an order.
-  source: "web" | "whatsapp" | "brain" | "recovery";
+  // win-back, counter = a pet-shop counter bill (POST /api/pet/bills). The courier only
+  // advances status — it never creates an order.
+  source: "web" | "whatsapp" | "brain" | "recovery" | "counter";
   kind: "order" | "booking";
   customer_name: string;
   customer_phone: string;

@@ -6,6 +6,9 @@ import { supabase } from "@/lib/supabase";
 import Alert from "@/components/Alert";
 import { api, type Workspace, type ProductPrice } from "@/lib/api";
 import { PRODUCTS } from "@/lib/products";
+import { useVertical } from "@/components/VerticalProvider";
+import PetSettingsCard, { PetBusinessNameHelp } from "@/components/pets/PetSettingsCard";
+import { PET_APPEARANCE_NOTE } from "@/lib/pets";
 
 const STATE_BADGE: Record<string, { label: string; bg: string; text: string }> = {
   active: { label: "Live", bg: "rgba(16,185,129,0.12)", text: "#10b981" },
@@ -114,6 +117,7 @@ function DurationDropdown({
 }
 
 export default function Settings() {
+  const { isPet, granted, live } = useVertical();
   const [email, setEmail] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
@@ -236,6 +240,7 @@ export default function Settings() {
             placeholder="e.g. Glow Family Salon"
             autoComplete="organization"
           />
+          {isPet && <PetBusinessNameHelp />}
           {wsMsg && (
             <Alert variant={wsMsg.type === "ok" ? "success" : "error"} size="sm">
               {wsMsg.text}
@@ -251,6 +256,15 @@ export default function Settings() {
           </button>
         </form>
       </section>
+
+      {/* Pet shop: receipts template pack + reminder hours (granted pet mode only) */}
+      {isPet && granted && <PetSettingsCard live={live} />}
+      {isPet && (
+        <section className="rounded-2xl p-5 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Appearance</h2>
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>{PET_APPEARANCE_NOTE}</p>
+        </section>
+      )}
 
       {/* AI takeover pause */}
       <section
