@@ -8,7 +8,7 @@ Source design: `~/Desktop/pets smart seller` (founder's Vite app). **Keep the vi
 - CRM stays on app.smartseller.in. CTAs: Log in → `LOGIN_URL`; Start free → `tryHref("whatsapp")`. **Never** put `pet_shop` in a signup link (it would self-activate the dark vertical).
 - **Pricing reads the `whatsapp` SKU** from the live price book (`site/lib/products.ts` `fetchLivePrices`) — what a shop buys today is WhatsApp AI; pet tools are early access. No hardcoded fallback, never ₹0. `pet_shop` stays `coming_soon` in the price book (a live status would make it purchasable).
 - Voiceover MP3s are dropped in v1 (they narrate tokens/auto-confirm); hide the voice toggle.
-- Hero video swaps to `pet-shop-grooming` (shop launches first). Clinic footage only in the Clinic tab.
+- Hero video: founder 2026-12-09 restored the original `vet-clinic-exam` hero (the `pet-shop-grooming` clip stays in the walkthrough scenes). Clinic front-desk footage only in the Clinic tab.
 - Early-access form: **removed** (it collected PII into sessionStorage + mailto an unverified inbox). Replace with "Join the pilot" → `PILOT_MAILTO` and Start free / Log in.
 - Main site keeps its indigo theme (`orange-*` maps to indigo in `globals.css`); coral is pets-only.
 
@@ -29,7 +29,7 @@ Links: How it works (#walkthrough) · Features (#features) · Pricing (#pricing)
 - CTAs: **Start free** → signup · **See how it works** → #walkthrough
 - Under CTAs (13px muted): "Free to try · No app for your customers · Already with us? **Log in**"
 - Dark pill on photo: tag "WHATSAPP · LIVE" / "Aarav asked for 3 kg dog food at 10:42 PM · Answered"
-- Video alt: "Groomer drying a Golden Retriever in a sunlit Indian pet shop"
+- Video alt: "Smiling Indian female veterinarian checking a Golden Retriever puppy in a sunlit clinic"
 
 ### Walkthrough (`SCENES`)
 H2 **"How SmartSeller Pets works."** Sub: "One live today. Four coming to early-access shops." Scene marker: green for live, #D83E16 otherwise.

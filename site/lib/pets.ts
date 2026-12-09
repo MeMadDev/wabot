@@ -17,6 +17,8 @@ export const STATUS_LABEL: Record<PetStatus, string> = {
 // ── Media (public/pets-media, versioned file names, cached immutable) ──────────
 const MEDIA = "/pets-media";
 export const PET_MEDIA = {
+  heroVideo: `${MEDIA}/video/vet-clinic-exam-v1.mp4`,
+  heroPoster: `${MEDIA}/img/vet-clinic-exam-poster-v1.webp`,
   shopVideo: `${MEDIA}/video/pet-shop-grooming-v1.mp4`,
   shopPoster: `${MEDIA}/img/pet-shop-grooming-poster-v1.webp`,
   clinicVideo: `${MEDIA}/video/clinic-front-desk-v1.mp4`,
@@ -83,7 +85,7 @@ export const PETS_HERO = {
   underCtaLogin: "Log in",
   pillTag: "WHATSAPP · LIVE",
   pillText: "Aarav asked for 3 kg dog food at 10:42 PM · Answered",
-  videoAlt: "Groomer drying a Golden Retriever in a sunlit Indian pet shop",
+  videoAlt: "Smiling Indian female veterinarian checking a Golden Retriever puppy in a sunlit clinic",
 };
 
 // ── Walkthrough ────────────────────────────────────────────────────────────────

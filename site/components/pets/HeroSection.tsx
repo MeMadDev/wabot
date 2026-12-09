@@ -86,8 +86,8 @@ export default function HeroSection() {
               </div>
               <div className="pet-shadow-float relative aspect-[4/3] overflow-hidden rounded-[28px] border-4 border-white bg-pet-soft sm:rounded-[34px]">
                 <LazyVideo
-                  src={PET_MEDIA.shopVideo}
-                  poster={PET_MEDIA.shopPoster}
+                  src={PET_MEDIA.heroVideo}
+                  poster={PET_MEDIA.heroPoster}
                   alt={PETS_HERO.videoAlt}
                   priority
                   sizes="(min-width: 1024px) 50vw, 100vw"
