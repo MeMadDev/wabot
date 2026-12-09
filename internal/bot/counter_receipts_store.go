@@ -45,14 +45,16 @@ func (s *PostgresStore) attachReceipts(ctx context.Context, wsID string, bills [
 }
 
 // CounterDay is the counter's summary since a moment (the Today screen). Every
-// live bill's receipt lands in exactly one of Sent, OnTheWay or NotOut.
+// live bill lands in exactly one of ReceiptsSent, ReceiptsOnWay, ReceiptsFailed
+// or ReceiptsNotNeeded, so they add up to Bills.
 type CounterDay struct {
-	Bills          int
-	TotalPaise     int64
-	ReceiptsSent   int
-	ReceiptsOnWay  int            // queued or sending — will go out without anyone acting
-	ReceiptsFailed int            // live bills whose receipt is not on its way (petshop.ReceiptOnItsWay)
-	NotOut         map[string]int // ReceiptsFailed by reason: the skip / worker code, else the receipt state
+	Bills             int
+	TotalPaise        int64
+	ReceiptsSent      int
+	ReceiptsOnWay     int            // queued or sending — will go out without anyone acting
+	ReceiptsFailed    int            // live bills whose receipt is not on its way (petshop.ReceiptOnItsWay)
+	NotOut            map[string]int // ReceiptsFailed by reason: the skip / worker code, else the receipt state
+	ReceiptsNotNeeded int            // free bills (petshop.ReceiptSkipZeroTotal): no receipt by design
 }
 
 // CounterDaySummary summarises the live (not voided) counter bills created at or
@@ -91,6 +93,8 @@ func (s *PostgresStore) CounterDaySummary(ctx context.Context, wsID string, sinc
 			state = petshop.ReceiptState(scheduler.Status(*status))
 		}
 		switch {
+		case status == nil && reason == petshop.ReceiptSkipZeroTotal:
+			d.ReceiptsNotNeeded += n
 		case state == petshop.ReceiptSent:
 			d.ReceiptsSent += n
 		case petshop.ReceiptOnItsWay(state):

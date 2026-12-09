@@ -206,8 +206,7 @@ func (s *Server) petSetConsent(w http.ResponseWriter, r *http.Request) {
 
 // petAskThrottle: the consent question goes to a customer at most once a day
 // (per process — PET_API Decisions §13). The slot is reserved before the send
-// (so two clicks can't both send) and refunded only when the question certainly
-// never left (consentAskNotSent).
+// (so two clicks can't both send); a failed send settles it (consentAskFailed).
 var petAskThrottle = newRateLimiter(1, petAskEvery)
 
 const (
@@ -215,20 +214,32 @@ const (
 	// petAskSendTimeout bounds the send, which is detached from the request so a
 	// closed tab can't abandon it half-way.
 	petAskSendTimeout = 20 * time.Second
+
+	petAskRefused     = "WhatsApp didn't accept the message — ask at the counter instead"
+	petAskUnreachable = "Couldn't reach WhatsApp — please try again in a moment."
 )
 
-// consentAskNotSent reports whether a failed consent ask certainly never reached
-// Meta's delivery — the plan gate, no number, a message that didn't build, or a
-// 4xx from Meta. A transport error or timeout may have been delivered, so it
-// keeps the day's slot.
-func consentAskNotSent(err error) bool {
-	for _, before := range []error{bot.ErrWhatsAppNotLive, bot.ErrMessageLimitReached,
-		bot.ErrWhatsAppNotConnected, whatsapp.ErrNotSent} {
-		if errors.Is(err, before) {
-			return true
+// consentAskFailed settles the day's ask slot after a failed send and returns
+// the counter-facing reason (raw Meta / transport text stays in the log):
+//   - the plan gate or no number: the question never left — slot given back,
+//     the gate's own message;
+//   - Meta answered with a refusal (whatsapp.ErrNotSent): slot kept;
+//   - Meta unreachable (transport error, timeout, 5xx): slot given back so the
+//     "try again" the counter is told to do goes through — the same rule as the
+//     template submit cooldown.
+func consentAskFailed(throttle *rateLimiter, key string, err error) string {
+	for _, gate := range []error{bot.ErrWhatsAppNotLive, bot.ErrMessageLimitReached, bot.ErrWhatsAppNotConnected} {
+		if errors.Is(err, gate) {
+			throttle.release(key)
+			return gate.Error()
 		}
 	}
-	return false
+	if errors.Is(err, whatsapp.ErrNotSent) {
+		return petAskRefused
+	}
+	// Deliberate: a timeout may have been delivered, so a retry can repeat the question within the 24 h window — accepted as mild.
+	throttle.release(key)
+	return petAskUnreachable
 }
 
 // POST /api/pet/customers/{cid}/consent/ask — send the "Want reminders?"
@@ -269,24 +280,9 @@ func (s *Server) petConsentAsk(w http.ResponseWriter, r *http.Request) {
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), petAskSendTimeout)
 	defer cancel()
 	if err := s.processor.SendConsentAsk(sendCtx, b.ID, b.PhoneNumberID, p.Phone, s.storeNameFor(p.WorkspaceID)); err != nil {
-		if consentAskNotSent(err) {
-			petAskThrottle.release(askKey)
-		}
 		s.log.Warn("pet consent ask not sent", "workspace", p.WorkspaceID, "error", err)
-		petErr(w, http.StatusConflict, petCodeSendBlocked, sendBlockedMessage(err))
+		petErr(w, http.StatusConflict, petCodeSendBlocked, consentAskFailed(petAskThrottle, askKey, err))
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]bool{"sent": true})
-}
-
-// sendBlockedMessage is the counter-facing reason a WhatsApp send was refused:
-// the plan gate's own (user-facing) messages, else a generic line — Meta's or the
-// transport's raw text stays in the log.
-func sendBlockedMessage(err error) string {
-	for _, known := range []error{bot.ErrWhatsAppNotLive, bot.ErrMessageLimitReached, bot.ErrWhatsAppNotConnected} {
-		if errors.Is(err, known) {
-			return known.Error()
-		}
-	}
-	return "WhatsApp didn't accept the message — please try again in a moment"
 }

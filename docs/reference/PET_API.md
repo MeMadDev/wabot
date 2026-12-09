@@ -112,14 +112,17 @@ No body, no entitlement needed. 200 with the status object above; calling it aga
 ### `GET /today`
 ```json
 { "date": "2026-12-07", "bills_count": 14, "total_paise": 3245000, "total": "₹32,450",
-  "receipts_sent": 11, "receipts_on_the_way": 2, "receipts_failed": 1,
+  "receipts_sent": 11, "receipts_on_the_way": 2, "receipts_failed": 1, "receipts_not_needed": 0,
   "receipts_not_out": { "pet_shop_not_live": 1 },
   "recent_bills": [ <bill>, … up to 20 ] }
 ```
 Voided bills are excluded from the counts and total but appear in `recent_bills` with `status:"cancelled"`.
 Every live bill today counts in exactly one of `receipts_sent` (sent), `receipts_on_the_way` (queued /
-sending) or `receipts_failed` — its receipt is **not on its way**: `not_queued`, `delayed`, `failed` or
+sending), `receipts_not_needed` (a free ₹0 bill — reason `zero_total`, no receipt by design, never a
+failure) or `receipts_failed` — its receipt is **not on its way**: `not_queued`, `delayed`, `failed` or
 `cancelled` (one rule in code, `petshop.ReceiptOnItsWay`); show it as "N receipts didn't go out".
+So `receipts_sent + receipts_on_the_way + receipts_failed + receipts_not_needed = bills_count`.
+A free bill still counts in `bills_count` and adds 0 to `total_paise`.
 `receipts_not_out` splits `receipts_failed` by reason — the bill's `receipt.reason` (the not-queued
 reasons table below, or the worker's code such as `send_failed`), or the receipt state (`delayed`,
 `failed`, …) when there is none. Always an object (`{}` when none).
@@ -169,15 +172,16 @@ erase who stopped them.
 ### `POST /customers/{id}/consent/ask`
 Sends the WhatsApp question *"Would you like {shop} to remind you…?"* with buttons **Yes, remind me /
 No thanks**. Only works if the customer messaged in the last 24 h (WhatsApp rule) — otherwise ask at the
-counter and use `PUT …/consent`. At most **once per customer per day** (429 `rate_limited`). The day's
-slot is given back only when the question certainly didn't go out — the WhatsApp plan/limit refused
-it, no number is connected, or WhatsApp rejected the request — so those `send_blocked` cases can be
-retried at once. A network error or timeout keeps the slot (WhatsApp may have delivered it); the send
+counter and use `PUT …/consent`. At most **once per customer per day** (429 `rate_limited`). The send
 finishes even if the counter closes the page. 202 `{"sent": true}`. Errors (all `{"error","code"}`): 403
-`pet_shop_not_live`; 409 `opted_out` / `whatsapp_not_connected` / `outside_window`; 409 `send_blocked`
-with `error` = the WhatsApp plan's own message ("WhatsApp isn't live on this account yet…", "this month's
-WhatsApp messages are used up…") or a generic "WhatsApp didn't accept the message — please try again";
-503 `unavailable` (dev servers without WhatsApp).
+`pet_shop_not_live`; 409 `opted_out` / `whatsapp_not_connected` / `outside_window`; 503 `unavailable`
+(dev servers without WhatsApp); 409 `send_blocked`, where the day's slot depends on why:
+
+| cause | `error` | day's slot |
+|---|---|---|
+| WhatsApp plan / monthly limit / no number | the plan's own message ("WhatsApp isn't live on this account yet…", "this month's WhatsApp messages are used up…") | given back — retry at once |
+| WhatsApp unreachable (network error, timeout, 5xx) | "Couldn't reach WhatsApp — please try again in a moment." | given back — retry at once (same rule as the template-submit cooldown) |
+| WhatsApp refused it (a 4xx answer) | "WhatsApp didn't accept the message — ask at the counter instead" | kept — a retry today gets 429; ask at the counter and use `PUT …/consent` |
 
 The customer's tap is recorded automatically (inbound webhook) as `customer_tap`: **Yes** → granted;
 **No thanks** / **Stop reminders** → reminders revoked (bills keep coming). A tap counts only when it
@@ -276,6 +280,7 @@ order numbers in WhatsApp order updates); it is what the receipt quotes.
 
 | reason | meaning |
 |---|---|
+| `zero_total` | the bill's total is ₹0 (every line free) — no receipt is ever sent for it. Checked first, so a free bill never shows another reason. Not a failure (Today: `receipts_not_needed`) |
 | `pet_shop_not_live` | pet shop service not active |
 | `whatsapp_not_live` | the WhatsApp plan isn't live (not paid / not granted) |
 | `quota_exhausted` | this month's WhatsApp messages are used up |

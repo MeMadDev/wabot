@@ -41,23 +41,32 @@ func TestRateLimiterRelease(t *testing.T) {
 	}
 }
 
-// The consent ask's daily slot is refunded only when the question certainly
-// never reached the customer; a transport error or timeout keeps it.
-func TestConsentAskNotSent(t *testing.T) {
+// A failed consent ask settles the day's slot: the plan gate and an unreachable
+// Meta (transport error, timeout, 5xx) give it back so the counter's retry goes
+// through; a definitive Meta refusal (4xx) keeps it.
+func TestConsentAskFailed(t *testing.T) {
 	for _, tc := range []struct {
-		err  error
-		want bool
+		err   error
+		freed bool
+		msg   string
 	}{
-		{bot.ErrWhatsAppNotLive, true},
-		{fmt.Errorf("gate: %w", bot.ErrMessageLimitReached), true},
-		{bot.ErrWhatsAppNotConnected, true},
-		{whatsapp.NotSent(errors.New("send buttons failed (status 400): {}")), true},
-		{errors.New("send buttons failed (status 500): {}"), false},
-		{context.DeadlineExceeded, false},
-		{errors.New("dial tcp: connection reset"), false},
+		{bot.ErrWhatsAppNotLive, true, bot.ErrWhatsAppNotLive.Error()},
+		{fmt.Errorf("gate: %w", bot.ErrMessageLimitReached), true, bot.ErrMessageLimitReached.Error()},
+		{bot.ErrWhatsAppNotConnected, true, bot.ErrWhatsAppNotConnected.Error()},
+		{whatsapp.NotSent(errors.New("send buttons failed (status 400): {}")), false, petAskRefused},
+		{errors.New("send buttons failed (status 500): {}"), true, petAskUnreachable},
+		{context.DeadlineExceeded, true, petAskUnreachable},
+		{errors.New("dial tcp: connection reset"), true, petAskUnreachable},
 	} {
-		if got := consentAskNotSent(tc.err); got != tc.want {
-			t.Errorf("consentAskNotSent(%v) = %v, want %v", tc.err, got, tc.want)
+		rl := newRateLimiter(1, petAskEvery)
+		if !rl.allow("k") {
+			t.Fatal("first ask")
+		}
+		if msg := consentAskFailed(rl, "k", tc.err); msg != tc.msg {
+			t.Errorf("consentAskFailed(%v) = %q, want %q", tc.err, msg, tc.msg)
+		}
+		if retry := rl.allow("k"); retry != tc.freed {
+			t.Errorf("after %v: retry allowed = %v, want %v", tc.err, retry, tc.freed)
 		}
 	}
 }

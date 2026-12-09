@@ -18,7 +18,10 @@ const (
 // Why a bill's receipt was not queued (receipt.reason when status=not_queued,
 // stored on the bill — PET_API.md "Bills"). The cap reasons are applied by the
 // store under its lock; the rest by the bill handler before the insert.
+// ReceiptSkipZeroTotal is not a failure: a free bill (total ₹0) never gets a
+// receipt, by design, and is checked before every other reason.
 const (
+	ReceiptSkipZeroTotal    = "zero_total"
 	ReceiptSkipCap          = "receipt_cap"
 	ReceiptSkipThrottle     = "phone_throttle"
 	ReceiptSkipNotLive      = "pet_shop_not_live"
@@ -81,7 +84,8 @@ func ReceiptState(st scheduler.Status) string {
 // ReceiptOnItsWay reports whether a receipt in this counter state will still go
 // out without anyone acting (queued, sending) or already went (sent). Every other
 // state — not queued, delayed, failed, cancelled — counts in Today's
-// "receipts didn't go out".
+// "receipts didn't go out", except a free bill's (ReceiptSkipZeroTotal), which
+// needs none.
 func ReceiptOnItsWay(state string) bool {
 	return state == ReceiptQueued || state == ReceiptSending || state == ReceiptSent
 }

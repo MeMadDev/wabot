@@ -182,6 +182,22 @@ func TestItemSummaryStripsContactText(t *testing.T) {
 	}
 }
 
+// A mixed bill's receipt never reads "₹0": items carry no amounts, and the total
+// is the paid lines' (a ₹0 bill gets no receipt — ReceiptSkipZeroTotal).
+func TestReceiptParamsMixedFreeLine(t *testing.T) {
+	lines := []Line{{Name: "Food", Qty: 1, UnitPricePaise: 50000, TotalPaise: 50000},
+		{Name: "Sample", Qty: 2, UnitPricePaise: 0, TotalPaise: 0}}
+	got := ReceiptParams("Happy Paws", "abcdef12-0000-4000-8000-000000000000", time.Now(), lines, 50000)
+	if got[3] != "Food · Sample ×2" || got[4] != "₹500" {
+		t.Fatalf("params = %q", got)
+	}
+	for _, p := range got {
+		if strings.Contains(p, "₹0") {
+			t.Fatalf("param %q reads ₹0", p)
+		}
+	}
+}
+
 func TestReceiptParams(t *testing.T) {
 	at := time.Date(2026, 12, 6, 20, 0, 0, 0, time.UTC) // 7 Dec 01:30 IST
 	lines := []Line{{Name: "Royal Canin\n10 kg", Qty: 1}, {Name: "Chew   toy", Qty: 2}}

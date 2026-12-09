@@ -28,8 +28,12 @@ type billReceiptJSON struct {
 // planReceipt decides whether the bill's receipt can be queued and, if so, sets
 // in.Receipt; otherwise it returns the skip reason. These checks give the
 // counter an honest status up front; the store re-applies the daily caps under
-// a lock and the worker repeats the send-time checks.
+// a lock and the worker repeats the send-time checks. A free bill gets no
+// receipt, and says so ahead of any other reason.
 func (s *Server) planReceipt(ctx context.Context, ps petStore, wsID, phone, language string, in *bot.CounterBillInput, lines []petshop.Line) (string, error) {
+	if in.AmountPaise == 0 {
+		return petshop.ReceiptSkipZeroTotal, nil
+	}
 	if skip, err := s.receiptBlocked(ctx, ps, wsID, phone); skip != "" || err != nil {
 		return skip, err
 	}

@@ -57,13 +57,14 @@ func TestPetTodayReceiptBreakdown(t *testing.T) {
 		Failed     int            `json:"receipts_failed"`
 		Sent       int            `json:"receipts_sent"`
 		OnTheWay   int            `json:"receipts_on_the_way"`
+		NotNeeded  int            `json:"receipts_not_needed"`
 		NotOut     map[string]int `json:"receipts_not_out"`
 	}
 	w := petCall(s, a, http.MethodGet, "/pet/today", nil)
 	decodeInto(t, w, &today)
 	want := map[string]int{scheduler.ReasonSendFailed: 1, petshop.ReceiptDelayed: 1, petshop.ReceiptSkipNotLive: 2}
 	if w.Code != http.StatusOK || today.BillsCount != 7 || today.TotalPaise != 70000 || today.Sent != 1 ||
-		today.OnTheWay != 2 || today.Failed != 4 || len(today.NotOut) != len(want) {
+		today.OnTheWay != 2 || today.Failed != 4 || today.NotNeeded != 0 || len(today.NotOut) != len(want) {
 		t.Fatalf("today = %d %+v", w.Code, today)
 	}
 	for k, n := range want {
@@ -210,5 +211,78 @@ func TestPetShopNotSelfServe(t *testing.T) {
 	}
 	if ok, _ := e.pg.EntitledTo(e.wsA, products.PetShop); ok {
 		t.Fatal("a refused checkout entitled pet_shop")
+	}
+}
+
+// Founder rule (2026-12-09): a bill whose total is ₹0 saves but never queues a
+// receipt — reason zero_total, ahead of every other reason (here WhatsApp is not
+// live) — and is "no receipt needed" on Today, not a failure. A mixed bill with
+// a free line still queues one.
+func TestPetFreeBillNoReceipt(t *testing.T) {
+	s, pg := knowledgeServer(t)
+	ctx := context.Background()
+	s.processor = bot.NewProcessor(nil, nil, nil, nil, nil, nil, nil, nil, s.log)
+	s.processor.SetSendQuota(pg)
+	a := petWorkspace(t, pg, true)
+	liveConnected(t, pg, a)
+	sample, err := pg.SaveProductInWorkspace(a, bot.Product{Name: "Sample pouch", Price: "₹0", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	food, err := pg.SaveProductInWorkspace(a, bot.Product{Name: "Kibble 1 kg", Price: "₹450", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	free := map[string]any{"phone": "9820077701", "idempotency_key": "free-1", "payment": "cash",
+		"reminders_consent": true, "items": []map[string]any{
+			{"product_id": sample.ID, "qty": 2},
+			{"product_id": food.ID, "unit_price_paise": 0, "qty": 1}}}
+
+	w := petCall(s, a, http.MethodPost, "/pet/bills", free)
+	var got billJSON
+	decodeInto(t, w, &got)
+	if w.Code != http.StatusCreated || got.TotalPaise != 0 || got.Receipt.Status != petshop.ReceiptNotQueued ||
+		got.Receipt.Reason != petshop.ReceiptSkipZeroTotal || got.RemindersConsent != "granted" {
+		t.Fatalf("free bill = %d %+v", w.Code, got)
+	}
+	if stored, err := pg.GetCounterBill(ctx, a, got.ID); err != nil || stored.Receipt != nil {
+		t.Fatalf("free bill receipt row = %+v, %v", stored.Receipt, err)
+	}
+	var again, replay billJSON
+	decodeInto(t, petCall(s, a, http.MethodGet, "/pet/bills/"+got.ID, nil), &again)
+	w = petCall(s, a, http.MethodPost, "/pet/bills", free)
+	decodeInto(t, w, &replay)
+	if again.Receipt != got.Receipt || w.Code != http.StatusOK || !replay.Replayed || replay.ID != got.ID ||
+		replay.Receipt != got.Receipt {
+		t.Fatalf("free bill get %+v, replay %d %+v", again.Receipt, w.Code, replay)
+	}
+
+	if err := pg.SetEntitlement(a, products.Entitlement{SKU: products.WhatsApp, State: products.StateActive}); err != nil {
+		t.Fatal(err)
+	}
+	mixed := map[string]any{"phone": "9820077702", "idempotency_key": "mixed-1", "payment": "upi",
+		"items": []map[string]any{
+			{"product_id": sample.ID, "qty": 1},
+			{"product_id": food.ID, "qty": 1}}}
+	w = petCall(s, a, http.MethodPost, "/pet/bills", mixed)
+	decodeInto(t, w, &got)
+	if w.Code != http.StatusCreated || got.TotalPaise != 45000 || got.Receipt.Status != petshop.ReceiptQueued {
+		t.Fatalf("mixed bill = %d %+v", w.Code, got)
+	}
+
+	var today struct {
+		BillsCount int            `json:"bills_count"`
+		TotalPaise int64          `json:"total_paise"`
+		Failed     int            `json:"receipts_failed"`
+		Sent       int            `json:"receipts_sent"`
+		OnTheWay   int            `json:"receipts_on_the_way"`
+		NotNeeded  int            `json:"receipts_not_needed"`
+		NotOut     map[string]int `json:"receipts_not_out"`
+	}
+	decodeInto(t, petCall(s, a, http.MethodGet, "/pet/today", nil), &today)
+	if today.BillsCount != 2 || today.TotalPaise != 45000 || today.NotNeeded != 1 || today.OnTheWay != 1 ||
+		today.Failed != 0 || today.Sent != 0 || len(today.NotOut) != 0 ||
+		today.Sent+today.OnTheWay+today.Failed+today.NotNeeded != today.BillsCount {
+		t.Fatalf("today = %+v", today)
 	}
 }

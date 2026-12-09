@@ -309,6 +309,6 @@ func (s *Server) petToday(w http.ResponseWriter, r *http.Request) {
 		"date": start.Format("2006-01-02"), "bills_count": day.Bills, "total_paise": day.TotalPaise,
 		"total": petshop.FormatRupees(day.TotalPaise), "receipts_failed": day.ReceiptsFailed,
 		"receipts_sent": day.ReceiptsSent, "receipts_on_the_way": day.ReceiptsOnWay, "receipts_not_out": day.NotOut,
-		"recent_bills": recent,
+		"receipts_not_needed": day.ReceiptsNotNeeded, "recent_bills": recent,
 	})
 }
