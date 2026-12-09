@@ -26,6 +26,8 @@ export const PET_REMINDERS = "/pet/reminders";
 // ── Shared pet-screen copy (one constant each) ────────────────────────────────
 /** Any pet call that never got an answer (offline, timeout). */
 export const NETWORK_ERROR = "Couldn't reach SmartSeller. Check your internet and try again.";
+/** The dismiss button on every pet confirm sheet. */
+export const CANCEL = "Cancel";
 /** Trial (`test`) shops: sending and submitting wait for the pilot. */
 export const PILOT_STARTS = "You can submit once your pilot starts.";
 /** Settings → Appearance in pet mode (light-only, ruling 4). */

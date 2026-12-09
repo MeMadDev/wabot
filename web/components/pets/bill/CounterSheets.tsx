@@ -5,7 +5,8 @@ import type { Bill, Pet } from "@/lib/petApi";
 import type { DraftLine } from "@/lib/pets/bill";
 import BillSheet from "../BillSheet";
 import { SheetFrame } from "../ui";
-import { AddPetSheet, LineSheet, QuickItemSheet, type PetOwner } from "./BillSheets";
+import { AddPetSheet, type PetOwner } from "../PetSheets";
+import { LineSheet, QuickItemSheet } from "./BillSheets";
 
 // The counter bill's sheets, one at a time: edit a line, quick item, add a pet, the
 // "edit anyway?" confirm for an unknown send, and a session bill's read-only view.

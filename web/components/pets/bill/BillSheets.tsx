@@ -1,32 +1,13 @@
 "use client";
 
 import { useId, useState } from "react";
-import type { ApiError } from "@/lib/api";
 import { inputToPaise, paiseToRupees } from "@/lib/money";
-import { createPet, type Pet, type PetSpecies } from "@/lib/petApi";
 import { BILL_LIMITS, cleanName, LIMIT_COPY, lineKey, paiseLabel, unitPaise, type DraftLine } from "@/lib/pets/bill";
-import { NETWORK_ERROR } from "@/lib/pets";
-import { SheetFrame, SpeciesIcon } from "../ui";
+import { Field, FIELD_INPUT, FIELD_LABEL, SheetFrame, SpeciesIcon } from "../ui";
 
-// The counter bill's three sheets (App. B §4.4–§4.5): edit a line, add a quick item,
-// add a pet. Bottom sheets under 640px (Modal `sheet`).
-
-const LABEL = "block text-sm font-semibold";
-const INPUT = "pet-input h-12 w-full px-3 text-base";
-
-function Field({ label, help, error, children, htmlFor }: { label: string; help?: string; error?: string | null; children: React.ReactNode; htmlFor: string }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className={LABEL} style={{ color: "var(--text-primary)" }}>{label}</label>
-      {children}
-      {error ? (
-        <p className="text-sm" role="alert" style={{ color: "var(--danger)" }}>{error}</p>
-      ) : help ? (
-        <p className="text-sm" style={{ color: "var(--text-muted)" }}>{help}</p>
-      ) : null}
-    </div>
-  );
-}
+// The counter bill's line sheets (App. B §4.5): edit a line, add a quick item. The
+// "+ Pet" sheet lives in ../PetSheets (shared with Customers & pets). Bottom sheets
+// under 640px (Modal `sheet`).
 
 function QtyStepper({ id, qty, onChange }: { id: string; qty: number; onChange: (n: number) => void }) {
   const set = (n: number) => onChange(Math.min(BILL_LIMITS.qty, Math.max(1, n || 1)));
@@ -61,19 +42,16 @@ function usePriceField(initial: string) {
 }
 
 /** The error for a ₹ field, or null when it's valid. Empty is an error (every line
- *  edited here needs a price); ₹0 is allowed only when `allowFree`. */
+ *  edited here needs a price); a zero price is allowed only when `allowFree`. */
 function priceError(raw: string, allowFree: boolean): string | null {
   if (!raw.trim()) return "Enter a price.";
   if (raw.includes(",")) return COMMA_HELP;
   const p = inputToPaise(raw);
   if (isNaN(p)) return "Enter an amount like 450 or 450.50.";
-  if (p === 0 && !allowFree) return "A quick item needs a price above ₹0.";
+  if (p === 0 && !allowFree) return "Add a price for this quick item — quick items can't be free.";
   if (p > BILL_LIMITS.maxUnitPaise) return LIMIT_COPY.maxPrice;
   return null;
 }
-
-/** Who a new pet belongs to: a known customer, or a new one created with the pet. */
-export type PetOwner = { customer_id: string } | { phone: string; customer_name?: string };
 
 type PetPick = { id: string; name: string; species: string };
 
@@ -152,7 +130,7 @@ export function LineSheet({
         </Field>
         {pets.length > 0 && (
           <fieldset className="space-y-1.5">
-            <legend className={LABEL} style={{ color: "var(--text-primary)" }}>For which pet</legend>
+            <legend className={FIELD_LABEL} style={{ color: "var(--text-primary)" }}>For which pet</legend>
             <div className="flex flex-wrap gap-2 pt-1.5">
               {[{ id: "__bill", name: "Same as bill", species: "" }, { id: "__none", name: "None", species: "" }, ...pets].map((p) => (
                 <button
@@ -216,7 +194,7 @@ export function QuickItemSheet({ onAdd, onClose }: { onAdd: (l: DraftLine) => vo
         }}
       >
         <Field label="Name" htmlFor={`${id}-n`} error={tried ? nameErr : null}>
-          <input id={`${id}-n`} autoFocus className={INPUT} maxLength={BILL_LIMITS.name} placeholder="e.g. Chew toy" value={name} onChange={(e) => setName(cleanName(e.target.value))} />
+          <input id={`${id}-n`} autoFocus className={FIELD_INPUT} maxLength={BILL_LIMITS.name} placeholder="e.g. Chew toy" value={name} onChange={(e) => setName(cleanName(e.target.value))} />
         </Field>
         <Field label="Price" htmlFor={`${id}-p`} error={tried ? pErr : null} help={commaHelp ?? undefined}>
           <div className="pet-input flex h-12 items-center gap-1 px-3">
@@ -227,106 +205,6 @@ export function QuickItemSheet({ onAdd, onClose }: { onAdd: (l: DraftLine) => vo
         <Field label="Quantity" htmlFor={`${id}-q`}>
           <QtyStepper id={`${id}-q`} qty={qty} onChange={setQty} />
         </Field>
-        <button type="submit" hidden />
-      </form>
-    </SheetFrame>
-  );
-}
-
-const SPECIES: { v: PetSpecies; label: string }[] = [
-  { v: "dog", label: "Dog" },
-  { v: "cat", label: "Cat" },
-  { v: "other", label: "Other" },
-];
-
-function todayISO(): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
-}
-
-/** "+ Pet": for a known customer by id, else creates the customer with the phone. */
-export function AddPetSheet({
-  owner,
-  onCreated,
-  onClose,
-}: {
-  owner: PetOwner;
-  onCreated: (p: Pet) => void;
-  onClose: () => void;
-}) {
-  const id = useId();
-  const [name, setName] = useState("");
-  const [species, setSpecies] = useState<PetSpecies>("dog");
-  const [breed, setBreed] = useState("");
-  const [birthday, setBirthday] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [tried, setTried] = useState(false);
-  const nameErr = name.trim() ? null : "Give the pet a name.";
-
-  const save = async () => {
-    setTried(true);
-    if (nameErr || busy) return;
-    setBusy(true);
-    setErr(null);
-    try {
-      const p = await createPet({ ...owner, name: name.trim(), species, breed: breed.trim(), birthday });
-      onCreated(p);
-    } catch (e) {
-      const x = e as ApiError;
-      setErr(x.status ? x.message : NETWORK_ERROR);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <SheetFrame
-      title="Add a pet"
-      onClose={onClose}
-      footer={
-        <button type="button" onClick={save} disabled={busy} className="pet-btn-primary h-12 w-full rounded-full text-sm font-semibold">
-          {busy ? "Saving…" : "Save pet"}
-        </button>
-      }
-    >
-      <form
-        className="space-y-5 pt-2"
-        onSubmit={(e) => {
-          e.preventDefault();
-          save();
-        }}
-      >
-        <Field label="Name" htmlFor={`${id}-n`} error={tried ? nameErr : null}>
-          <input id={`${id}-n`} autoFocus className={INPUT} maxLength={BILL_LIMITS.name} placeholder="e.g. Bruno" value={name} onChange={(e) => setName(e.target.value.slice(0, BILL_LIMITS.name))} />
-        </Field>
-        <fieldset>
-          <legend className={LABEL} style={{ color: "var(--text-primary)" }}>Species</legend>
-          <div className="pet-seg mt-1.5 grid grid-cols-3" role="radiogroup">
-            {SPECIES.map((s) => (
-              <button
-                key={s.v}
-                type="button"
-                role="radio"
-                aria-checked={species === s.v}
-                onClick={() => setSpecies(s.v)}
-                className="inline-flex h-11 items-center justify-center gap-1.5 rounded-full text-sm font-semibold"
-                style={{ color: species === s.v ? "var(--text-primary)" : "var(--text-secondary)" }}
-              >
-                <SpeciesIcon species={s.v} />
-                {s.label}
-              </button>
-            ))}
-          </div>
-        </fieldset>
-        <Field label="Breed (optional)" htmlFor={`${id}-b`}>
-          <input id={`${id}-b`} className={INPUT} maxLength={BILL_LIMITS.name} placeholder="e.g. Indie" value={breed} onChange={(e) => setBreed(e.target.value.slice(0, BILL_LIMITS.name))} />
-        </Field>
-        <Field label="Birthday (optional)" htmlFor={`${id}-d`}>
-          <input id={`${id}-d`} type="date" max={todayISO()} className={INPUT} value={birthday} onChange={(e) => setBirthday(e.target.value)} />
-        </Field>
-        {err && (
-          <p role="alert" className="text-sm" style={{ color: "var(--danger)" }}>{err}</p>
-        )}
         <button type="submit" hidden />
       </form>
     </SheetFrame>

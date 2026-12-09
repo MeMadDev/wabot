@@ -69,7 +69,7 @@ const PET_SHOP: NavEntry[] = [
   { key: "pet_today", label: "Today", href: PET_HOME, exact: true },
   { key: "pet_bill", label: "Counter bill", href: PET_BILL, tool: true },
   { key: "pet_customers", label: "Customers & pets", href: PET_CUSTOMERS, tool: true },
-  { key: "pet_reminders", label: "Reminders", href: PET_REMINDERS, chip: "Soon", tool: true },
+  { key: "pet_reminders", label: "Reminders", href: PET_REMINDERS, tool: true },
   { key: "heading", label: "WhatsApp" },
   { key: "whatsapp", label: "WhatsApp inbox" },
   { key: "heading", label: "Shop" },

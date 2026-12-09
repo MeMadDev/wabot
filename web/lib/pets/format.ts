@@ -27,6 +27,16 @@ export function dayMonth(iso?: string): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short" }).format(d);
 }
 
+export const FREE = "Free";
+/** Where an amount has nothing to show yet (no items, no sales). */
+export const NO_AMOUNT = "—";
+
+/** The one rule for money on pet screens: never "₹0". A zero amount reads "Free"; any
+ *  other amount shows the server's rupee string (or the caller's formatted estimate). */
+export function moneyOrFree(paise: number | null | undefined, text: string): string {
+  return paise === 0 ? FREE : text;
+}
+
 export const PAYMENT_LABEL: Record<string, string> = { cash: "Cash", upi: "UPI", due: "Due" };
 
 /** Items on a bill = the total quantity (2 × food + 1 toy = 3 items), everywhere. */
@@ -64,4 +74,46 @@ export function displayPhone(phone: string): string {
   const d = (phone || "").replace(/\D/g, "");
   if (d.length === 12 && d.startsWith("91") && isIndianMobile(d.slice(2))) return groupPhone(d.slice(2));
   return phone;
+}
+
+/** Today's date in IST as YYYY-MM-DD (the max for a birthday field). */
+export function todayISO(): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(new Date());
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+function parseYMD(s: string): [number, number, number] | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || "");
+  return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+}
+
+/** A pet's age from its birthday (IST today): months under a year, years after.
+ *  "" when there's no birthday. */
+export function petAge(birthday: string, today: string = todayISO()): string {
+  const b = parseYMD(birthday);
+  const t = parseYMD(today);
+  if (!b || !t) return "";
+  let months = (t[0] - b[0]) * 12 + (t[1] - b[1]);
+  if (t[2] < b[2]) months -= 1;
+  if (months < 0) return "";
+  if (months < 1) return "Under a month";
+  if (months < 12) return `${months} ${months === 1 ? "month" : "months"}`;
+  const y = Math.floor(months / 12);
+  return `${y} ${y === 1 ? "yr" : "yrs"}`;
+}
+
+/** "Birthday 1 Mar"; "" when there's no birthday. */
+export function birthdayLabel(birthday: string): string {
+  const b = parseYMD(birthday);
+  return b ? `Birthday ${b[2]} ${MONTHS[b[1] - 1]}` : "";
+}
+
+/** Last activity for a list row: the time today, else "6 Dec" (IST). */
+export function activityLabel(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(d);
+  return day === todayISO() ? timeIST(iso) : dayMonth(iso);
 }

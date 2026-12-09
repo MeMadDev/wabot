@@ -5,7 +5,7 @@ import Link from "next/link";
 import { api, formatINR, isWhatsAppConnected, primaryBot, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
 import { useVertical } from "@/components/VerticalProvider";
-import { displayPhone } from "@/lib/pets/format";
+import { displayPhone, moneyOrFree } from "@/lib/pets/format";
 import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLabel } from "@/components/orders/ShipmentCard";
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
@@ -182,6 +182,11 @@ const SOURCE_META: Record<string, { label: string; tone: "success" | "info" | "n
   recovery: { label: "Win-back", tone: "neutral" },
   counter: { label: "Counter bill", tone: "neutral" },
 };
+
+/** Money on an order: a counter bill (pet mode) never reads "₹0" — it reads "Free". */
+function orderMoney(o: Pick<Order, "source">, paise: number): string {
+  return o.source === "counter" ? moneyOrFree(paise, formatINR(paise)) : formatINR(paise);
+}
 
 function formatDate(iso: string): string {
   try {
@@ -450,7 +455,7 @@ export default function Orders() {
               )}
             </div>
             <div className="text-right shrink-0">
-              <div className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{formatINR(o.amount)}</div>
+              <div className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{orderMoney(o, o.amount)}</div>
               <div className="text-xs font-medium" style={{ color: payColor[o.payment_status] }}>{o.payment_status}</div>
             </div>
             <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: statusColor[o.status] }}>
@@ -501,7 +506,7 @@ export default function Orders() {
                 </span>
                 </>
                 )}
-                <span className="ml-auto text-lg font-extrabold" style={{ color: "var(--text-primary)" }}>{formatINR(selected.amount)}</span>
+                <span className="ml-auto text-lg font-extrabold" style={{ color: "var(--text-primary)" }}>{orderMoney(selected, selected.amount)}</span>
               </div>
 
               {/* Customer card */}
@@ -539,7 +544,7 @@ export default function Orders() {
                       {it.variant && <span className="ml-1 text-xs" style={{ color: "var(--text-muted)" }}>· {it.variant}</span>}
                       {it.kind === "service" && <span className="ml-1 text-xs" style={{ color: "var(--text-muted)" }}>(booking)</span>}
                     </span>
-                    <span className="shrink-0 font-medium" style={{ color: "var(--text-primary)" }}>{formatINR(it.amount_each * it.qty)}</span>
+                    <span className="shrink-0 font-medium" style={{ color: "var(--text-primary)" }}>{orderMoney(selected, it.amount_each * it.qty)}</span>
                   </div>
                 ))}
                 {/* Charge breakdown (Tier 2) — shown only when there's more than the subtotal. */}
@@ -552,7 +557,7 @@ export default function Orders() {
                   </div>
                 )}
                 <div className="flex items-center justify-between px-4 py-2.5 text-sm font-bold" style={{ borderTop: "1px solid var(--border)", color: "var(--text-primary)" }}>
-                  <span>Total</span><span>{formatINR(selected.amount)}</span>
+                  <span>Total</span><span>{orderMoney(selected, selected.amount)}</span>
                 </div>
               </div>
 

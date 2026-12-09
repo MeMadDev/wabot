@@ -2,6 +2,7 @@
 // device-local memory (recent items, payment, language, the unsent bill). The client
 // total is an ESTIMATE shown before Send; the server prices every bill.
 import { formatINR } from "@/lib/api";
+import { moneyOrFree } from "./format";
 import type { Bill, BillPayment, NewBill, NewBillItem } from "@/lib/petApi";
 
 export const BILL_LIMITS = {
@@ -71,8 +72,7 @@ export function estimatePaise(lines: DraftLine[]): number | null {
 /** The estimate's price text: null → "Set price", 0 → "Free", else ₹ (client estimate only). */
 export function paiseLabel(p: number | null): string {
   if (p == null) return "Set price";
-  if (p === 0) return "Free";
-  return formatINR(p);
+  return moneyOrFree(p, formatINR(p));
 }
 
 /** Why another line can't be added (null = it can). Products already on the bill can

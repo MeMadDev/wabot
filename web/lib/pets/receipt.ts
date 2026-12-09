@@ -18,8 +18,13 @@ export const RECEIPT_CHIP: Record<ReceiptStatus, { label: string; tone: ReceiptT
   not_queued: { label: "Not sent", tone: "warn" },
 };
 
-/** Chip for an unknown future status: never a blank pill. */
-export function receiptChip(status: string): { label: string; tone: ReceiptTone } {
+/** A ₹0 bill (all items free): saved, and no receipt on purpose — never a failure. */
+export const ZERO_TOTAL = "zero_total";
+
+/** Chip for a receipt: a reason can override the status chip (a free bill reads "No
+ *  receipt", neutral); an unknown future status is never a blank pill. */
+export function receiptChip(status: string, reason?: string): { label: string; tone: ReceiptTone } {
+  if (reason === ZERO_TOTAL) return { label: "No receipt", tone: "neutral" };
   return RECEIPT_CHIP[status as ReceiptStatus] ?? { label: "Not sent", tone: "warn" };
 }
 
@@ -50,6 +55,8 @@ const STALE_HOURS = 6;
 const SETTINGS_RECEIPTS = "/settings#pet-receipts";
 
 const GO_LIVE: ReceiptAction = { label: "Go live", href: "/billing" };
+/** Where every "connect your number" message points (receipts and the consent ask). */
+export const CONNECT_WHATSAPP = { label: "Connect WhatsApp", href: "/setup" } as const;
 const ADD_MESSAGES: ReceiptAction = { label: "Add messages", href: "/billing" };
 const GENERIC: ReasonCopy = { copy: "The receipt didn't go out. Bill saved." };
 
@@ -61,7 +68,7 @@ export const RECEIPT_REASONS: Record<string, ReasonCopy> = {
   opted_out: { copy: "This customer has stopped WhatsApp messages from your shop. Bill saved, no receipt sent." },
   whatsapp_not_connected: {
     copy: "Connect your WhatsApp number to send receipts. Bill saved.",
-    action: { label: "Connect WhatsApp", href: "/setup" },
+    action: CONNECT_WHATSAPP,
   },
   not_indian_mobile: {
     copy: "Receipts go only to Indian mobile numbers (10 digits starting with 6–9). Bill saved.",
@@ -73,6 +80,7 @@ export const RECEIPT_REASONS: Record<string, ReasonCopy> = {
     action: { label: "Check status", href: SETTINGS_RECEIPTS },
   },
   receipt_cap: { copy: `Your shop has sent ${SHOP_DAILY_RECEIPTS} receipts today — that's the daily limit. Receipts start again tomorrow. Bill saved.` },
+  [ZERO_TOTAL]: { copy: "Free bill — no receipt sent." },
   phone_throttle: { copy: `This number already got ${PHONE_DAILY_RECEIPTS} receipts today, so we didn't send another. Bill saved.` },
   // Worker codes (later states).
   quota_blocked: { copy: "Messages ran out before this receipt could go. Bill saved.", action: ADD_MESSAGES },
@@ -184,5 +192,10 @@ export const SETUP_COPY = {
 
 /** A live bill whose receipt isn't on its way (the "didn't go out" rule). */
 export function billReceiptMissed(b: Pick<Bill, "status" | "receipt">): boolean {
-  return b.status !== "cancelled" && !receiptOnItsWay(b.receipt?.status ?? "");
+  return b.status !== "cancelled" && b.receipt?.reason !== ZERO_TOTAL && !receiptOnItsWay(b.receipt?.status ?? "");
+}
+
+/** Today's Receipts tile foot for free bills (neither sent nor "didn't go out"). */
+export function freeBillsLine(n: number): string {
+  return `${n.toLocaleString("en-IN")} free ${n === 1 ? "bill" : "bills"}, no receipt needed`;
 }

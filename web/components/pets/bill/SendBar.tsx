@@ -10,6 +10,7 @@ import { IconSend } from "../PetIcons";
 export default function SendBar({
   phase,
   totalText,
+  totalMuted = false,
   itemsText,
   readBack,
   hint,
@@ -21,6 +22,8 @@ export default function SendBar({
 }: {
   phase: SendPhase;
   totalText: string;
+  /** Nothing on the bill yet: the "—" reads muted. */
+  totalMuted?: boolean;
   itemsText: string;
   readBack: string | null;
   /** What still blocks Send (null = ready). */
@@ -66,7 +69,7 @@ export default function SendBar({
       <div className="flex items-center gap-3">
         <div className="min-w-0 shrink-0">
           <p className="pet-mono" style={{ color: "var(--text-muted)" }}>Total</p>
-          <p className="pet-display pet-tabular text-2xl font-bold leading-tight md:text-[32px]" style={{ color: "var(--text-primary)" }}>{totalText}</p>
+          <p className="pet-display pet-tabular text-2xl font-bold leading-tight md:text-[32px]" style={{ color: totalMuted ? "var(--text-muted)" : "var(--text-primary)" }}>{totalText}</p>
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>{itemsText}</p>
         </div>
         <button

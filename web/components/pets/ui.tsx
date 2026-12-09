@@ -1,13 +1,16 @@
 "use client";
 
-// Small building blocks shared by the pet screens (Today, Counter bill, pet settings):
-// the card surface, the bottom sheet frame (Modal `sheet`), the receipt chip and the
-// receipt reason line. Copy for receipts lives in lib/pets/receipt.ts only.
+// Small building blocks shared by the pet screens (Today, Counter bill, Customers & pets,
+// pet settings): the card surface, the bottom sheet frame (Modal `sheet`), the receipt
+// chip and reason line, form fields and the action toast. Copy for receipts lives in
+// lib/pets/receipt.ts only.
 
+import { useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Modal from "@/components/Modal";
 import type { BillReceipt, PetSpecies } from "@/lib/petApi";
-import { receiptChip, receiptReason, type ReceiptTone, type ReasonCopy } from "@/lib/pets/receipt";
+import { receiptChip, receiptReason, ZERO_TOTAL, type ReceiptTone, type ReasonCopy } from "@/lib/pets/receipt";
 import { IconAlert, IconCat, IconCheckDouble, IconClock, IconDog, IconPawPrint, IconX } from "./PetIcons";
 
 export const CARD_STYLE: React.CSSProperties = {
@@ -90,9 +93,9 @@ export function ToneChip({ tone, icon, children }: { tone: ReceiptTone; icon?: R
 export function ReceiptChip({ receipt, billStatus }: { receipt?: BillReceipt; billStatus?: string }) {
   if (billStatus === "cancelled") return <ToneChip tone="neutral" icon={<IconX className="h-3 w-3" />}>Undone</ToneChip>;
   if (!receipt) return null;
-  const c = receiptChip(receipt.status);
+  const c = receiptChip(receipt.status, receipt.reason);
   const icon =
-    receipt.status === "sent" ? (
+    receipt.reason === ZERO_TOTAL ? null : receipt.status === "sent" ? (
       <IconCheckDouble className="h-3.5 w-3.5" />
     ) : receipt.status === "queued" || receipt.status === "sending" || receipt.status === "delayed" ? (
       <IconClock className="h-3 w-3" />
@@ -143,4 +146,45 @@ export function SpeciesIcon({ species, className = "h-4 w-4" }: { species: PetSp
   if (species === "dog") return <IconDog className={className} />;
   if (species === "cat") return <IconCat className={className} />;
   return <IconPawPrint className={className} />;
+}
+
+export const FIELD_LABEL = "block text-sm font-semibold";
+export const FIELD_INPUT = "pet-input h-12 w-full px-3 text-base";
+
+/** A labelled form field for the pet sheets: an error replaces the help line. */
+export function Field({ label, help, error, children, htmlFor }: { label: string; help?: string; error?: string | null; children: React.ReactNode; htmlFor: string }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className={FIELD_LABEL} style={{ color: "var(--text-primary)" }}>{label}</label>
+      {children}
+      {error ? (
+        <p className="text-sm" role="alert" style={{ color: "var(--danger)" }}>{error}</p>
+      ) : help ? (
+        <p className="text-sm" style={{ color: "var(--text-muted)" }}>{help}</p>
+      ) : null}
+    </div>
+  );
+}
+
+const TOAST_MS = 5_000;
+
+/** The short confirmation after an action ("Stopped 3 reminders"): ink pill above the
+ *  bottom edge, announced politely, gone after a few seconds. */
+export function PetToast({ text, onDone }: { text: string; onDone: () => void }) {
+  useEffect(() => {
+    const t = window.setTimeout(onDone, TOAST_MS);
+    return () => window.clearTimeout(t);
+  }, [text, onDone]);
+  // Portalled like Modal: a page's fade-up transform would otherwise trap `fixed`.
+  return createPortal(
+    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[90] flex justify-center px-4" role="status" aria-live="polite">
+      <p
+        className="pet-toast-in pointer-events-auto max-w-md rounded-full px-5 py-3 text-sm font-semibold shadow-lg"
+        style={{ backgroundColor: "var(--slate)", color: "var(--bg-card)" }}
+      >
+        {text}
+      </p>
+    </div>,
+    document.body,
+  );
 }

@@ -1,9 +1,10 @@
 "use client";
 
 import { forwardRef } from "react";
-import type { Pet, PetCustomer } from "@/lib/petApi";
+import type { PetCustomer } from "@/lib/petApi";
 import { dayMonth, groupPhone, isIndianMobile } from "@/lib/pets/format";
 import { BILL_LIMITS } from "@/lib/pets/bill";
+import { activePets, canNoteCounterYes, CONSENT_COPY, stoppedByCustomer } from "@/lib/pets/consent";
 import { IconLockSmall } from "../PetIcons";
 import { SpeciesIcon } from "../ui";
 
@@ -22,13 +23,11 @@ export type Lookup =
 
 export type ConsentRow = "available" | "locked" | "hidden";
 
-/** Which consent row the lookup allows (§4.8). */
+/** Which consent row the lookup allows (§4.8) — the same rule as the customer's consent
+ *  card (canNoteCounterYes). A new number can always be asked. */
 export function consentRow(c: PetCustomer | null): ConsentRow {
-  if (!c) return "available";
-  if (c.whatsapp_opted_out) return "hidden";
-  if (c.reminders?.status === "granted") return "hidden";
-  if (c.reminders?.status === "revoked" && (c.reminders.source === "customer_tap" || c.reminders.source === "stop_keyword")) return "locked";
-  return "available";
+  if (!c || canNoteCounterYes(c)) return "available";
+  return stoppedByCustomer(c.reminders) && !c.whatsapp_opted_out ? "locked" : "hidden";
 }
 
 function remindersLine(c: PetCustomer): string | null {
@@ -37,10 +36,6 @@ function remindersLine(c: PetCustomer): string | null {
   const on = dayMonth(r.captured_at);
   const who = r.source === "customer_tap" ? "they tapped Yes" : "you noted a yes";
   return `Reminders: On · ${who}${on ? ` on ${on}` : ""}`;
-}
-
-export function activePets(c: PetCustomer | null): Pet[] {
-  return (c?.pets ?? []).filter((p) => p.status === "active");
 }
 
 type Props = {
@@ -62,7 +57,7 @@ const CustomerZone = forwardRef<HTMLInputElement, Props>(function CustomerZone(
   phoneRef,
 ) {
   const customer = lookup.kind === "found" ? lookup.customer : null;
-  const pets = activePets(customer);
+  const pets = activePets(customer?.pets);
   const canAddPet = phone.length === 10 && lookup.kind !== "loading" && lookup.kind !== "invalid";
   const reminders = customer ? remindersLine(customer) : null;
 
@@ -206,7 +201,7 @@ export function ConsentRowView({ row, consent, onConsent }: { row: ConsentRow; c
           <span className="mt-0.5 grid h-6 w-6 shrink-0 place-items-center rounded" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
             <IconLockSmall className="h-4 w-4" />
           </span>
-          <span className="text-sm" style={{ color: "var(--text-secondary)" }}>They stopped reminders themselves. Only they can turn them back on.</span>
+          <span className="text-sm" style={{ color: "var(--text-secondary)" }}>{CONSENT_COPY.locked}</span>
         </div>
       )}
     </>

@@ -14,8 +14,8 @@ import { IconPlus } from "@/components/nav/NavIcons";
 import Alert from "@/components/Alert";
 import { api } from "@/lib/api";
 import { getPetToday, type Bill, type PetToday as TodayData } from "@/lib/petApi";
-import { billReceiptMissed, billsCount, reasonCopyShort } from "@/lib/pets/receipt";
-import { dayIST, displayPhone, itemsLabel, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
+import { billReceiptMissed, billsCount, freeBillsLine, reasonCopyShort } from "@/lib/pets/receipt";
+import { dayIST, displayPhone, itemsLabel, moneyOrFree, NO_AMOUNT, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
 import { PET_BILL, PET_REMINDERS } from "@/lib/pets";
 
 // Today — pet mode's home (PET_MODE_PLAN App. B §3). GET /api/pet/today, refreshed on
@@ -162,6 +162,7 @@ function StatTiles({ data }: { data: TodayData | null }) {
     );
   }
   const failed = data.receipts_failed;
+  const free = data.receipts_not_needed ?? 0;
   const receiptsFoot =
     failed > 0 ? (
       <ToneChip tone="warn">{n(failed)} didn&apos;t go out</ToneChip>
@@ -169,13 +170,19 @@ function StatTiles({ data }: { data: TodayData | null }) {
       `${n(data.receipts_on_the_way)} on the way`
     ) : data.bills_count === 0 ? (
       "None yet today"
+    ) : data.receipts_sent + data.receipts_on_the_way === 0 && free > 0 ? (
+      freeBillsLine(free)
     ) : (
       "All on their way"
     );
   return (
     <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
       <Tile label="Bills" value={n(data.bills_count)} />
-      <Tile label="Sales" value={data.total} />
+      <Tile
+        label="Sales"
+        value={data.total_paise === 0 ? NO_AMOUNT : data.total}
+        foot={data.total_paise !== 0 ? undefined : data.bills_count > 0 ? "Free bills only" : "No sales yet"}
+      />
       <div className="col-span-2 min-w-0 sm:col-span-1">
         <Tile label="Receipts sent" value={n(data.receipts_sent)} foot={receiptsFoot} />
       </div>
@@ -215,7 +222,7 @@ function NotOutCard({ data, onOpen }: { data: TodayData; onOpen: (b: Bill) => vo
                       className="pet-btn-secondary inline-flex min-h-[44px] max-w-full items-center gap-2 rounded-full px-3 text-sm"
                     >
                       <span className="truncate font-medium">{b.customer_name || displayPhone(b.customer_phone)}</span>
-                      <span className="pet-tabular" style={{ color: "var(--text-secondary)" }}>{b.total}</span>
+                      <span className="pet-tabular" style={{ color: "var(--text-secondary)" }}>{moneyOrFree(b.total_paise, b.total)}</span>
                     </button>
                   ))}
                 </div>
@@ -271,7 +278,7 @@ function RecentBills({ data, onOpen }: { data: TodayData | null; onOpen: (b: Bil
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">
                     <span className={`pet-tabular text-[15px] font-semibold ${voided ? "line-through" : ""}`} style={{ color: voided ? "var(--text-muted)" : "var(--text-primary)" }}>
-                      {b.total}
+                      {moneyOrFree(b.total_paise, b.total)}
                     </span>
                     <ReceiptChip receipt={b.receipt} billStatus={b.status} />
                   </span>

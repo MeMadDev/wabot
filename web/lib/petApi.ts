@@ -83,6 +83,67 @@ export function createPet(body: NewPet): Promise<Pet> {
   return req<Pet>("/api/pet/pets", { method: "POST", body: JSON.stringify(body) });
 }
 
+/** GET /customers returns at most this many (most recent first). */
+export const PET_CUSTOMERS_MAX = 200;
+
+/** GET /customers — customers with ≥1 pet or ≥1 live counter bill, most recent first (max 200).
+ *  `pets` includes in-memory and archived pets: filter on `status`. */
+export async function listPetCustomers(): Promise<PetCustomer[]> {
+  const r = await req<{ customers: PetCustomer[] | null }>("/api/pet/customers");
+  return r.customers ?? [];
+}
+
+/** GET /customers/{id} — 404 `not_found` when it isn't this workspace's. */
+export function getPetCustomer(id: string): Promise<PetCustomer> {
+  return req<PetCustomer>(`/api/pet/customers/${encodeURIComponent(id)}`);
+}
+
+/** PUT /customers/{id}/consent — "granted" = a yes heard at the counter (409 `consent_locked`
+ *  when they stopped reminders themselves); "revoked" = the owner turns reminders off. */
+export function setPetConsent(id: string, status: "granted" | "revoked"): Promise<{ reminders: RemindersConsent; cancelled: number }> {
+  return req(`/api/pet/customers/${encodeURIComponent(id)}/consent`, { method: "PUT", body: JSON.stringify({ status }) });
+}
+
+/** POST /customers/{id}/consent/ask — the WhatsApp question (24 h window, once a day). 202. */
+export function askPetConsent(id: string): Promise<{ sent: boolean }> {
+  return req(`/api/pet/customers/${encodeURIComponent(id)}/consent/ask`, { method: "POST" });
+}
+
+/** The editable part of a pet. PUT replaces every field: send the whole pet. */
+export type PetEdit = Pick<Pet, "name" | "species" | "breed" | "birthday" | "attrs">;
+
+/** PUT /pets/{id} → pet. A field left out is cleared (`attrs` → {}). */
+export function updatePet(id: string, body: PetEdit): Promise<Pet> {
+  return req<Pet>(`/api/pet/pets/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(body) });
+}
+
+/** PUT /pets/{id}/status — leaving `active` cancels every queued message about that pet. */
+export function setPetStatus(id: string, status: PetLifeStatus): Promise<{ pet: Pet; reminders_cancelled: number }> {
+  return req(`/api/pet/pets/${encodeURIComponent(id)}/status`, { method: "PUT", body: JSON.stringify({ status }) });
+}
+
+export type ScheduledStatus = "pending" | "sending" | "sent" | "failed" | "deferred" | "cancelled";
+
+/** One scheduled_messages row (receipts and, from slice 3, reminders). */
+export interface ScheduledMessage {
+  id: string;
+  kind: string;
+  /** Consent category: "receipt" | "reminders". */
+  category: string;
+  template_key: string;
+  due_at: string;
+  status: ScheduledStatus | string;
+  last_error?: string;
+  sent_at?: string;
+  subject_id?: string;
+}
+
+/** GET /customers/{id}/scheduled — newest due first (max 100). */
+export async function getCustomerScheduled(id: string): Promise<ScheduledMessage[]> {
+  const r = await req<{ messages: ScheduledMessage[] | null }>(`/api/pet/customers/${encodeURIComponent(id)}/scheduled`);
+  return r.messages ?? [];
+}
+
 // ── Counter bills ───────────────────────────────────────────────────────────
 
 export type BillPayment = "cash" | "upi" | "due";
@@ -151,6 +212,18 @@ export function createBill(body: NewBill, signal?: AbortSignal): Promise<Bill> {
   return req<Bill>("/api/pet/bills", { method: "POST", body: JSON.stringify(body), signal });
 }
 
+/** GET /bills — newest first. `since` reaches back at most 366 days; limit ≤ 500 (default 50).
+ *  `customerId` = only that customer's bills (an unknown id is an empty list). */
+export async function listPetBills(opts: { customerId?: string; since?: string; limit?: number } = {}): Promise<Bill[]> {
+  const q = new URLSearchParams();
+  if (opts.customerId) q.set("customer_id", opts.customerId);
+  if (opts.since) q.set("since", opts.since);
+  if (opts.limit) q.set("limit", String(opts.limit));
+  const qs = q.toString();
+  const r = await req<{ bills: Bill[] | null }>(`/api/pet/bills${qs ? `?${qs}` : ""}`);
+  return r.bills ?? [];
+}
+
 export function getBill(id: string): Promise<Bill> {
   return req<Bill>(`/api/pet/bills/${encodeURIComponent(id)}`);
 }
@@ -170,6 +243,8 @@ export interface PetToday {
   receipts_sent: number;
   receipts_on_the_way: number;
   receipts_failed: number;
+  /** Free (₹0) bills: no receipt on purpose. sent + on_the_way + failed + not_needed = bills_count. */
+  receipts_not_needed?: number;
   /** receipts_failed split by reason (or receipt state when there is none). Always an object. */
   receipts_not_out: Record<string, number>;
   recent_bills: Bill[];

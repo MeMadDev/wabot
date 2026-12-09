@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Bill } from "@/lib/petApi";
+import { moneyOrFree } from "@/lib/pets/format";
 import PetSetupBanners from "../PetSetupBanners";
 import { CARD_STYLE, ReceiptChip } from "../ui";
 
@@ -52,7 +53,7 @@ export function SessionStrip({ bills, onOpen }: { bills: Bill[]; onOpen: (b: Bil
           className="pet-btn-secondary inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-full px-3 text-sm"
         >
           <span className="pet-mono" style={{ color: "var(--text-secondary)" }}>#{b.number.slice(0, 4)}…</span>
-          <span className={`pet-tabular font-semibold ${b.status === "cancelled" ? "line-through" : ""}`}>{b.total}</span>
+          <span className={`pet-tabular font-semibold ${b.status === "cancelled" ? "line-through" : ""}`}>{moneyOrFree(b.total_paise, b.total)}</span>
           <ReceiptChip receipt={b.receipt} billStatus={b.status} />
         </button>
       ))}

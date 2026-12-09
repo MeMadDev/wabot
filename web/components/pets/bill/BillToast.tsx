@@ -2,7 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { Bill } from "@/lib/petApi";
-import { receiptProgressLine, receiptReason, TOAST_COPY, tooLateCopy } from "@/lib/pets/receipt";
+import { receiptProgressLine, receiptReason, TOAST_COPY, tooLateCopy, ZERO_TOTAL } from "@/lib/pets/receipt";
+import { FREE } from "@/lib/pets/format";
 import { isTyping } from "@/lib/dom";
 import { IconCheck, IconUndo, IconX } from "../PetIcons";
 import { ReasonAction, ReceiptChip } from "../ui";
@@ -77,12 +78,13 @@ export default function BillToast({
   }, [phase, deadline]);
 
   // Sent → out of the way after 4 s. Undone → after 6 s.
-  const sent = bill.receipt?.status === "sent";
+  // A free bill has no receipt on purpose: nothing to wait for, so it steps aside too.
+  const nothingToWait = bill.receipt?.status === "sent" || bill.receipt?.reason === ZERO_TOTAL;
   useEffect(() => {
-    if (!(phase === "tracking" && sent) && phase !== "undone") return;
+    if (!(phase === "tracking" && nothingToWait) && phase !== "undone") return;
     const t = window.setTimeout(() => onDismissRef.current(), phase === "undone" ? UNDONE_HIDE_MS : SENT_HIDE_MS);
     return () => window.clearTimeout(t);
-  }, [phase, sent]);
+  }, [phase, nothingToWait]);
 
   const undo = async () => {
     if (phase !== "undo") return;
@@ -127,8 +129,11 @@ export default function BillToast({
         ? reason.copy
         : receiptProgressLine(bill.receipt);
 
+  const free = bill.total_paise === 0;
   const title = undone ? (
     <>Bill #{bill.number} undone</>
+  ) : free ? (
+    compact ? <>#{bill.number} · {FREE} bill saved</> : <>{FREE} bill #{bill.number} saved</>
   ) : compact ? (
     <>
       #{bill.number} · <span className="pet-tabular">{bill.total}</span> saved

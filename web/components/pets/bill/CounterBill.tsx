@@ -1,29 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, formatINR, type ApiError, type Product } from "@/lib/api";
+import { api, type ApiError, type Product } from "@/lib/api";
 import { lookupPetCustomer, type BillPayment, type Pet } from "@/lib/petApi";
-import {
-  BILL_LIMITS,
-  buildBill,
-  estimatePaise,
-  LIMIT_COPY,
-  lineKey,
-  loadLanguage,
-  loadPayment,
-  loadRecent,
-  missingHint,
-  pushRecent,
-  saveLanguage,
-  savePayment,
-  type DraftLine,
-  type DraftSnapshot,
-  type ReceiptLanguage,
-} from "@/lib/pets/bill";
-import { groupPhone, isIndianMobile, itemsLabel, localDigits } from "@/lib/pets/format";
+import { BILL_LIMITS, buildBill, estimatePaise, LIMIT_COPY, lineKey, loadLanguage, loadPayment, loadRecent, missingHint } from "@/lib/pets/bill";
+import { paiseLabel, pushRecent, saveLanguage, savePayment, type DraftLine, type DraftSnapshot, type ReceiptLanguage } from "@/lib/pets/bill";
+import { groupPhone, isIndianMobile, itemsLabel, localDigits, NO_AMOUNT } from "@/lib/pets/format";
+import { activePets } from "@/lib/pets/consent";
 import { isTyping, useMedia } from "@/lib/dom";
 import { useVertical } from "@/components/VerticalProvider";
-import CustomerZone, { activePets, ConsentRowView, consentRow, type Lookup } from "./CustomerZone";
+import CustomerZone, { ConsentRowView, consentRow, type Lookup } from "./CustomerZone";
+import { usePrefillPhone } from "./usePrefillPhone";
 import ItemPicker, { catalogPaise } from "./ItemPicker";
 import TicketLines from "./TicketLines";
 import BillToast from "./BillToast";
@@ -76,7 +63,7 @@ export default function CounterBill() {
   const freshRef = useRef(false);
 
   const customer = lookup.kind === "found" ? lookup.customer : null;
-  const pets = useMemo(() => activePets(customer), [customer]);
+  const pets = useMemo(() => activePets(customer?.pets), [customer]);
   const row = consentRow(customer);
 
   const draft: DraftSnapshot = { phone, phoneText, name, lines, payment, language, consent: row === "available" && consent, billPet };
@@ -145,6 +132,7 @@ export default function CounterBill() {
       setLanguage(loadLanguage());
     }
   }, [restored]);
+  usePrefillPhone(restored, setPhoneText);
 
   // The next bill has started (first digit or first item): a settled toast steps aside.
   const started = phone.length > 0 || lines.length > 0;
@@ -168,7 +156,7 @@ export default function CounterBill() {
           freshRef.current = false;
           if (r.found) {
             setLookup({ kind: "found", customer: r.customer, fresh });
-            const active = activePets(r.customer);
+            const active = activePets(r.customer.pets);
             const keep = keepPetRef.current;
             keepPetRef.current = undefined;
             if (keep !== undefined) setBillPet(keep && active.some((p) => p.id === keep) ? keep : null);
@@ -317,7 +305,8 @@ export default function CounterBill() {
   const sendBar = (
     <SendBar
       phase={bill.phase}
-      totalText={estimate == null ? "—" : formatINR(estimate)}
+      totalText={!lines.length || estimate == null ? NO_AMOUNT : paiseLabel(estimate)}
+      totalMuted={!lines.length}
       itemsText={lines.length ? itemsLabel(lines) : "No items yet"}
       readBack={phone.length === 10 ? `to ${isIndianMobile(phone) ? groupPhone(phone) : phoneText.trim()}` : null}
       hint={missing}

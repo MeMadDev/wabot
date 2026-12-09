@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import type { Bill } from "@/lib/petApi";
-import { displayPhone, itemsLabel, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
+import { displayPhone, itemsLabel, moneyOrFree, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
 import { ReceiptChip, ReceiptReason, SheetFrame } from "./ui";
 
 // One bill, read-only: lines, total, payment, receipt state + reason (App. B §3.3).
@@ -39,11 +39,11 @@ export default function BillSheet({ bill, onClose }: { bill: Bill; onClose: () =
             <div className="min-w-0">
               <p className="truncate font-medium" style={{ color: "var(--text-primary)" }}>{it.name}</p>
               <p className="pet-tabular text-xs" style={{ color: "var(--text-muted)" }}>
-                {it.qty} × {it.unit_price_paise === 0 ? "Free" : it.unit_price}
+                {it.qty} × {moneyOrFree(it.unit_price_paise, it.unit_price)}
               </p>
             </div>
             <span className="pet-tabular shrink-0 font-semibold" style={{ color: "var(--text-primary)" }}>
-              {it.line_total_paise === 0 ? "Free" : it.line_total}
+              {moneyOrFree(it.line_total_paise, it.line_total)}
             </span>
           </li>
         ))}
@@ -51,7 +51,7 @@ export default function BillSheet({ bill, onClose }: { bill: Bill; onClose: () =
       <div className="mt-3 flex items-baseline justify-between">
         <span className="text-sm" style={{ color: "var(--text-secondary)" }}>Total · {itemsLabel(bill.items)}</span>
         <span className={`pet-display pet-tabular text-2xl font-bold ${voided ? "line-through" : ""}`} style={{ color: "var(--text-primary)" }}>
-          {bill.total}
+          {moneyOrFree(bill.total_paise, bill.total)}
         </span>
       </div>
 
