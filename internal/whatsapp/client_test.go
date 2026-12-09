@@ -35,3 +35,17 @@ func TestSendNotSentMarking(t *testing.T) {
 		}
 	}
 }
+
+// A template submit is marked ErrNotSent only on Meta's 4xx refusal — the pet
+// pack's resubmit cooldown keys off this, so a 5xx stays immediately retryable.
+func TestCreateTemplateNotSentMarking(t *testing.T) {
+	ctx := context.Background()
+	c := NewClient("tok")
+	for status, want := range map[int]bool{400: true, 429: true, 500: false, 503: false} {
+		c.http = &http.Client{Transport: statusTransport(status)}
+		_, err := c.CreateTemplate(ctx, "", "waba", CreateTemplateRequest{Name: "t"})
+		if err == nil || errors.Is(err, ErrNotSent) != want {
+			t.Errorf("status %d: err %v, ErrNotSent=%v want %v", status, err, errors.Is(err, ErrNotSent), want)
+		}
+	}
+}

@@ -608,14 +608,18 @@ func TestPetSendWindow(t *testing.T) {
 
 // fakePetMeta is the Meta seam for the template pack.
 type fakePetMeta struct {
-	created []string
-	failOn  string
-	infos   []whatsapp.TemplateInfo
+	created     []string
+	failOn      string // Meta answers 4xx for this name
+	unreachable bool   // every call fails in transport (no answer from Meta)
+	infos       []whatsapp.TemplateInfo
 }
 
 func (f *fakePetMeta) CreateTemplate(_ context.Context, _, _ string, req whatsapp.CreateTemplateRequest) (whatsapp.CreateTemplateResult, error) {
+	if f.unreachable {
+		return whatsapp.CreateTemplateResult{}, errors.New("dial tcp: i/o timeout")
+	}
 	if req.Name == f.failOn {
-		return whatsapp.CreateTemplateResult{}, errors.New("meta said no")
+		return whatsapp.CreateTemplateResult{}, whatsapp.NotSent(errors.New("meta said no"))
 	}
 	f.created = append(f.created, req.Name)
 	return whatsapp.CreateTemplateResult{Status: "PENDING", Category: req.Category}, nil
@@ -623,6 +627,47 @@ func (f *fakePetMeta) CreateTemplate(_ context.Context, _, _ string, req whatsap
 
 func (f *fakePetMeta) ListTemplates(context.Context, string, string, int) ([]whatsapp.TemplateInfo, error) {
 	return f.infos, nil
+}
+
+// Meta unreachable (transport error / timeout / 5xx) must not start the resubmit
+// cooldown: the owner's "try again" goes straight through.
+func TestPetTemplateSubmitUnreachableRetriesImmediately(t *testing.T) {
+	_, pg := knowledgeServer(t)
+	ctx := context.Background()
+	a := petWorkspace(t, pg, true)
+	meta := &fakePetMeta{unreachable: true}
+	throttle := newRateLimiter(1, petResubmitEvery)
+	en := map[string]bool{petshop.VariantEnglish: true}
+
+	res, err := submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", en)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 6 {
+		t.Fatalf("results %d", len(res))
+	}
+	for _, r := range res {
+		if r.Error != petSubmitUnreachable || r.Status != petTemplateNotSubmitted {
+			t.Fatalf("unreachable result = %+v", r)
+		}
+	}
+	if rows, _ := pg.ListMarketingTemplates(a); len(rows) != 0 {
+		t.Fatalf("an unreached submit left %d rows behind", len(rows))
+	}
+
+	meta.unreachable = false
+	res, err = submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", en)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(meta.created) != 6 {
+		t.Fatalf("immediate retry created %v, want all 6", meta.created)
+	}
+	for _, r := range res {
+		if r.Error != "" || r.Status != marketing.TemplatePending {
+			t.Fatalf("retried result = %+v", r)
+		}
+	}
 }
 
 func TestPetTemplatePack(t *testing.T) {
@@ -655,7 +700,8 @@ func TestPetTemplatePack(t *testing.T) {
 			t.Fatal("a refused template left a row behind")
 		}
 	}
-	// An immediate retry is debounced (no Meta call); after the interval it goes.
+	// Meta's 4xx is a definitive answer: an immediate retry is debounced (no Meta
+	// call); after the interval it goes.
 	meta.failOn, meta.created = "", nil
 	res, err = submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", map[string]bool{petshop.VariantEnglish: true})
 	if err != nil || len(meta.created) != 0 {

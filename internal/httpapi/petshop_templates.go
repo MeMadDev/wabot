@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -40,7 +41,9 @@ type petTemplateJSON struct {
 const petTemplateNotSubmitted = "not_submitted"
 
 // Meta call budgets (per workspace, per process): the GET syncs review states at
-// most once a minute; a template is (re)submitted at most once per 10 minutes.
+// most once a minute; a template is (re)submitted at most once per 10 minutes —
+// counted only when Meta answered (accepted or 4xx), so an unreachable Meta never
+// blocks the retry.
 const (
 	petSyncEvery     = time.Minute
 	petResubmitEvery = 10 * time.Minute
@@ -54,8 +57,9 @@ var (
 
 // Per-template submit outcomes shown to the owner (Meta's raw text is logged only).
 const (
-	petSubmitRefused = "WhatsApp didn't accept this template — try again later"
-	petSubmitTooSoon = "submitted recently — try again in a few minutes"
+	petSubmitRefused     = "WhatsApp didn't accept this template — try again later"
+	petSubmitUnreachable = "couldn't reach WhatsApp — please try again"
+	petSubmitTooSoon     = "submitted recently — try again in a few minutes"
 )
 
 // petPackView joins the pack with the workspace's stored rows and folds the
@@ -123,8 +127,10 @@ func syncPetPack(ctx context.Context, ms marketing.Store, client petTemplateClie
 // submitPetPack submits every pack template of the chosen variants that is not
 // already pending or approved: a fresh row is inserted (and removed again if
 // Meta refuses it), a draft or rejected row is updated in place and resubmitted —
-// each at most once per throttle interval. One failure never stops the rest;
-// each result carries its own error.
+// each at most once per throttle interval. The throttle slot is claimed before
+// the call (no double submit in flight) and released when Meta gave no definitive
+// answer (transport error, timeout, 5xx). One failure never stops the rest; each
+// result carries its own error.
 func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateClient, throttle *rateLimiter, wsID, token, wabaID string, variants map[string]bool) ([]petTemplateJSON, error) {
 	rows, err := ms.ListMarketingTemplates(wsID)
 	if err != nil {
@@ -146,7 +152,8 @@ func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateCl
 			out = append(out, v)
 			continue
 		}
-		if !throttle.allow(wsID + "|" + pt.Key()) {
+		key := wsID + "|" + pt.Key()
+		if !throttle.allow(key) {
 			v.Error = petSubmitTooSoon
 			out = append(out, v)
 			continue
@@ -157,13 +164,20 @@ func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateCl
 		}
 		saved, err := ms.SaveMarketingTemplate(wsID, tpl)
 		if err != nil {
+			throttle.release(key)
 			return nil, err
 		}
 		res, err := client.CreateTemplate(ctx, token, wabaID, toMetaTemplate(saved, ""))
 		if err != nil {
-			slog.Warn("pet template submit refused", "workspace", wsID, "template", pt.Key(), "error", err)
 			rollbackDraftInsert(ms, wsID, saved.ID, !exists)
-			v.Error = petSubmitRefused
+			if errors.Is(err, whatsapp.ErrNotSent) {
+				slog.Warn("pet template submit refused", "workspace", wsID, "template", pt.Key(), "error", err)
+				v.Error = petSubmitRefused
+			} else {
+				slog.Warn("pet template submit: Meta unreachable", "workspace", wsID, "template", pt.Key(), "error", err)
+				throttle.release(key)
+				v.Error = petSubmitUnreachable
+			}
 			out = append(out, v)
 			continue
 		}

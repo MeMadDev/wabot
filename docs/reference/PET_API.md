@@ -357,12 +357,16 @@ on this call: throttled or Meta unreachable; the stored state is shown). `footer
 
 ### `POST /templates/submit` `{"variants": ["en", "hinglish"]}` (default `["en"]`)
 Submits every pack template of those variants that isn't already pending/approved (rejected ones are
-resubmitted — each template at most **once per 10 minutes**). One failure never blocks the rest; a
-per-template `error` is one of two fixed lines (Meta's own text is logged, not returned):
+resubmitted — each template at most **once per 10 minutes**). The 10 minutes start only when Meta
+answered (accepted it, or refused it with a 4xx); when Meta couldn't be reached (network error,
+timeout, 5xx) nothing is counted and an immediate retry goes through. One failure never blocks the
+rest; a per-template `error` is one of three fixed lines (Meta's own text is logged, not returned):
 ```json
 { "templates": [ { "key": "ss_pet_receipt", …, "status": "pending" },
                  { "key": "ss_pet_care_due", …, "status": "not_submitted",
                    "error": "WhatsApp didn't accept this template — try again later" },
+                 { "key": "ss_pet_grooming_due", …, "status": "not_submitted",
+                   "error": "couldn't reach WhatsApp — please try again" },
                  { "key": "ss_pet_refill_due", …, "status": "rejected",
                    "error": "submitted recently — try again in a few minutes" } ] }
 ```
@@ -431,7 +435,7 @@ reminders start sending; slice 2 sends only the receipt, which has no buttons.
     **same** `idempotency_key` — the server returns the stored bill (`replayed: true`) or creates it once.
     A "pending bills" outbox on the device is a frontend decision.
 13. **Meta call budgets** are per server process (in memory): template sync once a minute per shop,
-    each template submit once per 10 minutes, the reminders question once per customer per day. Fine on the single Render instance; move to the DB if the
+    each template submit once per 10 minutes (only after Meta answered), the reminders question once per customer per day. Fine on the single Render instance; move to the DB if the
     API ever runs on several instances.
 14. Quick items join Products as **active** products (so the WhatsApp bot can quote them); a quick
     item matched by name to a switched-off product is billed without switching it back on.

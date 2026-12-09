@@ -106,7 +106,11 @@ func (c *Client) CreateTemplate(ctx context.Context, token, wabaID string, req C
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return CreateTemplateResult{}, fmt.Errorf("submit template: %s", metaErrorMessage(body, resp.StatusCode))
+		err := fmt.Errorf("submit template: %s", metaErrorMessage(body, resp.StatusCode))
+		if resp.StatusCode/100 == 4 {
+			err = NotSent(err)
+		}
+		return CreateTemplateResult{}, err
 	}
 	var out CreateTemplateResult
 	_ = json.Unmarshal(body, &out)

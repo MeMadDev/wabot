@@ -22,9 +22,10 @@ import (
 	"github.com/memaddev/wabot/internal/safehttp"
 )
 
-// ErrNotSent marks a send that certainly never reached the customer: the
-// message failed to build/validate, or Meta refused the request (4xx). A
-// transport error, timeout or 5xx is NOT marked — Meta may have accepted it.
+// ErrNotSent marks a request Meta certainly did not act on: the message failed
+// to build/validate, or Meta refused it with a 4xx (a send or a template
+// submit). A transport error, timeout or 5xx is NOT marked — Meta may have
+// accepted it, or never saw it.
 var ErrNotSent = errors.New("whatsapp: message not sent")
 
 type notSentError struct{ error }
