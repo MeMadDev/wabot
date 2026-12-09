@@ -14,13 +14,6 @@ import (
 // platformAdminRoutes mounts routes accessible only to platform admins.
 // They sit inside /api so cors + requireAuth middleware already apply.
 func (s *Server) platformAdminRoutes(r chi.Router) {
-	// chi's r.Route("/admin", ...) intercepts ALL methods for the /admin prefix
-	// before the parent's Options("/*", ...) can run, so we need an explicit
-	// OPTIONS handler here to return 204 for CORS preflight.
-	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusNoContent)
-	})
-
 	// /api/admin/me — any authenticated user: returns email + is_admin flag.
 	r.Get("/me", s.adminMe)
 

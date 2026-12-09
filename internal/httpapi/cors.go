@@ -53,3 +53,18 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
+// answerPreflight ends every OPTIONS request with 204. It is mounted as router
+// middleware, after the CORS headers are set, because a chi subrouter
+// (r.Route / r.Mount) answers 405 to OPTIONS for its whole prefix before a
+// parent's Options("/*") route can match — so a per-router OPTIONS route is
+// silently lost on every newly mounted subrouter and the browser blocks its calls.
+func answerPreflight(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}

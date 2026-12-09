@@ -36,7 +36,7 @@ var (
 // here so an open LLM endpoint can't be abused.
 func (s *Server) publicRoutes(r chi.Router) {
 	r.Use(s.publicCORS)
-	r.Options("/*", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	r.Use(answerPreflight)
 	r.Get("/bots/{id}", s.publicBotInfo)
 	r.Post("/chat/{id}", s.publicChat)
 	// Public price book for the marketing site (live, admin-editable prices).
