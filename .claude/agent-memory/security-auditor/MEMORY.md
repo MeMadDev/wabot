@@ -14,6 +14,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-10 · Probe as a read-only judge with `go test -overlay=<json>` (the test file lives in the scratchpad, the tree stays clean), and run probe servers with `&` + explicit kill (perl alarm did not stop the Go server) · pre-push audit: overlay probe proved M1 without editing code · active
 
+- 2026-12-10 · When a new scope column is added (mode/vertical), audit every `ON CONFLICT ... DO UPDATE` whose conflict key lacks it, and every deterministic-id upsert (`wa-<pnid>`): they silently cross the scope · mode-separation S2a: a Pets POST /api/products with external_source/external_id rewrote a Products product; a Pets ES connect re-pointed a Products bot `wa-<pnid>` (both proven via overlay probe) · active
+
 ## My usual mistakes (max 5)
 - Auditing the diff only and missing a route registered elsewhere.
 - Not trying an admin screen or endpoint as a normal user.

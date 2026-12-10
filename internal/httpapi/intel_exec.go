@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/marketing"
 )
@@ -123,7 +124,7 @@ func (s *Server) sendBillingLane(w http.ResponseWriter, wsID string, rec intel.R
 // conversation target the inbox lane routes to (/bots/{id}/chats). "" when the
 // workspace has no enabled bot (frontend falls back to its bot list).
 func (s *Server) firstActiveBotID(wsID string) string {
-	bots, err := s.store.ListByWorkspace(wsID)
+	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return ""
 	}

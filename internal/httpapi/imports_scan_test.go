@@ -37,7 +37,7 @@ func (s *scanJobStore) UpdateImportJob(j importer.Job) error { s.jobs[j.ID] = j;
 func (s *scanJobStore) ActiveImportJob(string) (importer.Job, bool, error) {
 	return importer.Job{}, false, nil
 }
-func (s *scanJobStore) UpsertImportedProduct(string, importer.Platform, importer.ImportedProduct) error {
+func (s *scanJobStore) UpsertImportedProduct(string, string, importer.Platform, importer.ImportedProduct) error {
 	return nil
 }
 func (s *scanJobStore) CatalogueNames(string) ([]string, error) { return nil, nil }

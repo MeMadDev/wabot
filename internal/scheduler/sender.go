@@ -27,9 +27,10 @@ type TemplateSender struct {
 	client    TemplateClient
 }
 
-// Creds resolves a workspace's sending number + token (bot.PostgresStore).
+// Creds resolves the sending number + token of one mode of a workspace
+// (bot.PostgresStore).
 type Creds interface {
-	MarketingCreds(wsID string) (phoneNumberID, token, wabaID string, ok bool)
+	MarketingCreds(wsID, vertical string) (phoneNumberID, token, wabaID string, ok bool)
 }
 
 // Templates lists a workspace's synced WhatsApp templates (bot.PostgresStore).
@@ -52,7 +53,9 @@ func NewTemplateSender(creds Creds, templates Templates, client TemplateClient) 
 }
 
 func (s *TemplateSender) Send(ctx context.Context, o Outgoing) (string, error) {
-	phoneNumberID, token, _, ok := s.creds.MarketingCreds(o.WorkspaceID)
+	// The row's own mode picks the number. With no bound bot in that mode the send
+	// is ErrNotConnected; it never falls back to the other mode's number.
+	phoneNumberID, token, _, ok := s.creds.MarketingCreds(o.WorkspaceID, o.Vertical)
 	if !ok {
 		return "", ErrNotConnected
 	}

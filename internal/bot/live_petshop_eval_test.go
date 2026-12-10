@@ -26,14 +26,13 @@ func TestLivePetShopEval(t *testing.T) {
 	runs := envInt("LIVE_EVAL_RUNS", 1)
 	gap := time.Duration(envInt("LIVE_EVAL_GAP_MS", 1500)) * time.Millisecond
 
-	b := &Bot{ID: "live-happy-paws", Name: "Happy Paws Pet Shop", WorkspaceID: "ws-live-pet", SystemPrompt: petEvalPrompt}
+	b := &Bot{ID: "live-happy-paws", Name: "Happy Paws Pet Shop", WorkspaceID: "ws-live-pet", SystemPrompt: petEvalPrompt, Vertical: VerticalPetShop}
 	p := &Processor{
 		llm:      llm.NewGemini(key, os.Getenv("GEMINI_MODEL")),
 		log:      quietLogger(),
 		products: &fakeCatalogue{byWorkspace: map[string][]Product{b.WorkspaceID: petEvalProducts}},
 	}
 	p.SetKnowledgeStore(&fakeKnowledge{})
-	p.SetVerticalSource(&fakeVerticals{byWS: map[string]string{b.WorkspaceID: VerticalPetShop}})
 
 	pass := map[string]int{}
 	for run := 1; run <= runs; run++ {

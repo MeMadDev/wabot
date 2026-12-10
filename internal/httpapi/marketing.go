@@ -64,9 +64,12 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
 	r.Get("/marketing/campaigns/{id}/analytics", s.campaignAnalytics)
-	r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
-	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)               // entitlement-gated; launches the bg worker
-	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign)           // restart a partial/failed run, skipping reached
+	r.Group(func(r chi.Router) {
+		r.Use(campaignSendsInProductsOnly)
+		r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
+		r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)               // entitlement-gated; launches the bg worker
+		r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign)           // restart a partial/failed run, skipping reached
+	})
 
 	// Automations (M3) — order-event → template. Default off; toggled in settings.
 	r.Get("/marketing/automations", s.listAutomations)
@@ -74,6 +77,20 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	// Order-updates draft library + one-tap create→submit→link an approved template.
 	r.Get("/marketing/automations/drafts", s.listAutomationDrafts)
 	r.Post("/marketing/automations/{event}/template", s.createAutomationTemplate)
+}
+
+// campaignSendsInProductsOnly refuses the campaign routes that send (or price a
+// send) outside Products mode: campaign audiences and sends are not mode-scoped
+// until S2b, so a Pets send could reach Products contacts or use the wrong number.
+func campaignSendsInProductsOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if modeFromCtx(r.Context()) != bot.VerticalNone {
+			writeJSON(w, http.StatusConflict, map[string]string{
+				"error": "Broadcasts in Pets are coming soon", "code": "broadcasts_not_in_mode"})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // marketingAutomationStore returns the automations persistence if supported.
@@ -235,7 +252,7 @@ func (s *Server) getMarketingConnection(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, marketingConnResp{})
 		return
 	}
-	phone, token, waba, connected := conn.MarketingCreds(wsID)
+	phone, token, waba, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	writeJSON(w, http.StatusOK, marketingConnResp{Connected: connected, PhoneNumberID: phone, WABAID: waba, HasToken: token != ""})
 }
 
@@ -253,7 +270,7 @@ func (s *Server) setMarketingConnection(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := conn.SetMarketingWABA(wsID, strings.TrimSpace(body.WABAID)); err != nil {
+	if err := conn.SetMarketingWABA(wsID, modeFromCtx(r.Context()), strings.TrimSpace(body.WABAID)); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -429,7 +446,7 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("this template is already approved"))
 		return
 	}
-	_, token, wabaID, connected := conn.MarketingCreds(wsID)
+	_, token, wabaID, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	if !connected || wabaID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("connect your WhatsApp Business Account ID before submitting templates"))
 		return
@@ -471,7 +488,7 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
 		return
 	}
-	_, token, wabaID, connected := conn.MarketingCreds(wsID)
+	_, token, wabaID, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	if !connected || wabaID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("connect your WhatsApp Business Account ID first"))
 		return
@@ -760,7 +777,7 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	if resp.FreeformEligible {
 		if ws, wok := cs.(marketing.WindowStore); wok {
 			if conn, cok := s.marketingConn(); cok {
-				if phoneNumberID, _, _, connected := conn.MarketingCreds(wsID); connected {
+				if phoneNumberID, _, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context())); connected {
 					phones := make([]string, 0, len(audience))
 					for _, c := range audience {
 						phones = append(phones, c.Phone)
@@ -886,7 +903,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 	if !s.campaignTemplateReady(w, wsID, camp) {
 		return
 	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
@@ -950,7 +967,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	if !s.campaignTemplateReady(w, wsID, camp) {
 		return
 	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return

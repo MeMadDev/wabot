@@ -220,12 +220,12 @@ func (s *PostgresStore) Delete(id string) error {
 
 // ── Workspace-scoped bot CRUD ─────────────────────────────────────────────────
 
-// ListByWorkspace returns all bots belonging to the given workspace.
-func (s *PostgresStore) ListByWorkspace(wsID string) ([]BotConfig, error) {
+// ListByWorkspace returns the workspace's bots in one mode (bots.vertical).
+func (s *PostgresStore) ListByWorkspace(wsID, vertical string) ([]BotConfig, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx,
 		`select `+botColumns+`
-		 from bots where workspace_id=$1 order by id`, wsID)
+		 from bots where workspace_id=$1 and vertical=$2 order by id`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +258,10 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 
 // SaveInWorkspace validates, persists a bot, and ties it to a workspace.
 // On conflict the workspace_id is only set when the row had none (backfill path).
+// cfg.Vertical is stamped on insert only: a bot belongs to one mode for life, so
+// an update never changes bots.vertical. An existing id is updated only when it is
+// this workspace's bot in the same mode; any other match writes nothing and
+// returns ErrBotIDTaken (never a silent success).
 func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, error) {
 	if err := validateConfig(&cfg); err != nil {
 		return BotConfig{}, err
@@ -273,9 +277,9 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 			return BotConfig{}, err
 		}
 	}
-	_, err = s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number,workspace_id)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''),$11)
+	tag, err := s.pool.Exec(context.Background(),
+		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number,workspace_id,vertical)
+		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''),$11,$12)
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
@@ -284,19 +288,34 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 		   public_enabled=excluded.public_enabled,
 		   whatsapp_number=nullif($10,''),
 		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)
-		 where bots.workspace_id is null or bots.workspace_id = $11`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID)
+		 where (bots.workspace_id is null or bots.workspace_id = $11) and bots.vertical = $12`,
+		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID, cfg.Vertical)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
 		}
 		return BotConfig{}, err
 	}
+	if tag.RowsAffected() == 0 {
+		return BotConfig{}, ErrBotIDTaken
+	}
 	if cfg.AccessToken != "" {
 		cfg.WhatsAppConnected = true
 	}
 	cfg.AccessToken = ""
 	return cfg, nil
+}
+
+// BotVerticalForNumber returns the mode of this workspace's bot bound to
+// phoneNumberID (found=false when none).
+func (s *PostgresStore) BotVerticalForNumber(wsID, phoneNumberID string) (string, bool, error) {
+	var v string
+	err := s.pool.QueryRow(context.Background(),
+		`select vertical from bots where workspace_id=$1 and phone_number_id=$2`, wsID, phoneNumberID).Scan(&v)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
 }
 
 // DeleteInWorkspace deletes a bot only when it belongs to the given workspace.
@@ -533,19 +552,20 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 // ── Workspace-scoped dashboard stats ─────────────────────────────────────────
 
-// AggregateStatsByWorkspace returns totals + recent activity scoped to one workspace.
-func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, error) {
+// AggregateStatsByWorkspace returns totals + recent activity scoped to one mode of
+// a workspace: its bots (and through them chats, leads, tokens), orders and products.
+func (s *PostgresStore) AggregateStatsByWorkspace(wsID, vertical string) (DashboardStats, error) {
 	ctx := context.Background()
 	var st DashboardStats
 
 	_ = s.pool.QueryRow(ctx,
-		`select count(*), count(*) filter (where not disabled) from bots where workspace_id=$1`, wsID).
+		`select count(*), count(*) filter (where not disabled) from bots where workspace_id=$1 and vertical=$2`, wsID, vertical).
 		Scan(&st.Bots, &st.ActiveBots)
 
 	_ = s.pool.QueryRow(ctx,
 		`select count(distinct (m.bot_id, m.wa_id))
 		 from messages m join bots b on b.id=m.bot_id
-		 where b.workspace_id=$1`, wsID).Scan(&st.Conversations)
+		 where b.workspace_id=$1 and b.vertical=$2`, wsID, vertical).Scan(&st.Conversations)
 
 	_ = s.pool.QueryRow(ctx,
 		`select
@@ -553,31 +573,31 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		   count(*) filter (where e.kind='enquiry'),
 		   count(*) filter (where `+hotLeadsFilter+`)
 		 from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1`, wsID).
+		 where b.workspace_id=$1 and b.vertical=$2`, wsID, vertical).
 		Scan(&st.Orders, &st.Enquiries, &st.HotLeads)
 	// Needs reply = conversations waiting (metrics.go), not open events.
-	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1`, wsID).Scan(&st.NeedsReply)
+	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1 and b.vertical=$2`, wsID, vertical).Scan(&st.NeedsReply)
 	// Open WhatsApp order/booking events (bot-flagged, not yet handled) — shown next
 	// to storefront orders so the Orders card never says "all confirmed" while a
 	// WhatsApp booking is waiting.
 	_ = s.pool.QueryRow(ctx,
 		`select count(*) from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1 and e.kind='order' and e.status='new'`, wsID).Scan(&st.OpenWhatsAppOrders)
+		 where b.workspace_id=$1 and b.vertical=$2 and e.kind='order' and e.status='new'`, wsID, vertical).Scan(&st.OpenWhatsAppOrders)
 
 	// Commerce orders (storefront checkout — web + WhatsApp) for this workspace.
 	// Counts ALL orders so the dashboard matches the /orders page exactly.
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from orders where workspace_id=$1`, wsID).Scan(&st.CommerceOrders)
+		`select count(*) from orders where workspace_id=$1 and vertical=$2`, wsID, vertical).Scan(&st.CommerceOrders)
 
 	_ = s.pool.QueryRow(ctx,
 		`select coalesce(sum(bu.tokens),0)
 		 from bot_usage bu join bots b on b.id=bu.bot_id
-		 where b.workspace_id=$1`, wsID).Scan(&st.Tokens)
+		 where b.workspace_id=$1 and b.vertical=$2`, wsID, vertical).Scan(&st.Tokens)
 
 	// Products are workspace-owned (re-parented off bots). Count by workspace_id;
 	// the old join on the now-dead products.bot_id returned 0 (dashboard bug).
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from products where workspace_id=$1 and active`, wsID).Scan(&st.Products)
+		`select count(*) from products where workspace_id=$1 and vertical=$2 and active`, wsID, vertical).Scan(&st.Products)
 
 	st.Cost = float64(st.Tokens) / 1_000_000 * CostPerMillionTokens
 
@@ -593,10 +613,10 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 		 from messages m
 		 join bots b on b.id=m.bot_id
 		 left join customer_profiles cp on cp.workspace_id = b.workspace_id and cp.phone_normalized = m.wa_id
-		 where b.workspace_id=$1 and m.channel <> 'instagram_comment'
+		 where b.workspace_id=$1 and b.vertical=$2 and m.channel <> 'instagram_comment'
 		 group by m.bot_id, m.wa_id, cp.name
 		 order by needs_attention desc, last_at desc
-		 limit 10`, wsID)
+		 limit 10`, wsID, vertical)
 	if err != nil {
 		return st, nil
 	}
@@ -618,16 +638,16 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID string) (DashboardStats, 
 //
 //	id, name, phone_number_id, model, disabled, system_prompt, templates,
 //	whatsapp_connected (bool expr), public_enabled, whatsapp_number, workspace_id,
-//	self_serve
+//	self_serve, vertical
 //
 // botColumns is that list; every bot SELECT uses it.
-const botColumns = `id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve`
+const botColumns = `id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve,vertical`
 
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
 	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
-		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID, &cfg.SelfServe); err != nil {
+		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID, &cfg.SelfServe, &cfg.Vertical); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {
@@ -1151,12 +1171,12 @@ func marshalVariants(v VariantGroup) []byte {
 
 // ── Workspace-scoped products (the shared catalogue, Phase F.5) ──────────────
 
-// ListProductsByWorkspace returns the workspace's shared catalogue. This is the
-// source every channel (WhatsApp, Website, …) reads from.
-func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) {
+// ListProductsByWorkspace returns one mode's catalogue in the workspace. This is
+// the source every channel (WhatsApp, Website, …) reads from.
+func (s *PostgresStore) ListProductsByWorkspace(wsID, vertical string) ([]Product, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit
-		 from products where workspace_id=$1 order by position, id`, wsID)
+		 from products where workspace_id=$1 and vertical=$2 order by position, id`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -1164,9 +1184,11 @@ func (s *PostgresStore) ListProductsByWorkspace(wsID string) ([]Product, error) 
 	return scanProducts(rows)
 }
 
-// SaveProductInWorkspace inserts/updates a product in the workspace catalogue.
-// Workspace-owned rows carry no bot_id (it stays NULL).
-func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product, error) {
+// SaveProductInWorkspace inserts/updates a product in one mode's catalogue.
+// Workspace-owned rows carry no bot_id (it stays NULL). An insert is stamped with
+// vertical; an update only matches a product already in that mode (else
+// ErrNotFound), so a product never moves between modes.
+func (s *PostgresStore) SaveProductInWorkspace(wsID, vertical string, p Product) (Product, error) {
 	ctx := context.Background()
 	if p.ID == 0 && strings.TrimSpace(p.ExternalSource) != "" {
 		// Idempotent re-import: upsert on the external identity so a second import
@@ -1174,50 +1196,56 @@ func (s *PostgresStore) SaveProductInWorkspace(wsID string, p Product) (Product,
 		// conflict we refresh only the source-derived fields and leave owner-set
 		// state (active, position, ai_notes, buy_url) untouched.
 		err := s.pool.QueryRow(ctx,
-			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,external_source,external_id,unit)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+			`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,external_source,external_id,unit,vertical)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 			 on conflict (workspace_id, external_source, external_id) where external_source <> ''
 			 do update set name=excluded.name, description=excluded.description, price=excluded.price,
 			   image_url=excluded.image_url, category=excluded.category, kind=excluded.kind,
 			   images=excluded.images, mrp=excluded.mrp, stock=excluded.stock
+			 where products.vertical = excluded.vertical
 			 returning id`,
-			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.ExternalSource, p.ExternalID, p.Unit).Scan(&p.ID)
+			wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.ExternalSource, p.ExternalID, p.Unit, vertical).Scan(&p.ID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// The external key is unique per workspace: the row lives in the other mode.
+			return Product{}, ErrProductInOtherMode
+		}
 		return p, err
 	}
 	if p.ID == 0 {
 		var err error
-		p.ID, err = insertProduct(ctx, s.pool, wsID, p)
+		p.ID, err = insertProduct(ctx, s.pool, wsID, vertical, p)
 		return p, err
 	}
 	// Scope the update to the workspace so user B can never edit user A's product.
 	tag, err := s.pool.Exec(ctx,
 		`update products set name=$3,description=$4,price=$5,image_url=$6,buy_url=$7,category=$8,position=$9,active=$10,kind=$11,images=$12,details=$13,mrp=$14,stock=$15,variants=$16,ai_notes=$17,unit=$18
-		 where workspace_id=$1 and id=$2`,
-		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit)
+		 where workspace_id=$1 and id=$2 and vertical=$19`,
+		wsID, p.ID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit, vertical)
 	if err != nil {
 		return Product{}, err
 	}
 	if tag.RowsAffected() == 0 {
-		return Product{}, ErrNotFound // not in this workspace → fail closed
+		return Product{}, ErrNotFound // not in this workspace's mode → fail closed
 	}
 	return p, nil
 }
 
-// insertProduct adds a new workspace product; db is the pool or the caller's
-// transaction (a counter bill adds its quick items atomically with the bill).
-func insertProduct(ctx context.Context, db queryRower, wsID string, p Product) (int64, error) {
+// insertProduct adds a new product to one mode's catalogue; db is the pool or the
+// caller's transaction (a counter bill adds its quick items atomically with the bill).
+func insertProduct(ctx context.Context, db queryRower, wsID, vertical string, p Product) (int64, error) {
 	var id int64
 	err := db.QueryRow(ctx,
-		`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`,
-		wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit).Scan(&id)
+		`insert into products (workspace_id,name,description,price,image_url,buy_url,category,position,active,kind,images,details,mrp,stock,variants,ai_notes,unit,vertical)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) returning id`,
+		wsID, p.Name, p.Description, p.Price, p.ImageURL, p.BuyURL, p.Category, p.Position, p.Active, NormalizeKind(p.Kind), marshalImages(p.Images), p.Details, p.MRP, p.Stock, marshalVariants(p.Variants), p.AINotes, p.Unit, vertical).Scan(&id)
 	return id, err
 }
 
-// DeleteProductInWorkspace removes a product only when it belongs to the workspace.
-func (s *PostgresStore) DeleteProductInWorkspace(wsID string, id int64) error {
+// DeleteProductInWorkspace removes a product only when it belongs to the
+// workspace and the given mode.
+func (s *PostgresStore) DeleteProductInWorkspace(wsID, vertical string, id int64) error {
 	tag, err := s.pool.Exec(context.Background(),
-		`delete from products where workspace_id=$1 and id=$2`, wsID, id)
+		`delete from products where workspace_id=$1 and id=$2 and vertical=$3`, wsID, id, vertical)
 	if err != nil {
 		return err
 	}

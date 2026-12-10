@@ -127,7 +127,7 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		ec = conv
-		ev, err := ec.GetEventInWorkspace(wsID, body.EnquiryEventID)
+		ev, err := ec.GetEventInWorkspace(wsID, modeFromCtx(r.Context()), body.EnquiryEventID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, errors.New("enquiry not found"))
 			return
@@ -141,7 +141,7 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	items, subtotal, kind, valid := s.buildOrderItems(ps, wsID, body.Items)
+	items, subtotal, kind, valid := s.buildOrderItems(ps, wsID, modeFromCtx(r.Context()), body.Items)
 	if !valid {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
 		return
@@ -169,6 +169,7 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 		Amount:          amount,
 		Currency:        "INR",
 		PaymentProvider: "manual",
+		Vertical:        modeFromCtx(r.Context()),
 	})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

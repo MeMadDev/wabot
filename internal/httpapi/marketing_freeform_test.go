@@ -140,11 +140,11 @@ func (p *previewTestStore) DeleteMarketingTemplate(string, string) error        
 func (p *previewTestStore) SetMarketingTemplateMeta(_, _, _, _, _ string) error { return nil }
 
 // marketing.Connection
-func (p *previewTestStore) MarketingCreds(string) (string, string, string, bool) {
+func (p *previewTestStore) MarketingCreds(string, string) (string, string, string, bool) {
 	return p.pnid, "tok", "waba", p.connected
 }
 func (p *previewTestStore) SetMarketingTemplateFacts(_, _, _, _ string) error { return nil }
-func (p *previewTestStore) SetMarketingWABA(string, string) error             { return nil }
+func (p *previewTestStore) SetMarketingWABA(string, string, string) error     { return nil }
 
 func TestCampaignSendPreview(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))

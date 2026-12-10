@@ -71,7 +71,7 @@ func (s *Server) receiptBlocked(ctx context.Context, ps petStore, wsID, phone st
 	if out, err := ps.WhatsAppOptedOut(ctx, wsID, phone); err != nil || out {
 		return petshop.ReceiptSkipOptedOut, err
 	}
-	if _, _, _, ok := ps.MarketingCreds(wsID); !ok {
+	if _, _, _, ok := ps.MarketingCreds(wsID, bot.VerticalPetShop); !ok {
 		return petshop.ReceiptSkipNotConnected, nil
 	}
 	return "", nil

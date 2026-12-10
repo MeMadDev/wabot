@@ -36,7 +36,7 @@ func (s *landingCommerceStore) GetPublishedBySlug(slug string) (website.Site, er
 	}, nil
 }
 
-func (s *landingCommerceStore) ListProductsByWorkspace(string) ([]bot.Product, error) {
+func (s *landingCommerceStore) ListProductsByWorkspace(string, string) ([]bot.Product, error) {
 	return []bot.Product{{ID: 1, Name: "Item", Price: "₹100", Kind: "product", Active: true}}, nil
 }
 

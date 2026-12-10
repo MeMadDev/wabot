@@ -8,7 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Category is one entry in a workspace's ordered category list (the optional top
+// Category is one entry in a workspace mode's ordered category list (the optional top
 // organizing layer for products). Products reference a category by NAME.
 type Category struct {
 	ID       string `json:"id"`
@@ -16,14 +16,21 @@ type Category struct {
 	Position int    `json:"position"`
 }
 
-// CategoryStore manages the per-workspace category list (Postgres only).
+// CategoryStore manages each mode's category list in a workspace (Postgres
+// only). vertical is the mode ("" = Products, "pet_shop" = Pets); a category and
+// the products it names live in one mode, and no call reaches the other mode's.
 type CategoryStore interface {
-	ListCategories(wsID string) ([]Category, error)
-	CreateCategory(wsID, name string) (Category, error)
-	RenameCategory(wsID, id, name string) error // also renames the name on all matching products
-	DeleteCategory(wsID, id string) error       // also clears the name from matching products
-	ReorderCategories(wsID string, ids []string) error
+	ListCategories(wsID, vertical string) ([]Category, error)
+	CreateCategory(wsID, vertical, name string) (Category, error)
+	RenameCategory(wsID, vertical, id, name string) error // also renames the name on the mode's matching products
+	DeleteCategory(wsID, vertical, id string) error       // also clears the name from the mode's matching products
+	ReorderCategories(wsID, vertical string, ids []string) error
 }
+
+// ErrCategoryNameTaken: another category already has this name. Until the
+// contract migration (0063) drops the old workspace-wide unique index
+// (categories_ws_name_uniq), that includes a category of the workspace's other mode.
+var ErrCategoryNameTaken = errors.New("a category with this name already exists")
 
 var _ CategoryStore = (*PostgresStore)(nil)
 
@@ -35,10 +42,11 @@ func cleanCategoryName(s string) string {
 	return s
 }
 
-// ListCategories returns the workspace's categories in display order.
-func (s *PostgresStore) ListCategories(wsID string) ([]Category, error) {
+// ListCategories returns one mode's categories in display order.
+func (s *PostgresStore) ListCategories(wsID, vertical string) ([]Category, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select id::text, name, position from categories where workspace_id=$1 order by position, lower(name)`, wsID)
+		`select id::text, name, position from categories where workspace_id=$1 and vertical=$2
+		 order by position, lower(name)`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -54,25 +62,32 @@ func (s *PostgresStore) ListCategories(wsID string) ([]Category, error) {
 	return out, rows.Err()
 }
 
-// CreateCategory adds a category at the end of the list. Idempotent by name
-// (case-insensitive) — re-creating an existing name returns the existing row.
-func (s *PostgresStore) CreateCategory(wsID, name string) (Category, error) {
+// CreateCategory adds a category at the end of the mode's list. Idempotent by
+// name within the mode (case-insensitive): re-creating an existing name returns
+// the existing row. The arbiter is the per-mode unique index (0062,
+// categories_ws_vertical_name_uniq), so a name held by the OTHER mode is never
+// returned or renamed; while the old workspace-wide index still exists that case
+// is a unique violation, reported as ErrCategoryNameTaken.
+func (s *PostgresStore) CreateCategory(wsID, vertical, name string) (Category, error) {
 	name = cleanCategoryName(name)
 	if name == "" {
 		return Category{}, errors.New("category name is required")
 	}
 	var c Category
 	err := s.pool.QueryRow(context.Background(),
-		`insert into categories (workspace_id, name, position)
-		 values ($1, $2, coalesce((select max(position)+1 from categories where workspace_id=$1), 0))
-		 on conflict (workspace_id, lower(name)) do update set name = excluded.name
-		 returning id::text, name, position`, wsID, name).Scan(&c.ID, &c.Name, &c.Position)
+		`insert into categories (workspace_id, vertical, name, position)
+		 values ($1, $2, $3, coalesce((select max(position)+1 from categories where workspace_id=$1 and vertical=$2), 0))
+		 on conflict (workspace_id, vertical, lower(name)) do update set name = excluded.name
+		 returning id::text, name, position`, wsID, vertical, name).Scan(&c.ID, &c.Name, &c.Position)
+	if isUniqueViolation(err) {
+		return Category{}, ErrCategoryNameTaken
+	}
 	return c, err
 }
 
 // RenameCategory renames a category and propagates the new name to every product
-// that used the old name (one transaction).
-func (s *PostgresStore) RenameCategory(wsID, id, name string) error {
+// of the same mode that used the old name (one transaction).
+func (s *PostgresStore) RenameCategory(wsID, vertical, id, name string) error {
 	name = cleanCategoryName(name)
 	if name == "" {
 		return errors.New("category name is required")
@@ -84,26 +99,29 @@ func (s *PostgresStore) RenameCategory(wsID, id, name string) error {
 	}
 	defer tx.Rollback(ctx)
 	var oldName string
-	if err := tx.QueryRow(ctx, `select name from categories where id=$1 and workspace_id=$2 for update`, id, wsID).Scan(&oldName); err != nil {
+	if err := tx.QueryRow(ctx, `select name from categories where id=$1 and workspace_id=$2 and vertical=$3 for update`, id, wsID, vertical).Scan(&oldName); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		return err
 	}
 	if _, err := tx.Exec(ctx, `update categories set name=$3 where id=$1 and workspace_id=$2`, id, wsID, name); err != nil {
+		if isUniqueViolation(err) {
+			return ErrCategoryNameTaken
+		}
 		return err
 	}
 	if !strings.EqualFold(oldName, name) {
-		if _, err := tx.Exec(ctx, `update products set category=$3 where workspace_id=$1 and category=$2`, wsID, oldName, name); err != nil {
+		if _, err := tx.Exec(ctx, `update products set category=$3 where workspace_id=$1 and vertical=$4 and category=$2`, wsID, oldName, name, vertical); err != nil {
 			return err
 		}
 	}
 	return tx.Commit(ctx)
 }
 
-// DeleteCategory removes a category and clears its name from matching products
-// (they become uncategorized).
-func (s *PostgresStore) DeleteCategory(wsID, id string) error {
+// DeleteCategory removes a category and clears its name from the mode's matching
+// products (they become uncategorized).
+func (s *PostgresStore) DeleteCategory(wsID, vertical, id string) error {
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -111,7 +129,7 @@ func (s *PostgresStore) DeleteCategory(wsID, id string) error {
 	}
 	defer tx.Rollback(ctx)
 	var name string
-	if err := tx.QueryRow(ctx, `select name from categories where id=$1 and workspace_id=$2 for update`, id, wsID).Scan(&name); err != nil {
+	if err := tx.QueryRow(ctx, `select name from categories where id=$1 and workspace_id=$2 and vertical=$3 for update`, id, wsID, vertical).Scan(&name); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -120,15 +138,16 @@ func (s *PostgresStore) DeleteCategory(wsID, id string) error {
 	if _, err := tx.Exec(ctx, `delete from categories where id=$1 and workspace_id=$2`, id, wsID); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `update products set category='' where workspace_id=$1 and category=$2`, wsID, name); err != nil {
+	if _, err := tx.Exec(ctx, `update products set category='' where workspace_id=$1 and vertical=$3 and category=$2`, wsID, name, vertical); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
 // ReorderCategories sets each category's position to its index in ids (categories
-// not listed keep their relative order after the listed ones).
-func (s *PostgresStore) ReorderCategories(wsID string, ids []string) error {
+// not listed keep their relative order after the listed ones). An id from the
+// other mode is ignored.
+func (s *PostgresStore) ReorderCategories(wsID, vertical string, ids []string) error {
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -136,7 +155,7 @@ func (s *PostgresStore) ReorderCategories(wsID string, ids []string) error {
 	}
 	defer tx.Rollback(ctx)
 	for i, id := range ids {
-		if _, err := tx.Exec(ctx, `update categories set position=$3 where id=$1 and workspace_id=$2`, id, wsID, i); err != nil {
+		if _, err := tx.Exec(ctx, `update categories set position=$3 where id=$1 and workspace_id=$2 and vertical=$4`, id, wsID, i, vertical); err != nil {
 			return err
 		}
 	}

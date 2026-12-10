@@ -41,7 +41,7 @@ const (
 	ReasonOptedOut            = "opted_out"
 	ReasonNoPhone             = "no_phone"
 	ReasonSubjectInactive     = "subject_inactive"
-	ReasonVerticalOff         = "vertical_off"
+	ReasonVerticalOff         = "vertical_off" // the row's mode is not one this worker sends for
 	ReasonNotEntitled         = "not_entitled" // the vertical's service is not live (not paid / not granted)
 	ReasonDuplicate           = "duplicate_recent_send"
 	ReasonSuperseded          = "superseded" // a newer open row of the same customer holds the dedupe key
@@ -136,7 +136,6 @@ type Env interface {
 	OptedOut(ctx context.Context, wsID, phone string) (bool, error)
 	// SubjectActive: false when the subject is gone, in memory or archived.
 	SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error)
-	Vertical(ctx context.Context, wsID string) (string, error)
 	// Voided reports whether the record the message is about no longer stands
 	// (e.g. a receipt's bill was undone or cancelled in Orders) — whatever path
 	// caused it. false for messages that aren't about such a record.
@@ -159,6 +158,7 @@ type Quota interface {
 // Outgoing is one template send.
 type Outgoing struct {
 	WorkspaceID string
+	Vertical    string // the mode whose number sends it
 	To          string // normalized phone
 	TemplateKey string
 	Payload     json.RawMessage
@@ -181,8 +181,10 @@ type Worker struct {
 	now       func() time.Time
 }
 
-// NewWorker builds a worker that only sends for workspaces whose vertical is in
-// verticals (a row for any other workspace is cancelled).
+// NewWorker builds a worker that only sends rows whose own mode
+// (scheduled_messages.vertical) is in verticals; any other row is cancelled. The
+// workspace's active mode is not consulted: a Pets reminder still goes out, from
+// the Pets number, while the owner works in Products.
 func NewWorker(store WorkerStore, env Env, quota Quota, sender Sender, log *slog.Logger, verticals ...string) *Worker {
 	if log == nil {
 		log = slog.Default()
@@ -224,9 +226,8 @@ func deferred(until time.Time, reason string, attempted bool) outcome {
 
 // tickCache memoises per-workspace reads within one tick.
 type tickCache struct {
-	verticals map[string]string
-	entitled  map[string]bool
-	windows   map[string]SendWindow
+	entitled map[string]bool // workspace|vertical
+	windows  map[string]SendWindow
 }
 
 // Tick runs one drain pass. Each claimed row gets exactly one Mark call; a row
@@ -244,7 +245,7 @@ func (w *Worker) Tick(ctx context.Context) {
 		return
 	}
 	deadline := start.Add(TickBudget)
-	c := &tickCache{verticals: map[string]string{}, entitled: map[string]bool{}, windows: map[string]SendWindow{}}
+	c := &tickCache{entitled: map[string]bool{}, windows: map[string]SendWindow{}}
 	counts := map[outcomeKind]int{}
 	for _, m := range rows {
 		var o outcome
@@ -308,24 +309,17 @@ func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone st
 	if pol.MaxAge > 0 && w.now().Sub(m.CreatedAt) > pol.MaxAge {
 		return "", cancelled(pol.StaleReason), true
 	}
-	v, ok := c.verticals[m.WorkspaceID]
-	if !ok {
-		var err error
-		if v, err = w.env.Vertical(ctx, m.WorkspaceID); err != nil {
-			return "", w.checkFailed(m, "vertical", err), true
-		}
-		c.verticals[m.WorkspaceID] = v
-	}
-	if !w.verticals[v] {
+	if !w.verticals[m.Vertical] {
 		return "", cancelled(ReasonVerticalOff), true
 	}
-	live, ok := c.entitled[m.WorkspaceID]
+	key := m.WorkspaceID + "|" + m.Vertical
+	live, ok := c.entitled[key]
 	if !ok {
 		var err error
-		if live, err = w.env.Entitled(ctx, m.WorkspaceID, v); err != nil {
+		if live, err = w.env.Entitled(ctx, m.WorkspaceID, m.Vertical); err != nil {
 			return "", w.checkFailed(m, "entitlement", err), true
 		}
-		c.entitled[m.WorkspaceID] = live
+		c.entitled[key] = live
 	}
 	if !live {
 		return "", cancelled(ReasonNotEntitled), true
@@ -420,7 +414,7 @@ func (w *Worker) send(ctx, checkCtx context.Context, m Message, phone string) ou
 	}
 	sctx, cancel := context.WithTimeout(ctx, SendTimeout)
 	defer cancel()
-	wamid, err := w.sender.Send(sctx, Outgoing{WorkspaceID: m.WorkspaceID, To: phone, TemplateKey: m.TemplateKey, Payload: m.Payload})
+	wamid, err := w.sender.Send(sctx, Outgoing{WorkspaceID: m.WorkspaceID, Vertical: m.Vertical, To: phone, TemplateKey: m.TemplateKey, Payload: m.Payload})
 	switch {
 	case err == nil:
 		w.quota.RecordWhatsAppSends(m.WorkspaceID, 1)

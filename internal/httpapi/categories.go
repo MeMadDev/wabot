@@ -22,7 +22,7 @@ func (s *Server) listCategories(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []bot.Category{})
 		return
 	}
-	cats, err := cs.ListCategories(wsID)
+	cats, err := cs.ListCategories(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -47,7 +47,11 @@ func (s *Server) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	c, err := cs.CreateCategory(wsID, body.Name)
+	c, err := cs.CreateCategory(wsID, modeFromCtx(r.Context()), body.Name)
+	if errors.Is(err, bot.ErrCategoryNameTaken) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -69,9 +73,13 @@ func (s *Server) renameCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := cs.RenameCategory(wsID, chi.URLParam(r, "id"), body.Name); err != nil {
+	if err := cs.RenameCategory(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"), body.Name); err != nil {
 		if errors.Is(err, bot.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
+			return
+		}
+		if errors.Is(err, bot.ErrCategoryNameTaken) {
+			writeErr(w, http.StatusConflict, err)
 			return
 		}
 		writeErr(w, http.StatusBadRequest, err)
@@ -87,7 +95,7 @@ func (s *Server) deleteCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
 		return
 	}
-	if err := cs.DeleteCategory(wsID, chi.URLParam(r, "id")); err != nil {
+	if err := cs.DeleteCategory(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id")); err != nil {
 		if errors.Is(err, bot.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -112,7 +120,7 @@ func (s *Server) reorderCategories(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if err := cs.ReorderCategories(wsID, body.IDs); err != nil {
+	if err := cs.ReorderCategories(wsID, modeFromCtx(r.Context()), body.IDs); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

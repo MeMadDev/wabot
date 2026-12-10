@@ -78,6 +78,22 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("missing code or phone_number_id"))
 		return
 	}
+	// The number joins the ACTIVE mode's bot. One number = one bot = one mode, so
+	// a number already serving this workspace's other mode is refused before any
+	// Meta call (it is never re-pointed).
+	mode := modeFromCtx(r.Context())
+	other, inOther, err := s.numberInOtherMode(wsID, mode, body.PhoneNumberID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, errors.New("could not check the number"))
+		return
+	}
+	if inOther {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": fmt.Sprintf("This number is used by your %s-mode bot. Each mode needs its own WhatsApp number.", modeLabel(other)),
+			"code":  "number_in_other_mode",
+		})
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
@@ -118,9 +134,13 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("embedded signup: register failed (continuing)", "err", err, "phone_number_id", body.PhoneNumberID)
 	}
 
-	// 4. save the NUMBER (not the token) on the workspace's bot, reusing the existing
-	//    save path. Update an existing bot or create one.
-	cfg, err := s.resolveBotForConnect(wsID, body.BotID, body.PhoneNumberID)
+	// 4. save the NUMBER (not the token) on the active mode's bot, reusing the
+	//    existing save path. Update an existing bot or create one.
+	cfg, err := s.resolveBotForConnect(wsID, mode, body.BotID, body.PhoneNumberID)
+	if errors.Is(err, bot.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, errors.New("bot not found"))
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -132,7 +152,10 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	// credential (persisting it would silently expire and kill the bot at day 60).
 	cfg.WorkspaceID = wsID
 	cfg.Disabled = false
-	if _, err := s.store.SaveInWorkspace(cfg, wsID); err != nil {
+	if _, err := s.store.SaveInWorkspace(cfg, wsID); errors.Is(err, bot.ErrBotIDTaken) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	} else if err != nil {
 		writeErr(w, http.StatusInternalServerError, fmt.Errorf("save failed: %w", err))
 		return
 	}
@@ -140,8 +163,10 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	// automatically (the seller never has to paste a WABA id). Runs after the save so
 	// the bot already has a phone_number_id for the update's WHERE clause to match.
 	// body.WabaID is guaranteed non-empty by the ownership gate above.
-	if conn, ok := s.store.(interface{ SetMarketingWABA(string, string) error }); ok {
-		if err := conn.SetMarketingWABA(wsID, body.WabaID); err != nil {
+	if conn, ok := s.store.(interface {
+		SetMarketingWABA(string, string, string) error
+	}); ok {
+		if err := conn.SetMarketingWABA(wsID, mode, body.WabaID); err != nil {
 			s.log.Warn("embedded signup: store waba_id failed", "err", err, "waba", body.WabaID)
 		}
 	}
@@ -152,21 +177,53 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "phone_number_id": body.PhoneNumberID, "bot_id": cfg.ID})
 }
 
-// resolveBotForConnect returns the bot to attach the number to: the named bot, else
-// the first bot in the workspace, else a new bot config to create.
-func (s *Server) resolveBotForConnect(wsID, botID, phoneNumberID string) (bot.BotConfig, error) {
+// resolveBotForConnect returns the bot of mode to attach the number to: the named
+// bot (ErrNotFound when it is not in this workspace and mode), else the mode's
+// first bot, else a new bot config of that mode to create. It never returns the
+// other mode's bot, so connecting in Pets never re-points the Products bot's number.
+func (s *Server) resolveBotForConnect(wsID, mode, botID, phoneNumberID string) (bot.BotConfig, error) {
 	if botID != "" {
-		return s.store.GetInWorkspace(botID, wsID)
+		cfg, err := s.store.GetInWorkspace(botID, wsID)
+		if err != nil || cfg.Vertical != mode {
+			return bot.BotConfig{}, bot.ErrNotFound
+		}
+		return cfg, nil
 	}
-	bots, err := s.store.ListByWorkspace(wsID)
+	bots, err := s.store.ListByWorkspace(wsID, mode)
 	if err != nil {
 		return bot.BotConfig{}, err
 	}
 	if len(bots) > 0 {
 		return bots[0], nil
 	}
-	// No bot yet — create one tied to this number (phone_number_id is unique).
-	return bot.BotConfig{ID: "wa-" + phoneNumberID, Name: "WhatsApp Assistant", WorkspaceID: wsID}, nil
+	// No bot in this mode yet — create one with a free id (bot ids are global, so a
+	// derived id may already belong to another workspace or mode).
+	return bot.BotConfig{ID: s.uniqueBotID("wa-" + phoneNumberID), Name: "WhatsApp Assistant", WorkspaceID: wsID, Vertical: mode}, nil
+}
+
+// numberInOtherMode reports the mode of this workspace's bot outside mode that
+// already holds phoneNumberID. A lookup error is returned (the caller fails
+// closed). File mode has no lookup and reports none.
+func (s *Server) numberInOtherMode(wsID, mode, phoneNumberID string) (string, bool, error) {
+	ns, ok := s.store.(interface {
+		BotVerticalForNumber(wsID, phoneNumberID string) (string, bool, error)
+	})
+	if !ok {
+		return "", false, nil
+	}
+	v, found, err := ns.BotVerticalForNumber(wsID, phoneNumberID)
+	if err != nil {
+		return "", false, err
+	}
+	return v, found && v != mode, nil
+}
+
+// modeLabel is the owner-facing name of a mode.
+func modeLabel(vertical string) string {
+	if vertical == bot.VerticalPetShop {
+		return "Pets"
+	}
+	return "Products"
 }
 
 // randomPIN returns a cryptographically-random 6-digit string for number registration.

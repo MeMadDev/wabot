@@ -182,7 +182,11 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, it := range pageResult.Items {
-			if _, err := ps.SaveProductInWorkspace(wsID, itemToProduct(it)); err != nil {
+			_, err := ps.SaveProductInWorkspace(wsID, bot.VerticalNone, itemToProduct(it))
+			if errors.Is(err, bot.ErrProductInOtherMode) {
+				continue // that source row belongs to the Pets catalogue; leave it
+			}
+			if err != nil {
 				writeErr(w, http.StatusInternalServerError, errors.New("could not save imported products"))
 				return
 			}

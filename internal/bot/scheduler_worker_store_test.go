@@ -222,12 +222,27 @@ func TestRevokeOnWhatsAppOptOut(t *testing.T) {
 	if _, err := s.RevokeOnWhatsAppOptOut(ctx, ws, "919811000005"); err != nil {
 		t.Fatal(err)
 	}
+
+	// A workspace in Products mode that has a Pets bot: its reminders still go out
+	// from the Pets number, so a STOP must still revoke and cancel them.
+	if _, err := s.SaveInWorkspace(BotConfig{ID: "stop-pets-" + plain[:8], Name: "Pets",
+		Vertical: VerticalPetShop}, plain); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.EnqueueScheduled(ctx, scheduler.Message{WorkspaceID: plain, CustomerProfileID: plainPID,
+		Kind: "k", Category: consent.CategoryReminders, DueAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := s.RevokeOnWhatsAppOptOut(ctx, plain, "919811000004"); err != nil || n != 1 {
+		t.Fatalf("products-mode workspace with a Pets bot: %d %v, want 1 cancelled", n, err)
+	}
 }
 
-type recordingSender struct{ to []string }
+type recordingSender struct{ to, modes []string }
 
 func (r *recordingSender) Send(_ context.Context, o scheduler.Outgoing) (string, error) {
 	r.to = append(r.to, o.To)
+	r.modes = append(r.modes, o.Vertical)
 	return "wamid.e2e", nil
 }
 
@@ -236,8 +251,9 @@ type openQuota struct{ n int }
 func (q *openQuota) CheckWhatsAppSend(string, int) error { return nil }
 func (q *openQuota) RecordWhatsAppSends(_ string, n int) { q.n += n }
 
-// One real tick: a consented reminder in a pet workspace is sent; one for an
-// opted-out customer and one in a workspace without the vertical are cancelled.
+// One real tick: a consented reminder in a pet workspace is sent (even after the
+// owner switched to Products); one for an opted-out customer and one in a
+// workspace without the pet service are cancelled.
 func TestWorkerTickEndToEnd(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()
@@ -281,6 +297,11 @@ func TestWorkerTickEndToEnd(t *testing.T) {
 		return m.ID
 	}
 	okID, stopID, plainID := enqueue(ws, pid), enqueue(ws, stopped.ID), enqueue(plain, plainPID)
+	// The owner switches to Products before the tick: the Pets rows still go out
+	// (the worker reads each row's own mode, never the active one).
+	if err := s.SetWorkspaceVertical(ctx, ws, VerticalNone); err != nil {
+		t.Fatal(err)
+	}
 
 	sender, quota := &recordingSender{}, &openQuota{}
 	w := scheduler.NewWorker(s, NewSchedulerEnv(s), quota, sender,
@@ -296,9 +317,12 @@ func TestWorkerTickEndToEnd(t *testing.T) {
 	}
 	check(ws, okID, scheduler.StatusSent, "")
 	check(ws, stopID, scheduler.StatusCancelled, scheduler.ReasonOptedOut)
-	check(plain, plainID, scheduler.StatusCancelled, scheduler.ReasonVerticalOff)
+	check(plain, plainID, scheduler.StatusCancelled, scheduler.ReasonNotEntitled)
 	if len(sender.to) != 1 || sender.to[0] != "919811000006" || quota.n != 1 {
 		t.Fatalf("sent to %v, quota %d", sender.to, quota.n)
+	}
+	if sender.modes[0] != VerticalPetShop {
+		t.Fatalf("sent with mode %q, want the row's own pet_shop", sender.modes[0])
 	}
 }
 

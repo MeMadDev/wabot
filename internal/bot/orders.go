@@ -77,6 +77,11 @@ type Order struct {
 	ExternalStatus string `json:"external_status,omitempty"`
 	CreatedAt      string `json:"created_at"`
 	UpdatedAt      string `json:"updated_at"`
+	// Vertical is the mode the order belongs to ("" = Products mode, "pet_shop" =
+	// Pets; migration 0062), stamped once at insert from where it came from:
+	// storefront/connector → "", counter bill → "pet_shop", a bot's lead → the
+	// bot's mode, a staff order → the active mode. Omitted for Products mode.
+	Vertical string `json:"vertical,omitempty"`
 }
 
 // OrderStore is the order persistence surface the API depends on (Postgres only).
@@ -85,7 +90,7 @@ type OrderStore interface {
 	GetOrder(id string) (Order, error)
 	MarkOrderPaid(id, provider, paymentRef string) (bool, error)
 	MarkOrderPaymentFailed(id string) error
-	ListOrdersByWorkspace(wsID string) ([]Order, error)
+	ListOrdersByWorkspace(wsID, vertical string) ([]Order, error)
 	ListOrdersByCustomer(wsID, customerID string) ([]Order, error)
 	GetOrderInWorkspace(wsID, id string) (Order, error)
 	UpdateOrderStatus(wsID, id, status string) (Order, error)
@@ -195,7 +200,8 @@ func ValidOrderStatus(s string) bool {
 	return false
 }
 
-// CreateOrder inserts a new order and returns it with id + timestamps populated.
+// CreateOrder inserts a new order (in mode o.Vertical) and returns it with id +
+// timestamps populated.
 func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	items, err := json.Marshal(o.Items)
 	if err != nil {
@@ -207,12 +213,12 @@ func (s *PostgresStore) CreateOrder(o Order) (Order, error) {
 	var at time.Time
 	err = s.pool.QueryRow(context.Background(),
 		`insert into orders
-		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,customer_id,note,items,amount,currency,status,payment_status,payment_provider,subtotal,discount,delivery_fee,tax,tax_label,coupon_code,scheduled_at)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending','unpaid',$12,$13,$14,$15,$16,$17,$18,$19)
+		   (workspace_id,source,kind,customer_name,customer_phone,customer_addr,customer_id,note,items,amount,currency,status,payment_status,payment_provider,subtotal,discount,delivery_fee,tax,tax_label,coupon_code,scheduled_at,vertical)
+		 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'pending','unpaid',$12,$13,$14,$15,$16,$17,$18,$19,$20)
 		 returning id, created_at`,
 		o.WorkspaceID, nz(o.Source, "web"), nz(o.Kind, "order"), o.CustomerName, o.CustomerPhone, o.CustomerAddr,
 		nullUUID(o.CustomerID), o.Note, items, o.Amount, o.Currency, nz(o.PaymentProvider, "dummy"),
-		o.Subtotal, o.Discount, o.DeliveryFee, o.Tax, o.TaxLabel, o.CouponCode, o.ScheduledAt).Scan(&o.ID, &at)
+		o.Subtotal, o.Discount, o.DeliveryFee, o.Tax, o.TaxLabel, o.CouponCode, o.ScheduledAt, o.Vertical).Scan(&o.ID, &at)
 	if err != nil {
 		return Order{}, err
 	}
@@ -258,10 +264,10 @@ func (s *PostgresStore) MarkOrderPaymentFailed(id string) error {
 	return err
 }
 
-// ListOrdersByWorkspace returns the workspace's orders, newest first.
-func (s *PostgresStore) ListOrdersByWorkspace(wsID string) ([]Order, error) {
+// ListOrdersByWorkspace returns one mode's orders in the workspace, newest first.
+func (s *PostgresStore) ListOrdersByWorkspace(wsID, vertical string) ([]Order, error) {
 	rows, err := s.pool.Query(context.Background(),
-		orderSelect+` where workspace_id=$1 order by created_at desc limit 500`, wsID)
+		orderSelect+` where workspace_id=$1 and vertical=$2 order by created_at desc limit 500`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -277,7 +283,9 @@ func (s *PostgresStore) ListOrdersByWorkspace(wsID string) ([]Order, error) {
 	return out, rows.Err()
 }
 
-// GetOrderInWorkspace fetches one order scoped to a workspace (admin detail).
+// GetOrderInWorkspace fetches one order scoped to a workspace (admin detail). It
+// does not filter by mode: CRM handlers compare Order.Vertical with the active
+// mode themselves (orderInMode in httpapi).
 func (s *PostgresStore) GetOrderInWorkspace(wsID, id string) (Order, error) {
 	row := s.pool.QueryRow(context.Background(), orderSelect+` where id=$1 and workspace_id=$2`, id, wsID)
 	o, err := scanOrder(row)
@@ -306,7 +314,7 @@ const orderColumns = `id::text, workspace_id::text, source, kind, customer_name,
 	subtotal, discount, delivery_fee, tax, tax_label, coupon_code, scheduled_at,
 	delivery_provider, shipment_id, awb, tracking_url,
 	external_source, external_id, external_status,
-	created_at, updated_at`
+	created_at, updated_at, vertical`
 
 func scanOrder(row pgx.Row) (Order, error) { return scanOrderWith(row) }
 
@@ -322,7 +330,7 @@ func scanOrderWith(row pgx.Row, extra ...any) (Order, error) {
 		&o.CustomerAddr, &o.CustomerID, &o.Note, &items, &o.Amount, &o.Currency, &o.Status, &o.PaymentStatus,
 		&o.PaymentProvider, &o.PaymentRef, &o.Subtotal, &o.Discount, &o.DeliveryFee, &o.Tax, &o.TaxLabel, &o.CouponCode,
 		&o.ScheduledAt, &o.DeliveryProvider, &o.ShipmentID, &o.AWB, &o.TrackingURL,
-		&o.ExternalSource, &o.ExternalID, &o.ExternalStatus, &created, &updated}
+		&o.ExternalSource, &o.ExternalID, &o.ExternalStatus, &created, &updated, &o.Vertical}
 	if err := row.Scan(append(dest, extra...)...); err != nil {
 		return Order{}, err
 	}

@@ -19,11 +19,13 @@ type ctxKeyType struct{}
 type ctxKeyAdminType struct{}
 type ctxKeyOwnerType struct{}
 type ctxKeyWorkspaceType struct{}
+type ctxKeyVerticalType struct{}
 
 var ctxKeyEmail = ctxKeyType{}
 var ctxKeyAdmin = ctxKeyAdminType{}
 var ctxKeyOwner = ctxKeyOwnerType{}
 var ctxKeyWorkspace = ctxKeyWorkspaceType{}
+var ctxKeyVertical = ctxKeyVerticalType{}
 
 // emailFromCtx retrieves the caller's email from the request context.
 func emailFromCtx(ctx context.Context) string {
@@ -46,6 +48,15 @@ func ownerFromCtx(ctx context.Context) string {
 // workspaceFromCtx returns the resolved workspace ID from context (set by requireWorkspace).
 func workspaceFromCtx(ctx context.Context) string {
 	v, _ := ctx.Value(ctxKeyWorkspace).(string)
+	return v
+}
+
+// modeFromCtx returns the workspace's active mode (workspaces.vertical: "" =
+// Products mode, "pet_shop" = Pets), resolved by requireWorkspace on the server.
+// CRM reads and writes use it; it is never taken from the client. Absent (dev
+// mode, no workspace) it is Products mode.
+func modeFromCtx(ctx context.Context) string {
+	v, _ := ctx.Value(ctxKeyVertical).(string)
 	return v
 }
 
@@ -143,7 +154,8 @@ func (s *Server) requirePlatformAdmin(next http.Handler) http.Handler {
 }
 
 // requireWorkspace resolves (or auto-creates) the workspace for the current
-// user and stores its ID in the request context. Must run after requireAuth.
+// user and stores its ID and active mode in the request context (the row is
+// already loaded, so the mode costs no query). Must run after requireAuth.
 //
 // In dev mode (no keyFunc / FileStore) the owner ID is absent — the middleware
 // skips workspace resolution so the route works without a DB workspace row.
@@ -174,7 +186,8 @@ func (s *Server) requireWorkspace(next http.Handler) http.Handler {
 		// dedupes in-process + the unique index makes it once-only, so emitting on
 		// every resolve is a no-op after the first — server-side, never client-trusted.
 		s.activation.Emit(workspace.ID, activation.Signup)
-		r = r.WithContext(context.WithValue(r.Context(), ctxKeyWorkspace, workspace.ID))
+		ctx := context.WithValue(r.Context(), ctxKeyWorkspace, workspace.ID)
+		r = r.WithContext(context.WithValue(ctx, ctxKeyVertical, workspace.Vertical))
 		next.ServeHTTP(w, r)
 	})
 }

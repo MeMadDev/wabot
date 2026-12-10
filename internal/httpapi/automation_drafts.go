@@ -86,7 +86,7 @@ func (s *Server) createAutomationTemplate(w http.ResponseWriter, r *http.Request
 	}
 
 	// A submit needs a connected WABA — surface a human-readable prompt, not a raw error.
-	_, token, wabaID, connected := conn.MarketingCreds(wsID)
+	_, token, wabaID, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
 	if !connected || wabaID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("Connect your WhatsApp Business Account before submitting a template for approval."))
 		return

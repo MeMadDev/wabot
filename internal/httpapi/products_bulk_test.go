@@ -18,7 +18,7 @@ type countingStore struct {
 	saved []bot.Product
 }
 
-func (c *countingStore) SaveProductInWorkspace(wsID string, p bot.Product) (bot.Product, error) {
+func (c *countingStore) SaveProductInWorkspace(wsID, _ string, p bot.Product) (bot.Product, error) {
 	c.saved = append(c.saved, p)
 	p.ID = int64(len(c.saved))
 	return p, nil

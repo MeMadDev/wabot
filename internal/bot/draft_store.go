@@ -102,7 +102,7 @@ func (s *PostgresStore) GetBotWithDraft(id, wsID string) (BotConfig, error) {
 		`select id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,
 		        (access_token is not null or phone_number_id is not null),public_enabled,
 		        coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve,
-		        draft_system_prompt,draft_templates,(draft_system_prompt is not null)
+		        draft_system_prompt,draft_templates,(draft_system_prompt is not null),vertical
 		 from bots where `+draftScope, id, wsID)
 
 	var cfg BotConfig
@@ -110,7 +110,7 @@ func (s *PostgresStore) GetBotWithDraft(id, wsID string) (BotConfig, error) {
 	var draftPrompt *string
 	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
 		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber,
-		&cfg.WorkspaceID, &cfg.SelfServe, &draftPrompt, &draftTpl, &cfg.HasDraft); err != nil {
+		&cfg.WorkspaceID, &cfg.SelfServe, &draftPrompt, &draftTpl, &cfg.HasDraft, &cfg.Vertical); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return BotConfig{}, fmt.Errorf("bot %q not found", id)
 		}

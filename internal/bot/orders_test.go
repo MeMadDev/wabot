@@ -122,7 +122,7 @@ func TestOrderScheduledAtRoundTripLive(t *testing.T) {
 
 	// 3. The workspace list read path (ListOrdersByWorkspace) also carries the
 	//    instant for the booking and nil for the product order.
-	list, err := s.ListOrdersByWorkspace(wsID)
+	list, err := s.ListOrdersByWorkspace(wsID, "")
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}

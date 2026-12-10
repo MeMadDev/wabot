@@ -128,12 +128,12 @@ func TestProductsPricePaise(t *testing.T) {
 		{Name: "Big", Price: "₹25k", Active: true},
 		{Name: "Pair", Price: "2 for ₹300", Active: true},
 	} {
-		if _, err := pg.SaveProductInWorkspace(ws, p); err != nil {
+		if _, err := pg.SaveProductInWorkspace(ws, bot.VerticalPetShop, p); err != nil {
 			t.Fatal(err)
 		}
 	}
 	ids := map[string]int64{}
-	saved, _ := pg.ListProductsByWorkspace(ws)
+	saved, _ := pg.ListProductsByWorkspace(ws, bot.VerticalPetShop)
 	for _, p := range saved {
 		ids[p.Name] = p.ID
 	}
@@ -157,7 +157,7 @@ func TestProductsPricePaise(t *testing.T) {
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "/api/products", nil)
-	req = req.WithContext(context.WithValue(req.Context(), ctxKeyWorkspace, ws))
+	req = req.WithContext(context.WithValue(context.WithValue(req.Context(), ctxKeyWorkspace, ws), ctxKeyVertical, bot.VerticalPetShop))
 	w := httptest.NewRecorder()
 	s.listProducts(w, req)
 	var list []struct {
@@ -225,11 +225,11 @@ func TestPetFreeBillNoReceipt(t *testing.T) {
 	s.processor.SetSendQuota(pg)
 	a := petWorkspace(t, pg, true)
 	liveConnected(t, pg, a)
-	sample, err := pg.SaveProductInWorkspace(a, bot.Product{Name: "Sample pouch", Price: "₹0", Active: true})
+	sample, err := pg.SaveProductInWorkspace(a, bot.VerticalPetShop, bot.Product{Name: "Sample pouch", Price: "₹0", Active: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	food, err := pg.SaveProductInWorkspace(a, bot.Product{Name: "Kibble 1 kg", Price: "₹450", Active: true})
+	food, err := pg.SaveProductInWorkspace(a, bot.VerticalPetShop, bot.Product{Name: "Kibble 1 kg", Price: "₹450", Active: true})
 	if err != nil {
 		t.Fatal(err)
 	}

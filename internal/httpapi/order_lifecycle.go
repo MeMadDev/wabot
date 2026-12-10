@@ -18,7 +18,9 @@ import (
 // (order_confirmed / order_shipped / order_out_for_delivery / order_delivered).
 // Best-effort + detached: it never blocks or fails the order flow. Idempotent per
 // (order, event); routes to free-form in the 24h window or the approved template out
-// of it; honours opt-out; substitutes deterministic {tokens} with no LLM.
+// of it; honours opt-out; substitutes deterministic {tokens} with no LLM. Every send
+// goes out from the number of the ORDER's mode (order.Vertical), never the other
+// mode's.
 func (s *Server) sendOrderLifecycleMessage(ctx context.Context, wsID string, order bot.Order, event string) {
 	s.deliverOrderLifecycle(ctx, wsID, order, event, serverLifecycleTransport{s})
 }
@@ -27,14 +29,14 @@ func (s *Server) sendOrderLifecycleMessage(ctx context.Context, wsID string, ord
 // in deliverOrderLifecycle is unit-testable without a live WhatsApp client. *Server
 // wires the real free-form (ManualReply) and approved-template paths.
 type orderLifecycleTransport interface {
-	freeform(ctx context.Context, wsID, phone, text string)
+	freeform(ctx context.Context, wsID, vertical, phone, text string)
 	template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation)
 }
 
 type serverLifecycleTransport struct{ s *Server }
 
-func (t serverLifecycleTransport) freeform(ctx context.Context, wsID, phone, text string) {
-	t.s.notifyCustomer(ctx, wsID, phone, text)
+func (t serverLifecycleTransport) freeform(ctx context.Context, wsID, vertical, phone, text string) {
+	t.s.notifyCustomer(ctx, wsID, vertical, phone, text)
 }
 
 func (t serverLifecycleTransport) template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation) {
@@ -90,7 +92,7 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 	// 4. Window route. In window → the owner's free-form copy (no fee). Out of window →
 	// the approved UTILITY template (paid); never free-form (Meta disallows it out of
 	// window). No approved template out of window → a logged skip, not a fallback.
-	if s.orderContactInWindow(wsID, phone) {
+	if s.orderContactInWindow(wsID, order.Vertical, phone) {
 		body := strings.TrimSpace(auto.FreeformBody)
 		if body == "" {
 			body = marketing.DefaultAutomationBody(event, orderNoun(order))
@@ -99,7 +101,7 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 		if strings.TrimSpace(text) == "" {
 			return
 		}
-		tx.freeform(ctx, wsID, phone, text)
+		tx.freeform(ctx, wsID, order.Vertical, phone, text)
 		return
 	}
 	if auto.TemplateID == "" {
@@ -121,17 +123,18 @@ func lifecycleEnabled(a marketing.Automation) bool {
 }
 
 // orderContactInWindow reports whether the customer is inside the 24h free-form window
-// (reuses the campaign Smart Send window check). With no window capability (file mode)
-// or no connected number it assumes in-window — a best-effort free-form attempt, whose
-// only downside on a genuinely-closed window is a logged send failure (never a wrong
-// fee), matching the pre-B2 behaviour.
-func (s *Server) orderContactInWindow(wsID, phone string) bool {
+// of the given mode's number (reuses the campaign Smart Send window check). With no
+// window capability (file mode) or no connected number in that mode it assumes
+// in-window — a best-effort free-form attempt, whose only downside on a
+// genuinely-closed window is a logged send failure (never a wrong fee), matching the
+// pre-B2 behaviour.
+func (s *Server) orderContactInWindow(wsID, vertical, phone string) bool {
 	conn, ok := s.marketingConn()
 	ws, ok2 := s.store.(marketing.WindowStore)
 	if !ok || !ok2 {
 		return true
 	}
-	phoneNumberID, _, _, connected := conn.MarketingCreds(wsID)
+	phoneNumberID, _, _, connected := conn.MarketingCreds(wsID, vertical)
 	if !connected {
 		return true
 	}
@@ -215,8 +218,10 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 		s.log.Info("order lifecycle skip: template unavailable or unapproved", "event", auto.Event, "order", order.ID)
 		return
 	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID)
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, order.Vertical)
 	if !connected {
+		s.log.Info("order lifecycle skip: not_connected",
+			"event", auto.Event, "order", order.ID, "vertical", order.Vertical)
 		return
 	}
 	octx := marketing.OrderContext{

@@ -22,6 +22,7 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - Missing a duplicate because I judged from the diff without grepping the repo.
 
 ## Things I must check that are not in my checklist yet
+- 2026-12-10 · Adding a partition column (mode/vertical): grep every `ON CONFLICT ... DO UPDATE` whose unique key lacks the new column (it silently writes the other partition's row), and every inbound path still reading `workspaces.vertical`; verify a 'byte-identical golden' claim by running it on a `git archive HEAD` copy in scratchpad (no git writes) · S2a mode-separation review: import upserts + consent tap + scheduler vertical_off · active
 - 2026-12-10 · A test comparing a DB `now()` value with the host clock needs tolerance on BOTH sides; run the DB-gated suite and re-run a failure in isolation before calling it flaky or real · TestAdminPetTrial `time.Since(ended) < 0` failed 1 of 8 runs (docker clock vs host) · active
 - 2026-12-10 · When a helper gains a "vertical default" (e.g. BuildChecklistWithDefault), grep every caller of the old one: Meera's tool kept the old call and diverged from the Teach page · active
 - 2026-12-10 · Web: a root `metadata.title.template` in web/app/layout.tsx also brands merchant storefront titles (/storefront/* lives in the same app); and any module-level client cache (e.g. connectWhatsApp `once`) must reset on SPA sign-out (Sidebar signs out with router.replace, no reload) · both found in the pet S4–S6 + polish review · active

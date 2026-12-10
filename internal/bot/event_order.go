@@ -19,14 +19,17 @@ import (
 // chat event it converted. Postgres-only — the API type-asserts for it.
 type EnquiryConverter interface {
 	// GetEventInWorkspace loads one event, tenancy-guarded through the owning
-	// bot's workspace (a cross-workspace id reads as not found).
-	GetEventInWorkspace(wsID string, eventID int64) (Event, error)
+	// bot's workspace and mode (a cross-workspace or other-mode id reads as not
+	// found).
+	GetEventInWorkspace(wsID, vertical string, eventID int64) (Event, error)
 	// ConvertEnquiryEvent marks the source event handled + stamps order_id, and
 	// (for an enquiry source) inserts the attribution kind='order' event, all in
 	// one transaction. An order-kind source is stamped in place — never a second
 	// kind='order' row, which would double-count campaign/Brain order metrics.
 	// An already-linked event is never re-converted: ErrEventAlreadyConverted
-	// (the guard holds under concurrency — checked on the locked row).
+	// (the guard holds under concurrency — checked on the locked row). The
+	// event's bot must be in the order's mode (order.Vertical): a lead converts
+	// into an order of its own bot's mode.
 	ConvertEnquiryEvent(wsID string, eventID int64, order Order) error
 }
 
@@ -37,15 +40,15 @@ var ErrEventAlreadyConverted = errors.New("enquiry already converted to an order
 
 var _ EnquiryConverter = (*PostgresStore)(nil)
 
-// GetEventInWorkspace fetches one event joined to bots so the workspace check and
-// the read are a single tenancy-safe query.
-func (s *PostgresStore) GetEventInWorkspace(wsID string, eventID int64) (Event, error) {
+// GetEventInWorkspace fetches one event joined to bots so the workspace + mode
+// check and the read are a single tenancy-safe query.
+func (s *PostgresStore) GetEventInWorkspace(wsID, vertical string, eventID int64) (Event, error) {
 	var e Event
 	var at time.Time
 	err := s.pool.QueryRow(context.Background(),
 		`select e.id, e.wa_id, e.kind, e.summary, e.intent, e.status, e.order_id::text, e.created_at
 		 from events e join bots b on b.id = e.bot_id
-		 where e.id=$1 and b.workspace_id=$2`, eventID, wsID).
+		 where e.id=$1 and b.workspace_id=$2 and b.vertical=$3`, eventID, wsID, vertical).
 		Scan(&e.ID, &e.WaID, &e.Kind, &e.Summary, &e.Intent, &e.Status, &e.OrderID, &at)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -58,7 +61,8 @@ func (s *PostgresStore) GetEventInWorkspace(wsID string, eventID int64) (Event, 
 }
 
 // ConvertEnquiryEvent links order to the event that produced it, atomically:
-//  1. tenancy guard — the event must belong to a bot in wsID (row locked)
+//  1. tenancy guard — the event must belong to a bot in wsID and in the order's
+//     mode (row locked)
 //  2. THIS event (only, not the thread) → status='handled', order_id stamped
 //  3. attribution — an enquiry source gets a new kind='order' event (summary from
 //     orderEventSummary, handled, campaign_id inherited, order_id set); an order
@@ -75,7 +79,8 @@ func (s *PostgresStore) ConvertEnquiryEvent(wsID string, eventID int64, order Or
 	var kind string
 	err = tx.QueryRow(ctx,
 		`select e.kind from events e join bots b on b.id = e.bot_id
-		 where e.id=$1 and b.workspace_id=$2 and e.order_id is null for update of e`, eventID, wsID).Scan(&kind)
+		 where e.id=$1 and b.workspace_id=$2 and b.vertical=$3 and e.order_id is null for update of e`,
+		eventID, wsID, order.Vertical).Scan(&kind)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Distinguish "already linked" from "gone/cross-workspace" for honest
@@ -83,7 +88,7 @@ func (s *PostgresStore) ConvertEnquiryEvent(wsID string, eventID int64, order Or
 			var linked bool
 			if lerr := tx.QueryRow(ctx,
 				`select e.order_id is not null from events e join bots b on b.id = e.bot_id
-				 where e.id=$1 and b.workspace_id=$2`, eventID, wsID).Scan(&linked); lerr == nil && linked {
+				 where e.id=$1 and b.workspace_id=$2 and b.vertical=$3`, eventID, wsID, order.Vertical).Scan(&linked); lerr == nil && linked {
 				return ErrEventAlreadyConverted
 			}
 			return ErrNotFound

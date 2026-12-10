@@ -42,6 +42,7 @@ type Message struct {
 	WorkspaceID       string          `json:"workspace_id"`
 	CustomerProfileID string          `json:"customer_profile_id"`
 	SubjectID         string          `json:"subject_id,omitempty"` // '' = not about a subject
+	Vertical          string          `json:"vertical"`             // the mode whose number sends it (scheduled_messages.vertical)
 	Kind              string          `json:"kind"`                 // e.g. refill_due
 	Category          string          `json:"category"`             // consent category: receipt | reminders
 	TemplateKey       string          `json:"template_key"`

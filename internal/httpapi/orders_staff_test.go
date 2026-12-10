@@ -42,7 +42,7 @@ type staffOrderFake struct {
 	sourceLead map[string][2]string
 }
 
-func (f *staffOrderFake) ListProductsByWorkspace(wsID string) ([]bot.Product, error) {
+func (f *staffOrderFake) ListProductsByWorkspace(wsID, _ string) ([]bot.Product, error) {
 	if wsID != "wsA" {
 		return nil, nil
 	}
@@ -69,9 +69,9 @@ func (f *staffOrderFake) MarkOrderPaid(id, provider, ref string) (bool, error) {
 	f.paidIDs = append(f.paidIDs, id+"|"+provider)
 	return true, nil
 }
-func (f *staffOrderFake) MarkOrderPaymentFailed(string) error                   { return nil }
-func (f *staffOrderFake) ListOrdersByWorkspace(string) ([]bot.Order, error)     { return nil, nil }
-func (f *staffOrderFake) ListOrdersByCustomer(_, _ string) ([]bot.Order, error) { return nil, nil }
+func (f *staffOrderFake) MarkOrderPaymentFailed(string) error                       { return nil }
+func (f *staffOrderFake) ListOrdersByWorkspace(string, string) ([]bot.Order, error) { return nil, nil }
+func (f *staffOrderFake) ListOrdersByCustomer(_, _ string) ([]bot.Order, error)     { return nil, nil }
 func (f *staffOrderFake) GetOrderInWorkspace(wsID, id string) (bot.Order, error) {
 	for _, o := range f.created {
 		if o.ID == id && o.WorkspaceID == wsID {
@@ -98,7 +98,7 @@ func (f *staffOrderFake) DecrementStockForOrder(string, []bot.OrderItem) error {
 }
 
 // bot.EnquiryConverter
-func (f *staffOrderFake) GetEventInWorkspace(wsID string, id int64) (bot.Event, error) {
+func (f *staffOrderFake) GetEventInWorkspace(wsID, _ string, id int64) (bot.Event, error) {
 	if f.events[id] != wsID {
 		return bot.Event{}, bot.ErrNotFound
 	}

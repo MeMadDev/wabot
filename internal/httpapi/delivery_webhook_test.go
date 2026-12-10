@@ -63,11 +63,11 @@ func (f *deliveryFake) GetDeliveryWebhookToken(string) (string, error) { return 
 func (f *deliveryFake) SetDeliveryWebhookToken(string, string) error   { return nil }
 
 // bot.OrderStore
-func (f *deliveryFake) CreateOrder(o bot.Order) (bot.Order, error)         { return o, nil }
-func (f *deliveryFake) GetOrder(string) (bot.Order, error)                 { return f.order, nil }
-func (f *deliveryFake) MarkOrderPaid(string, string, string) (bool, error) { return false, nil }
-func (f *deliveryFake) MarkOrderPaymentFailed(string) error                { return nil }
-func (f *deliveryFake) ListOrdersByWorkspace(string) ([]bot.Order, error)  { return nil, nil }
+func (f *deliveryFake) CreateOrder(o bot.Order) (bot.Order, error)                { return o, nil }
+func (f *deliveryFake) GetOrder(string) (bot.Order, error)                        { return f.order, nil }
+func (f *deliveryFake) MarkOrderPaid(string, string, string) (bool, error)        { return false, nil }
+func (f *deliveryFake) MarkOrderPaymentFailed(string) error                       { return nil }
+func (f *deliveryFake) ListOrdersByWorkspace(string, string) ([]bot.Order, error) { return nil, nil }
 func (f *deliveryFake) ListOrdersByCustomer(string, string) ([]bot.Order, error) {
 	return nil, nil
 }

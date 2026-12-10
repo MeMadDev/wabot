@@ -68,7 +68,7 @@ func TestInboxMetricsAgreeLive(t *testing.T) {
 
 	check := func(label string, wantNeeds, wantHot int) {
 		t.Helper()
-		agg, err := s.AggregateStatsByWorkspace(wsID)
+		agg, err := s.AggregateStatsByWorkspace(wsID, "")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -107,7 +107,7 @@ func TestInboxMetricsAgreeLive(t *testing.T) {
 	s.SetHandled(botID, a) // "Mark handled" on a
 	check("after mark handled", 2, 1)
 
-	agg, _ := s.AggregateStatsByWorkspace(wsID)
+	agg, _ := s.AggregateStatsByWorkspace(wsID, "")
 	if agg.OpenWhatsAppOrders != 0 {
 		t.Errorf("open WhatsApp orders = %d, want 0 after handling a", agg.OpenWhatsAppOrders)
 	}

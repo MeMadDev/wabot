@@ -235,16 +235,21 @@ func (s *Server) adminGate(next http.Handler) http.Handler {
 }
 
 // requireBotInWorkspace verifies the bot named in the {id} path param belongs to
-// the caller's workspace and returns its config. On a cross-workspace or unknown
-// id it writes 404 and returns ok=false (the handler must then return), so no
-// endpoint can read or mutate another workspace's bot by guessing its id. In dev
-// mode (no workspace resolved — file store) it does an unscoped existence check.
+// the caller's workspace AND its active mode, and returns its config. On a
+// cross-workspace, other-mode or unknown id it writes 404 and returns ok=false
+// (the handler must then return), so no endpoint can read or mutate another
+// workspace's bot by guessing its id, and a Products-mode bot (its chats, leads,
+// knowledge) stays out of Pets and the reverse. In dev mode (no workspace
+// resolved — file store) it does an unscoped existence check.
 func (s *Server) requireBotInWorkspace(w http.ResponseWriter, r *http.Request) (bot.BotConfig, bool) {
 	id := chi.URLParam(r, "id")
 	var cfg bot.BotConfig
 	var err error
 	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
 		cfg, err = s.store.GetInWorkspace(id, wsID)
+		if err == nil && cfg.Vertical != modeFromCtx(r.Context()) {
+			err = bot.ErrNotFound
+		}
 	} else {
 		cfg, err = s.store.Get(id)
 	}
@@ -287,7 +292,7 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []bot.Product{})
 		return
 	}
-	list, err := ps.ListProductsByWorkspace(wsID)
+	list, err := ps.ListProductsByWorkspace(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -329,6 +334,9 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	if pid := chi.URLParam(r, "pid"); pid != "" {
 		p.ID, _ = strconv.ParseInt(pid, 10, 64)
 	}
+	// The external identity is set only by the connector sync (connections.go);
+	// a client value would turn this save into an upsert on another row.
+	p.ExternalSource, p.ExternalID = "", ""
 	if strings.TrimSpace(p.Name) == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("name is required"))
 		return
@@ -344,9 +352,10 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("unit is too long (max %d characters)", maxUnitRunes))
 		return
 	}
+	mode := modeFromCtx(r.Context())
 	stored := ""
 	if p.ID != 0 {
-		if list, err := ps.ListProductsByWorkspace(wsID); err == nil {
+		if list, err := ps.ListProductsByWorkspace(wsID, mode); err == nil {
 			for _, x := range list {
 				if x.ID == p.ID {
 					stored = x.ImageURL
@@ -359,7 +368,7 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error(), "code": "invalid_image_url"})
 		return
 	}
-	saved, err := ps.SaveProductInWorkspace(wsID, p)
+	saved, err := ps.SaveProductInWorkspace(wsID, mode, p)
 	if errors.Is(err, bot.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, errors.New("product not found"))
 		return
@@ -387,7 +396,7 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("bad product id"))
 		return
 	}
-	if err := ps.DeleteProductInWorkspace(wsID, pid); errors.Is(err, bot.ErrNotFound) {
+	if err := ps.DeleteProductInWorkspace(wsID, modeFromCtx(r.Context()), pid); errors.Is(err, bot.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, errors.New("product not found"))
 		return
 	} else if err != nil {
@@ -398,14 +407,15 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 // dashboardStats returns totals + recent activity scoped to the caller's
-// workspace (or platform-wide in dev mode / when no workspace is in context).
+// workspace and active mode (or platform-wide in dev mode / when no workspace is
+// in context).
 func (s *Server) dashboardStats(w http.ResponseWriter, r *http.Request) {
 	workspaceID := workspaceFromCtx(r.Context())
 
 	// Prefer workspace-scoped reader when a workspace is resolved.
 	if workspaceID != "" {
 		if wsReader, ok := s.store.(bot.WorkspaceDashboardReader); ok {
-			st, err := wsReader.AggregateStatsByWorkspace(workspaceID)
+			st, err := wsReader.AggregateStatsByWorkspace(workspaceID, modeFromCtx(r.Context()))
 			if err != nil {
 				writeErr(w, http.StatusInternalServerError, err)
 				return
@@ -1078,7 +1088,7 @@ func (s *Server) listBots(w http.ResponseWriter, r *http.Request) {
 	var bots []bot.BotConfig
 	var err error
 	if workspaceID != "" {
-		bots, err = s.store.ListByWorkspace(workspaceID)
+		bots, err = s.store.ListByWorkspace(workspaceID, modeFromCtx(r.Context()))
 	} else {
 		bots, err = s.store.List()
 	}
@@ -1096,10 +1106,14 @@ func (s *Server) getBot(w http.ResponseWriter, r *http.Request) {
 	// GetBotWithDraft returns the LIVE (published) system_prompt/templates PLUS the
 	// draft fields + has_draft (#7). It scopes to the caller's workspace; an empty
 	// wsID (dev / no-auth) is treated as unscoped at the store (draftScope), so this
-	// never fails a uuid cast. Unknown/cross-workspace id → 404.
-	cfg, err := s.store.GetBotWithDraft(chi.URLParam(r, "id"), workspaceFromCtx(r.Context()))
+	// never fails a uuid cast. Unknown/cross-workspace/other-mode id → 404.
+	wsID := workspaceFromCtx(r.Context())
+	cfg, err := s.store.GetBotWithDraft(chi.URLParam(r, "id"), wsID)
+	if err == nil && wsID != "" && cfg.Vertical != modeFromCtx(r.Context()) {
+		err = bot.ErrNotFound
+	}
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errors.New("bot not found"))
 		return
 	}
 	writeJSON(w, http.StatusOK, cfg)
@@ -1139,6 +1153,7 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		storedPhoneNumberID = existing.PhoneNumberID
+		cfg.Vertical = existing.Vertical // a bot's mode never changes
 		// #7 draft/publish: behaviour (system_prompt + templates) is drafted, never
 		// changed by an operational save. Preserve the stored PUBLISHED values so an
 		// edit to name/number/flags can never alter the live bot's behaviour — that
@@ -1151,6 +1166,9 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 		// would collide on the same id — the upsert would overwrite the other
 		// workspace's bot and the creator would end up with no bot ("bot not found").
 		cfg.ID = s.uniqueBotID(cfg.Name)
+		// A new bot belongs to the active mode, resolved on the server; the
+		// client cannot choose it.
+		cfg.Vertical = modeFromCtx(r.Context())
 	}
 
 	// Ownership guard: binding a NEW/changed WhatsApp number with no ownership proof
@@ -1181,6 +1199,10 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	} else {
 		saved, err = s.store.Save(cfg)
 	}
+	if errors.Is(err, bot.ErrBotIDTaken) {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -1204,6 +1226,10 @@ func (s *Server) deleteBot(w http.ResponseWriter, r *http.Request) {
 	workspaceID := workspaceFromCtx(r.Context())
 	var err error
 	if workspaceID != "" {
+		// Only a bot of the active mode can be deleted from the CRM.
+		if _, ok := s.requireBotInWorkspace(w, r); !ok {
+			return
+		}
 		err = s.store.DeleteInWorkspace(chi.URLParam(r, "id"), workspaceID)
 	} else {
 		err = s.store.Delete(chi.URLParam(r, "id"))

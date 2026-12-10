@@ -101,6 +101,8 @@ func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 	for i := range body.Products {
 		p := &body.Products[i]
 		p.ID = 0 // bulk is insert-only — an id here must not update another row
+		// Only the connector sync (connections.go) sets the external identity.
+		p.ExternalSource, p.ExternalID = "", ""
 		p.Name = stripUnsafeField(p.Name)
 		p.Price = stripUnsafeField(p.Price)
 		p.Category = stripUnsafeField(p.Category)
@@ -123,7 +125,7 @@ func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 
 	saved := make([]bot.Product, 0, len(body.Products))
 	for _, p := range body.Products {
-		sp, err := ps.SaveProductInWorkspace(wsID, p)
+		sp, err := ps.SaveProductInWorkspace(wsID, modeFromCtx(r.Context()), p)
 		if err != nil {
 			// Infra failure mid-batch (validation already passed). The client reads
 			// only `error` on a non-2xx, so the progress lives IN the message (the

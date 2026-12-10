@@ -1,0 +1,1 @@
+[{"id":"itest-mode-gen-WSID","name":"Lake View gen","phone_number_id":"pnid-gen-WSID","model":"gemini-2.5-flash","disabled":false,"system_prompt":"You are the gen assistant.","templates":null,"whatsapp_connected":true,"public_enabled":false,"whatsapp_number":"","workspace_id":"WSUUID"}]

@@ -11,7 +11,12 @@ import (
 
 type fakeCreds struct{ ok bool }
 
-func (c fakeCreds) MarketingCreds(string) (string, string, string, bool) {
+// MarketingCreds has a bound number only in Pets mode: a scheduled send that
+// asked for any other mode's number would come back not connected.
+func (c fakeCreds) MarketingCreds(_, vertical string) (string, string, string, bool) {
+	if vertical != "pet_shop" {
+		return "", "", "", false
+	}
 	return "pnid-1", "tok", "waba", c.ok
 }
 
@@ -46,7 +51,7 @@ func refillTemplate() marketing.Template {
 }
 
 func TestTemplateSender(t *testing.T) {
-	out := Outgoing{WorkspaceID: "ws", To: "919800000001", TemplateKey: "pet_refill_due",
+	out := Outgoing{WorkspaceID: "ws", Vertical: "pet_shop", To: "919800000001", TemplateKey: "pet_refill_due",
 		Payload: []byte(`{"body_params":["Asha","Bruno's food"]}`)}
 
 	pending := refillTemplate()
@@ -64,15 +69,17 @@ func TestTemplateSender(t *testing.T) {
 	}{
 		{"template lookup error", NewTemplateSender(fakeCreds{true}, brokenTemplates{}, &fakeClient{}), out, ErrTemplateLookup},
 		{"no number", NewTemplateSender(fakeCreds{false}, fakeTemplates{refillTemplate()}, &fakeClient{}), out, ErrNotConnected},
+		{"no number in the row's mode", NewTemplateSender(fakeCreds{true}, fakeTemplates{refillTemplate()}, &fakeClient{}),
+			Outgoing{WorkspaceID: "ws", Vertical: "", To: "1", TemplateKey: "pet_refill_due"}, ErrNotConnected},
 		{"not approved", NewTemplateSender(fakeCreds{true}, fakeTemplates{pending}, &fakeClient{}), out, ErrTemplateUnavailable},
 		{"media header needs a param", NewTemplateSender(fakeCreds{true}, fakeTemplates{media}, &fakeClient{}), out, ErrTemplateUnavailable},
 		{"copy-code button needs a param", NewTemplateSender(fakeCreds{true}, fakeTemplates{coupon}, &fakeClient{}), out, ErrTemplateUnavailable},
 		{"empty key", NewTemplateSender(fakeCreds{true}, fakeTemplates{refillTemplate()}, &fakeClient{}),
-			Outgoing{WorkspaceID: "ws", To: "1"}, ErrTemplateUnavailable},
+			Outgoing{WorkspaceID: "ws", Vertical: "pet_shop", To: "1"}, ErrTemplateUnavailable},
 		{"param count mismatch", NewTemplateSender(fakeCreds{true}, fakeTemplates{refillTemplate()}, &fakeClient{}),
-			Outgoing{WorkspaceID: "ws", To: "1", TemplateKey: "pet_refill_due", Payload: []byte(`{"body_params":["only one"]}`)}, ErrBadPayload},
+			Outgoing{WorkspaceID: "ws", Vertical: "pet_shop", To: "1", TemplateKey: "pet_refill_due", Payload: []byte(`{"body_params":["only one"]}`)}, ErrBadPayload},
 		{"malformed payload", NewTemplateSender(fakeCreds{true}, fakeTemplates{refillTemplate()}, &fakeClient{}),
-			Outgoing{WorkspaceID: "ws", To: "1", TemplateKey: "pet_refill_due", Payload: []byte(`[1]`)}, ErrBadPayload},
+			Outgoing{WorkspaceID: "ws", Vertical: "pet_shop", To: "1", TemplateKey: "pet_refill_due", Payload: []byte(`[1]`)}, ErrBadPayload},
 		{"meta per-user limit", NewTemplateSender(fakeCreds{true}, fakeTemplates{refillTemplate()},
 			&fakeClient{err: errors.New("(#131049) not delivered to maintain healthy ecosystem engagement")}), out, ErrPerUserLimit},
 	}
@@ -103,7 +110,7 @@ func TestTemplateSenderPlatformKey(t *testing.T) {
 	pack := refillTemplate()
 	pack.MetaTemplateName, pack.Category, pack.Source = "ss_pet_refill_due", marketing.CategoryUtility, marketing.SourcePetPack
 	pack.MetaCategory = "utility"
-	out := Outgoing{WorkspaceID: "ws", To: "919800000001", TemplateKey: "ss_pet_refill_due",
+	out := Outgoing{WorkspaceID: "ws", Vertical: "pet_shop", To: "919800000001", TemplateKey: "ss_pet_refill_due",
 		Payload: []byte(`{"body_params":["Asha","Bruno's food"]}`)}
 
 	owner := pack

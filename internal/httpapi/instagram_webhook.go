@@ -248,7 +248,7 @@ func (s *Server) handleInstagramDM(ctx context.Context, dm instagram.InboundDM) 
 // else the workspace's first stored bot. Returns ok=false when the workspace has
 // no bot.
 func (s *Server) instagramBotForWorkspace(wsID string) (*bot.Bot, bool) {
-	bots, err := s.store.ListByWorkspace(wsID)
+	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
 	if err != nil || len(bots) == 0 {
 		return nil, false
 	}

@@ -63,9 +63,8 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer shipGuard.release(wsID + ":" + orderID)
-	order, err := os.GetOrderInWorkspace(wsID, orderID)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, errors.New("order not found"))
+	order, found := s.orderInMode(w, r, os, orderID)
+	if !found {
 		return
 	}
 	// Idempotent: a re-ship of an already-shipped order returns the existing AWB

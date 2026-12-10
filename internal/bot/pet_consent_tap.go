@@ -22,7 +22,7 @@ import (
 // handled=false when the workspace is not a granted pet shop, the sender has no customer
 // profile there, or the tap doesn't reply to a message we sent that customer.
 type petConsentRecorder interface {
-	RecordPetConsentTap(ctx context.Context, wsID, phone, replyToID string, granted bool) (handled bool, err error)
+	RecordPetConsentTap(ctx context.Context, wsID, vertical, phone, replyToID string, granted bool) (handled bool, err error)
 }
 
 var _ petConsentRecorder = (*PostgresStore)(nil)
@@ -43,7 +43,7 @@ func (p *Processor) petConsentGate(ctx context.Context, b *Bot, in Inbound, chan
 		p.log.Info("pet button tap ignored", "bot", b.Name, "id", in.InteractiveID)
 		return true
 	}
-	handled, err := rec.RecordPetConsentTap(ctx, b.WorkspaceID, phone, in.ReplyToID, tap == petshop.TapGrant)
+	handled, err := rec.RecordPetConsentTap(ctx, b.WorkspaceID, verticalFor(b), phone, in.ReplyToID, tap == petshop.TapGrant)
 	if err != nil {
 		p.log.Error("pet consent tap not recorded", "bot", b.Name, "error", err)
 		return true
@@ -67,16 +67,18 @@ func (p *Processor) petConsentGate(ctx context.Context, b *Bot, in Inbound, chan
 // The tap must reply to a message we sent this customer (replyToID = WhatsApp's
 // context.id: a free-form message from one of the workspace's bots, or a
 // scheduled template): a button can't be replayed from anywhere else. A revoke
-// also cancels their open reminder rows (SetConsent). Like the pet routes, it
-// needs pet mode AND a granted pet_shop entitlement (products.VerticalGranted).
-func (s *PostgresStore) RecordPetConsentTap(ctx context.Context, wsID, phone, replyToID string, granted bool) (bool, error) {
-	if replyToID == "" {
+// also cancels their open reminder rows (SetConsent). It needs a tap on a Pets
+// bot (vertical = the receiving bot's mode, not the workspace's active mode: the
+// Pets number keeps working while the owner is in Products) AND a granted
+// pet_shop entitlement (products.VerticalGranted).
+func (s *PostgresStore) RecordPetConsentTap(ctx context.Context, wsID, vertical, phone, replyToID string, granted bool) (bool, error) {
+	if replyToID == "" || vertical != VerticalPetShop {
 		return false, nil
 	}
-	var vertical, profileID string
+	var profileID string
 	var entitled, ours bool
 	err := s.pool.QueryRow(ctx, `
-		select w.vertical, coalesce(cp.id::text, ''),
+		select coalesce(cp.id::text, ''),
 		       exists (select 1 from workspace_products wp
 		                where wp.workspace_id = w.id and wp.sku = $4 and wp.state = any($5)),
 		       exists (select 1 from messages m join bots b on b.id = m.bot_id
@@ -88,14 +90,14 @@ func (s *PostgresStore) RecordPetConsentTap(ctx context.Context, wsID, phone, re
 		  from workspaces w
 		  left join customer_profiles cp on cp.workspace_id = w.id and cp.phone_normalized = $2
 		 where w.id = $1`, wsID, phone, replyToID, string(products.PetShop), grantedStates()).
-		Scan(&vertical, &profileID, &entitled, &ours)
+		Scan(&profileID, &entitled, &ours)
 	if isMissing(err) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	if vertical != VerticalPetShop || !entitled || profileID == "" || !ours {
+	if !entitled || profileID == "" || !ours {
 		return false, nil
 	}
 	st := consent.StatusRevoked

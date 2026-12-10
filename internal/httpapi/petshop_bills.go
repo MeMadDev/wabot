@@ -183,7 +183,7 @@ func (s *Server) buildBill(ps petStore, wsID, phone string, req petshop.BillRequ
 // after stripping unsafe characters), caps how many new ones a bill may add, and
 // prices every line server-side.
 func priceBill(ps petStore, wsID string, items []petshop.BillItem) ([]petshop.Line, int64, error) {
-	list, err := ps.ListProductsByWorkspace(wsID)
+	list, err := ps.ListProductsByWorkspace(wsID, bot.VerticalPetShop)
 	if err != nil {
 		return nil, 0, err
 	}

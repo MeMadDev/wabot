@@ -160,11 +160,13 @@ type Store interface {
 	// ActiveImportJob returns the workspace's live (pending|fetching|importing,
 	// non-stale) job if any — the per-workspace max-1-concurrent-job guard.
 	ActiveImportJob(workspaceID string) (Job, bool, error)
-	// UpsertImportedProduct writes one product into the workspace catalogue,
-	// keyed (workspace_id, source_platform, source_id) so re-imports update
-	// instead of duplicating. It must write source_platform+source_id together
-	// or neither, and must never delete rows.
-	UpsertImportedProduct(workspaceID string, source Platform, p ImportedProduct) error
+	// UpsertImportedProduct writes one product of job jobID into the catalogue
+	// of the job's mode, keyed (workspace_id, source_platform, source_id) so
+	// re-imports update instead of duplicating. It must write
+	// source_platform+source_id together or neither, and must never delete rows.
+	// A source row already imported into the workspace's other mode is left
+	// alone: ErrInOtherMode.
+	UpsertImportedProduct(workspaceID, jobID string, source Platform, p ImportedProduct) error
 	// CatalogueNames returns the workspace's existing product names — the scan
 	// preview folds them case-insensitively to flag duplicate candidates.
 	CatalogueNames(workspaceID string) ([]string, error)
@@ -180,6 +182,7 @@ var (
 	ErrNotPreviewReady     = errors.New("job is not awaiting confirmation")
 	ErrCurrencyDecision    = errors.New("we couldn't confirm the source's prices are in ₹ — confirm the currency decision to proceed")
 	ErrNothingSelected     = errors.New("no products selected to import")
+	ErrInOtherMode         = errors.New("already imported in your other mode")
 	// ErrScanUnsupported → HTTP 501: the active LLM provider cannot read
 	// images/PDFs (no llm.VisionProvider).
 	ErrScanUnsupported = errors.New("reading photos and PDFs is not available on this deployment")

@@ -21,17 +21,19 @@ var (
 	_ marketing.OptOutStore = (*PostgresStore)(nil)
 )
 
-// MarketingCreds returns the WhatsApp sending credentials for a workspace's
-// connected number: phone_number_id, decrypted access token (or "" → caller falls
-// back to the global token), and WABA id. Picks the most recently updated bot that
-// has a phone_number_id. ok=false when nothing is connected.
-func (s *PostgresStore) MarketingCreds(wsID string) (phoneNumberID, token, wabaID string, ok bool) {
+// MarketingCreds returns the WhatsApp sending credentials for the connected
+// number of one MODE of a workspace (the bound bot with bots.vertical = vertical):
+// phone_number_id, decrypted access token (or "" → caller falls back to the global
+// token), and WABA id. ok=false when that mode has no connected number; it never
+// falls back to another mode's number (a pet receipt must not arrive from the
+// hotel number). Most recently updated bound bot of the mode wins.
+func (s *PostgresStore) MarketingCreds(wsID, vertical string) (phoneNumberID, token, wabaID string, ok bool) {
 	var enc *string
 	err := s.pool.QueryRow(context.Background(),
 		`select coalesce(phone_number_id,''), access_token, coalesce(waba_id,'')
 		   from bots
-		  where workspace_id=$1 and phone_number_id is not null and phone_number_id <> ''
-		  order by updated_at desc limit 1`, wsID).Scan(&phoneNumberID, &enc, &wabaID)
+		  where workspace_id=$1 and vertical=$2 and phone_number_id is not null and phone_number_id <> ''
+		  order by updated_at desc limit 1`, wsID, vertical).Scan(&phoneNumberID, &enc, &wabaID)
 	if err != nil {
 		return "", "", "", false
 	}
@@ -41,11 +43,13 @@ func (s *PostgresStore) MarketingCreds(wsID string) (phoneNumberID, token, wabaI
 	return phoneNumberID, token, wabaID, phoneNumberID != ""
 }
 
-// SetMarketingWABA attaches the WABA id to the workspace's connected bot(s).
-func (s *PostgresStore) SetMarketingWABA(wsID, wabaID string) error {
+// SetMarketingWABA attaches the WABA id to one mode's connected bot(s), never
+// the other mode's (each mode's number may sit in its own WABA).
+func (s *PostgresStore) SetMarketingWABA(wsID, vertical, wabaID string) error {
 	_, err := s.pool.Exec(context.Background(),
-		`update bots set waba_id=$2
-		   where workspace_id=$1 and phone_number_id is not null and phone_number_id <> ''`, wsID, wabaID)
+		`update bots set waba_id=$3
+		   where workspace_id=$1 and vertical=$2 and phone_number_id is not null and phone_number_id <> ''`,
+		wsID, vertical, wabaID)
 	return err
 }
 

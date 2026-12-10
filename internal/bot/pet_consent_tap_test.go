@@ -22,13 +22,15 @@ type fakePetProfiles struct {
 	err     error
 	taps    []bool // granted per call
 	phones  []string
+	modes   []string
 }
 
 func (f *fakePetProfiles) ResolveProfile(wsID, rawPhone, _, _, _ string) (Profile, error) {
 	return Profile{ID: "p1", WorkspaceID: wsID, Phone: rawPhone}, nil
 }
 
-func (f *fakePetProfiles) RecordPetConsentTap(_ context.Context, _, phone, _ string, granted bool) (bool, error) {
+func (f *fakePetProfiles) RecordPetConsentTap(_ context.Context, _, vertical, phone, _ string, granted bool) (bool, error) {
+	f.modes = append(f.modes, vertical)
 	f.taps = append(f.taps, granted)
 	f.phones = append(f.phones, phone)
 	return f.handled, f.err
@@ -41,6 +43,7 @@ func petTapHarness(t *testing.T, rec *fakePetProfiles) (*Processor, *Bot, *fakeC
 	p.llm = panicProvider{t}
 	b := testBot()
 	b.WorkspaceID = "ws-pet"
+	b.Vertical = VerticalPetShop
 	return p, b, convos
 }
 
@@ -63,6 +66,9 @@ func TestPetConsentTapHandled(t *testing.T) {
 			Interactive: true, InteractiveID: c.id, MessageID: "m-" + c.id, ReplyToID: "wamid.ask"}, ChannelWhatsApp, send)
 		if len(rec.taps) != 1 || rec.taps[0] != c.granted || rec.phones[0] != "919820012345" {
 			t.Fatalf("%s: taps %v phones %v", c.id, rec.taps, rec.phones)
+		}
+		if rec.modes[0] != VerticalPetShop { // the receiving bot's mode, not the workspace's
+			t.Fatalf("%s: tap recorded with mode %q", c.id, rec.modes[0])
 		}
 		if len(sent) != 1 || sent[0].Body != c.reply || len(convos.outbound) != 1 {
 			t.Fatalf("%s: sent %+v", c.id, sent)
@@ -130,21 +136,18 @@ func TestRecordPetConsentTap(t *testing.T) {
 	ask := "wamid.ask-" + ws[:8]
 	sentTo(t, s, ws, "919812000001", ask)
 
-	// Not a pet shop yet: nothing recorded.
-	if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, true); err != nil || ok {
-		t.Fatalf("non-pet workspace handled=%v err=%v", ok, err)
+	// A tap on a Products-mode bot: nothing recorded.
+	if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalNone, "919812000001", ask, true); err != nil || ok {
+		t.Fatalf("products bot handled=%v err=%v", ok, err)
 	}
-	if err := s.SetWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil {
-		t.Fatal(err)
-	}
-	// Pet mode without a granted pet_shop service (none, then canceled): still ignored.
+	// A Pets bot without a granted pet_shop service (none, then canceled): still ignored.
 	for _, st := range []products.State{"", products.StateCanceled} {
 		if st != "" {
 			if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: st}); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, true); err != nil || ok {
+		if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919812000001", ask, true); err != nil || ok {
 			t.Fatalf("pet mode, entitlement %q: handled=%v err=%v", st, ok, err)
 		}
 	}
@@ -154,24 +157,25 @@ func TestRecordPetConsentTap(t *testing.T) {
 	if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateTest}); err != nil {
 		t.Fatal(err)
 	}
-	if ok, err := s.RecordPetConsentTap(ctx, ws, "919800009999", ask, true); err != nil || ok {
+	if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919800009999", ask, true); err != nil || ok {
 		t.Fatalf("unknown customer handled=%v err=%v", ok, err)
 	}
-	if ok, err := s.RecordPetConsentTap(ctx, "00000000-0000-0000-0000-000000000000", "919812000001", ask, true); err != nil || ok {
+	if ok, err := s.RecordPetConsentTap(ctx, "00000000-0000-0000-0000-000000000000", VerticalPetShop, "919812000001", ask, true); err != nil || ok {
 		t.Fatalf("unknown workspace handled=%v err=%v", ok, err)
 	}
 
 	// A forged/replayed tap — no reply context, or replying to a message we never
 	// sent this customer — changes nothing.
 	for _, reply := range []string{"", "wamid.someone-else"} {
-		if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", reply, true); err != nil || ok {
+		if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919812000001", reply, true); err != nil || ok {
 			t.Fatalf("tap replying to %q handled=%v err=%v", reply, ok, err)
 		}
 	}
 	if _, found, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders); found {
 		t.Fatal("a tap without our message recorded consent")
 	}
-	if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, true); err != nil || !ok {
+	// The workspace's active mode is still Products: a tap on the Pets bot counts.
+	if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919812000001", ask, true); err != nil || !ok {
 		t.Fatalf("grant handled=%v err=%v", ok, err)
 	}
 	c, found, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders)
@@ -183,7 +187,7 @@ func TestRecordPetConsentTap(t *testing.T) {
 		Category: consent.CategoryReminders, DueAt: time.Now().Add(48 * time.Hour)})
 	rec := enq(t, s, scheduler.Message{WorkspaceID: ws, CustomerProfileID: pid, Kind: petshop.ReceiptKind,
 		Category: consent.CategoryReceipt, DueAt: time.Now().Add(time.Hour)})
-	if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, false); err != nil || !ok {
+	if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919812000001", ask, false); err != nil || !ok {
 		t.Fatalf("revoke handled=%v err=%v", ok, err)
 	}
 	if m, _ := s.GetScheduled(ctx, ws, rem.ID); m.Status != scheduler.StatusCancelled {
@@ -209,7 +213,7 @@ func TestRecordPetConsentTap(t *testing.T) {
 		t.Fatalf("staff grant after staff revoke err = %v, want ErrLocked", err)
 	}
 	// The customer's own tap still re-grants.
-	if ok, err := s.RecordPetConsentTap(ctx, ws, "919812000001", ask, true); err != nil || !ok {
+	if ok, err := s.RecordPetConsentTap(ctx, ws, VerticalPetShop, "919812000001", ask, true); err != nil || !ok {
 		t.Fatalf("customer re-grant handled=%v err=%v", ok, err)
 	}
 	if c, _, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders); c.Status != consent.StatusGranted {

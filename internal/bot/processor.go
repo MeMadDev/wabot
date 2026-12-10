@@ -130,7 +130,6 @@ type Processor struct {
 	prices     PriceSource           // nil => code defaults for {{price.*}} tokens
 	knowledge  knowledge.Store       // nil => no owner facts in the prompt, unanswered questions not recorded
 	priceCache priceCache
-	verticals  verticalCache // workspace vertical for the vertical reply rules; see SetVerticalSource
 	log        *slog.Logger
 }
 
@@ -567,6 +566,18 @@ func (p *Processor) resolveCustomerName(b *Bot, in Inbound, channel string) {
 			p.log.Warn("link conversation to customer profile failed", "bot", b.Name, "error", err)
 		}
 	}
+	// The customer wrote to this bot, so they are a customer of the bot's mode.
+	if t, ok := p.profiles.(profileModeTagger); ok && prof.ID != "" {
+		if err := t.TouchProfileVertical(b.WorkspaceID, prof.ID, b.Vertical); err != nil {
+			p.log.Warn("tag customer profile with mode failed", "bot", b.Name, "error", err)
+		}
+	}
+}
+
+// profileModeTagger records a profile's membership of a mode
+// (customer_profile_verticals). Optional: PostgresStore implements it.
+type profileModeTagger interface {
+	TouchProfileVertical(wsID, profileID, vertical string) error
 }
 
 // conversationLinker stamps a conversation's not-yet-linked messages with the
@@ -809,14 +820,16 @@ func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.M
 
 // loadCatalogue returns the products the bot should reference. Phase F.5:
 // products are workspace-owned (one shared catalogue across WhatsApp, Website,
-// Instagram), so it reads by the bot's workspace when one is set; it falls back
-// to the legacy bot-scoped query for bots without a workspace (file/dev mode).
+// Instagram), so it reads by the bot's workspace when one is set, in the BOT's
+// mode (never the workspace's active one: a hotel bot in a Pets workspace keeps
+// its rooms); it falls back to the legacy bot-scoped query for bots without a
+// workspace (file/dev mode).
 func (p *Processor) loadCatalogue(b *Bot) []Product {
 	if p.products == nil {
 		return nil
 	}
 	if wl, ok := p.products.(ProductWorkspaceLister); ok && b.WorkspaceID != "" {
-		prods, _ := wl.ListProductsByWorkspace(b.WorkspaceID)
+		prods, _ := wl.ListProductsByWorkspace(b.WorkspaceID, b.Vertical)
 		return prods
 	}
 	prods, _ := p.products.ListProducts(b.ID)
@@ -858,7 +871,7 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	facts := p.loadFacts(b)
 	systemPrompt := b.SystemPrompt + knowledge.PromptSection(facts) + b.templateCatalog() + productInstructions(prods)
 
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt+replyGuidance(time.Now(), b.SelfServe, p.verticalFor(b)), prior, body)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt+replyGuidance(time.Now(), b.SelfServe, verticalFor(b)), prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
 		return []outbound.Message{outbound.Text(fallbackReply)}, sourceFallback, tokens, err
@@ -933,7 +946,7 @@ func dropNotify(msgs []outbound.Message) []outbound.Message {
 // the recovered (customer-visible or empty) messages + tokens used; a generation
 // error yields no messages and the caller falls back.
 func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, facts []knowledge.Fact, prior []llm.Message, body string) ([]outbound.Message, int) {
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix+replyGuidance(time.Now(), b.SelfServe, p.verticalFor(b)), prior, body)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix+replyGuidance(time.Now(), b.SelfServe, verticalFor(b)), prior, body)
 	if err != nil {
 		p.log.Error("plain-text recovery failed, using fallback", "error", err, "bot", b.Name)
 		return nil, tokens

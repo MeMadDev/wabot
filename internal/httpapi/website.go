@@ -597,7 +597,7 @@ func (s *Server) publicSite(w http.ResponseWriter, r *http.Request) {
 	// Ordered category names so the storefront groups/filters in the owner's order.
 	var categories []string
 	if cs, ok := s.categoryStore(); ok {
-		if cats, err := cs.ListCategories(site.WorkspaceID); err == nil {
+		if cats, err := cs.ListCategories(site.WorkspaceID, bot.VerticalNone); err == nil {
 			for _, c := range cats {
 				categories = append(categories, c.Name)
 			}
@@ -688,7 +688,7 @@ func (s *Server) workspaceCatalogue(wsID string) []bot.Product {
 	if !ok {
 		return nil
 	}
-	all, err := ps.ListProductsByWorkspace(wsID)
+	all, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return nil
 	}
@@ -864,7 +864,7 @@ func (s *Server) workspaceProductRefs(wsID string) []website.ProductRef {
 	if !ok {
 		return nil
 	}
-	all, err := ps.ListProductsByWorkspace(wsID)
+	all, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return nil
 	}

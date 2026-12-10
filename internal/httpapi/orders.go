@@ -112,12 +112,12 @@ func applyBreakdown(o *bot.Order, b website.Breakdown) {
 	o.Amount = b.Total
 }
 
-// buildOrderItems resolves requested {product_id, qty} against the workspace
+// buildOrderItems resolves requested {product_id, qty} against one mode's
 // catalogue, computing line amounts SERVER-SIDE (never trusting client prices).
 // Returns the items, the total in paise, the order kind ("booking" if any item
 // is a service, else "order"), and ok=false when nothing valid remained.
-func (s *Server) buildOrderItems(ps bot.ProductStore, wsID string, reqItems []orderItemReq) ([]bot.OrderItem, int64, string, bool) {
-	catalogue, err := ps.ListProductsByWorkspace(wsID)
+func (s *Server) buildOrderItems(ps bot.ProductStore, wsID, vertical string, reqItems []orderItemReq) ([]bot.OrderItem, int64, string, bool) {
+	catalogue, err := ps.ListProductsByWorkspace(wsID, vertical)
 	if err != nil {
 		return nil, 0, "", false
 	}
@@ -212,7 +212,7 @@ func (s *Server) publicCreateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items, subtotal, kind, ok4 := s.buildOrderItems(ps, site.WorkspaceID, body.Items)
+	items, subtotal, kind, ok4 := s.buildOrderItems(ps, site.WorkspaceID, bot.VerticalNone, body.Items)
 	if !ok4 {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
 		return
@@ -289,7 +289,7 @@ func (s *Server) publicQuote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	bd, ok3 := s.quoteFor(ps, site.WorkspaceID, site.Config.Commerce, body.Items, body.Coupon)
+	bd, ok3 := s.quoteFor(ps, site.WorkspaceID, bot.VerticalNone, site.Config.Commerce, body.Items, body.Coupon)
 	if !ok3 {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items in cart"))
 		return
@@ -299,8 +299,8 @@ func (s *Server) publicQuote(w http.ResponseWriter, r *http.Request) {
 
 // quoteFor resolves a cart to its server-computed breakdown using a store's
 // commerce settings (shared by the public + preview quote endpoints).
-func (s *Server) quoteFor(ps bot.ProductStore, wsID string, cm website.Commerce, reqItems []orderItemReq, coupon string) (website.Breakdown, bool) {
-	_, subtotal, kind, ok := s.buildOrderItems(ps, wsID, reqItems)
+func (s *Server) quoteFor(ps bot.ProductStore, wsID, vertical string, cm website.Commerce, reqItems []orderItemReq, coupon string) (website.Breakdown, bool) {
+	_, subtotal, kind, ok := s.buildOrderItems(ps, wsID, vertical, reqItems)
 	if !ok {
 		return website.Breakdown{}, false
 	}
@@ -401,8 +401,8 @@ func (s *Server) finalizePaidOrder(order bot.Order) {
 			slog.Error("stock decrement failed", "order", order.ID, "err", err)
 		}
 	}
-	wsID, phone, msg := order.WorkspaceID, order.CustomerPhone, orderPaidMessage(order)
-	s.goBackground("order paid notification", func() { s.notifyCustomer(context.Background(), wsID, phone, msg) })
+	wsID, vertical, phone, msg := order.WorkspaceID, order.Vertical, order.CustomerPhone, orderPaidMessage(order)
+	s.goBackground("order paid notification", func() { s.notifyCustomer(context.Background(), wsID, vertical, phone, msg) })
 }
 
 // publicOrderStatus returns an order's status for the confirmation page.
@@ -470,7 +470,8 @@ func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	items, subtotal, kind, valid := s.buildOrderItems(ps, wsID, body.Items)
+	mode := modeFromCtx(r.Context())
+	items, subtotal, kind, valid := s.buildOrderItems(ps, wsID, mode, body.Items)
 	if !valid {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
 		return
@@ -494,6 +495,7 @@ func (s *Server) createPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		CustomerName: strings.TrimSpace(body.Customer.Name), CustomerPhone: strings.TrimSpace(body.Customer.Phone),
 		CustomerAddr: strings.TrimSpace(body.Customer.Address), Note: note,
 		Items: items, ScheduledAt: scheduledAt, Currency: "INR", PaymentProvider: "preview",
+		Vertical: mode,
 	}
 	applyBreakdown(&order, bd)
 	saved, err := os.CreateOrder(order)
@@ -517,7 +519,7 @@ func (s *Server) previewQuote(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	bd, ok2 := s.quoteFor(ps, wsID, s.commerceForWorkspace(wsID), body.Items, body.Coupon)
+	bd, ok2 := s.quoteFor(ps, wsID, modeFromCtx(r.Context()), s.commerceForWorkspace(wsID), body.Items, body.Coupon)
 	if !ok2 {
 		writeErr(w, http.StatusBadRequest, errors.New("no valid items"))
 		return
@@ -533,8 +535,7 @@ func (s *Server) confirmPreviewOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if _, err := os.GetOrderInWorkspace(wsID, id); err != nil {
-		writeErr(w, http.StatusNotFound, err)
+	if _, ok := s.orderInMode(w, r, os, id); !ok {
 		return
 	}
 	var body struct {
@@ -566,7 +567,7 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []bot.Order{})
 		return
 	}
-	orders, err := os.ListOrdersByWorkspace(wsID)
+	orders, err := os.ListOrdersByWorkspace(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -575,6 +576,20 @@ func (s *Server) listOrders(w http.ResponseWriter, r *http.Request) {
 		orders = []bot.Order{}
 	}
 	writeJSON(w, http.StatusOK, orders)
+}
+
+// orderInMode loads an order of the caller's workspace AND active mode; an
+// unknown, cross-workspace or other-mode id writes 404 and returns ok=false.
+func (s *Server) orderInMode(w http.ResponseWriter, r *http.Request, os bot.OrderStore, id string) (bot.Order, bool) {
+	order, err := os.GetOrderInWorkspace(workspaceFromCtx(r.Context()), id)
+	if err == nil && order.Vertical != modeFromCtx(r.Context()) {
+		err = bot.ErrNotFound
+	}
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errors.New("order not found"))
+		return bot.Order{}, false
+	}
+	return order, true
 }
 
 // orderDetail adds the originating lead's bot + WhatsApp contact when one exists
@@ -593,9 +608,8 @@ func (s *Server) getOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
-	order, err := os.GetOrderInWorkspace(wsID, chi.URLParam(r, "id"))
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+	order, ok := s.orderInMode(w, r, os, chi.URLParam(r, "id"))
+	if !ok {
 		return
 	}
 	detail := orderDetail{Order: order}
@@ -629,6 +643,9 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid status"))
 		return
 	}
+	if _, ok := s.orderInMode(w, r, os, chi.URLParam(r, "id")); !ok {
+		return
+	}
 	order, err := os.UpdateOrderStatus(wsID, chi.URLParam(r, "id"), body.Status)
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
@@ -645,17 +662,17 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 // ── WhatsApp customer notification ───────────────────────────────────────────
 
 // notifyCustomer sends a free-form WhatsApp message to the customer using the
-// workspace's connected bot. Best-effort: it logs and returns on any problem
-// (no connected bot, send failure, 24h-window rejection — OQ-9). Never blocks the
-// order flow.
-func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
+// connected bot of the given mode (the order's). Best-effort: it logs and returns on
+// any problem (no connected bot in that mode, send failure, 24h-window rejection —
+// OQ-9). Never blocks the order flow and never sends from the other mode's number.
+func (s *Server) notifyCustomer(ctx context.Context, wsID, vertical, phone, text string) {
 	phone = strings.TrimSpace(phone)
 	if phone == "" || text == "" || s.processor == nil {
 		return
 	}
-	b := s.connectedBot(wsID)
+	b := s.connectedBot(wsID, vertical)
 	if b == nil {
-		s.log.Info("order notify skipped: no connected WhatsApp bot", "workspace", wsID)
+		s.log.Info("order notify skipped: not_connected", "workspace", wsID, "vertical", vertical)
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -666,9 +683,10 @@ func (s *Server) notifyCustomer(ctx context.Context, wsID, phone, text string) {
 	}
 }
 
-// connectedBot returns the workspace's first bot with a WhatsApp number (nil if none).
-func (s *Server) connectedBot(wsID string) *bot.BotConfig {
-	bots, err := s.store.ListByWorkspace(wsID)
+// connectedBot returns the first bot with a WhatsApp number in one mode of the
+// workspace (nil if that mode has none — never another mode's bot).
+func (s *Server) connectedBot(wsID, vertical string) *bot.BotConfig {
+	bots, err := s.store.ListByWorkspace(wsID, vertical)
 	if err != nil {
 		return nil
 	}

@@ -139,7 +139,7 @@ func TestPetGatingAndActivation(t *testing.T) {
 			t.Errorf("%s %s on non-pet workspace = %d, want 404", rt.method, rt.path, w.Code)
 		}
 	}
-	if list, _ := pg.ListProductsByWorkspace(ws); len(list) != 0 {
+	if list, _ := pg.ListProductsByWorkspace(ws, bot.VerticalPetShop); len(list) != 0 {
 		t.Fatal("a gated route wrote a product")
 	}
 	// No workspace in context (dev mode) is also 404, including status/activate.
@@ -357,7 +357,7 @@ func TestPetPetsCustomersAndIDOR(t *testing.T) {
 	if w := petCall(s, a, http.MethodPut, "/pet/customers/"+cid+"/consent", map[string]string{"status": "granted"}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "counter_verbal") {
 		t.Fatalf("grant = %d %s", w.Code, w.Body)
 	}
-	if ok, err := pg.RecordPetConsentTap(context.Background(), a, "919820011111", petSentTemplate(t, a, cid), false); err != nil || !ok {
+	if ok, err := pg.RecordPetConsentTap(context.Background(), a, bot.VerticalPetShop, "919820011111", petSentTemplate(t, a, cid), false); err != nil || !ok {
 		t.Fatalf("customer stop: %v %v", ok, err)
 	}
 	if w := petCall(s, a, http.MethodPut, "/pet/customers/"+cid+"/consent", map[string]string{"status": "granted"}); w.Code != http.StatusConflict {
@@ -428,7 +428,7 @@ func connectForReceipts(t *testing.T, pg *bot.PostgresStore, ws string) {
 		t.Fatal(err)
 	}
 	if _, err := pg.SaveInWorkspace(bot.BotConfig{ID: "itest-pet-" + ws[:8], Name: "Pets", SystemPrompt: "x",
-		PhoneNumberID: "pn-" + ws[:8]}, ws); err != nil {
+		PhoneNumberID: "pn-" + ws[:8], Vertical: bot.VerticalPetShop}, ws); err != nil {
 		t.Fatal(err)
 	}
 	for _, pt := range petshop.Pack() {
@@ -452,7 +452,7 @@ func TestPetBillFlow(t *testing.T) {
 	s, pg := knowledgeServer(t)
 	ctx := context.Background()
 	a, b := petWorkspace(t, pg, true), petWorkspace(t, pg, true)
-	food, err := pg.SaveProductInWorkspace(a, bot.Product{Name: "Royal Canin 10 kg", Price: "₹3,200", Active: true})
+	food, err := pg.SaveProductInWorkspace(a, bot.VerticalPetShop, bot.Product{Name: "Royal Canin 10 kg", Price: "₹3,200", Active: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +484,7 @@ func TestPetBillFlow(t *testing.T) {
 		t.Fatalf("bill = %+v", got)
 	}
 	// The quick item now lives in Products; the catalogue price was not overridden.
-	list, _ := pg.ListProductsByWorkspace(a)
+	list, _ := pg.ListProductsByWorkspace(a, bot.VerticalPetShop)
 	var toy int
 	for _, p := range list {
 		if p.Name == "Chew toy" && p.Price == "₹199.50" {
@@ -845,7 +845,7 @@ func TestPetBillReceiptGuards(t *testing.T) {
 
 	// Quick items: a replay never adds a product; more than MaxNewItems new ones is refused, nothing saved.
 	countNamed := func(prefix string) int {
-		list, _ := pg.ListProductsByWorkspace(a)
+		list, _ := pg.ListProductsByWorkspace(a, bot.VerticalPetShop)
 		n := 0
 		for _, p := range list {
 			if strings.HasPrefix(p.Name, prefix) {
@@ -893,7 +893,7 @@ func TestPetBillReceiptGuards(t *testing.T) {
 
 	// Customer stopped reminders: a staff revoke keeps their source, a later counter yes is locked.
 	prof, _ := pg.GetProfileByPhone(a, "919820044401")
-	if _, err := pg.RecordPetConsentTap(ctx, a, "919820044401", petSentTemplate(t, a, prof.ID), false); err != nil {
+	if _, err := pg.RecordPetConsentTap(ctx, a, bot.VerticalPetShop, "919820044401", petSentTemplate(t, a, prof.ID), false); err != nil {
 		t.Fatal(err)
 	}
 	var cons struct{ Reminders petConsentJSON }

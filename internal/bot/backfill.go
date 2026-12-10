@@ -43,10 +43,14 @@ func (s *PostgresStore) BackfillProfiles(ctx context.Context) (BackfillReport, e
 	rep.Workspaces = len(wsIDs)
 
 	for _, ws := range wsIDs {
-		// 1. Orders → identity + channel + FK.
-		orders, err := s.ListOrdersByWorkspace(ws)
-		if err != nil {
-			return rep, fmt.Errorf("orders %s: %w", ws, err)
+		// 1. Orders → identity + channel + FK (every mode).
+		var orders []Order
+		for _, v := range KnownVerticals() {
+			list, err := s.ListOrdersByWorkspace(ws, v)
+			if err != nil {
+				return rep, fmt.Errorf("orders %s: %w", ws, err)
+			}
+			orders = append(orders, list...)
 		}
 		for _, o := range orders {
 			ch := "website"
@@ -94,8 +98,16 @@ func (s *PostgresStore) BackfillProfiles(ctx context.Context) (BackfillReport, e
 		}
 
 		// 4. WhatsApp conversations → identity + FK on messages (per bot/wa_id).
-		bots, err := s.ListByWorkspace(ws)
-		if err == nil {
+		var bots []BotConfig
+		var lerr error
+		for _, v := range KnownVerticals() {
+			var list []BotConfig
+			if list, lerr = s.ListByWorkspace(ws, v); lerr != nil {
+				break
+			}
+			bots = append(bots, list...)
+		}
+		if lerr == nil {
 			for _, b := range bots {
 				convs, err := s.Conversations(b.ID)
 				if err != nil {

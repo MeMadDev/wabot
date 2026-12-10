@@ -197,19 +197,19 @@ func TestKnowledgeStoreFactsCRUDAndIsolation(t *testing.T) {
 func TestProductUnitRoundTrip(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ws, _ := knowledgeWorkspace(t, s, "units")
-	p, err := s.SaveProductInWorkspace(ws, Product{Name: "Deluxe Room", Price: "₹3,499", Unit: "per night", Active: true})
+	p, err := s.SaveProductInWorkspace(ws, "", Product{Name: "Deluxe Room", Price: "₹3,499", Unit: "per night", Active: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	list, _ := s.ListProductsByWorkspace(ws)
+	list, _ := s.ListProductsByWorkspace(ws, "")
 	if len(list) != 1 || list[0].Unit != "per night" || list[0].PriceWithUnit() != "₹3,499 per night" {
 		t.Fatalf("list = %+v", list)
 	}
 	p.Unit = "per person"
-	if _, err := s.SaveProductInWorkspace(ws, p); err != nil {
+	if _, err := s.SaveProductInWorkspace(ws, "", p); err != nil {
 		t.Fatal(err)
 	}
-	list, _ = s.ListProductsByWorkspace(ws)
+	list, _ = s.ListProductsByWorkspace(ws, "")
 	if list[0].Unit != "per person" {
 		t.Errorf("unit update lost: %+v", list[0])
 	}

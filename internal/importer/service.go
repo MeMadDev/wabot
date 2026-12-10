@@ -2,6 +2,7 @@ package importer
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -362,10 +363,13 @@ func (s *Service) runImport(job Job) {
 			job.Warnings = append(job.Warnings, Warning{Code: WarnUnkeyedRow,
 				Message: fmt.Sprintf("%q has no stable source id — re-importing may duplicate it", p.Name)})
 		}
-		if err := s.store.UpsertImportedProduct(job.WorkspaceID, job.Source, *p); err != nil {
+		if err := s.store.UpsertImportedProduct(job.WorkspaceID, job.ID, job.Source, *p); err != nil {
 			job.Failed++
-			job.Warnings = append(job.Warnings, Warning{Code: WarnRowFailed,
-				Message: fmt.Sprintf("%q could not be saved", p.Name)})
+			msg := fmt.Sprintf("%q could not be saved", p.Name)
+			if errors.Is(err, ErrInOtherMode) {
+				msg = fmt.Sprintf("%q is already imported in your other mode", p.Name)
+			}
+			job.Warnings = append(job.Warnings, Warning{Code: WarnRowFailed, Message: msg})
 			s.log.Warn("import: upsert failed", "job", job.ID, "source_id", p.SourceID, "error", err)
 		} else {
 			job.Imported++

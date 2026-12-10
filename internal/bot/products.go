@@ -120,11 +120,12 @@ type ProductLister interface {
 	ListProducts(botID string) ([]Product, error)
 }
 
-// ProductWorkspaceLister loads the shared workspace catalogue at runtime. The
-// processor prefers this over the bot-scoped lister so every channel reads the
-// same catalogue (Phase F.5). Postgres implements it; file mode does not.
+// ProductWorkspaceLister loads one mode's workspace catalogue at runtime
+// (products.vertical: "" = Products mode, "pet_shop" = Pets). The processor
+// prefers this over the bot-scoped lister (Phase F.5), reading the bot's mode.
+// Postgres implements it; file mode does not.
 type ProductWorkspaceLister interface {
-	ListProductsByWorkspace(workspaceID string) ([]Product, error)
+	ListProductsByWorkspace(workspaceID, vertical string) ([]Product, error)
 }
 
 // ProductStore is the CRUD surface the management API needs. Writes are
@@ -134,8 +135,8 @@ type ProductWorkspaceLister interface {
 type ProductStore interface {
 	ProductLister
 	ProductWorkspaceLister
-	SaveProductInWorkspace(workspaceID string, p Product) (Product, error)
-	DeleteProductInWorkspace(workspaceID string, id int64) error
+	SaveProductInWorkspace(workspaceID, vertical string, p Product) (Product, error)
+	DeleteProductInWorkspace(workspaceID, vertical string, id int64) error
 }
 
 // productInstructions builds the prompt addition + catalogue the AI sees when a

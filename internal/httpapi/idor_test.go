@@ -38,7 +38,7 @@ func (f *fakeStore) Get(id string) (bot.BotConfig, error) {
 	}
 	return bot.BotConfig{}, errors.New("not found")
 }
-func (f *fakeStore) ListByWorkspace(string) ([]bot.BotConfig, error) { return nil, nil }
+func (f *fakeStore) ListByWorkspace(string, string) ([]bot.BotConfig, error) { return nil, nil }
 func (f *fakeStore) SaveInWorkspace(cfg bot.BotConfig, _ string) (bot.BotConfig, error) {
 	f.saveCalled = true
 	return cfg, nil
@@ -76,16 +76,16 @@ func (f *fakeStore) Stats(string) (bot.BotStats, error) {
 }
 
 // bot.ProductStore — product id 7 belongs to workspace "wsA".
-func (f *fakeStore) ListProducts(string) ([]bot.Product, error)            { return nil, nil }
-func (f *fakeStore) ListProductsByWorkspace(string) ([]bot.Product, error) { return nil, nil }
-func (f *fakeStore) SaveProductInWorkspace(wsID string, p bot.Product) (bot.Product, error) {
+func (f *fakeStore) ListProducts(string) ([]bot.Product, error)                    { return nil, nil }
+func (f *fakeStore) ListProductsByWorkspace(string, string) ([]bot.Product, error) { return nil, nil }
+func (f *fakeStore) SaveProductInWorkspace(wsID, _ string, p bot.Product) (bot.Product, error) {
 	f.productWriteCalled = true
 	if p.ID != 0 && !(wsID == "wsA" && p.ID == 7) {
 		return bot.Product{}, bot.ErrNotFound
 	}
 	return p, nil
 }
-func (f *fakeStore) DeleteProductInWorkspace(wsID string, id int64) error {
+func (f *fakeStore) DeleteProductInWorkspace(wsID, _ string, id int64) error {
 	f.productWriteCalled = true
 	if !(wsID == "wsA" && id == 7) {
 		return bot.ErrNotFound

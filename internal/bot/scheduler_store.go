@@ -23,7 +23,7 @@ var _ scheduler.Store = (*PostgresStore)(nil)
 const schedColumns = `id::text, workspace_id::text, customer_profile_id::text,
 	coalesce(subject_id::text, ''), kind, category, template_key, payload::text, due_at,
 	status, coalesce(dedupe_key, ''), attempts, last_error, coalesce(wa_message_id, ''),
-	created_at, updated_at, sent_at`
+	created_at, updated_at, sent_at, vertical`
 
 // openStatuses is the SQL predicate for claimable / dedupe-able rows. It MUST
 // match the partial index predicates in 0053 (the ON CONFLICT arbiter is inferred
@@ -56,7 +56,7 @@ func scanSched(row pgx.Row) (scheduler.Message, error) {
 	var payload, status string
 	err := row.Scan(&m.ID, &m.WorkspaceID, &m.CustomerProfileID, &m.SubjectID, &m.Kind, &m.Category,
 		&m.TemplateKey, &payload, &m.DueAt, &status, &m.DedupeKey, &m.Attempts, &m.LastError,
-		&m.WAMessageID, &m.CreatedAt, &m.UpdatedAt, &m.SentAt)
+		&m.WAMessageID, &m.CreatedAt, &m.UpdatedAt, &m.SentAt, &m.Vertical)
 	m.Payload = json.RawMessage(payload)
 	m.Status = scheduler.Status(status)
 	return m, err

@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -51,6 +52,13 @@ type BotConfig struct {
 	// over the API — set in the DB (migration 0047) or bot.yaml.
 	SelfServe bool `json:"self_serve,omitempty"`
 
+	// Vertical is the bot's mode for life ("" = Products mode, "pet_shop" = Pets;
+	// same values as workspaces.vertical, migration 0062). Stamped by the server
+	// from the active mode when the bot is created and never changed after; the
+	// reply path (catalogue, vertical rules) follows it, never the workspace's
+	// current mode. Read-only over the API; omitted for Products mode.
+	Vertical string `json:"vertical,omitempty"`
+
 	// WorkspaceID is the workspace this bot belongs to. Populated on reads so
 	// the admin panel can group bots by workspace/owner. Omitted for user-facing
 	// endpoints (the workspace is already known from the JWT context).
@@ -67,6 +75,14 @@ type BotConfig struct {
 	DraftTemplates    []Template `json:"draft_templates,omitempty"`
 }
 
+// ErrBotIDTaken: a save named a bot id that exists in another workspace or another
+// mode. Nothing was written.
+var ErrBotIDTaken = errors.New("this bot id is already used by another bot")
+
+// ErrProductInOtherMode: an external (connector) product with this source key is
+// already in the workspace's other mode; it is never rewritten from this mode.
+var ErrProductInOtherMode = errors.New("already imported in your other mode")
+
 // Store is the persistence contract the management API depends on. FileStore
 // implements it today; PostgresStore (Supabase) also implements the same
 // interface, so handlers and wiring don't change.
@@ -80,7 +96,7 @@ type BotConfig struct {
 // file mode is for local dev where workspace isolation is not enforced.
 type Store interface {
 	// Workspace-scoped (regular user routes).
-	ListByWorkspace(workspaceID string) ([]BotConfig, error)
+	ListByWorkspace(workspaceID, vertical string) ([]BotConfig, error)
 	GetInWorkspace(id, workspaceID string) (BotConfig, error)
 	SaveInWorkspace(cfg BotConfig, workspaceID string) (BotConfig, error)
 	DeleteInWorkspace(id, workspaceID string) error
@@ -320,8 +336,14 @@ func (s *FileStore) Delete(id string) error {
 
 // Workspace-scoped methods — FileStore is for local dev only; no real
 // workspace isolation is applied (just delegates to the unscoped variants).
+// Every file bot is a Products-mode bot (vertical "").
 
-func (s *FileStore) ListByWorkspace(_ string) ([]BotConfig, error)  { return s.List() }
+func (s *FileStore) ListByWorkspace(_, vertical string) ([]BotConfig, error) {
+	if vertical != VerticalNone {
+		return nil, nil
+	}
+	return s.List()
+}
 func (s *FileStore) GetInWorkspace(id, _ string) (BotConfig, error) { return s.Get(id) }
 func (s *FileStore) SaveInWorkspace(cfg BotConfig, _ string) (BotConfig, error) {
 	return s.Save(cfg)

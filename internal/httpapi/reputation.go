@@ -319,7 +319,7 @@ func (s *Server) catalogueHighlights(wsID string) []string {
 	if !ok || wsID == "" {
 		return nil
 	}
-	products, err := ps.ListProductsByWorkspace(wsID)
+	products, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return nil
 	}

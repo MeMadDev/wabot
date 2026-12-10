@@ -97,10 +97,10 @@ func (d *draftTestStore) SaveMarketingAutomation(wsID string, a marketing.Automa
 }
 
 // marketing.Connection
-func (d *draftTestStore) MarketingCreds(string) (string, string, string, bool) {
+func (d *draftTestStore) MarketingCreds(string, string) (string, string, string, bool) {
 	return "pn1", "tok", d.wabaID, d.connected
 }
-func (d *draftTestStore) SetMarketingWABA(string, string) error { return nil }
+func (d *draftTestStore) SetMarketingWABA(string, string, string) error { return nil }
 
 // fakeCreator is the mocked Meta create-template call.
 type fakeCreator struct {

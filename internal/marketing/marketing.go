@@ -123,13 +123,15 @@ type Store interface {
 // Kept separate from Store because MarketingCreds returns a DECRYPTED token — a
 // narrow, internal-only surface that must never be serialized to a client.
 type Connection interface {
-	// MarketingCreds returns the workspace's connected number's phone_number_id,
-	// decrypted access token (may be "" → caller falls back to the global token),
-	// and WABA id. ok=false when no WhatsApp number is connected.
-	MarketingCreds(wsID string) (phoneNumberID, token, wabaID string, ok bool)
+	// MarketingCreds returns the connected number of one mode of the workspace
+	// (vertical: "" = Products, "pet_shop" = Pets): phone_number_id, decrypted
+	// access token (may be "" → caller falls back to the global token), and WABA
+	// id. ok=false when that mode has no WhatsApp number connected; never another
+	// mode's number.
+	MarketingCreds(wsID, vertical string) (phoneNumberID, token, wabaID string, ok bool)
 	// SetMarketingWABA attaches the WhatsApp Business Account id to the workspace's
 	// connected bot (needed before templates can be submitted to Meta).
-	SetMarketingWABA(wsID, wabaID string) error
+	SetMarketingWABA(wsID, vertical, wabaID string) error
 }
 
 // NormalizePhone reduces a raw phone string to WhatsApp's wire format: digits

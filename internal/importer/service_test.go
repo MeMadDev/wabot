@@ -86,7 +86,7 @@ func (m *memStore) ActiveImportJob(ws string) (Job, bool, error) {
 	return Job{}, false, nil
 }
 
-func (m *memStore) UpsertImportedProduct(ws string, source Platform, p ImportedProduct) error {
+func (m *memStore) UpsertImportedProduct(ws, _ string, source Platform, p ImportedProduct) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.upserts++

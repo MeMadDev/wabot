@@ -80,7 +80,7 @@ func (s *igCommentStore) RecordOutboundMedia(_, _, body, _, _, _, _, _, _ string
 
 // --- bot.Store (only ListByWorkspace matters; the rest satisfy the interface) ---
 
-func (s *igCommentStore) ListByWorkspace(wsID string) ([]bot.BotConfig, error) {
+func (s *igCommentStore) ListByWorkspace(wsID, _ string) ([]bot.BotConfig, error) {
 	if wsID == s.wsID {
 		return []bot.BotConfig{{ID: "bot1", Name: "Test"}}, nil
 	}

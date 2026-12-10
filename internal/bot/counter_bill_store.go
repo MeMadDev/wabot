@@ -134,6 +134,11 @@ func (s *PostgresStore) insertCounterBill(ctx context.Context, wsID string, in C
 	if err != nil {
 		return err
 	}
+	// A counter bill is Pets mode by nature: its customer, quick items and the
+	// order itself are all stamped pet_shop, whatever mode is active.
+	if err := touchProfileVertical(ctx, tx, wsID, prof.ID, VerticalPetShop); err != nil {
+		return err
+	}
 	items, err := saveQuickItems(ctx, tx, wsID, in.Items)
 	if err != nil {
 		return err
@@ -142,13 +147,13 @@ func (s *PostgresStore) insertCounterBill(ctx context.Context, wsID string, in C
 	err = tx.QueryRow(ctx, `
 		insert into orders (id, workspace_id, source, kind, customer_name, customer_phone, items,
 		                    amount, subtotal, currency, status, payment_status, payment_provider,
-		                    customer_profile_id, idempotency_key, receipt_skip)
-		values ($1, $2, $3, 'order', $4, $5, $6, $7, $7, 'INR', $8, $9, $10, $11, $12, nullif($13, ''))
+		                    customer_profile_id, idempotency_key, receipt_skip, vertical)
+		values ($1, $2, $3, 'order', $4, $5, $6, $7, $7, 'INR', $8, $9, $10, $11, $12, nullif($13, ''), $14)
 		on conflict (workspace_id, idempotency_key) where idempotency_key is not null do nothing
 		returning created_at`,
 		in.OrderID, wsID, petshop.OrderSource, cmp.Or(in.Name, prof.Name), prof.Phone, items, in.AmountPaise,
 		petshop.OrderStatus, in.Payment.PaymentStatus(), string(in.Payment), prof.ID, in.IdempotencyKey,
-		in.ReceiptSkip).Scan(&created)
+		in.ReceiptSkip, VerticalPetShop).Scan(&created)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errBillReplayed
 	}
@@ -199,8 +204,8 @@ func xactLock(ctx context.Context, tx pgx.Tx, key string) error {
 	return err
 }
 
-// saveQuickItems points each quick item (ProductID 0) at the workspace's product
-// of that name, adding it to Products when there is none — under the quick-item
+// saveQuickItems points each quick item (ProductID 0) at the Pets catalogue's
+// product of that name, adding it there when there is none — under the quick-item
 // lock, so parallel bills add one product, not one each — and returns the items
 // JSON with their product ids.
 func saveQuickItems(ctx context.Context, tx pgx.Tx, wsID string, in []OrderItem) ([]byte, error) {
@@ -223,10 +228,10 @@ func saveQuickItems(ctx context.Context, tx pgx.Tx, wsID string, in []OrderItem)
 			continue
 		}
 		var id int64
-		err := tx.QueryRow(ctx, `select id from products where workspace_id=$1 and lower(btrim(name))=$2
-			order by active desc, id limit 1`, wsID, key).Scan(&id)
+		err := tx.QueryRow(ctx, `select id from products where workspace_id=$1 and vertical=$3 and lower(btrim(name))=$2
+			order by active desc, id limit 1`, wsID, key, VerticalPetShop).Scan(&id)
 		if isMissing(err) {
-			id, err = insertProduct(ctx, tx, wsID, Product{Name: it.Name, Price: it.Price, Active: true, Kind: it.Kind})
+			id, err = insertProduct(ctx, tx, wsID, VerticalPetShop, Product{Name: it.Name, Price: it.Price, Active: true, Kind: it.Kind})
 		}
 		if err != nil {
 			return nil, fmt.Errorf("save quick item: %w", err)

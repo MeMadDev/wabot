@@ -109,7 +109,7 @@ func cleanPage(p string) string {
 
 // primaryBot is the workspace's WhatsApp bot (a connected one first), or "".
 func (s *Server) primaryBot(wsID string) (string, *bot.BotConfig) {
-	bots, err := s.store.ListByWorkspace(wsID)
+	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
 	if err != nil || len(bots) == 0 {
 		return "", nil
 	}
@@ -161,7 +161,7 @@ const maxComplaintRows = 10
 // names only: an unknown name becomes a masked phone, never the full number.
 func (s *Server) toolComplaints(wsID string) (any, error) {
 	reader, ok := s.store.(bot.ConversationReader)
-	bots, err := s.store.ListByWorkspace(wsID)
+	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
 	if !ok || err != nil || len(bots) == 0 {
 		return map[string]any{"open_complaints": 0, "complaints": []any{}}, nil
 	}
@@ -245,9 +245,9 @@ func (s *Server) toolSetupStatus(wsID string) (any, error) {
 	out["bot"] = info
 	productCount := 0
 	if ps, ok := s.store.(interface {
-		ListProductsByWorkspace(string) ([]bot.Product, error)
+		ListProductsByWorkspace(string, string) ([]bot.Product, error)
 	}); ok {
-		if list, err := ps.ListProductsByWorkspace(wsID); err == nil {
+		if list, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone); err == nil {
 			productCount = len(list)
 		}
 	}
@@ -318,7 +318,7 @@ func (s *Server) toolConversations(wsID string) (any, error) {
 func (s *Server) toolOrders(wsID string) (any, error) {
 	out := map[string]any{}
 	if wr, ok := s.store.(bot.WorkspaceDashboardReader); ok {
-		if st, err := wr.AggregateStatsByWorkspace(wsID); err == nil {
+		if st, err := wr.AggregateStatsByWorkspace(wsID, bot.VerticalNone); err == nil {
 			// Same definitions as the dashboard (bot/metrics.go).
 			out["enquiries_all_time"] = st.Enquiries
 			out["hot_leads"] = st.HotLeads
@@ -331,7 +331,7 @@ func (s *Server) toolOrders(wsID string) (any, error) {
 	if !ok {
 		return out, nil
 	}
-	orders, err := os.ListOrdersByWorkspace(wsID)
+	orders, err := os.ListOrdersByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return nil, err
 	}

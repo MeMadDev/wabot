@@ -84,13 +84,11 @@ type fakeEnv struct {
 	optOutLater  bool                      // the 2nd OptedOut call (pre-send re-check) says opted out
 	optOutCalls  int
 	inactive     map[string]bool // subject id
-	verticals    map[string]string
 	windows      map[string]SendWindow
 	recent       map[string]bool // profile|dedupe key
 	failCheck    string          // name of the check that errors
 	panicCheck   string          // name of the check that panics
 	calls        []string
-	verticalHits int
 	notEntitled  map[string]bool // workspace
 	entitledHits int
 	voided       map[string]bool // message id
@@ -120,10 +118,6 @@ func (e *fakeEnv) OptedOut(_ context.Context, _, phone string) (bool, error) {
 }
 func (e *fakeEnv) SubjectActive(_ context.Context, _, id string) (bool, error) {
 	return !e.inactive[id], e.hit("subject")
-}
-func (e *fakeEnv) Vertical(_ context.Context, ws string) (string, error) {
-	e.verticalHits++
-	return e.verticals[ws], e.hit("vertical")
 }
 func (e *fakeEnv) Entitled(_ context.Context, ws, _ string) (bool, error) {
 	e.entitledHits++
@@ -185,13 +179,12 @@ func newHarness(rows ...Message) *harness {
 	h := &harness{
 		store: &fakeStore{rows: rows},
 		env: &fakeEnv{
-			consents:  map[string]consent.Status{"p1|reminders": consent.StatusGranted},
-			phones:    map[string]string{"p1": "919800000001"},
-			optedOut:  map[string]bool{},
-			inactive:  map[string]bool{},
-			verticals: map[string]string{wsPet: "pet_shop", wsPlain: ""},
-			windows:   map[string]SendWindow{},
-			recent:    map[string]bool{},
+			consents: map[string]consent.Status{"p1|reminders": consent.StatusGranted},
+			phones:   map[string]string{"p1": "919800000001"},
+			optedOut: map[string]bool{},
+			inactive: map[string]bool{},
+			windows:  map[string]SendWindow{},
+			recent:   map[string]bool{},
 		},
 		quota:  &fakeQuota{},
 		sender: &fakeSender{},
@@ -203,7 +196,7 @@ func newHarness(rows ...Message) *harness {
 }
 
 func reminder(id string) Message {
-	return Message{ID: id, WorkspaceID: wsPet, CustomerProfileID: "p1", Kind: "refill_due",
+	return Message{ID: id, WorkspaceID: wsPet, Vertical: "pet_shop", CustomerProfileID: "p1", Kind: "refill_due",
 		Category: consent.CategoryReminders, TemplateKey: "pet_refill_due",
 		Payload: []byte(`{"body_params":["Asha"]}`), CreatedAt: noon.Add(-time.Hour)}
 }
@@ -241,7 +234,7 @@ func TestTickSendsWhenEveryCheckPasses(t *testing.T) {
 		t.Fatalf("reap window = %s", h.store.reapedFor)
 	}
 	// Vertical first (cheapest, cached); STOP re-checked right before the send.
-	want := "vertical entitlement voided consent phone opt_out send_window opt_out"
+	want := "entitlement voided consent phone opt_out send_window opt_out"
 	if got := strings.Join(h.env.calls, " "); got != want {
 		t.Fatalf("check order = %q, want %q", got, want)
 	}
@@ -274,7 +267,7 @@ func TestTickBlocksWithoutSending(t *testing.T) {
 		{"STOP arrives between checks and send", reminder("x"), func(h *harness) { h.env.optOutLater = true }, ReasonOptedOut},
 		{"pet no longer active", func() Message { m := reminder("x"); m.SubjectID = "pet1"; return m }(),
 			func(h *harness) { h.env.inactive["pet1"] = true }, ReasonSubjectInactive},
-		{"workspace vertical cleared", func() Message { m := reminder("x"); m.WorkspaceID = wsPlain; return m }(),
+		{"row in a mode the worker does not send", func() Message { m := reminder("x"); m.Vertical = ""; return m }(),
 			func(*harness) {}, ReasonVerticalOff},
 		{"same customer + key sent within the hour", func() Message { m := reminder("x"); m.DedupeKey = "refill:food"; return m }(),
 			func(h *harness) { h.env.recent["p1|refill:food"] = true }, ReasonDuplicate},
@@ -431,7 +424,7 @@ func TestSendErrorsAndAttempts(t *testing.T) {
 }
 
 func TestLookupErrorDefersWithoutAttempt(t *testing.T) {
-	for _, check := range []string{"vertical", "entitlement", "consent", "phone", "opt_out", "subject", "dedupe", "send_window"} {
+	for _, check := range []string{"entitlement", "consent", "phone", "opt_out", "subject", "dedupe", "send_window"} {
 		t.Run(check, func(t *testing.T) {
 			msg := reminder("r1")
 			msg.SubjectID, msg.DedupeKey = "pet1", "k"
@@ -490,7 +483,7 @@ func TestMixedBatchExactlyOneMarkPerRow(t *testing.T) {
 		rows = append(rows, reminder(fmt.Sprintf("r%d", i)))
 	}
 	rows[1].CustomerProfileID = "p-unknown"    // no consent → cancelled
-	rows[2].WorkspaceID = wsPlain              // vertical off → cancelled
+	rows[2].Vertical = ""                      // not a mode this worker sends → cancelled
 	rows[3].SubjectID = "gone"                 // inactive → cancelled
 	rows[4].DedupeKey = "dup"                  // recent duplicate → cancelled
 	rows[5].Category = consent.CategoryReceipt // receipt → sent
@@ -511,10 +504,7 @@ func TestMixedBatchExactlyOneMarkPerRow(t *testing.T) {
 	if len(h.sender.sent) != 3 || h.quota.recorded != 3 { // r0, r5, r7
 		t.Fatalf("sent %d / recorded %d, want 3/3", len(h.sender.sent), h.quota.recorded)
 	}
-	if h.env.verticalHits != 2 { // cached per workspace per tick (wsPet + wsPlain)
-		t.Fatalf("vertical lookups = %d, want 2", h.env.verticalHits)
-	}
-	if h.env.entitledHits != 1 { // only wsPet has the vertical; cached per tick
+	if h.env.entitledHits != 1 { // cached per workspace + mode per tick
 		t.Fatalf("entitlement lookups = %d, want 1", h.env.entitledHits)
 	}
 }
@@ -659,5 +649,21 @@ func TestIsPerUserLimitReason(t *testing.T) {
 	}
 	if IsPerUserLimitReason("(#131026) Message undeliverable") {
 		t.Error("131026 is not the per-user limit")
+	}
+}
+
+// The worker sends a row by its own mode, not the workspace's active one: a Pets
+// reminder of a workspace the owner switched to Products still goes out, and the
+// sender is told to use the Pets number.
+func TestTickSendsByTheRowsMode(t *testing.T) {
+	m := reminder("r1")
+	m.WorkspaceID = wsPlain // a workspace whose active mode is Products
+	h := newHarness(m)
+	h.w.Tick(context.Background())
+	if got := h.only(t, "r1"); got.kind != "sent" {
+		t.Fatalf("mark = %+v, want sent", got)
+	}
+	if len(h.sender.sent) != 1 || h.sender.sent[0].Vertical != "pet_shop" {
+		t.Fatalf("sent %+v, want one send from the pet_shop number", h.sender.sent)
 	}
 }

@@ -263,12 +263,15 @@ func (s *Server) petConsentAsk(w http.ResponseWriter, r *http.Request) {
 		petErr(w, http.StatusConflict, petCodeOptedOut, "this customer opted out of WhatsApp messages")
 		return
 	}
-	b := s.connectedBot(p.WorkspaceID)
+	// The ask goes out from the Pets bot's number only; a Products-mode number
+	// never sends it.
+	b := s.connectedBot(p.WorkspaceID, bot.VerticalPetShop)
 	if b == nil {
-		petErr(w, http.StatusConflict, petCodeNotConnected, "connect your WhatsApp number first")
+		s.log.Info("pet consent ask skipped: not_connected", "workspace", p.WorkspaceID, "vertical", bot.VerticalPetShop)
+		petErr(w, http.StatusConflict, petCodeNotConnected, "connect your Pets WhatsApp number first")
 		return
 	}
-	if !s.orderContactInWindow(p.WorkspaceID, p.Phone) {
+	if !s.orderContactInWindow(p.WorkspaceID, bot.VerticalPetShop, p.Phone) {
 		petErr(w, http.StatusConflict, petCodeOutsideWindow, "the customer hasn't messaged in the last 24 hours — ask at the counter instead")
 		return
 	}

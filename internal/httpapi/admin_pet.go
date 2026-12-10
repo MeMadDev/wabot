@@ -131,7 +131,7 @@ func (s *Server) petReadiness(ctx context.Context, ps petStore, wsID string, sin
 	if rd.planSkip, err = s.whatsAppPlanSkip(wsID); err != nil {
 		return rd, err
 	}
-	_, token, wabaID, connected := ps.MarketingCreds(wsID)
+	_, token, wabaID, connected := ps.MarketingCreds(wsID, bot.VerticalPetShop)
 	rd.connected = connected
 	var client petTemplateClient
 	if c := s.waClient(); c != nil {

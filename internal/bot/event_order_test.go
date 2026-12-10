@@ -116,14 +116,14 @@ func TestConvertEnquiryEventLive(t *testing.T) {
 		if err := s.ConvertEnquiryEvent(otherWS, evID, order); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("cross-workspace convert: err=%v, want ErrNotFound", err)
 		}
-		ev, err := s.GetEventInWorkspace(wsID, evID)
+		ev, err := s.GetEventInWorkspace(wsID, "", evID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if ev.Status != "new" || ev.OrderID != nil {
 			t.Errorf("cross-workspace attempt mutated the event: status=%q order_id=%v", ev.Status, ev.OrderID)
 		}
-		if _, err := s.GetEventInWorkspace(otherWS, evID); !errors.Is(err, ErrNotFound) {
+		if _, err := s.GetEventInWorkspace(otherWS, "", evID); !errors.Is(err, ErrNotFound) {
 			t.Errorf("GetEventInWorkspace leaked across workspaces: err=%v", err)
 		}
 	})
@@ -145,7 +145,7 @@ func TestConvertEnquiryEventLive(t *testing.T) {
 		if err := s.ConvertEnquiryEvent(wsID, evID, order); err != nil {
 			t.Fatal(err)
 		}
-		src, err := s.GetEventInWorkspace(wsID, evID)
+		src, err := s.GetEventInWorkspace(wsID, "", evID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -188,7 +188,7 @@ func TestConvertEnquiryEventLive(t *testing.T) {
 		if err := s.ConvertEnquiryEvent(wsID, evID, order2); !errors.Is(err, ErrEventAlreadyConverted) {
 			t.Fatalf("second convert: err=%v, want ErrEventAlreadyConverted", err)
 		}
-		src, err = s.GetEventInWorkspace(wsID, evID)
+		src, err = s.GetEventInWorkspace(wsID, "", evID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -210,7 +210,7 @@ func TestConvertEnquiryEventLive(t *testing.T) {
 		if err := s.ConvertEnquiryEvent(wsID, evID, order); err != nil {
 			t.Fatal(err)
 		}
-		src, err := s.GetEventInWorkspace(wsID, evID)
+		src, err := s.GetEventInWorkspace(wsID, "", evID)
 		if err != nil {
 			t.Fatal(err)
 		}

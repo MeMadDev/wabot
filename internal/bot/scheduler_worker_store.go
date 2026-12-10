@@ -74,15 +74,17 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 // FULL opt-out (marketing_contacts opted_out), which also blocks receipts: it
 // records the opt-out as a 'whatsapp' consent revoke (staff can't edit it — see
 // WhatsAppOptedOut), revokes 'reminders' (source stop_keyword) and cancels
-// every OPEN scheduled message for them. Only pet-shop workspaces with a profile
-// for that phone are touched; for everyone else it is a single read and a no-op.
+// every OPEN scheduled message for them. Only workspaces in Pets mode or with a
+// Pets bot (its reminders keep going out while the owner is in Products), and
+// with a profile for that phone, are touched; for everyone else it is a single read and a no-op.
 // (A reminders-only stop is a plain SetConsent revoke of that category.)
 // Returns how many rows were cancelled.
 func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, phone string) (int, error) {
 	var profileID string
 	err := s.pool.QueryRow(ctx, `
 		select p.id::text from customer_profiles p join workspaces w on w.id = p.workspace_id
-		 where p.workspace_id=$1 and p.phone_normalized=$2 and w.vertical=$3`,
+		 where p.workspace_id=$1 and p.phone_normalized=$2
+		   and (w.vertical=$3 or exists (select 1 from bots b where b.workspace_id=w.id and b.vertical=$3))`,
 		wsID, phone, VerticalPetShop).Scan(&profileID)
 	if isMissing(err) {
 		return 0, nil
@@ -214,12 +216,6 @@ func (e SchedulerEnv) SubjectActive(ctx context.Context, wsID, subjectID string)
 		return false, err
 	}
 	return sub.Status == subjects.StatusActive, nil
-}
-
-func (e SchedulerEnv) Vertical(ctx context.Context, wsID string) (string, error) {
-	var v string
-	err := e.s.pool.QueryRow(ctx, `select vertical from workspaces where id=$1`, wsID).Scan(&v)
-	return v, notFoundIfBadRef(err, ErrNotFound)
 }
 
 // Entitled: a vertical with no product SKU is never live.

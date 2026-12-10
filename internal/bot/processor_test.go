@@ -16,7 +16,7 @@ func (f *fakeCatalogue) ListProducts(botID string) ([]Product, error) {
 	return f.byBot[botID], nil
 }
 
-func (f *fakeCatalogue) ListProductsByWorkspace(wsID string) ([]Product, error) {
+func (f *fakeCatalogue) ListProductsByWorkspace(wsID, _ string) ([]Product, error) {
 	f.lastWSCall = wsID
 	return f.byWorkspace[wsID], nil
 }

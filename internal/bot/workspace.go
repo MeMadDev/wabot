@@ -3,6 +3,7 @@ package bot
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +61,17 @@ var knownVerticals = map[string]bool{VerticalNone: true, VerticalPetShop: true}
 // IsKnownVertical reports whether v is an allowed workspaces.vertical value.
 func IsKnownVertical(v string) bool { return knownVerticals[v] }
 
+// KnownVerticals lists every mode ("" first), for the few cross-mode readers
+// (the profile backfill) that must look at all of them.
+func KnownVerticals() []string {
+	out := make([]string, 0, len(knownVerticals))
+	for v := range knownVerticals {
+		out = append(out, v)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // verticalSKUs maps each vertical to the price-book product that entitles it.
 var verticalSKUs = map[string]products.SKU{VerticalPetShop: products.PetShop}
 
@@ -109,7 +121,7 @@ type WorkspaceStore interface {
 // WorkspaceDashboardReader returns aggregate stats scoped to one workspace.
 // Complements DashboardReader (platform-wide) for the per-user dashboard.
 type WorkspaceDashboardReader interface {
-	AggregateStatsByWorkspace(workspaceID string) (DashboardStats, error)
+	AggregateStatsByWorkspace(workspaceID, vertical string) (DashboardStats, error)
 }
 
 // AdminWorkspaceDetail is a rich workspace view for the platform admin panel:

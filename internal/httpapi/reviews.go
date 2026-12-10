@@ -28,7 +28,7 @@ func (s *Server) productInWorkspace(wsID string, productID int64) bool {
 	if !ok {
 		return false
 	}
-	catalogue, err := ps.ListProductsByWorkspace(wsID)
+	catalogue, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone)
 	if err != nil {
 		return false
 	}

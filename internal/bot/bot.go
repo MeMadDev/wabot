@@ -160,6 +160,7 @@ type Bot struct {
 	PublicEnabled bool       // bot answers the public link/widget when true
 	WorkspaceID   string     // owning workspace; the catalogue is read by this (Phase F.5)
 	SelfServe     bool       // skips the owner-control reply rules (see BotConfig.SelfServe)
+	Vertical      string     // the bot's mode: its catalogue and vertical reply rules (see BotConfig.Vertical)
 }
 
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
@@ -193,6 +194,7 @@ func (c BotConfig) toBot() *Bot {
 		PublicEnabled: c.PublicEnabled,
 		WorkspaceID:   c.WorkspaceID,
 		SelfServe:     c.SelfServe,
+		Vertical:      c.Vertical,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/whatsapp"
@@ -212,7 +213,7 @@ func (s *Server) petTemplateCreds(w http.ResponseWriter, wsID string) (client pe
 		petErr(w, http.StatusServiceUnavailable, petCodeUnavailable, "templates require Postgres")
 		return nil, "", "", false, false
 	}
-	_, token, wabaID, connected = conn.MarketingCreds(wsID)
+	_, token, wabaID, connected = conn.MarketingCreds(wsID, bot.VerticalPetShop)
 	connected = connected && wabaID != ""
 	if c := s.waClient(); c != nil {
 		client = c

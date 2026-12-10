@@ -88,10 +88,10 @@ func (f *lifecycleFake) InWindowPhones(_, _ string, phones []string) (map[string
 }
 
 // marketing.Connection
-func (f *lifecycleFake) MarketingCreds(string) (string, string, string, bool) {
+func (f *lifecycleFake) MarketingCreds(string, string) (string, string, string, bool) {
 	return f.phoneNumberID, "tok", "waba", f.connected
 }
-func (f *lifecycleFake) SetMarketingWABA(string, string) error { return nil }
+func (f *lifecycleFake) SetMarketingWABA(string, string, string) error { return nil }
 
 // fakeTransport records which transport the router chose, so a test can prove exactly
 // one (or zero) message went out and by which path.
@@ -101,7 +101,7 @@ type fakeTransport struct {
 	to        []string // recipient phone of every send, in order
 }
 
-func (t *fakeTransport) freeform(_ context.Context, _, phone, text string) {
+func (t *fakeTransport) freeform(_ context.Context, _, _, phone, text string) {
 	t.freeforms = append(t.freeforms, text)
 	t.to = append(t.to, phone)
 }
@@ -302,11 +302,11 @@ func TestOrderContactInWindowNormalizesPhone(t *testing.T) {
 	f.inWindow["919876543210"] = true
 	s := lifecycleServer(f)
 	for _, raw := range []string{"919876543210", "9876543210", "+91 98765 43210", "098765 43210"} {
-		if !s.orderContactInWindow("ws", raw) {
+		if !s.orderContactInWindow("ws", "", raw) {
 			t.Errorf("%q: not in window", raw)
 		}
 	}
-	if s.orderContactInWindow("ws", "9876500000") || s.orderContactInWindow("ws", "12") {
+	if s.orderContactInWindow("ws", "", "9876500000") || s.orderContactInWindow("ws", "", "12") {
 		t.Fatal("an unknown / unusable phone counted as in window")
 	}
 }
