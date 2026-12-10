@@ -1,0 +1,27 @@
+# frontend-engineer — lessons (memory)
+
+Format: `date · lesson · why (evidence) · status (active | promoted | mechanised)`. Cap 100 lines;
+one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12-10.
+
+## Lessons
+- 2026-12-09 · Every feature needs its OPERATOR journey built and checked; never tell the founder to use a screen without opening the file that renders it · founder was told to "set the vertical in admin" and no admin control existed (backend only) · active
+- 2026-12-10 · A chi `r.Route` subrouter answers OPTIONS itself (405): keep the `answerPreflight` middleware and `TestPreflightEveryRoute` (fix `0036bb0`), and make one real cross-origin browser call per new API prefix; "shipped" needs a check on the live URL after deploy · PRODUCTION BUG: every OPTIONS on `/api/pet/*` returned 405, pet mode never loaded in real browsers although all tests passed · active
+- undated · UI is production-grade (Stripe / Shopify bar): no chip grids, tag clouds or raw toggle rows as filters; dropdown filter bar, date presets + custom range · founder rejected a chip-grid filter as "rubbish UI" · active
+- 2026-12 (week of 12-07) · A price, plan name or pricing sentence lives in one constant per app and is listed in `docs/kb/product/TRUTH_SOURCES.md`; rulings go to `docs/kb/decisions/LOG.md` · pet pricing copy drifted across billing, help, landing and Meera after 3 founder rulings in 4 days · active
+- 2026-12 (week of 12-07) · Edit only the files the ticket owns; the orchestrator stages explicit paths; never `git add -A`, `git stash`, `git reset --hard`, `git clean` · parallel agents in one working tree overlapped on files · active
+- 2026-12-07 · Never let a secret reach git (code, `.env.example`, docs, tests, commit messages); a leaked key is fixed by rotating it · a Gemini key in `.env.example` history (commit 47e0ac5) was flagged by GitGuardian; guards = `scripts/hooks/pre-commit` + gitleaks in CI · active
+- undated · Commit messages carry no co-author or AI footer · founder rejected a commit for it · active
+- 2026-12 (week of 12-07) · A check that cannot run is reported `BLOCKED: <reason>`, never passed and never skipped silently · a live eval could not run because the local `GEMINI_API_KEY` was the rotated dead key · active
+
+## My usual mistakes (max 5)
+- Building against an endpoint without one real browser call to the real backend.
+- Typing a price or a pricing sentence into a component instead of importing the constant.
+- Checking one theme or one width, then writing "works".
+- Adding a screen and not adding its row to `docs/kb/product/SURFACES.md`.
+
+## Things I must check that are not in my checklist yet
+- A grid with no `grid-cols-*` sizes its implicit track to content: a `truncate` child then overflows at 375 px. Use `grid-cols-1` + `min-w-0` (2026-12-10, /products cards were 6 px too wide; found by measuring, not by eye).
+- Tailwind v4 only generates class names written out whole in source: `lg:${x}` template strings silently produce no CSS. Keep full literals in a constant (2026-12-10, pet floating buttons).
+- Before writing Meera chips or help copy, grep `internal/assistant/kb*.md` for what she actually knows (kb_pets.md is appended for pet workspaces) (2026-12-10, nearly shipped generic chips).
+- A sidebar group that auto-opens can never fit 1440×800 with a pinned footer button: measure item bottoms vs `innerHeight`, and move sub-pages into in-page tabs when needed (2026-12-10, pet WhatsApp group).
+- Admin "revoke" that deletes a row makes the owner look brand-new ("Try free"); check the owner's screen for every admin action (2026-12-10).

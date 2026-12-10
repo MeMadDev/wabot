@@ -10,7 +10,7 @@ identically), so the Meta reviewer walkthrough + every existing published storef
 until an owner chooses a Look. **0-token render preserved** (schemes render as inline CSS custom
 properties: pure data → CSS). References: Shopify Dawn `settings_schema.json` (verified 2026-07-05),
 [WEBSITE_V4_MARKET_RESEARCH](../research/WEBSITE_V4_MARKET_RESEARCH.md) Area 2,
-[DOCS_CENTER_DESIGN_SPEC](DOCS_CENTER_DESIGN_SPEC.md) (control quality bar).
+[DOCS_CENTER_DESIGN_SPEC](../plans/DOCS_CENTER_DESIGN_SPEC.md) (control quality bar).
 
 ---
 

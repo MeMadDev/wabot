@@ -4,9 +4,14 @@
 /tmp/
 .DS_Store
 
-# Claude Code session/workflow data (but DO version-control the shared sub-agent team)
+# Claude Code session/workflow data (but DO version-control the shared sub-agent team:
+# agent definitions, their memory, skills, path-scoped rules and hooks)
 .claude/*
 !.claude/agents/
+!.claude/agent-memory/
+!.claude/skills/
+!.claude/rules/
+!.claude/hooks/
 
 # Stray QA/build artifacts (~15MB Mach-O binaries) — must never be committed
 /scenariotest

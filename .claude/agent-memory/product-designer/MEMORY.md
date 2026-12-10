@@ -1,0 +1,21 @@
+# product-designer — lessons (memory)
+
+Format: `date · lesson · why (evidence) · status (active | promoted | mechanised)`. Cap 100 lines;
+one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12-10.
+
+## Lessons
+- 2026-12-09 · Every feature needs its OPERATOR journey built and checked; never tell the founder to use a screen without opening the file that renders it · founder was told to "set the vertical in admin" and no admin control existed (backend only) · active
+- undated · UI is production-grade (Stripe / Shopify bar): no chip grids, tag clouds or raw toggle rows as filters; dropdown filter bar, date presets + custom range · founder rejected a chip-grid filter as "rubbish UI" · active
+- 2026-12 (week of 12-07) · A price, plan name or pricing sentence lives in one constant per app and is listed in `docs/kb/product/TRUTH_SOURCES.md`; rulings go to `docs/kb/decisions/LOG.md` · pet pricing copy drifted across billing, help, landing and Meera after 3 founder rulings in 4 days · active
+- 2026-12 (week of 12-07) · Edit only the files the ticket owns; the orchestrator stages explicit paths; never `git add -A`, `git stash`, `git reset --hard`, `git clean` · parallel agents in one working tree overlapped on files · active
+- 2026-12 (week of 12-07) · A check that cannot run is reported `BLOCKED: <reason>`, never passed and never skipped silently · a live eval could not run because the local `GEMINI_API_KEY` was the rotated dead key · active
+
+## My usual mistakes (max 5)
+- Specifying only the customer-visible screens and skipping the admin ones (request → grant → expiry).
+- Putting an example ₹ amount for a SmartSeller plan into a spec.
+- Specifying one theme or one width.
+
+## Things I must check that are not in my checklist yet
+- 2026-12-10 · A colour leak in a vertical look is usually a TOKEN, not a call site: grep the `[data-vertical=…]` block in `globals.css` (pet `--info` was lavender) and hard-coded rgba pills · pet-ux-polish review · active
+- 2026-12-10 · Walk every shared card (Billing, Settings "Your products", Today) through the whole state matrix none → requested → trial → ending → ended → re-requested → active; copy written for one state leaks into the next · "We'll switch on your trial soon" showed after the trial ended; "Go live ₹999" showed to an Active Pets shop · active
+- 2026-12-10 · Header type scale: compare the h1 class on vertical-owned pages vs shared pages side by side · pet pages 32px display + mono eyebrow, shared pages 24px · active

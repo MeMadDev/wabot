@@ -1,0 +1,38 @@
+# Decision log — founder decisions, one line each
+
+Append-only. Format: `date · decision · who · supersedes · link`. The newest line on a topic is
+the current one. Plans link here instead of carrying "this section wins" notes. Seeded 2026-12-10
+from `CLAUDE.md`, `HANDOFF.md`, the plans and the founder's feedback notes; dates are as recorded
+there ("undated" where the source has none).
+
+## Product and pricing
+- 2026-06-26 · SmartSeller is the Business Growth OS: SmartSeller does the work, the owner stays in control, AI is not the pitch · founder · supersedes the "WhatsApp bot" framing · `MANIFESTO.md`
+- 2026-07-11 · Custom domains are deferred; when built they are included in the paid Website plan · founder · — · `docs/plans/WEBSITE_DOMAINS_LANDING_PLAN.md`
+- 2026-07-15 (ship date) · Monthly plan = Razorpay autopay; longer terms are one-time payments; cancel takes effect at cycle end · founder · — · `docs/kb/features/billing-quota.md`
+- 2026-07 (day not recorded) · New connectors need the founder's pick first: present the menu, build only what is chosen · founder · — · `docs/plans/WHATSAPP_PILLAR_BACKLOG.md`
+- 2026-11-21 · Phase 1 = launch WhatsApp AI only, to the first 100 businesses, on Render + Supabase free plans; AWS + RDS afterwards; other products "Coming soon", never hidden · founder · supersedes the five-pillar launch · `docs/plans/PHASE1_LAUNCH.md`
+- 2026-11-21 · Real WhatsApp messages only for a live workspace (paid, or admin-granted free); test chat is free · founder · — · `docs/plans/PHASE1_LAUNCH.md` §4.2
+- 2026-11-21 · 10,000 messages a month included; extra packs of 1,000 for ₹100; at the limit the bot stops replying · founder · — · `docs/kb/product/TRUTH_SOURCES.md` §2
+- by 2026-12-06 · WhatsApp AI price: ₹999 a month (autopay) · ₹2,499 for 3 months · ₹8,999 for a year; the price book stores plan totals · founder · supersedes the ₹99-per-product and All-Access pricing · `docs/kb/product/TRUTH_SOURCES.md` §1
+- 2026-12-06 · New direction: personalised vertical systems on a shared foundation; pet shop first, clinic second (appointments + reports, no live queue) · founder · — · `docs/plans/PETSHOP_PLAN.md`, `docs/plans/CLINIC_DISCOVERY.md`
+- 2026-12-06 · Pet shop is its own SKU (`pet_shop`) with its own price and entitlement; All-Access does not grant it · founder · — · `docs/plans/PETSHOP_PLAN.md`
+- 2026-12-09 · Pets: one CRM; pet mode = `workspaces.vertical`; signup from the pets site sets the look only; tools unlock on an admin grant; "one plan = the WhatsApp AI price" · founder · supersedes 2026-12-06 (separate price) · `docs/plans/PET_MODE_PLAN.md`
+- 2026-12-10 · SmartSeller Pets is a separate product with ONE price that includes WhatsApp replies; the price is not published (no ₹ for Pets, never ₹0); a live `pet_shop` entitlement counts as a live WhatsApp plan · founder · supersedes 2026-12-09 ("one plan = WhatsApp AI price") · `docs/plans/PET_TRIAL_PLAN.md` §8
+- 2026-12-10 · Pets free trial: the owner requests it in the CRM; the admin grants it and picks the length (15 days / 1 month / custom); every feature included · founder · supersedes the mailto pilot request · `docs/plans/PET_TRIAL_PLAN.md`
+- 2026-12-10 · A workspace runs exactly one mode at a time (products, pets, later clinic); the admin sets it; a per-user switch between two products is a later idea, not built · founder · — · `docs/kb/product/PRODUCT.md`
+
+## How we build
+- 2026-07-05 · The CRM is light theme by default, with a dark toggle · founder · supersedes the dark-only shell · `.claude/rules/web.md`
+- 2026-07-15 · All development goes through the dev-flow ticket board and the agent team; the main session orchestrates and does the final commit · founder · — · `CLAUDE.md`
+- 2026-07-16 · Token-frugal design: never default to the LLM; deterministic work is code · founder · — · `docs/reference/TOKENS.md`
+- undated · Commit messages carry no co-author or AI footer · founder · — · `CLAUDE.md`
+- undated · UI must be production-grade (Stripe / Shopify bar); chip grids and raw toggles are rejected · founder · — · `.claude/rules/web.md`
+- 2026-12-07 · Never let a secret reach git; scan before every commit and push; rotate a leaked key · founder · — · `docs/kb/code/GOTCHAS.md`
+- 2026-12-09 · Never tell the founder to use a control without checking it exists; a missing control means the feature is incomplete: build it · founder · — · `.claude/skills/operator-journey/SKILL.md`
+- 2026-12-10 · Team system approved ("do it"): slim `CLAUDE.md`, `HANDOFF.md` becomes a pointer, content moved not deleted (Q1 yes); file ownership per ticket by default, a worktree only on overlap (Q4); growth team not now; Bash guard script written, wired by the orchestrator after review · founder · — · `docs/plans/TEAM_SYSTEM_PLAN.md`
+
+## Platform facts (events, not decisions)
+- 2026-07-15 · Meta App Review approved (WhatsApp Tech Provider); the nav/route "Meta-review freeze" is over.
+- 2026-12-06 · Platform Razorpay keys set on Render and a live payment tested.
+- 2026-12-09 · The leaked Gemini key was rotated; the old key is dead.
+- 2026-12-10 · A workspace has one active mode at a time ('' Products, pet_shop Pets, later clinic) in workspaces.vertical; each mode keeps its own bots (chats, leads, knowledge), products, categories, orders, broadcast templates/campaigns; switching mode only changes what the CRM shows and deletes nothing; billing, entitlements and the message quota stay per workspace; the inactive mode's live number keeps replying; STOP opt-out is per mode (per number); one customer record per phone, tagged by mode · founder · supersedes PET_MODE_PLAN "pet mode = look + menu over shared data"

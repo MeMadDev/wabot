@@ -14,7 +14,7 @@
 (owns the cage this surface consumes). **Parent:** [WEBSITE_V4_PLAN.md](WEBSITE_V4_PLAN.md) S10 + §6.3
 (founder-LOCKED: custom CSS + curated embeds only; no custom HTML in v1; no raw JS ever) +
 [WEBSITE_V4_EDITOR_SPEC.md](WEBSITE_V4_EDITOR_SPEC.md) + [WEBSITE_V4_S5_EDITOR_UX_SPEC.md](WEBSITE_V4_S5_EDITOR_UX_SPEC.md)
-+ [WEBSITE_V4_S8_ASSISTANT_SPEC.md](WEBSITE_V4_S8_ASSISTANT_SPEC.md).
++ [WEBSITE_V4_S8_ASSISTANT_SPEC.md](../plans/WEBSITE_V4_S8_ASSISTANT_SPEC.md).
 **Companion (authoritative for the sanitizer):** [WEBSITE_V4_S10_CODE_CAGE_SPEC.md](WEBSITE_V4_S10_CODE_CAGE_SPEC.md)
 (security-auditor, in parallel) — this spec covers ONLY the human surface and defers every strip/block/scope
 RULE to the cage.

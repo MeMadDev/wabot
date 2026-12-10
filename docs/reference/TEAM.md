@@ -3,8 +3,11 @@
 We develop SmartSeller as a small, disciplined cross-functional team. This file is the
 **standard operating procedure (SOP)** *and* the **engineering standards** every change must
 follow. New contributors (human or AI) read this **before writing code**, alongside
-[CLAUDE.md](../../CLAUDE.md) (architecture), [PRD.md](PRD.md) (what & why), [HANDOFF.md](../../HANDOFF.md)
-(current state), and [RESTRUCTURE_PLAN.md](../plans/RESTRUCTURE_PLAN.md) (the structure we are converging on).
+[CLAUDE.md](../../CLAUDE.md) (workflow + guardrails) and the knowledge base, starting at
+[docs/kb/INDEX.md](../kb/INDEX.md) (current state: [docs/kb/STATE.md](../kb/STATE.md)).
+[RESTRUCTURE_PLAN.md](../plans/RESTRUCTURE_PLAN.md) describes the structure we are converging on.
+How agents report and share resources: `.claude/skills/team-protocol/SKILL.md`. Rules for a file
+type (Go, web, migrations, copy): `.claude/rules/`.
 
 > **The quality bar.** We are building software meant to last and scale to thousands of paying
 > businesses. The goal is not "it works" — it is **the cleanest, clearest, best-structured code we
@@ -47,7 +50,7 @@ once and expensive forever. We pay the small cost up front, every time.
 | **AI / Token Engineer** | LLM cost, quality **and latency** trade-offs — see [TOKENS.md](TOKENS.md). Prefer a template over a call, one round-trip over two, a deterministic fix over a re-prompt. |
 | **QA** | tests for new behaviour **and** regressions; flow/integration cases; protects the live bot; defines the verify steps. |
 | **Security/Privacy** | auth on every route, secrets never logged or sent to the frontend, abuse controls + crawler policy on public endpoints, PII scoping. |
-| **Senior Reviewer** | the final gate (see §6). Independent, skeptical, blocks on correctness/security **and on clutter/placement/duplication**. |
+| **Senior Reviewer** | the final gate (see §3 step 6). Independent, skeptical, blocks on correctness/security **and on clutter/placement/duplication**. |
 
 One person may wear several hats, but **every hat must be consciously worn** for a change to be "done."
 
@@ -61,12 +64,15 @@ These are how we keep the code the best it can be. The Senior Reviewer blocks on
 it. This applies to constants, strings, URLs, prices, limits, colours, schema, and status.
 - Before typing a literal that could appear elsewhere (a domain, an URL, an email, a price, a plan
   name, a magic number), define it in the right central module and **import** it.
-- Web constants → `web/lib/config.ts` (domain/app URL/storefront URL/email/brand) + `web/lib/plans.ts`
-  (pricing/features); colours/fonts → CSS tokens in `globals.css`; the one `API_BASE` lives in
-  `web/lib/api/`.
+- Web constants → `web/lib/config.ts` (domain/app URL/storefront URL/email/brand and the one
+  `API_BASE`) + `web/lib/products.ts` (product display defaults) + `web/lib/pricing.ts` (price
+  maths; live prices come from the price book); colours/fonts → CSS tokens in
+  `web/app/globals.css`; API calls live in `web/lib/api.ts`.
 - Go constants → near their aggregate; **all `os.Getenv` lives in `internal/config`**; WhatsApp limits
   stay in `internal/outbound/message.go` (the model to copy).
-- DB schema → **one** source (migrations); status → **one** doc (`docs/STATUS.md`).
+- DB schema → **one** source (migrations); status → **one** doc (`docs/kb/STATE.md`).
+- Prices, plan names, message limits, product status → the sources listed in
+  `docs/kb/product/TRUTH_SOURCES.md`.
 - If you find a fact in two places, fixing it is part of your change.
 
 **R2 — Placement: "where does this belong?"** Before adding code, ask which package/file owns this
@@ -89,7 +95,8 @@ beside an obsolete one. Never commit untracked junk — check `git status` befor
 
 **R5 — UI from tokens, production-grade.** Colours/spacing/fonts come from the CSS token system,
 **never inline hex**. UI meets the Stripe/Shopify bar ([feedback_ui_quality]) — no chip-grid/raw-toggle
-placeholders. Reuse `components/ui/` primitives; add to them rather than one-off styling.
+placeholders. Reuse the shared components in `web/components/` (`Modal.tsx`, `Guidance.tsx`,
+`Alert.tsx` and the feature folders); add to them rather than one-off styling.
 
 **R6 — Behaviour-preserving refactors.** A restructuring commit **moves/renames only** — no logic
 changes mixed in. Builds + tests stay green at **every** commit. On the web, refactors are
@@ -100,15 +107,17 @@ restructure without breaking the live site (RESTRUCTURE_PLAN Principle #1).
 flow/integration test; a refactor keeps tests green and adds a characterization test where one was
 missing. No "I'll add tests later."
 
-**R8 — Documentation is part of done.** Update the **one** canonical doc the change affects. Record
-real decisions as ADRs (`docs/adr/`); date plans and archive them when shipped. Don't restate a fact
+**R8 — Documentation is part of done.** Update the **one** canonical doc the change affects
+(the knowledge base in `docs/kb/` says which file owns which fact). Record founder decisions in
+`docs/kb/decisions/LOG.md` and long-form ones as ADRs (`docs/adr/`); date plans and archive them
+when shipped. Don't restate a fact
 that lives elsewhere — link to it.
 
 ---
 
 ## 3. SOP — the lifecycle of a change
 
-1. **Understand & align.** Read PRD/CLAUDE/HANDOFF. If the request is ambiguous or has a real
+1. **Understand & align.** Read `docs/kb/INDEX.md`, `docs/kb/STATE.md` and the feature brief. If the request is ambiguous or has a real
    decision (scope, sequencing, a one-way door), surface it and get an explicit answer before
    building. Don't infer big bets.
 2. **Plan in the open.** Decompose into a tracked task list. Identify the load-bearing change and the
@@ -134,8 +143,10 @@ that lives elsewhere — link to it.
    correctness, security, live-bot/migration safety, scope, **and the §2 standards** (placement,
    single-source, reuse, clutter, tokens, tests). Findings are triaged blocker → major → minor → nit;
    blockers/majors are fixed before merge. Record the verdict (ship / fix-then-ship / block).
-7. **Document (R8).** Update the canonical doc the change affects (`docs/STATUS.md` status, ADR for a
-   decision, GUIDE.md for a user-flow change, TOKENS.md for prompt/usage). Don't duplicate facts.
+7. **Document (R8).** Update the canonical doc the change affects (`docs/kb/STATE.md` for status,
+   `docs/kb/product/SURFACES.md` for a screen, `docs/kb/decisions/LOG.md` for a decision, the
+   help pages in `web/lib/help/` for a user-flow change, TOKENS.md for prompt/usage). Don't
+   duplicate facts (skill `kb-update`).
 8. **Commit & deploy.** Conventional, descriptive commit messages (what + why). Push to `main`
    triggers Render + Vercel auto-deploy. Anything touching the bots schema or registry carries a
    **live-bot gate**; anything touching the storefront/middleware/checkout carries a **storefront
@@ -159,12 +170,30 @@ that lives elsewhere — link to it.
 - [ ] Docs updated in their **one** canonical home (R8).
 - [ ] **Live-bot + storefront safety verified** for schema/registry/storefront/checkout changes.
 
+**Added 2026-12-10 (the checks that would have caught "set it in admin" with no admin control):**
+- [ ] **Operator journey complete and walked.** For every new state, flag, entitlement, grant,
+      setting or status: who sets it, who sees it, who undoes it — each answered with a route +
+      file from `docs/kb/product/SURFACES.md` or a new screen that is in scope. An answer of
+      "SQL", "the API", "an env var" or "console", for something an operator does more than
+      once, means **not done**. QA's verdict says `Operator journey: walked`. Table and rules:
+      `.claude/skills/operator-journey/SKILL.md`.
+- [ ] **`SURFACES.md` updated** in the same change for any new, moved or removed screen or control.
+- [ ] **Truth-surface grep clean** for any price, plan, limit or status change
+      (`docs/kb/product/TRUTH_SOURCES.md`).
+- [ ] **New route prefix:** OPTIONS handler on the subrouter, a preflight test over the real
+      router, one real cross-origin browser call.
+- [ ] **Hand-backs in the four-heading format with evidence**; every "Not verified" item resolved
+      or ticketed; a check that could not run is BLOCKED, never passed.
+- [ ] **`docs/kb/STATE.md` and the feature brief updated; post-deploy check done on the live URL;
+      retro done.**
+
 ---
 
 ## 5. Non-negotiables (locked — see PRD §0 + RESTRUCTURE_PLAN Principle #1)
 
 - **Never break the live site.** `app.smartseller.in`, `smartseller.in`, `<slug>.smartseller.in`
-  storefronts, the live WhatsApp bot (currently `indian-blocks-print`), and the order/payment flow
+  storefronts, every live WhatsApp bot (`smartseller-assistant` and any bot bound to a real
+  number — the list is in `docs/kb/STATE.md`), and the order/payment flow
   must keep working at every step. Restructures are behaviour-preserving + URL-preserving (R6).
 - The `phone_number_id` migration is **additive** (nullable + partial unique index), never a
   drop/recreate of a live row.
