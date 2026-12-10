@@ -160,32 +160,37 @@ func TestPetReceiptOptOutAndReasons(t *testing.T) {
 	if r := reason("h1-before", phone); r != "" {
 		t.Fatalf("before STOP: reason %q", r)
 	}
-	if err := pg.SetMarketingOptOut(a, phone, "Asha"); err != nil {
+	// A legacy (pre-0062, all-mode) STOP: the contact row says opted_out by WhatsApp.
+	if _, err := pg.UpsertMarketingContact(a, bot.VerticalPetShop, marketing.Contact{Phone: phone, Name: "Asha",
+		OptInStatus: marketing.OptedOut, OptInSource: marketing.SourceWhatsApp}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := pg.RevokeOnWhatsAppOptOut(ctx, a, phone); err != nil {
+	if _, err := pg.RevokeOnWhatsAppOptOut(ctx, a, bot.VerticalPetShop, phone); err != nil {
 		t.Fatal(err)
 	}
-	saved, err := pg.UpsertMarketingContact(a, marketing.Contact{Phone: phone, Name: "Asha",
+	saved, err := pg.UpsertMarketingContact(a, bot.VerticalPetShop, marketing.Contact{Phone: phone, Name: "Asha",
 		OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceManual})
 	if err != nil || saved.OptInStatus != marketing.OptedOut || saved.OptInSource != marketing.SourceWhatsApp {
 		t.Fatalf("staff upsert over STOP = %+v, %v", saved, err)
 	}
-	if err := pg.DeleteMarketingContact(a, saved.ID); err != marketing.ErrOptOutLocked {
+	if err := pg.DeleteMarketingContact(a, bot.VerticalPetShop, saved.ID); err != marketing.ErrOptOutLocked {
 		t.Fatalf("delete over STOP = %v, want ErrOptOutLocked", err)
 	}
 	if r := reason("h1-after", phone); r != petshop.ReceiptSkipOptedOut {
 		t.Fatalf("after STOP + staff upsert: reason %q", r)
 	}
-	// Even if the contact row were gone, the customer's own STOP (whatsapp consent
-	// revoke) still blocks.
+	// Even if the contact row were gone, the customer's own STOP to the Pets number
+	// (a contact_opt_outs row) still blocks.
+	if _, err := pg.RecordModeOptOut(ctx, a, bot.VerticalPetShop, phone, ""); err != nil {
+		t.Fatal(err)
+	}
 	petExec(t, `delete from marketing_contacts where workspace_id=$1 and phone=$2`, a, phone)
-	if out, err := pg.WhatsAppOptedOut(ctx, a, phone); err != nil || !out {
-		t.Fatalf("WhatsAppOptedOut without the contact row = %v, %v", out, err)
+	if out, err := pg.OptedOutOfMode(ctx, a, bot.VerticalPetShop, phone); err != nil || !out {
+		t.Fatalf("OptedOutOfMode without the contact row = %v, %v", out, err)
 	}
 	// A staff-made opt-out stays theirs to undo.
-	staff, _ := pg.UpsertMarketingContact(a, marketing.Contact{Phone: "919820055522", OptInStatus: marketing.OptedOut, OptInSource: marketing.SourceManual})
-	if err := pg.DeleteMarketingContact(a, staff.ID); err != nil {
+	staff, _ := pg.UpsertMarketingContact(a, bot.VerticalPetShop, marketing.Contact{Phone: "919820055522", OptInStatus: marketing.OptedOut, OptInSource: marketing.SourceManual})
+	if err := pg.DeleteMarketingContact(a, bot.VerticalPetShop, staff.ID); err != nil {
 		t.Fatalf("delete staff opt-out = %v", err)
 	}
 

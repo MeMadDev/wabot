@@ -16,9 +16,8 @@ import (
 // marketing.Connection (WhatsApp creds for a workspace's connected number). Kept
 // in its own file so postgres.go stays focused (TEAM R2).
 var (
-	_ marketing.Store       = (*PostgresStore)(nil)
-	_ marketing.Connection  = (*PostgresStore)(nil)
-	_ marketing.OptOutStore = (*PostgresStore)(nil)
+	_ marketing.Store      = (*PostgresStore)(nil)
+	_ marketing.Connection = (*PostgresStore)(nil)
 )
 
 // MarketingCreds returns the WhatsApp sending credentials for the connected
@@ -80,10 +79,23 @@ func scanMarketingContact(row interface{ Scan(...any) error }) (marketing.Contac
 	return c, nil
 }
 
-// ListMarketingContacts returns the workspace's contacts, newest first.
-func (s *PostgresStore) ListMarketingContacts(wsID string) ([]marketing.Contact, error) {
-	rows, err := s.pool.Query(context.Background(),
-		`select `+marketingContactCols+` from marketing_contacts where workspace_id=$1 order by created_at desc`, wsID)
+// ListMarketingContacts returns the mode's contacts, newest first: those whose
+// customer is a member of the mode (an unlinked contact counts as Products). A
+// contact who STOPped this mode reads opted_out here, whatever the shared row says.
+func (s *PostgresStore) ListMarketingContacts(wsID, vertical string) ([]marketing.Contact, error) {
+	ctx := context.Background()
+	out, err := scanContacts(s.pool.Query(ctx,
+		`select `+marketingContactCols+` from marketing_contacts
+		  where workspace_id=$1 and `+profileInModeSQL("marketing_contacts.customer_profile_id", "$2")+`
+		  order by created_at desc`, wsID, vertical))
+	if err != nil {
+		return nil, err
+	}
+	return s.withModeOptOuts(ctx, wsID, vertical, out)
+}
+
+// scanContacts reads a marketingContactCols result (nil when empty).
+func scanContacts(rows pgx.Rows, err error) ([]marketing.Contact, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -99,24 +111,53 @@ func (s *PostgresStore) ListMarketingContacts(wsID string) ([]marketing.Contact,
 	return out, rows.Err()
 }
 
+// withModeOptOuts marks the contacts who STOPped this mode as opted_out.
+func (s *PostgresStore) withModeOptOuts(ctx context.Context, wsID, vertical string, cs []marketing.Contact) ([]marketing.Contact, error) {
+	if len(cs) == 0 {
+		return cs, nil
+	}
+	stopped, err := s.modeOptOutSet(ctx, wsID, vertical)
+	if err != nil {
+		return nil, err
+	}
+	for i := range cs {
+		if stopped[cs[i].Phone] {
+			cs[i].OptInStatus = marketing.OptedOut
+		}
+	}
+	return cs, nil
+}
+
+// listAllMarketingContacts is every contact of the workspace, any mode (the
+// one-time spine backfill).
+func (s *PostgresStore) listAllMarketingContacts(wsID string) ([]marketing.Contact, error) {
+	return scanContacts(s.pool.Query(context.Background(),
+		`select `+marketingContactCols+` from marketing_contacts where workspace_id=$1 order by created_at desc`, wsID))
+}
+
 // customerStopped is true for a row whose opt-out the customer made themselves
 // (a WhatsApp STOP): staff can neither overwrite its status nor delete it.
 const customerStopped = `(marketing_contacts.opt_in_status = 'opted_out' and marketing_contacts.opt_in_source = '` +
 	marketing.SourceWhatsApp + `')`
 
+// contactOptedOut is true for a row carrying the legacy all-mode opt-out.
+const contactOptedOut = `(marketing_contacts.opt_in_status = 'opted_out')`
+
 // UpsertMarketingContact inserts or updates one contact (manual edit / single add).
-// On a matching (workspace, phone) it honours the passed opt-in status — this is
-// the explicit-control path, distinct from import which never re-opts-in an
-// opted-out contact — EXCEPT over a customer's own STOP, whose status and source
-// are kept (the rest of the edit applies). Phone must already be normalized.
-func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact) (marketing.Contact, error) {
+// On a matching (workspace, phone) it honours the passed opt-in status, but a
+// status edit may only ADD an opt-out: an opted_out row keeps its status and
+// source (the rest of the edit applies). The row is shared by every mode, so
+// lifting it here would re-subscribe the person everywhere; removing an opt-out
+// goes only through ResubscribeInMode, which narrows it to the active mode. The
+// customer is tagged with the mode. Phone must already be normalized.
+func (s *PostgresStore) UpsertMarketingContact(wsID, vertical string, c marketing.Contact) (marketing.Contact, error) {
 	row := s.pool.QueryRow(context.Background(),
 		`insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source, tags, attributes)
 		 values ($1,$2,$3,$4,$5,$6,$7)
 		 on conflict (workspace_id, phone) do update set
 		   name=excluded.name,
-		   opt_in_status = case when `+customerStopped+` then marketing_contacts.opt_in_status else excluded.opt_in_status end,
-		   opt_in_source = case when `+customerStopped+` then marketing_contacts.opt_in_source else excluded.opt_in_source end,
+		   opt_in_status = case when `+contactOptedOut+` then marketing_contacts.opt_in_status else excluded.opt_in_status end,
+		   opt_in_source = case when `+contactOptedOut+` then marketing_contacts.opt_in_source else excluded.opt_in_source end,
 		   tags=excluded.tags, attributes=excluded.attributes
 		 returning `+marketingContactCols,
 		wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
@@ -124,20 +165,23 @@ func (s *PostgresStore) UpsertMarketingContact(wsID string, c marketing.Contact)
 	saved, err := scanMarketingContact(row)
 	if err == nil {
 		// Unified spine: link this contact to the one customer profile (best-effort).
-		s.linkContactProfile(wsID, saved.ID, saved.Phone, saved.Name)
+		s.linkContactProfile(wsID, vertical, saved.ID, saved.Phone, saved.Name)
 	}
 	return saved, err
 }
 
-// DeleteMarketingContact removes one contact (workspace-scoped — a foreign id is a
-// no-op, never another workspace's row). A customer's own STOP is never erased:
+// DeleteMarketingContact removes one contact listed in the mode (a foreign id, or
+// another mode's contact, is a no-op). A customer's own STOP is never erased:
 // marketing.ErrOptOutLocked.
-func (s *PostgresStore) DeleteMarketingContact(wsID, id string) error {
+func (s *PostgresStore) DeleteMarketingContact(wsID, vertical, id string) error {
 	var stopped bool
+	inMode := profileInModeSQL("marketing_contacts.customer_profile_id", "$3")
 	err := s.pool.QueryRow(context.Background(),
-		`with d as (delete from marketing_contacts where id=$1 and workspace_id=$2 and not `+customerStopped+` returning 1)
-		 select exists (select 1 from marketing_contacts where id=$1 and workspace_id=$2 and `+customerStopped+`)`,
-		id, wsID).Scan(&stopped)
+		`with d as (delete from marketing_contacts where id=$1 and workspace_id=$2 and `+inMode+`
+		              and not `+customerStopped+` returning 1)
+		 select exists (select 1 from marketing_contacts where id=$1 and workspace_id=$2 and `+inMode+`
+		                  and `+customerStopped+`)`,
+		id, wsID, vertical).Scan(&stopped)
 	if isMissing(err) {
 		return nil // not a uuid: no such contact
 	}
@@ -147,46 +191,12 @@ func (s *PostgresStore) DeleteMarketingContact(wsID, id string) error {
 	return err
 }
 
-// MarketingOptInStatus returns the contact's current opt-in status and whether a
-// row exists for (wsID, phone). The inbound STOP handler uses it to stay
-// idempotent — an already opted_out contact is not re-confirmed. A missing row is
-// ("", false, nil), never an error. Phone must be normalized by the caller.
-func (s *PostgresStore) MarketingOptInStatus(wsID, phone string) (string, bool, error) {
-	var status string
-	err := s.pool.QueryRow(context.Background(),
-		`select opt_in_status from marketing_contacts where workspace_id=$1 and phone=$2`,
-		wsID, phone).Scan(&status)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	return status, true, nil
-}
-
-// SetMarketingOptOut records a WhatsApp "STOP" as an opt-out. It upserts the
-// contact to opted_out (opt_in_source='whatsapp'), creating the row when the
-// number never opted in so a first-contact STOP still suppresses future
-// marketing. On an existing row it never overwrites a non-empty name with the
-// (possibly blank) WhatsApp profile name. Mirrors UpsertMarketingContact's
-// (workspace_id, phone) conflict shape. Phone must be normalized by the caller.
-func (s *PostgresStore) SetMarketingOptOut(wsID, phone, name string) error {
-	_, err := s.pool.Exec(context.Background(),
-		`insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source)
-		 values ($1,$2,$3,'opted_out',$4)
-		 on conflict (workspace_id, phone) do update set
-		   opt_in_status='opted_out', opt_in_source=$4,
-		   name=case when marketing_contacts.name='' then excluded.name else marketing_contacts.name end`,
-		wsID, phone, name, marketing.SourceWhatsApp)
-	return err
-}
-
 // ImportMarketingContacts batch-upserts a CSV import inside one transaction. New
 // phones are added; existing ones are updated — but an already opted_out contact is
 // NEVER flipped back by an import (compliance: a re-upload must not resurrect a
-// withdrawn consent; MARKETING_PLAN §8). Returns add/update counts.
-func (s *PostgresStore) ImportMarketingContacts(wsID string, contacts []marketing.Contact) (marketing.ImportResult, error) {
+// withdrawn consent; MARKETING_PLAN §8). Every imported customer is tagged with
+// the mode. Returns add/update counts.
+func (s *PostgresStore) ImportMarketingContacts(wsID, vertical string, contacts []marketing.Contact) (marketing.ImportResult, error) {
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
@@ -195,7 +205,9 @@ func (s *PostgresStore) ImportMarketingContacts(wsID string, contacts []marketin
 	defer tx.Rollback(ctx)
 
 	var res marketing.ImportResult
+	phones := make([]string, 0, len(contacts))
 	for _, c := range contacts {
+		phones = append(phones, c.Phone)
 		var inserted bool
 		err := tx.QueryRow(ctx,
 			`insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source, tags, attributes)
@@ -224,6 +236,9 @@ func (s *PostgresStore) ImportMarketingContacts(wsID string, contacts []marketin
 	// transaction — the batch analogue of linkContactProfile. Without this, CSV-
 	// imported contacts stayed invisible to the Customers panel until a backfill.
 	if err := linkImportedProfilesTx(ctx, tx, wsID); err != nil {
+		return marketing.ImportResult{}, err
+	}
+	if err := tagProfilesByPhoneTx(ctx, tx, wsID, vertical, phones); err != nil {
 		return marketing.ImportResult{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -300,6 +315,14 @@ func marshalJSONObject(in map[string]string) []byte {
 
 // ── Marketing templates (M1) ────────────────────────────────────────────────
 
+// templateModeSQL is a template's mode. Pet pack templates are Pets by nature
+// (counter receipts): rows saved before migration 0062 were backfilled to
+// Products, so the source decides for them until 0063 re-stamps them. alias is
+// the marketing_templates table name or alias its columns are qualified with.
+func templateModeSQL(alias string) string {
+	return `(case when ` + alias + `.source = '` + marketing.SourcePetPack + `' then '` + VerticalPetShop + `' else ` + alias + `.vertical end)`
+}
+
 const marketingTemplateCols = `id::text, workspace_id::text, name, category, language,
 	header_format, header, header_sample, header_media_url, body, footer,
 	buttons, variable_samples, meta_template_name, meta_status, meta_reject_reason,
@@ -326,10 +349,11 @@ func scanMarketingTemplate(row interface{ Scan(...any) error }) (marketing.Templ
 	return t, nil
 }
 
-// ListMarketingTemplates returns the workspace's templates, newest first.
-func (s *PostgresStore) ListMarketingTemplates(wsID string) ([]marketing.Template, error) {
+// ListMarketingTemplates returns the mode's templates, newest first.
+func (s *PostgresStore) ListMarketingTemplates(wsID, vertical string) ([]marketing.Template, error) {
 	rows, err := s.pool.Query(context.Background(),
-		`select `+marketingTemplateCols+` from marketing_templates where workspace_id=$1 order by created_at desc`, wsID)
+		`select `+marketingTemplateCols+` from marketing_templates
+		  where workspace_id=$1 and `+templateModeSQL("marketing_templates")+`=$2 order by created_at desc`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -345,10 +369,11 @@ func (s *PostgresStore) ListMarketingTemplates(wsID string) ([]marketing.Templat
 	return out, rows.Err()
 }
 
-// GetMarketingTemplate fetches one template (workspace-scoped).
-func (s *PostgresStore) GetMarketingTemplate(wsID, id string) (marketing.Template, error) {
+// GetMarketingTemplate fetches one of the mode's templates.
+func (s *PostgresStore) GetMarketingTemplate(wsID, vertical, id string) (marketing.Template, error) {
 	row := s.pool.QueryRow(context.Background(),
-		`select `+marketingTemplateCols+` from marketing_templates where id=$1 and workspace_id=$2`, id, wsID)
+		`select `+marketingTemplateCols+` from marketing_templates
+		  where id=$1 and workspace_id=$2 and `+templateModeSQL("marketing_templates")+`=$3`, id, wsID, vertical)
 	t, err := scanMarketingTemplate(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return marketing.Template{}, errors.New("template not found")
@@ -364,8 +389,8 @@ func (s *PostgresStore) GetMarketingTemplate(wsID, id string) (marketing.Templat
 func (s *PostgresStore) ReuseBrainTemplate(wsID, capabilityID string) (marketing.Template, bool, error) {
 	row := s.pool.QueryRow(context.Background(),
 		`select `+marketingTemplateCols+` from marketing_templates
-		  where workspace_id=$1 and origin_capability=$2 and meta_status=$3
-		  order by updated_at desc limit 1`, wsID, capabilityID, marketing.TemplateApproved)
+		  where workspace_id=$1 and origin_capability=$2 and meta_status=$3 and `+templateModeSQL("marketing_templates")+`=$4
+		  order by updated_at desc limit 1`, wsID, capabilityID, marketing.TemplateApproved, VerticalNone)
 	t, err := scanMarketingTemplate(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return marketing.Template{}, false, nil
@@ -376,28 +401,29 @@ func (s *PostgresStore) ReuseBrainTemplate(wsID, capabilityID string) (marketing
 	return t, true, nil
 }
 
-// SaveMarketingTemplate inserts (empty id) or updates the editable fields of an
-// existing template, returning the stored row. Meta status/name are managed
-// separately by SetMarketingTemplateMeta (submit/sync), not here.
-func (s *PostgresStore) SaveMarketingTemplate(wsID string, t marketing.Template) (marketing.Template, error) {
+// SaveMarketingTemplate inserts (empty id, stamped with the mode) or updates the
+// editable fields of one of the mode's templates, returning the stored row. Meta
+// status/name are managed separately by SetMarketingTemplateMeta (submit/sync).
+func (s *PostgresStore) SaveMarketingTemplate(wsID, vertical string, t marketing.Template) (marketing.Template, error) {
 	if t.ID == "" {
 		row := s.pool.QueryRow(context.Background(),
 			`insert into marketing_templates
 			   (workspace_id, name, category, language, header_format, header, header_sample, header_media_url,
-			    body, footer, buttons, variable_samples, source, origin_capability)
-			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+			    body, footer, buttons, variable_samples, source, origin_capability, vertical)
+			 values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
 			 returning `+marketingTemplateCols,
 			wsID, t.Name, t.Category, t.Language, t.HeaderFormat, t.Header, t.HeaderSample, t.HeaderMediaURL,
-			t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples), t.Source, t.OriginCapability)
+			t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples), t.Source, t.OriginCapability,
+			vertical)
 		return scanMarketingTemplate(row)
 	}
 	row := s.pool.QueryRow(context.Background(),
 		`update marketing_templates set name=$3, category=$4, language=$5, header_format=$6, header=$7,
 		   header_sample=$8, header_media_url=$9, body=$10, footer=$11, buttons=$12, variable_samples=$13
-		 where id=$1 and workspace_id=$2
+		 where id=$1 and workspace_id=$2 and `+templateModeSQL("marketing_templates")+`=$14
 		 returning `+marketingTemplateCols,
 		t.ID, wsID, t.Name, t.Category, t.Language, t.HeaderFormat, t.Header, t.HeaderSample, t.HeaderMediaURL,
-		t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples))
+		t.Body, t.Footer, marshalButtons(t.Buttons), marshalJSONArray(t.VariableSamples), vertical)
 	tpl, err := scanMarketingTemplate(row)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return marketing.Template{}, errors.New("template not found")
@@ -405,10 +431,10 @@ func (s *PostgresStore) SaveMarketingTemplate(wsID string, t marketing.Template)
 	return tpl, err
 }
 
-// DeleteMarketingTemplate removes one template (workspace-scoped).
-func (s *PostgresStore) DeleteMarketingTemplate(wsID, id string) error {
+// DeleteMarketingTemplate removes one of the mode's templates.
+func (s *PostgresStore) DeleteMarketingTemplate(wsID, vertical, id string) error {
 	_, err := s.pool.Exec(context.Background(),
-		`delete from marketing_templates where id=$1 and workspace_id=$2`, id, wsID)
+		`delete from marketing_templates where id=$1 and workspace_id=$2 and `+templateModeSQL("marketing_templates")+`=$3`, id, wsID, vertical)
 	return err
 }
 

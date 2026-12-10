@@ -7,7 +7,10 @@ import Alert from "@/components/Alert";
 import SendReviewModal from "@/components/broadcasts/SendReviewModal";
 import {
   api,
+  apiErrorText,
+  CAMPAIGN_NOT_IN_MODE,
   SEGMENTS,
+  type ApiError,
   segmentTitle,
   type Campaign,
   type CampaignAnalytics,
@@ -157,7 +160,7 @@ function CampaignCard({
       await api.resumeCampaign(c.id);
       onReload();
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(apiErrorText(e));
     } finally {
       setBusy(false);
     }
@@ -288,7 +291,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
       });
       if (thenSend) await api.sendCampaign(camp.id);
       onCreated();
-    } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+    } catch (e) { setErr(apiErrorText(e)); } finally { setBusy(false); }
   };
 
   return (
@@ -393,12 +396,16 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const [listOpen, setListOpen] = useState(false);
   const [resuming, setResuming] = useState(false);
   const [resumeErr, setResumeErr] = useState<string | null>(null);
+  // 404: the campaign belongs to the other mode (or was removed). A calm note, not an error.
+  const [gone, setGone] = useState(false);
 
   // The analytics endpoint is the source for Replied/Leads. If it errors (e.g. the
   // backend hasn't deployed it yet) we keep the campaign counters for the delivery
   // stages and render Replied/Leads in the pre-attribution style — never a fake 0.
   const load = useCallback(() => {
-    api.getCampaign(id).then((d) => { setData(d); setErr(null); }).catch((e) => setErr(e.message));
+    api.getCampaign(id)
+      .then((d) => { setData(d); setErr(null); setGone(false); })
+      .catch((e: ApiError) => { if (e.status === 404) setGone(true); else setErr(e.message); });
     api.campaignAnalytics(id)
       .then((a) => { setAnalytics(a); setAnalyticsFailed(false); })
       .catch(() => setAnalyticsFailed(true));
@@ -420,7 +427,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
       await api.resumeCampaign(id);
       load(); // status flips to sending → the poll above resumes
     } catch (e) {
-      setResumeErr((e as Error).message);
+      setResumeErr(apiErrorText(e));
     } finally {
       setResuming(false);
     }
@@ -456,7 +463,8 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
         {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
-        {data && c && (
+        {gone && <Alert variant="info" size="sm">{CAMPAIGN_NOT_IN_MODE}</Alert>}
+        {data && c && !gone && (
           <>
             <div className="rounded-2xl p-4 sm:p-5" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
               <div className="flex items-start justify-between gap-3">

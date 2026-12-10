@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Alert from "@/components/Alert";
+import ResubscribeButton from "@/components/ResubscribeButton";
 import { useConnectWhatsAppHref, useLinkAction, useWhatsAppConnected } from "@/lib/connectWhatsApp";
 import type { ApiError } from "@/lib/api";
 import { askPetConsent, setPetConsent, type PetCustomer, type RemindersConsent } from "@/lib/petApi";
@@ -143,6 +144,10 @@ export default function ConsentCard({
           {CONSENT_COPY.waOut}
         </p>
       )}
+      {/* Staff turn WhatsApp back on for Pets mode only; reminders consent is unchanged. */}
+      <div className="mt-3 empty:hidden">
+        <ResubscribeButton phone={customer.phone} optedOut={optedOut} onDone={onChanged} />
+      </div>
       {locked && (
         <p className="mt-3 flex items-start gap-2 text-sm" style={{ color: "var(--text-secondary)" }}>
           <IconLockSmall className="mt-0.5 h-4 w-4 shrink-0" />

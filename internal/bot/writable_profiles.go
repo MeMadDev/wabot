@@ -105,6 +105,22 @@ func (s *PostgresStore) MergeProfiles(wsID, keepPhone, mergePhone string) (Profi
 		 where id=$1`, keep.ID, keep.Email, keep.Name, keep.Channels, storefront); err != nil {
 		return Profile{}, err
 	}
+	// Mode memberships carry over (the delete below cascades the merged one's). A
+	// profile with no membership row is Products (profileInModeSQL), so that
+	// implicit membership is made explicit before the union can hide it.
+	if _, err := tx.Exec(ctx, `
+		insert into customer_profile_verticals (workspace_id, customer_profile_id, vertical, last_activity_at)
+		select $3, $1, v.vertical, now() from (
+		  select vertical from customer_profile_verticals where customer_profile_id = $2
+		  union select $4 where not exists (select 1 from customer_profile_verticals where customer_profile_id = $2)
+		  union select $4 where not exists (select 1 from customer_profile_verticals where customer_profile_id = $1)
+		) v
+		on conflict (customer_profile_id, vertical) do nothing`, keep.ID, merge.ID, wsID, VerticalNone); err != nil {
+		return Profile{}, err
+	}
+	if err := mergeOptOutsTx(ctx, tx, wsID, kp, mp); err != nil {
+		return Profile{}, err
+	}
 	if _, err := tx.Exec(ctx, `delete from customer_profiles where id=$1`, merge.ID); err != nil {
 		return Profile{}, err
 	}
@@ -115,6 +131,24 @@ func (s *PostgresStore) MergeProfiles(wsID, keepPhone, mergePhone string) (Profi
 	// Recompute rollups for the kept profile from its now-complete linked rows.
 	_ = s.rollupProfiles(ctx, wsID)
 	return s.GetProfileByPhone(wsID, kp)
+}
+
+// mergeOptOutsTx carries the merged phone's opt-outs to the kept phone (opt-outs
+// are keyed by phone, not profile): every per-mode STOP, and a legacy all-mode
+// flag on the merged phone's contact row as a STOP in every mode. The merged
+// person stays unreachable wherever they had opted out.
+func mergeOptOutsTx(ctx context.Context, tx pgx.Tx, wsID, keepPhone, mergePhone string) error {
+	_, err := tx.Exec(ctx, `
+		insert into contact_opt_outs (workspace_id, vertical, phone, source, bot_id, created_at)
+		select workspace_id, vertical, $2, source, bot_id, created_at
+		  from contact_opt_outs where workspace_id = $1 and phone = $3
+		union all
+		select $1, v.key, $2, $4, null, now() from verticals v
+		 where exists (select 1 from marketing_contacts mc
+		                where mc.workspace_id = $1 and mc.phone = $3 and mc.opt_in_status = $5)
+		on conflict (workspace_id, vertical, phone) do nothing`,
+		wsID, keepPhone, mergePhone, marketing.OptOutSourceLegacySplit, string(marketing.OptedOut))
+	return err
 }
 
 // mergeVerticalRows moves the merged profile's subjects, scheduled messages and

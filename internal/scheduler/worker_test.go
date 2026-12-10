@@ -112,7 +112,7 @@ func (e *fakeEnv) Consent(_ context.Context, _, pid, cat string) (consent.Status
 func (e *fakeEnv) CustomerPhone(_ context.Context, _, pid string) (string, error) {
 	return e.phones[pid], e.hit("phone")
 }
-func (e *fakeEnv) OptedOut(_ context.Context, _, phone string) (bool, error) {
+func (e *fakeEnv) OptedOut(_ context.Context, _, _, phone string) (bool, error) {
 	e.optOutCalls++
 	return e.optedOut[phone] || (e.optOutLater && e.optOutCalls > 1), e.hit("opt_out")
 }

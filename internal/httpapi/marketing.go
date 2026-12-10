@@ -64,29 +64,34 @@ func (s *Server) marketingRoutes(r chi.Router) {
 	r.Post("/marketing/campaigns/preview", s.previewAudience) // count the opted-in audience
 	r.Get("/marketing/campaigns/{id}", s.getCampaign)
 	r.Get("/marketing/campaigns/{id}/analytics", s.campaignAnalytics)
-	r.Group(func(r chi.Router) {
-		r.Use(campaignSendsInProductsOnly)
-		r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
-		r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)               // entitlement-gated; launches the bg worker
-		r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign)           // restart a partial/failed run, skipping reached
-	})
+	r.Get("/marketing/campaigns/{id}/send-preview", s.campaignSendPreview) // Smart Send estimate
+	r.Post("/marketing/campaigns/{id}/send", s.sendCampaign)               // entitlement-gated; launches the bg worker
+	r.Post("/marketing/campaigns/{id}/resume", s.resumeCampaign)           // restart a partial/failed run, skipping reached
 
-	// Automations (M3) — order-event → template. Default off; toggled in settings.
-	r.Get("/marketing/automations", s.listAutomations)
-	r.Put("/marketing/automations/{event}", s.saveAutomation)
-	// Order-updates draft library + one-tap create→submit→link an approved template.
-	r.Get("/marketing/automations/drafts", s.listAutomationDrafts)
-	r.Post("/marketing/automations/{event}/template", s.createAutomationTemplate)
+	// Automations (M3) — order-event → template. Products mode only: the table is
+	// keyed per workspace until its per-mode key lands (MODE_SEPARATION_SCHEMA §2).
+	r.Group(func(r chi.Router) {
+		r.Use(automationsInProductsOnly)
+		r.Get("/marketing/automations", s.listAutomations)
+		r.Put("/marketing/automations/{event}", s.saveAutomation)
+		// Order-updates draft library + one-tap create→submit→link an approved template.
+		r.Get("/marketing/automations/drafts", s.listAutomationDrafts)
+		r.Post("/marketing/automations/{event}/template", s.createAutomationTemplate)
+	})
 }
 
-// campaignSendsInProductsOnly refuses the campaign routes that send (or price a
-// send) outside Products mode: campaign audiences and sends are not mode-scoped
-// until S2b, so a Pets send could reach Products contacts or use the wrong number.
-func campaignSendsInProductsOnly(next http.Handler) http.Handler {
+// codeAutomationsNotInMode: order-update automations exist in Products mode only.
+const codeAutomationsNotInMode = "automations_not_in_mode"
+
+// automationsInProductsOnly refuses the order-update automation routes outside
+// Products mode: marketing_automations has one row per (workspace, event), so a
+// Pets edit would rewrite the Products messages (and Pets counter bills never
+// send order updates).
+func automationsInProductsOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if modeFromCtx(r.Context()) != bot.VerticalNone {
 			writeJSON(w, http.StatusConflict, map[string]string{
-				"error": "Broadcasts in Pets are coming soon", "code": "broadcasts_not_in_mode"})
+				"error": "Order update messages are part of Products mode", "code": codeAutomationsNotInMode})
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -119,7 +124,7 @@ func (s *Server) listContacts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []marketing.Contact{})
 		return
 	}
-	contacts, err := ms.ListMarketingContacts(wsID)
+	contacts, err := ms.ListMarketingContacts(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -165,7 +170,7 @@ func (s *Server) saveContact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("a valid phone number is required"))
 		return
 	}
-	saved, err := ms.UpsertMarketingContact(wsID, c)
+	saved, err := ms.UpsertMarketingContact(wsID, modeFromCtx(r.Context()), c)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -181,7 +186,7 @@ func (s *Server) deleteContact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	err := ms.DeleteMarketingContact(wsID, chi.URLParam(r, "id"))
+	err := ms.DeleteMarketingContact(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if errors.Is(err, marketing.ErrOptOutLocked) {
 		writeErr(w, http.StatusConflict, err)
 		return
@@ -226,7 +231,7 @@ func (s *Server) importContacts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := ms.ImportMarketingContacts(wsID, contacts)
+	res, err := ms.ImportMarketingContacts(wsID, modeFromCtx(r.Context()), contacts)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -310,7 +315,7 @@ func (s *Server) listTemplates(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []marketing.Template{})
 		return
 	}
-	ts, err := ms.ListMarketingTemplates(wsID)
+	ts, err := ms.ListMarketingTemplates(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -328,7 +333,7 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	t, err := ms.GetMarketingTemplate(wsID, chi.URLParam(r, "id"))
+	t, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -352,7 +357,7 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.ID != "" {
-		existing, err := ms.GetMarketingTemplate(wsID, body.ID)
+		existing, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), body.ID)
 		if err != nil {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -367,7 +372,7 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	saved, err := ms.SaveMarketingTemplate(wsID, t)
+	saved, err := ms.SaveMarketingTemplate(wsID, modeFromCtx(r.Context()), t)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -382,7 +387,7 @@ func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	if err := ms.DeleteMarketingTemplate(wsID, chi.URLParam(r, "id")); err != nil {
+	if err := ms.DeleteMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id")); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -410,7 +415,7 @@ func (s *Server) registerExistingTemplate(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	saved, err := ms.SaveMarketingTemplate(wsID, t)
+	saved, err := ms.SaveMarketingTemplate(wsID, modeFromCtx(r.Context()), t)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -419,7 +424,7 @@ func (s *Server) registerExistingTemplate(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out, _ := ms.GetMarketingTemplate(wsID, saved.ID)
+	out, _ := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), saved.ID)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -437,7 +442,7 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
 		return
 	}
-	t, err := ms.GetMarketingTemplate(wsID, chi.URLParam(r, "id"))
+	t, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -469,7 +474,7 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	out, _ := ms.GetMarketingTemplate(wsID, t.ID)
+	out, _ := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), t.ID)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -502,7 +507,7 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 	for _, i := range infos {
 		byName[i.Name] = i
 	}
-	templates, err := ms.ListMarketingTemplates(wsID)
+	templates, err := ms.ListMarketingTemplates(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -520,7 +525,7 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 		_ = ms.SetMarketingTemplateMeta(wsID, t.ID, key, mapMetaStatus(info.Status), reason)
 		_ = ms.SetMarketingTemplateFacts(wsID, t.ID, info.Category, info.BodyText())
 	}
-	refreshed, _ := ms.ListMarketingTemplates(wsID)
+	refreshed, _ := ms.ListMarketingTemplates(wsID, modeFromCtx(r.Context()))
 	if refreshed == nil {
 		refreshed = []marketing.Template{}
 	}
@@ -626,7 +631,7 @@ func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp 
 	if !ok {
 		return true
 	}
-	tpl, err := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	tpl, err := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
 	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
 		writeErr(w, http.StatusBadRequest, errors.New("This campaign's template is still waiting for WhatsApp approval."))
 		return false
@@ -641,7 +646,7 @@ func (s *Server) listCampaigns(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []marketing.Campaign{})
 		return
 	}
-	camps, err := cs.ListMarketingCampaigns(wsID)
+	camps, err := cs.ListMarketingCampaigns(wsID, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -659,7 +664,7 @@ func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -702,7 +707,7 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -757,12 +762,12 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Vertical, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -770,14 +775,14 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	// A deleted/missing template must not preview as freeform-eligible (a zero-value
 	// Template would report eligible=true and over-state savings). Degrade honestly to
 	// "no savings" rather than 500 the preview.
-	tpl, terr := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	tpl, terr := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
 	rate := s.marketingRate()
 	eligible := terr == nil && tpl.ID != "" && marketing.FreeformEligible(tpl)
 	resp := campaignSendPreviewResp{Count: len(audience), FreeformEligible: eligible, RatePaise: rate}
 	if resp.FreeformEligible {
 		if ws, wok := cs.(marketing.WindowStore); wok {
 			if conn, cok := s.marketingConn(); cok {
-				if phoneNumberID, _, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context())); connected {
+				if phoneNumberID, _, _, connected := conn.MarketingCreds(wsID, camp.Vertical); connected {
 					phones := make([]string, 0, len(audience))
 					for _, c := range audience {
 						phones = append(phones, c.Phone)
@@ -809,7 +814,7 @@ func (s *Server) previewAudience(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Errorf("unknown audience segment %q", body.Segment))
 		return
 	}
-	contacts, err := cs.ListOptedInContacts(wsID, marketing.AudienceFilter{Tags: body.Tags, Segment: body.Segment})
+	contacts, err := cs.ListOptedInContacts(wsID, modeFromCtx(r.Context()), marketing.AudienceFilter{Tags: body.Tags, Segment: body.Segment})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -840,7 +845,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	tpl, err := ms.GetMarketingTemplate(wsID, body.TemplateID)
+	tpl, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), body.TemplateID)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, errors.New("pick a template"))
 		return
@@ -859,7 +864,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	metaName := tpl.MetaName()
-	saved, err := cs.CreateMarketingCampaign(wsID, marketing.Campaign{
+	saved, err := cs.CreateMarketingCampaign(wsID, modeFromCtx(r.Context()), marketing.Campaign{
 		Name:         strings.TrimSpace(body.Name),
 		TemplateID:   tpl.ID,
 		TemplateName: metaName,
@@ -895,7 +900,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
 		return
 	}
-	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -903,12 +908,12 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 	if !s.campaignTemplateReady(w, wsID, camp) {
 		return
 	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, camp.Vertical) // the campaign's own mode's number
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Vertical, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -959,7 +964,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
 		return
 	}
-	camp, err := cs.GetMarketingCampaign(wsID, chi.URLParam(r, "id"))
+	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -967,12 +972,12 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	if !s.campaignTemplateReady(w, wsID, camp) {
 		return
 	}
-	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
+	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, camp.Vertical) // the campaign's own mode's number
 	if !connected {
 		writeErr(w, http.StatusBadRequest, errors.New("connect a WhatsApp number first"))
 		return
 	}
-	audience, err := cs.ListOptedInContacts(wsID, camp.Audience)
+	audience, err := cs.ListOptedInContacts(wsID, camp.Vertical, camp.Audience)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -1049,7 +1054,7 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 		return
 	}
 	// Load the template for its header media + button params (same for everyone).
-	tpl, _ := ms.GetMarketingTemplate(wsID, camp.TemplateID)
+	tpl, _ := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
 	base := buildBaseTemplateMessage(camp.TemplateName, camp.Language, tpl)
 
 	eligible := marketing.FreeformEligible(tpl)
@@ -1093,9 +1098,18 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 	tpl marketing.Template, wsID, phoneNumberID, token string, camp marketing.Campaign, audience []marketing.Contact,
 	skip map[string]bool, eligible bool, inWindow map[string]bool, interval time.Duration, meter campaignMeter) error {
 	ctx := context.Background()
+	optOuts, _ := cs.(modeOptOutReader)
 	for _, c := range audience {
 		if skip[c.Phone] {
 			continue
+		}
+		// The audience was resolved when the send started; a STOP since then (the
+		// send can run for minutes) is honoured per recipient. A failed lookup
+		// skips the recipient (fail closed); Resume retries them later.
+		if optOuts != nil {
+			if out, err := optOuts.OptedOutOfMode(ctx, wsID, camp.Vertical, c.Phone); err != nil || out {
+				continue
+			}
 		}
 		if meter != nil {
 			if err := meter.allow(); err != nil {
@@ -1150,6 +1164,12 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 		time.Sleep(interval)
 	}
 	return nil
+}
+
+// modeOptOutReader is the per-recipient opt-out re-check of a campaign send
+// (PostgresStore, through the campaign store).
+type modeOptOutReader interface {
+	OptedOutOfMode(ctx context.Context, wsID, vertical, phone string) (bool, error)
 }
 
 // campaignMeter enforces and counts the WhatsApp allowance per broadcast message.
@@ -1304,7 +1324,7 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.TemplateID != "" {
-		tpl, err := ms.GetMarketingTemplate(wsID, body.TemplateID)
+		tpl, err := ms.GetMarketingTemplate(wsID, bot.VerticalNone, body.TemplateID)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, errors.New("template not found"))
 			return

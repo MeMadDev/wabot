@@ -22,11 +22,13 @@ func (c fakeCreds) MarketingCreds(_, vertical string) (string, string, string, b
 
 type fakeTemplates []marketing.Template
 
-func (t fakeTemplates) ListMarketingTemplates(string) ([]marketing.Template, error) { return t, nil }
+func (t fakeTemplates) ListMarketingTemplates(string, string) ([]marketing.Template, error) {
+	return t, nil
+}
 
 type brokenTemplates struct{}
 
-func (brokenTemplates) ListMarketingTemplates(string) ([]marketing.Template, error) {
+func (brokenTemplates) ListMarketingTemplates(string, string) ([]marketing.Template, error) {
 	return nil, errors.New("db down")
 }
 

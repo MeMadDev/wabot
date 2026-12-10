@@ -53,7 +53,7 @@ func petCustomerView(ctx context.Context, ps petStore, wsID string, p bot.Profil
 	if err != nil {
 		return petCustomerJSON{}, err
 	}
-	optedOut, err := ps.WhatsAppOptedOut(ctx, wsID, p.Phone)
+	optedOut, err := ps.OptedOutOfMode(ctx, wsID, bot.VerticalPetShop, p.Phone)
 	if err != nil {
 		return petCustomerJSON{}, err
 	}
@@ -256,7 +256,7 @@ func (s *Server) petConsentAsk(w http.ResponseWriter, r *http.Request) {
 		petErr(w, http.StatusServiceUnavailable, petCodeUnavailable, "WhatsApp is not configured on the server")
 		return
 	}
-	if out, err := ps.WhatsAppOptedOut(r.Context(), p.WorkspaceID, p.Phone); err != nil {
+	if out, err := ps.OptedOutOfMode(r.Context(), p.WorkspaceID, bot.VerticalPetShop, p.Phone); err != nil {
 		s.petInternal(w, err)
 		return
 	} else if out {

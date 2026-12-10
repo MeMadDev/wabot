@@ -67,7 +67,8 @@ func TestCustomerTotalsCountDueBills(t *testing.T) {
 	}
 
 	const wantSpent, wantDue = 350_00, 250_00
-	list, err := s.ListCustomersByWorkspace(ws)
+	// Pets mode: the counter bills; the abandoned web order is Products mode.
+	list, err := s.ListCustomersByWorkspace(ws, VerticalPetShop)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,15 +76,15 @@ func TestCustomerTotalsCountDueBills(t *testing.T) {
 	for _, c := range list {
 		if c.Phone == phone {
 			found = true
-			if c.TotalSpent != wantSpent || c.TotalDue != wantDue || c.Orders != 5 {
-				t.Errorf("list row: spent %d due %d orders %d, want %d / %d / 5", c.TotalSpent, c.TotalDue, c.Orders, wantSpent, wantDue)
+			if c.TotalSpent != wantSpent || c.TotalDue != wantDue || c.Orders != 4 {
+				t.Errorf("list row: spent %d due %d orders %d, want %d / %d / 4", c.TotalSpent, c.TotalDue, c.Orders, wantSpent, wantDue)
 			}
 		}
 	}
 	if !found {
 		t.Fatalf("customer %s not in list %+v", phone, list)
 	}
-	prof, err := s.GetCustomerByPhone(ws, phone)
+	prof, err := s.GetCustomerByPhone(ws, VerticalPetShop, phone)
 	if err != nil || prof.TotalSpent != wantSpent || prof.TotalDue != wantDue {
 		t.Fatalf("360: spent %d due %d (%v), want %d / %d", prof.TotalSpent, prof.TotalDue, err, wantSpent, wantDue)
 	}

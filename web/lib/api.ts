@@ -205,6 +205,39 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+// ── Mode separation 409s (docs/plans/MODE_SEPARATION_PLAN.md §4) ───────────────
+/** Campaign send / resume / send-preview in Pets: 409 `broadcasts_not_in_mode`. */
+export const BROADCASTS_NOT_IN_MODE = "Broadcasts are coming soon in Pets mode. Nothing was sent.";
+/** Embedded Signup: 409 `number_in_other_mode` (the server names the mode; this is the fallback). */
+export const NUMBER_IN_OTHER_MODE = "This number is used by your bot in your other mode. Each mode needs its own WhatsApp number.";
+
+/** Order-update automations in Pets: 409 `automations_not_in_mode`. */
+export const AUTOMATIONS_NOT_IN_MODE = "Order updates (automations) are available in Products mode.";
+/** A campaign from the other mode (or deleted) answers 404. */
+export const CAMPAIGN_NOT_IN_MODE = "This campaign isn't in this mode. Campaigns stay with the mode they were made in.";
+
+/** POST /api/customers/{phone}/resubscribe (staff, active mode only). `opted_out` true
+ *  afterwards = still opted out (an older opt-out this mode could not lift); `legacy_split`
+ *  = an all-mode opt-out was narrowed, so the broadcast status is "unknown", not opted in. */
+export type ResubscribeResult = { phone: string; mode_cleared: boolean; legacy_split: boolean; opted_out: boolean };
+
+/** The owner-facing line for a thrown API error: the mode-separation codes get the copy
+ *  above (the server's own line when it names the mode), anything else its message. */
+export function apiErrorText(e: unknown): string {
+  const err = e as ApiError | null;
+  switch (err?.code) {
+    case "broadcasts_not_in_mode":
+      return BROADCASTS_NOT_IN_MODE;
+    case "automations_not_in_mode":
+      return AUTOMATIONS_NOT_IN_MODE;
+    case "customer_not_in_mode":
+      return "This customer isn't part of this mode, so there is nothing to turn back on here.";
+    case "number_in_other_mode":
+      return err.message?.startsWith("This number is used by your") ? err.message : NUMBER_IN_OTHER_MODE;
+  }
+  return err?.message || "Something went wrong. Please try again.";
+}
+
 /** One llm.HealthSnapshot. */
 export type AIHealthSnapshot = {
   last_success?: string | null;
@@ -2298,6 +2331,12 @@ export const api = {
   // ── Customers ("Customer 360") — one customer, one timeline (authed) ─────────
   listCustomers: () => req<CustomerSummary[]>("/api/customers"),
   getCustomer: (phone: string) => req<CustomerProfile>(`/api/customers/${encodeURIComponent(phone)}`),
+  // `reason` (optional) goes to the audit trail; the body is sent only when it is filled in.
+  resubscribeCustomer: (phone: string, reason?: string) =>
+    req<ResubscribeResult>(`/api/customers/${encodeURIComponent(phone)}/resubscribe`, {
+      method: "POST",
+      ...(reason?.trim() ? { body: JSON.stringify({ reason: reason.trim() }) } : {}),
+    }),
   updateCustomer: (phone: string, body: { name: string; email: string }) =>
     req<unknown>(`/api/customers/${encodeURIComponent(phone)}`, { method: "PUT", body: JSON.stringify(body) }),
   mergeCustomer: (phone: string, mergePhone: string) =>

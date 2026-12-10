@@ -1,0 +1,1 @@
+[{"id":"<uuid>","workspace_id":"WSUUID","name":"weekend_offer_gen","category":"marketing","language":"en","header_format":"","body":"Hi {{1}}, rooms are 10% off this weekend.","variable_samples":["Asha"],"meta_template_name":"weekend_offer_gen","meta_status":"approved","created_at":"<ts>","updated_at":"<ts>"}]

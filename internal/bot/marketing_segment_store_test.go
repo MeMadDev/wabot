@@ -123,7 +123,7 @@ func TestResolveSegmentPhonesLive(t *testing.T) {
 		{marketing.SegmentHighIntentNoOrder72h, []string{pHot}, []string{pHotOrdered, pHotFresh, pLapsed}},
 	}
 	for _, c := range cases {
-		phones, err := s.ResolveSegmentPhones(wsID, string(c.segment))
+		phones, err := s.ResolveSegmentPhones(wsID, VerticalNone, string(c.segment))
 		if err != nil {
 			t.Fatalf("resolve %s: %v", c.segment, err)
 		}
@@ -144,7 +144,7 @@ func TestResolveSegmentPhonesLive(t *testing.T) {
 	}
 
 	// Unknown segment is an error, not an empty audience.
-	if _, err := s.ResolveSegmentPhones(wsID, "not_a_segment"); err == nil {
+	if _, err := s.ResolveSegmentPhones(wsID, VerticalNone, "not_a_segment"); err == nil {
 		t.Error("ResolveSegmentPhones(unknown) = nil error, want an error")
 	}
 
@@ -153,7 +153,7 @@ func TestResolveSegmentPhonesLive(t *testing.T) {
 	optedInContact(pRecent, `["vip"]`)
 	optedInContact(pRepeat, `[]`)
 
-	all, err := s.ListOptedInContacts(wsID, marketing.AudienceFilter{})
+	all, err := s.ListOptedInContacts(wsID, VerticalNone, marketing.AudienceFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestResolveSegmentPhonesLive(t *testing.T) {
 		t.Errorf("no filter = %d contacts, want 3 (every opted-in)", len(all))
 	}
 
-	tagged, err := s.ListOptedInContacts(wsID, marketing.AudienceFilter{Tags: []string{"vip"}})
+	tagged, err := s.ListOptedInContacts(wsID, VerticalNone, marketing.AudienceFilter{Tags: []string{"vip"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestResolveSegmentPhonesLive(t *testing.T) {
 
 	// Segment filtering intersects opted-in contacts with the segment: only pLapsed is
 	// both opted-in AND a lapsed buyer (pRecent/pRepeat are opted-in but not lapsed).
-	seg, err := s.ListOptedInContacts(wsID, marketing.AudienceFilter{Segment: string(marketing.SegmentLapsedBuyers30d)})
+	seg, err := s.ListOptedInContacts(wsID, VerticalNone, marketing.AudienceFilter{Segment: string(marketing.SegmentLapsedBuyers30d)})
 	if err != nil {
 		t.Fatal(err)
 	}

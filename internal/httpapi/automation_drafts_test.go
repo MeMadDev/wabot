@@ -36,24 +36,26 @@ func newDraftTestStore() *draftTestStore {
 }
 
 // marketing.Store
-func (d *draftTestStore) ListMarketingContacts(string) ([]marketing.Contact, error) { return nil, nil }
-func (d *draftTestStore) UpsertMarketingContact(string, marketing.Contact) (marketing.Contact, error) {
-	return marketing.Contact{}, nil
-}
-func (d *draftTestStore) DeleteMarketingContact(string, string) error { return nil }
-func (d *draftTestStore) ImportMarketingContacts(string, []marketing.Contact) (marketing.ImportResult, error) {
-	return marketing.ImportResult{}, nil
-}
-func (d *draftTestStore) ListMarketingTemplates(string) ([]marketing.Template, error) {
+func (d *draftTestStore) ListMarketingContacts(string, string) ([]marketing.Contact, error) {
 	return nil, nil
 }
-func (d *draftTestStore) GetMarketingTemplate(_, id string) (marketing.Template, error) {
+func (d *draftTestStore) UpsertMarketingContact(string, string, marketing.Contact) (marketing.Contact, error) {
+	return marketing.Contact{}, nil
+}
+func (d *draftTestStore) DeleteMarketingContact(string, string, string) error { return nil }
+func (d *draftTestStore) ImportMarketingContacts(string, string, []marketing.Contact) (marketing.ImportResult, error) {
+	return marketing.ImportResult{}, nil
+}
+func (d *draftTestStore) ListMarketingTemplates(string, string) ([]marketing.Template, error) {
+	return nil, nil
+}
+func (d *draftTestStore) GetMarketingTemplate(_, _, id string) (marketing.Template, error) {
 	return d.templates[id], nil
 }
 func (d *draftTestStore) ReuseBrainTemplate(string, string) (marketing.Template, bool, error) {
 	return marketing.Template{}, false, nil
 }
-func (d *draftTestStore) SaveMarketingTemplate(_ string, t marketing.Template) (marketing.Template, error) {
+func (d *draftTestStore) SaveMarketingTemplate(_, _ string, t marketing.Template) (marketing.Template, error) {
 	if t.ID == "" {
 		d.nextID++
 		t.ID = "tpl-" + string(rune('0'+d.nextID))
@@ -61,7 +63,7 @@ func (d *draftTestStore) SaveMarketingTemplate(_ string, t marketing.Template) (
 	d.templates[t.ID] = t
 	return t, nil
 }
-func (d *draftTestStore) DeleteMarketingTemplate(_, id string) error {
+func (d *draftTestStore) DeleteMarketingTemplate(_, _, id string) error {
 	delete(d.templates, id)
 	return nil
 }

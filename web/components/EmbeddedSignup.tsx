@@ -2,9 +2,11 @@
 
 import MetaBillingNote from "@/components/MetaBillingNote";
 import { useEffect, useRef, useState } from "react";
-import { api } from "@/lib/api";
+import { api, apiErrorText, type ApiError } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
+
+const BOT_ID_CONFLICT = "We couldn't add the number to this mode's bot just now. Please try again in a moment.";
 
 // One-click "Connect WhatsApp" via Meta Embedded Signup. Renders only when the
 // backend reports it's configured (META_APP_ID + META_CONFIG_ID + WHATSAPP_APP_SECRET).
@@ -131,7 +133,9 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
         onConnected?.();
       } catch (err) {
         setStatus("error");
-        setMsg((err as Error).message);
+        // 409 with no code = a new bot for this mode couldn't take a free id: retryable.
+        const e = err as ApiError;
+        setMsg(e.status === 409 && !e.code ? BOT_ID_CONFLICT : apiErrorText(e));
       }
     };
 

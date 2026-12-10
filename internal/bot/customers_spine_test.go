@@ -82,7 +82,7 @@ func TestCustomerProfileDigestLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	prof, err := s.GetCustomerByPhone(wsID, phone)
+	prof, err := s.GetCustomerByPhone(wsID, VerticalNone, phone)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -64,22 +64,25 @@ type AudienceFilter struct {
 
 // Campaign is one template broadcast.
 type Campaign struct {
-	ID             string            `json:"id"`
-	WorkspaceID    string            `json:"workspace_id"`
-	Name           string            `json:"name"`
-	TemplateID     string            `json:"template_id"`
-	TemplateName   string            `json:"template_name"`
-	Language       string            `json:"language"`
-	Variables      []VariableBinding `json:"variables"`
-	Audience       AudienceFilter    `json:"audience"`
-	Status         string            `json:"status"`
-	TotalCount     int               `json:"total_count"`
-	SentCount      int               `json:"sent_count"`
-	DeliveredCount int               `json:"delivered_count"`
-	ReadCount      int               `json:"read_count"`
-	FailedCount    int               `json:"failed_count"`
-	CreatedAt      string            `json:"created_at"`
-	UpdatedAt      string            `json:"updated_at"`
+	ID           string            `json:"id"`
+	WorkspaceID  string            `json:"workspace_id"`
+	Name         string            `json:"name"`
+	TemplateID   string            `json:"template_id"`
+	TemplateName string            `json:"template_name"`
+	Language     string            `json:"language"`
+	Variables    []VariableBinding `json:"variables"`
+	Audience     AudienceFilter    `json:"audience"`
+	Status       string            `json:"status"`
+	// Vertical is the campaign's mode ("" = Products, "pet_shop" = Pets): its
+	// audience and sending number. Server-side only (the CRM reads its own mode).
+	Vertical       string `json:"-"`
+	TotalCount     int    `json:"total_count"`
+	SentCount      int    `json:"sent_count"`
+	DeliveredCount int    `json:"delivered_count"`
+	ReadCount      int    `json:"read_count"`
+	FailedCount    int    `json:"failed_count"`
+	CreatedAt      string `json:"created_at"`
+	UpdatedAt      string `json:"updated_at"`
 }
 
 // CampaignSend is one recipient's record within a campaign.
@@ -146,9 +149,11 @@ func DonePhones(sends []CampaignSend) map[string]bool {
 // marketing.Store so the campaign concern is grouped (TEAM R2); bot.PostgresStore
 // implements both.
 type CampaignStore interface {
-	ListMarketingCampaigns(wsID string) ([]Campaign, error)
-	GetMarketingCampaign(wsID, id string) (Campaign, error)
-	CreateMarketingCampaign(wsID string, c Campaign) (Campaign, error)
+	// Campaigns belong to one mode (vertical); another mode's campaign is
+	// "campaign not found".
+	ListMarketingCampaigns(wsID, vertical string) ([]Campaign, error)
+	GetMarketingCampaign(wsID, vertical, id string) (Campaign, error)
+	CreateMarketingCampaign(wsID, vertical string, c Campaign) (Campaign, error)
 	SetMarketingCampaignStatus(wsID, id, status string) error
 	// TryMarkCampaignSending atomically moves a campaign to 'sending' and records the
 	// planned audience size (total_count) ONLY when its current status is one of
@@ -162,10 +167,11 @@ type CampaignStore interface {
 	// Returns the count moved. Called once at boot, across all workspaces.
 	ReconcileStuckCampaigns() (int, error)
 
-	// ListOptedInContacts returns the audience: opted-in contacts narrowed by the
-	// campaign's AudienceFilter — its dynamic Segment when set (resolved from the
-	// spine), otherwise its Tags. A zero filter = all opted-in.
-	ListOptedInContacts(wsID string, filter AudienceFilter) ([]Contact, error)
+	// ListOptedInContacts returns the mode's audience: opted-in contacts whose
+	// customer is a member of the mode and has not opted out of it (nor of every
+	// mode), narrowed by the campaign's AudienceFilter — its dynamic Segment when
+	// set (resolved from the spine), otherwise its Tags. A zero filter = all of them.
+	ListOptedInContacts(wsID, vertical string, filter AudienceFilter) ([]Contact, error)
 
 	// CreateCampaignSend inserts a queued send row and returns it (with id).
 	CreateCampaignSend(s CampaignSend) (CampaignSend, error)
@@ -185,9 +191,9 @@ type CampaignStore interface {
 	CampaignFreeformDelivered(campaignID string) (int, error)
 
 	// CountBroadcastsSent returns how many campaign messages have actually been sent
-	// for the workspace — a send counts once it reaches 'sent' or beyond (delivered,
+	// for the workspace's mode (its campaigns) — a send counts once it reaches 'sent' or beyond (delivered,
 	// read), matching Campaign.SentCount roll-up semantics.
-	CountBroadcastsSent(wsID string) (int, error)
+	CountBroadcastsSent(wsID, vertical string) (int, error)
 
 	// CampaignAttributionCounts returns the campaign's reply attribution: replied =
 	// distinct contacts whose inbound messages were stamped with this campaign, and

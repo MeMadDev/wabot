@@ -10,36 +10,56 @@ import (
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
-// fakeOptOut is an in-memory marketing.OptOutStore for exercising the STOP →
-// opt-out path without a database.
+// fakeOptOut is an in-memory marketing.OptOutStore for exercising the STOP /
+// START → per-mode opt-out path without a database.
 type fakeOptOut struct {
-	status    map[string]string // "wsID|phone" -> opt_in_status
-	optOuts   []optOutRow
+	status    map[string]string // legacy all-mode flag: "wsID|phone" -> opt_in_status
+	modes     map[string]bool   // per-mode STOP: "wsID|vertical|phone"
+	optOuts   []optOutRow       // every RecordModeOptOut that inserted
 	statusErr error
 	writeErr  error
 }
 
-type optOutRow struct{ ws, phone, name string }
+type optOutRow struct{ ws, phone, vertical string }
 
-func newFakeOptOut() *fakeOptOut { return &fakeOptOut{status: map[string]string{}} }
+func newFakeOptOut() *fakeOptOut {
+	return &fakeOptOut{status: map[string]string{}, modes: map[string]bool{}}
+}
 
 func (f *fakeOptOut) key(ws, phone string) string { return ws + "|" + phone }
 
-func (f *fakeOptOut) MarketingOptInStatus(ws, phone string) (string, bool, error) {
-	if f.statusErr != nil {
-		return "", false, f.statusErr
-	}
-	s, ok := f.status[f.key(ws, phone)]
-	return s, ok, nil
+func (f *fakeOptOut) modeKey(ws, vertical, phone string) string {
+	return ws + "|" + vertical + "|" + phone
 }
 
-func (f *fakeOptOut) SetMarketingOptOut(ws, phone, name string) error {
-	if f.writeErr != nil {
-		return f.writeErr
+func (f *fakeOptOut) OptedOutOfMode(_ context.Context, ws, vertical, phone string) (bool, error) {
+	if f.statusErr != nil {
+		return false, f.statusErr
 	}
-	f.optOuts = append(f.optOuts, optOutRow{ws, phone, name})
-	f.status[f.key(ws, phone)] = "opted_out"
-	return nil
+	return f.status[f.key(ws, phone)] == "opted_out" || f.modes[f.modeKey(ws, vertical, phone)], nil
+}
+
+func (f *fakeOptOut) RecordModeOptOut(_ context.Context, ws, vertical, phone, _ string) (bool, error) {
+	if f.writeErr != nil {
+		return false, f.writeErr
+	}
+	k := f.modeKey(ws, vertical, phone)
+	if f.modes[k] {
+		return false, nil
+	}
+	f.modes[k] = true
+	f.optOuts = append(f.optOuts, optOutRow{ws, phone, vertical})
+	return true, nil
+}
+
+func (f *fakeOptOut) ClearModeOptOut(_ context.Context, ws, vertical, phone, _ string) (bool, error) {
+	if f.writeErr != nil {
+		return false, f.writeErr
+	}
+	k := f.modeKey(ws, vertical, phone)
+	had := f.modes[k]
+	delete(f.modes, k)
+	return had, nil
 }
 
 // panicProvider fails the test if the LLM is invoked — it proves the STOP and

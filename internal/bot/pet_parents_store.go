@@ -15,7 +15,8 @@ type PetParent struct {
 	Pets    []subjects.Subject
 	// Reminders is the customer's reminders consent; nil = never asked.
 	Reminders *consent.Consent
-	// WhatsAppOptedOut: the customer's phone is fully opted out of WhatsApp.
+	// WhatsAppOptedOut: the customer opted out of WhatsApp from Pets (a STOP to
+	// the Pets number) or of every mode.
 	WhatsAppOptedOut bool
 }
 
@@ -89,16 +90,16 @@ func (s *PostgresStore) fillPetParentPets(ctx context.Context, wsID string, ids 
 	return rows.Err()
 }
 
-// fillPetParentConsent loads each profile's reminders consent and full opt-out.
+// fillPetParentConsent loads each profile's reminders consent and Pets opt-out.
 func (s *PostgresStore) fillPetParentConsent(ctx context.Context, wsID string, ids []string, idx map[string]int, out []PetParent) error {
 	rows, err := s.pool.Query(ctx, `
 		select cp.id::text, coalesce(rc.status, ''), coalesce(rc.source, ''), coalesce(rc.captured_by, ''), rc.captured_at,
-		       `+whatsAppOptedOutSQL("cp.workspace_id", "cp.phone_normalized", 4)+`
+		       `+whatsAppOptedOutSQL("cp.workspace_id", "cp.phone_normalized", "$4::text[]", 5)+`
 		  from customer_profiles cp
 		  left join contact_consents rc
 		         on rc.workspace_id = cp.workspace_id and rc.customer_profile_id = cp.id and rc.category = $3
 		 where cp.workspace_id = $1 and cp.id = any($2::uuid[])`,
-		append([]any{wsID, ids, consent.CategoryReminders}, whatsAppOptedOutArgs()...)...)
+		append([]any{wsID, ids, consent.CategoryReminders, []string{VerticalPetShop}}, whatsAppOptedOutArgs()...)...)
 	if err != nil {
 		return err
 	}

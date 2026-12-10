@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { api, primaryBot, type BotConfig } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
 import { BOT_SETTINGS_LABEL, NAV, type NavItemEntry, type NavItemKey } from "@/lib/nav";
+import { invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
 import { PET_BILL } from "@/lib/pets";
 import { clearVerticalCache, isLightOnly, readCachedVertical, savedTheme, THEME_KEY } from "@/lib/vertical";
 import { MENU_BUTTON_ID, useSidebar } from "@/components/SidebarContext";
@@ -66,15 +67,23 @@ export default function Sidebar() {
       .catch(() => setOwned(new Set()));
   }, []);
 
-  // Load the workspace's bot (prefer the active one). Extracted so it can re-run when
-  // a bot is created (the "bots:updated" event) or on navigation into /bots/* — so the
-  // WhatsApp sub-nav appears immediately after setup, not only after a manual refresh.
+  // Load the active mode's bot (prefer the enabled one). Re-runs when a bot is created
+  // ("bots:updated"), on navigation into /bots/*, and when the mode changes, so the
+  // WhatsApp links always point at this mode's bot. An empty list clears the bot, and
+  // only the latest call may set it, so a slow answer from the old mode never wins.
+  const botCall = useRef(0);
   const loadBots = useCallback(() => {
+    const call = ++botCall.current;
     api.listBots().then((bots) => {
-      const b = primaryBot(bots);
-      if (b) setBot(b);
+      if (call === botCall.current) setBot(primaryBot(bots));
     }).catch(() => {});
   }, []);
+  // A mode switch: drop the old mode's bot at once (no stale link while the list loads).
+  const onModeChange = useCallback(() => {
+    setBot(null);
+    invalidateConnectWhatsApp();
+    loadBots();
+  }, [loadBots]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) =>
@@ -94,6 +103,7 @@ export default function Sidebar() {
     // bot when one is created (so the WhatsApp section opens without a page refresh).
     window.addEventListener("entitlements:updated", loadOwned);
     window.addEventListener("bots:updated", loadBots);
+    window.addEventListener("vertical:updated", onModeChange);
 
     // read saved theme (a light-only vertical keeps <html> light without touching the choice)
     const saved = savedTheme();
@@ -104,8 +114,18 @@ export default function Sidebar() {
       sub.subscription.unsubscribe();
       window.removeEventListener("entitlements:updated", loadOwned);
       window.removeEventListener("bots:updated", loadBots);
+      window.removeEventListener("vertical:updated", onModeChange);
     };
-  }, [loadOwned, loadBots]);
+  }, [loadOwned, loadBots, onModeChange]);
+
+  // The mode can also change without that event (a later status refresh, e.g. on
+  // "entitlements:updated", reports another mode): re-list when the known mode changes.
+  const seenVertical = useRef<typeof vertical | undefined>(undefined);
+  useEffect(() => {
+    if (verticalLoading) return;
+    if (seenVertical.current !== undefined && seenVertical.current !== vertical) onModeChange();
+    seenVertical.current = vertical;
+  }, [vertical, verticalLoading, onModeChange]);
 
   // Safety net: if we land on a /bots/* route without a loaded bot yet (e.g. straight
   // after setup), fetch it so the sub-nav fills in.

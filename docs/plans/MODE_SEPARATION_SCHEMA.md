@@ -357,7 +357,61 @@ altered**, so every old write and `ON CONFLICT` target works through the deploy 
    pet-only today. A clinic slice namespaces categories or adds `vertical` to the PK in its own
    expand/contract pair.
 
-**Open question (pm-tech-lead):** per-mode opt-outs have no undo path yet. There is no START /
-re-subscribe handler, and no staff path may delete a customer's own STOP. A customer who STOPs
-one mode and later wants its messages back has no way to say so. Decide whether S2b (or a later
-slice) adds a customer-typed START per mode that deletes the row for (ws, bot's mode, phone).
+**Undo path.** S2b added a staff re-subscribe per mode (`ResubscribeInMode`,
+`internal/bot/mode_optout.go`, founder 2026-12-10). A customer-typed START per mode is still an
+open question for pm-tech-lead; the audit table below already has the `start` action for it.
+
+### 11.1 Audit trail: `contact_optout_events` (migration 0064, security review M2)
+
+`contact_opt_outs` is current state only: a re-subscribe deletes its row, which erases the
+evidence. WhatsApp policy expects proof of re-consent, so every change is ALSO appended to
+`contact_optout_events` in the same transaction as the state change.
+
+| Column | Type | Rule |
+|---|---|---|
+| `id` | `bigint` identity PK | DB-generated; never insert it |
+| `workspace_id` | `uuid not null` | FK `workspaces`, on delete cascade |
+| `vertical` | `text not null` | FK `verticals` (the mode the change applies to) |
+| `phone` | `text not null`, `<> ''` | `marketing.NormalizePhone` form, same as `contact_opt_outs.phone` |
+| `action` | `text not null` | `stop` · `start` · `staff_resubscribe` · `legacy_split` (CHECK) |
+| `source` | `text not null`, `<> ''` | e.g. `stop_keyword`, `manual`, `legacy_split` |
+| `actor_user_id` | `text`, nullable, `<> ''` when set | signed-in staff user id; NULL for the customer's own action. **Required for `staff_resubscribe`** (CHECK `contact_optout_events_staff_actor`) |
+| `reason` | `text`, nullable | what staff typed |
+| `bot_id` | `text`, nullable | FK `bots`, on delete set null: the number that got the STOP |
+| `created_at` | `timestamptz not null default now()` | |
+
+Indexes: `(workspace_id, phone, created_at desc)` (a customer's history; covers the workspace FK)
+and partial `(bot_id) where bot_id is not null` (the set-null FK action).
+
+**Append-only, DB-enforced.** A trigger refuses any direct `UPDATE` or `DELETE` (SQLSTATE
+`42501`). Foreign-key actions run at trigger depth > 1 and are allowed, so deleting a workspace
+(cascade) or a bot (set null) still works. There is no correction path: a wrong entry is
+followed by a new entry.
+
+**What the writers record** (backend-engineer, S2b):
+- STOP to a mode's number: one `stop` row (`source='stop_keyword'`, `bot_id` = the bot,
+  actor NULL), only when `RecordModeOptOut` actually inserted (not on a repeat STOP).
+- Staff re-subscribe: one `staff_resubscribe` row for the mode turned back on (actor required,
+  reason if given), plus, when a legacy opt-out was split, one `legacy_split` row per mode that
+  received a `legacy_split` opt-out row (same actor). All in the `ResubscribeInMode` transaction.
+- A future customer START: one `start` row, actor NULL.
+
+**Legacy splits and future modes (security m1).** A legacy all-mode STOP that staff split for one
+mode lives on as `contact_opt_outs` rows with `source='legacy_split'` for every OTHER mode that
+existed at split time. A mode added later would have no row, so the old STOP would silently stop
+covering it. Rule: **any migration that inserts a new key into `verticals` (e.g. `clinic`) must, in
+the same file, give every phone that has a `legacy_split` row a `legacy_split` opt-out for the new
+mode**, and append the matching audit rows:
+```sql
+with added as (
+    insert into contact_opt_outs (workspace_id, vertical, phone, source)
+    select distinct workspace_id, 'clinic', phone, 'legacy_split'
+      from contact_opt_outs where source = 'legacy_split'
+    on conflict (workspace_id, vertical, phone) do nothing
+    returning workspace_id, vertical, phone
+)
+insert into contact_optout_events (workspace_id, vertical, phone, action, source)
+select workspace_id, vertical, phone, 'legacy_split', 'migration_00NN' from added;
+```
+Phones whose legacy flag was never split are still covered by the flag itself (it means every
+mode, §11), so they need nothing.

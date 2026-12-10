@@ -69,11 +69,12 @@ type Store interface {
 	// place — content, due_at, status→pending, attempts→0 — and its id is kept.
 	EnqueueScheduled(ctx context.Context, m Message) (Message, error)
 	// CancelScheduled* move OPEN rows to 'cancelled' (reason kept in last_error); rows
-	// already sending/sent are untouched. CancelScheduledByCustomer with category ''
-	// cancels every category. Each returns the number cancelled.
+	// already sending/sent are untouched. CancelScheduledByCustomer cancels one
+	// mode's rows (vertical) for the customer; category '' = every category. Each
+	// returns the number cancelled.
 	CancelScheduled(ctx context.Context, wsID, id, reason string) error
 	CancelScheduledBySubject(ctx context.Context, wsID, subjectID, reason string) (int, error)
-	CancelScheduledByCustomer(ctx context.Context, wsID, profileID, category, reason string) (int, error)
+	CancelScheduledByCustomer(ctx context.Context, wsID, profileID, vertical, category, reason string) (int, error)
 	// GetScheduled / ListScheduledByCustomer are reads for the UI and tests.
 	GetScheduled(ctx context.Context, wsID, id string) (Message, error)
 	ListScheduledByCustomer(ctx context.Context, wsID, profileID string, limit int) ([]Message, error)

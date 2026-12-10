@@ -435,7 +435,7 @@ func connectForReceipts(t *testing.T, pg *bot.PostgresStore, ws string) {
 		if pt.Key() != petshop.PackKey(petshop.PurposeReceipt, petshop.VariantEnglish) {
 			continue
 		}
-		saved, err := pg.SaveMarketingTemplate(ws, pt.Template)
+		saved, err := pg.SaveMarketingTemplate(ws, bot.VerticalPetShop, pt.Template)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -546,7 +546,8 @@ func TestPetBillFlow(t *testing.T) {
 		t.Fatal("raw paise in the receipt payload")
 	}
 	// A WhatsApp-opted-out customer gets no receipt.
-	if err := pg.SetMarketingOptOut(a, "919820022222", "Ravi"); err != nil {
+	if _, err := pg.UpsertMarketingContact(a, bot.VerticalPetShop, marketing.Contact{Phone: "919820022222", Name: "Ravi",
+		OptInStatus: marketing.OptedOut, OptInSource: marketing.SourceWhatsApp}); err != nil { // legacy all-mode STOP
 		t.Fatal(err)
 	}
 	bill["idempotency_key"] = "bill-3"
@@ -655,7 +656,7 @@ func TestPetTemplateSubmitUnreachableRetriesImmediately(t *testing.T) {
 	if len(res) != 1 || res[0].Error != petSubmitUnreachable || res[0].Status != petTemplateNotSubmitted {
 		t.Fatalf("unreachable results = %+v", res)
 	}
-	if rows, _ := pg.ListMarketingTemplates(a); len(rows) != 0 {
+	if rows, _ := pg.ListMarketingTemplates(a, bot.VerticalPetShop); len(rows) != 0 {
 		t.Fatalf("an unreached submit left %d rows behind", len(rows))
 	}
 
@@ -708,7 +709,7 @@ func TestPetTemplatePack(t *testing.T) {
 			t.Fatalf("failed one = %+v (Meta's raw text must not leak)", r)
 		}
 	}
-	rows, _ := pg.ListMarketingTemplates(a)
+	rows, _ := pg.ListMarketingTemplates(a, bot.VerticalPetShop)
 	if len(rows) != 1 || rows[0].Name != "ss_pet_receipt" {
 		t.Fatalf("stored rows = %+v, want only the accepted receipt", rows)
 	}
@@ -744,7 +745,7 @@ func TestPetTemplatePack(t *testing.T) {
 	var care marketing.Template
 	for _, pt := range petshop.Pack() {
 		if pt.Key() == petshop.PackKey(petshop.PurposeCareDue, petshop.VariantEnglish) {
-			if care, err = pg.SaveMarketingTemplate(a, pt.Template); err != nil {
+			if care, err = pg.SaveMarketingTemplate(a, bot.VerticalPetShop, pt.Template); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -752,7 +753,7 @@ func TestPetTemplatePack(t *testing.T) {
 	if err := pg.SetMarketingTemplateMeta(a, care.ID, care.Name, marketing.TemplateApproved, ""); err != nil {
 		t.Fatal(err)
 	}
-	rows, _ = pg.ListMarketingTemplates(a)
+	rows, _ = pg.ListMarketingTemplates(a, bot.VerticalPetShop)
 	tpls, features := petPackView(rows)
 	if len(tpls) != 12 || len(features) != 6 {
 		t.Fatalf("pack view: %d templates, features %v", len(tpls), features)
@@ -961,7 +962,7 @@ func TestOwnerTemplatesCantUsePlatformPrefix(t *testing.T) {
 			}
 		}
 	}
-	rows, _ := pg.ListMarketingTemplates(a)
+	rows, _ := pg.ListMarketingTemplates(a, bot.VerticalPetShop)
 	for _, row := range rows {
 		if marketing.IsPlatformName(row.Name) {
 			t.Fatalf("owner row in the reserved namespace: %s", row.Name)

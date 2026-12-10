@@ -9,7 +9,9 @@ import OrderTemplateModal from "@/components/broadcasts/OrderTemplateModal";
 import { BODY_MAX, FREEFORM_TOKENS, resolveTokens } from "@/components/broadcasts/orderTokens";
 import {
   api,
+  AUTOMATIONS_NOT_IN_MODE,
   primaryBot,
+  type ApiError,
   type Automation,
   type AutomationEvent,
   type LifecycleDraft,
@@ -78,9 +80,14 @@ export default function Automations() {
   const [conn, setConn] = useState<MarketingConnection | null>(null);
   const [botId, setBotId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Pets mode: order-update automations live in Products mode (409 automations_not_in_mode).
+  const [notInMode, setNotInMode] = useState(false);
 
   useEffect(() => {
-    api.listAutomations().then(setAutomations).catch((e) => setError((e as Error).message));
+    api.listAutomations().then(setAutomations).catch((e: ApiError) => {
+      if (e.code === "automations_not_in_mode") setNotInMode(true);
+      else setError(e.message);
+    });
     api.listTemplates().then(setTemplates).catch(() => {});
     api.listAutomationDrafts().then(setDrafts).catch(() => {});
     api.getMarketingConnection().then(setConn).catch(() => {});
@@ -120,13 +127,14 @@ export default function Automations() {
       </div>
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
-      {conn && !conn.connected && (
+      {notInMode && <Alert variant="info">{AUTOMATIONS_NOT_IN_MODE}</Alert>}
+      {conn && !conn.connected && !notInMode && (
         <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: connectHref }}>
           Connect a WhatsApp number first (WhatsApp → Configuration) so these updates actually send. You can still edit the copy here.
         </Alert>
       )}
 
-      {!automations && (
+      {!automations && !notInMode && (
         <div className="space-y-3">
           {STAGES.map((s) => (
             <div key={s.event} className="h-20 rounded-2xl animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />

@@ -67,14 +67,14 @@ Pets pricing story (§3) in `docs/kb/product/TRUTH_SOURCES.md`: one constant per
 - No ₹ amount for Pets anywhere; never "₹0" as a price; a zero bill reads "Free" and sends no receipt.
 - A workspace without a `pet_shop` row behaves exactly as before (non-pet CRM unchanged).
 - A paid or admin-granted `whatsapp` row is never changed by a Pets trial.
-- No reminder without consent; STOP and "Stop reminders" always honoured.
+- No reminder without consent; "Stop reminders" always honoured. WhatsApp STOP is per mode (founder 2026-12-10):
+  a STOP to the Pets number stops Pets only, START to it lifts that STOP; staff **Re-subscribe** lifts it for the
+  active mode only and narrows a pre-mode all-mode opt-out to the other modes; every change is audited (`0064`).
 - No medical advice. Light-only. Bills are idempotent (`0057`). Only an admin unlocks tools; a signup gets the look only.
 
 ## Tests and evals
-`internal/httpapi/petshop_test.go`, `petshop_counter_test.go`, `admin_pet_test.go` and
-`pet_trial_test.go` (*in flight*); `internal/petshop/petshop_test.go`; `internal/bot/trial_store_test.go`.
+`internal/httpapi/petshop_test.go`, `petshop_counter_test.go`, `admin_pet_test.go`, `pet_trial_test.go` (*in flight*); `internal/petshop/petshop_test.go`; `internal/bot/trial_store_test.go`.
 Live: `TestLivePetShopEval` (`internal/bot/live_petshop_eval_test.go`). DB-gated: own test database.
 
 ## Known gaps
-- OPTIONS on `/api/pet/*` returned 405 in production; fixed in `0036bb0`, live 204 on 2026-12-10 (`docs/kb/STATE.md`).
-  At trial end the bot stops for a shop with no WhatsApp plan of its own; only a banner warns.
+- At trial end the bot stops for a shop with no WhatsApp plan of its own; only a banner warns.

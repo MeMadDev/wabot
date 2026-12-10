@@ -199,6 +199,7 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/customers/{phone}", s.getCustomer)
 		r.Put("/customers/{phone}", s.updateCustomer)
 		r.Post("/customers/{phone}/merge", s.mergeCustomer)
+		r.Post("/customers/{phone}/resubscribe", s.resubscribeCustomer)
 
 		// WhatsApp Embedded Signup (one-click connect) — gated on META_* config.
 		r.Get("/whatsapp/embedded-signup/config", s.embeddedSignupConfig)
@@ -248,7 +249,8 @@ func (s *Server) requireBotInWorkspace(w http.ResponseWriter, r *http.Request) (
 	if wsID := workspaceFromCtx(r.Context()); wsID != "" {
 		cfg, err = s.store.GetInWorkspace(id, wsID)
 		if err == nil && cfg.Vertical != modeFromCtx(r.Context()) {
-			err = bot.ErrNotFound
+			writeBotInOtherMode(w)
+			return bot.BotConfig{}, false
 		}
 	} else {
 		cfg, err = s.store.Get(id)
@@ -258,6 +260,15 @@ func (s *Server) requireBotInWorkspace(w http.ResponseWriter, r *http.Request) (
 		return bot.BotConfig{}, false
 	}
 	return cfg, true
+}
+
+// codeBotInOtherMode: the bot is the caller's but belongs to the workspace's
+// other mode. Unknown and other-workspace ids get a plain 404 with no code, so
+// nothing leaks across workspaces.
+const codeBotInOtherMode = "bot_in_other_mode"
+
+func writeBotInOtherMode(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]string{"error": "bot not found", "code": codeBotInOtherMode})
 }
 
 // botHasStoredToken reports whether a per-bot WhatsApp token is already persisted for
@@ -464,7 +475,7 @@ func (s *Server) botStats(w http.ResponseWriter, r *http.Request) {
 	// they come from the marketing store (Postgres only). Absent in file/dev mode or
 	// on a query error → the field stays 0; never fail the stats call over it.
 	if cs, ok := s.marketingCampaignStore(); ok && cfg.WorkspaceID != "" {
-		if n, err := cs.CountBroadcastsSent(cfg.WorkspaceID); err == nil {
+		if n, err := cs.CountBroadcastsSent(cfg.WorkspaceID, cfg.Vertical); err == nil {
 			st.Broadcasts = n
 		}
 	}
@@ -1110,7 +1121,8 @@ func (s *Server) getBot(w http.ResponseWriter, r *http.Request) {
 	wsID := workspaceFromCtx(r.Context())
 	cfg, err := s.store.GetBotWithDraft(chi.URLParam(r, "id"), wsID)
 	if err == nil && wsID != "" && cfg.Vertical != modeFromCtx(r.Context()) {
-		err = bot.ErrNotFound
+		writeBotInOtherMode(w)
+		return
 	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, errors.New("bot not found"))

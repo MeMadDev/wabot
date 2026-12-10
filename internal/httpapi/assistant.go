@@ -64,7 +64,8 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	botID, _ := s.primaryBot(wsID)
+	mode := modeFromCtx(r.Context())
+	botID, _ := s.primaryBot(wsID, mode)
 	ws, _ := s.workspace(wsID) // zero value when unknown: the standard prompt
 	req := assistant.Request{
 		Message:  body.Message,
@@ -77,7 +78,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
 	eng := &assistant.Engine{LLM: model, Log: s.log}
-	reply, err := eng.Ask(ctx, req, s.assistantTools(wsID))
+	reply, err := eng.Ask(ctx, req, s.assistantTools(wsID, mode))
 	if aiUnavailable(err) {
 		// Meera "answers" honestly (200) so the panel renders the Help link button.
 		s.log.Warn("assistant: ai unavailable", "workspace", wsID, "error", err)
@@ -107,9 +108,9 @@ func cleanPage(p string) string {
 	return p
 }
 
-// primaryBot is the workspace's WhatsApp bot (a connected one first), or "".
-func (s *Server) primaryBot(wsID string) (string, *bot.BotConfig) {
-	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
+// primaryBot is the mode's WhatsApp bot (a connected one first), or "".
+func (s *Server) primaryBot(wsID, mode string) (string, *bot.BotConfig) {
+	bots, err := s.store.ListByWorkspace(wsID, mode)
 	if err != nil || len(bots) == 0 {
 		return "", nil
 	}
@@ -132,25 +133,27 @@ func maskPhone(p string) string {
 	return "•••• " + d[len(d)-4:]
 }
 
-// assistantTools are Meera's read-only lookups, all bound to wsID.
-func (s *Server) assistantTools(wsID string) []assistant.Tool {
+// assistantTools are Meera's read-only lookups, all bound to wsID and the active
+// mode (each mode keeps its own bot, products, orders, chats and broadcasts; the
+// plan and message quota are per workspace).
+func (s *Server) assistantTools(wsID, mode string) []assistant.Tool {
 	return []assistant.Tool{
 		{Name: "setup_status", Description: "is the business live: plan, bot published/enabled, WhatsApp number connected, products count, what's missing next. Use for 'why isn't my bot replying', 'am I live', 'what next'.",
-			Run: func(context.Context) (any, error) { return s.toolSetupStatus(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolSetupStatus(wsID, mode) }},
 		{Name: "whatsapp_usage", Description: "WhatsApp messages used / left this month, packs added, whether sending is blocked.",
 			Run: func(context.Context) (any, error) { return s.usageViewFor(wsID) }},
 		{Name: "conversations_summary", Description: "recent WhatsApp chats: who is waiting for a reply, paused chats (staff took over), last messages.",
-			Run: func(context.Context) (any, error) { return s.toolConversations(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolConversations(wsID, mode) }},
 		{Name: "leads_and_orders", Description: "orders and leads: counts in the last 7 days, pending/unpaid orders, hot leads.",
-			Run: func(context.Context) (any, error) { return s.toolOrders(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolOrders(wsID, mode) }},
 		{Name: "broadcasts_status", Description: "WhatsApp templates (approved / pending / rejected with Meta's reason) and recent broadcast campaigns with sent/delivered/read counts.",
-			Run: func(context.Context) (any, error) { return s.toolBroadcasts(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolBroadcasts(wsID, mode) }},
 		{Name: "todays_brief", Description: "today's Daily Brief: the summary and the suggested next actions.",
-			Run: func(context.Context) (any, error) { return s.toolBrief(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolBrief(wsID, mode) }},
 		{Name: "unanswered_questions", Description: "questions customers asked that the bot could not answer (most-asked first, with counts), the business details the owner has taught the bot, and which common details for this kind of business are still missing. Use for 'what should I add to my bot', 'what are customers asking', 'how do I make my bot smarter'.",
-			Run: func(context.Context) (any, error) { return s.toolUnanswered(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolUnanswered(wsID, mode) }},
 		{Name: "complaints", Description: "unhappy customers the bot flagged in WhatsApp chats (service problems, refund demands, angry messages): open vs handled counts, and the recent ones with customer name, what went wrong and when. Use for 'any complaints?', 'is anyone unhappy?', 'who wants a refund?'.",
-			Run: func(context.Context) (any, error) { return s.toolComplaints(wsID) }},
+			Run: func(context.Context) (any, error) { return s.toolComplaints(wsID, mode) }},
 	}
 }
 
@@ -159,9 +162,9 @@ const maxComplaintRows = 10
 
 // toolComplaints lists complaint events across the workspace's own bots, with
 // names only: an unknown name becomes a masked phone, never the full number.
-func (s *Server) toolComplaints(wsID string) (any, error) {
+func (s *Server) toolComplaints(wsID, mode string) (any, error) {
 	reader, ok := s.store.(bot.ConversationReader)
-	bots, err := s.store.ListByWorkspace(wsID, bot.VerticalNone)
+	bots, err := s.store.ListByWorkspace(wsID, mode)
 	if !ok || err != nil || len(bots) == 0 {
 		return map[string]any{"open_complaints": 0, "complaints": []any{}}, nil
 	}
@@ -220,7 +223,7 @@ func whatsAppPlanRow(ents []products.Entitlement) (products.Entitlement, bool) {
 	return best, found
 }
 
-func (s *Server) toolSetupStatus(wsID string) (any, error) {
+func (s *Server) toolSetupStatus(wsID, mode string) (any, error) {
 	out := map[string]any{"plan_live": s.entitled(wsID, products.WhatsApp)}
 	if es, ok := s.entitlementStore(); ok {
 		if ents, err := es.Entitlements(wsID); err == nil {
@@ -229,7 +232,7 @@ func (s *Server) toolSetupStatus(wsID string) (any, error) {
 			}
 		}
 	}
-	botID, b := s.primaryBot(wsID)
+	botID, b := s.primaryBot(wsID, mode)
 	if b == nil {
 		out["bot"] = "none yet — set it up at /setup"
 		out["next_step"] = "set up the bot"
@@ -247,7 +250,7 @@ func (s *Server) toolSetupStatus(wsID string) (any, error) {
 	if ps, ok := s.store.(interface {
 		ListProductsByWorkspace(string, string) ([]bot.Product, error)
 	}); ok {
-		if list, err := ps.ListProductsByWorkspace(wsID, bot.VerticalNone); err == nil {
+		if list, err := ps.ListProductsByWorkspace(wsID, mode); err == nil {
 			productCount = len(list)
 		}
 	}
@@ -267,8 +270,8 @@ func (s *Server) toolSetupStatus(wsID string) (any, error) {
 	return out, nil
 }
 
-func (s *Server) toolConversations(wsID string) (any, error) {
-	botID, _ := s.primaryBot(wsID)
+func (s *Server) toolConversations(wsID, mode string) (any, error) {
+	botID, _ := s.primaryBot(wsID, mode)
 	reader, ok := s.store.(bot.ConversationReader)
 	if botID == "" || !ok {
 		return map[string]any{"conversations": 0}, nil
@@ -315,10 +318,10 @@ func (s *Server) toolConversations(wsID string) (any, error) {
 	}, nil
 }
 
-func (s *Server) toolOrders(wsID string) (any, error) {
+func (s *Server) toolOrders(wsID, mode string) (any, error) {
 	out := map[string]any{}
 	if wr, ok := s.store.(bot.WorkspaceDashboardReader); ok {
-		if st, err := wr.AggregateStatsByWorkspace(wsID, bot.VerticalNone); err == nil {
+		if st, err := wr.AggregateStatsByWorkspace(wsID, mode); err == nil {
 			// Same definitions as the dashboard (bot/metrics.go).
 			out["enquiries_all_time"] = st.Enquiries
 			out["hot_leads"] = st.HotLeads
@@ -331,7 +334,7 @@ func (s *Server) toolOrders(wsID string) (any, error) {
 	if !ok {
 		return out, nil
 	}
-	orders, err := os.ListOrdersByWorkspace(wsID, bot.VerticalNone)
+	orders, err := os.ListOrdersByWorkspace(wsID, mode)
 	if err != nil {
 		return nil, err
 	}
@@ -360,10 +363,10 @@ func (s *Server) toolOrders(wsID string) (any, error) {
 	return out, nil
 }
 
-func (s *Server) toolBroadcasts(wsID string) (any, error) {
+func (s *Server) toolBroadcasts(wsID, mode string) (any, error) {
 	out := map[string]any{}
 	if ms, ok := s.marketingStore(); ok {
-		if tpls, err := ms.ListMarketingTemplates(wsID); err == nil {
+		if tpls, err := ms.ListMarketingTemplates(wsID, mode); err == nil {
 			type t struct{ Name, Status, RejectReason, Category string }
 			var list []t
 			counts := map[string]int{}
@@ -378,7 +381,7 @@ func (s *Server) toolBroadcasts(wsID string) (any, error) {
 		}
 	}
 	if cs, ok := s.marketingCampaignStore(); ok {
-		if camps, err := cs.ListMarketingCampaigns(wsID); err == nil {
+		if camps, err := cs.ListMarketingCampaigns(wsID, mode); err == nil {
 			type c struct {
 				Name, Status, Created         string
 				Sent, Delivered, Read, Failed int
@@ -396,7 +399,10 @@ func (s *Server) toolBroadcasts(wsID string) (any, error) {
 	return out, nil
 }
 
-func (s *Server) toolBrief(wsID string) (any, error) {
+func (s *Server) toolBrief(wsID, mode string) (any, error) {
+	if mode != bot.VerticalNone { // the Brain reads Products mode only (Phase 1)
+		return map[string]any{"brief": "the Daily Brief is not available in Pets yet"}, nil
+	}
 	st, ok := s.intelStore()
 	if !ok {
 		return map[string]any{"brief": "not available"}, nil
@@ -422,8 +428,8 @@ func (s *Server) toolBrief(wsID string) (any, error) {
 // toolUnanswered is Meera's read-only view of "Teach your bot" for the workspace's
 // primary bot: open unanswered questions (no customer identities), the facts
 // count, and the checklist gaps.
-func (s *Server) toolUnanswered(wsID string) (any, error) {
-	botID, b := s.primaryBot(wsID)
+func (s *Server) toolUnanswered(wsID, mode string) (any, error) {
+	botID, b := s.primaryBot(wsID, mode)
 	ks, ok := s.store.(knowledge.Store)
 	if botID == "" || !ok {
 		return map[string]any{"bot": "none yet"}, nil

@@ -35,9 +35,14 @@ const (
 const orderItemKeySQL = `case when coalesce(i->>'product_id','0') not in ('0','')
 	then 'p'||(i->>'product_id') else 'n'||coalesce(i->>'name','') end`
 
-// BusinessSnapshot assembles the token-frugal Business Context for one workspace.
-// Errors on individual aggregates are deliberately ignored (matching v1): a missing
-// number degrades the brief, it must never block it.
+// brainMode is the one mode the Brain reads (Phase 1: it advises on Products mode
+// only; MODE_SEPARATION_PLAN §2). Every snapshot query binds it, so a workspace's
+// Pets bills, bot, customers and campaigns never reach the brief.
+const brainMode = VerticalNone
+
+// BusinessSnapshot assembles the token-frugal Business Context for one workspace's
+// Products mode. Errors on individual aggregates are deliberately ignored
+// (matching v1): a missing number degrades the brief, it must never block it.
 func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 	ctx := context.Background()
 	var snap intel.Snapshot
@@ -64,7 +69,7 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		  count(*) filter (where payment_status='paid' and created_at >= now()-interval '30 days'),
 		  count(*) filter (where payment_status not in ('paid','refunded')),
 		  coalesce(sum(amount) filter (where payment_status not in ('paid','refunded')),0)
-		from orders where workspace_id=$1`, wsID).
+		from orders where workspace_id=$1 and vertical=$2`, wsID, brainMode).
 		Scan(&snap.Revenue7dPaise, &snap.RevenuePrev7dPaise, &revenue30,
 			&snap.OrdersTotal, &snap.OrdersPaid, &snap.Orders7d, &snap.OrdersPrev7d,
 			&paid30, &snap.AbandonedCount, &snap.AbandonedValuePaise)
@@ -73,28 +78,30 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		snap.AOV30dPaise = revenue30 / int64(paid30)
 	}
 
-	_ = s.pool.QueryRow(ctx, `select count(*) from customer_profiles where workspace_id=$1`, wsID).Scan(&snap.CustomersTotal)
+	_ = s.pool.QueryRow(ctx, `select count(*) from customer_profiles cp
+		 where cp.workspace_id=$1 and `+profileInModeSQL("cp.id", "$2"), wsID, brainMode).Scan(&snap.CustomersTotal)
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from customer_profiles where workspace_id=$1 and first_seen_at >= now()-interval '7 days'`, wsID).
-		Scan(&snap.NewCustomers7d)
+		`select count(*) from customer_profiles cp
+		  where cp.workspace_id=$1 and cp.first_seen_at >= now()-interval '7 days' and `+profileInModeSQL("cp.id", "$2"),
+		wsID, brainMode).Scan(&snap.NewCustomers7d)
 
 	// Win-back / dormant from actual paid-order recency (no rollup-staleness).
 	_ = s.pool.QueryRow(ctx, `
 		select count(*) from (
 		  select customer_profile_id
 		  from orders
-		  where workspace_id=$1 and customer_profile_id is not null and payment_status='paid'
+		  where workspace_id=$1 and vertical=$2 and customer_profile_id is not null and payment_status='paid'
 		  group by customer_profile_id
 		  having max(created_at) < now()-interval '30 days'
-		) t`, wsID).Scan(&snap.WinBackCount)
+		) t`, wsID, brainMode).Scan(&snap.WinBackCount)
 	_ = s.pool.QueryRow(ctx, `
 		select count(*) from (
 		  select customer_profile_id
 		  from orders
-		  where workspace_id=$1 and customer_profile_id is not null and payment_status='paid'
+		  where workspace_id=$1 and vertical=$2 and customer_profile_id is not null and payment_status='paid'
 		  group by customer_profile_id
 		  having max(created_at) < now()-interval '60 days'
-		) t`, wsID).Scan(&snap.DormantCount)
+		) t`, wsID, brainMode).Scan(&snap.DormantCount)
 
 	// Repeat rate: buyers with ≥2 paid orders ÷ buyers with ≥1 paid order.
 	var repeat, buyers int
@@ -102,9 +109,9 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		select count(*) filter (where cnt >= 2), count(*) from (
 		  select customer_profile_id, count(*) as cnt
 		    from orders
-		   where workspace_id=$1 and payment_status='paid' and customer_profile_id is not null
+		   where workspace_id=$1 and vertical=$2 and payment_status='paid' and customer_profile_id is not null
 		   group by customer_profile_id
-		) t`, wsID).Scan(&repeat, &buyers)
+		) t`, wsID, brainMode).Scan(&repeat, &buyers)
 	snap.RepeatBuyersCount = repeat
 	if buyers > 0 {
 		snap.RepeatRatePct = repeat * 100 / buyers
@@ -118,10 +125,11 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		select count(*) filter (where e.kind='enquiry' and e.created_at >= now()-interval '7 days'),
 		       count(*) filter (where `+hotLeadsFilter+`)
 		  from events e join bots b on b.id=e.bot_id
-		 where b.workspace_id=$1`, wsID).Scan(&snap.Enquiries7d, &snap.HotLeadsCount)
-	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1`, wsID).Scan(&snap.NeedsReplyCount)
+		 where b.workspace_id=$1 and b.vertical=$2`, wsID, brainMode).Scan(&snap.Enquiries7d, &snap.HotLeadsCount)
+	_ = s.pool.QueryRow(ctx, needsReplySQL+` and b.workspace_id=$1 and b.vertical=$2`, wsID, brainMode).Scan(&snap.NeedsReplyCount)
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'`, wsID).
+		`select count(*) from marketing_contacts where workspace_id=$1 and opt_in_status='opted_in'
+		    and `+audienceInModeSQL("marketing_contacts", "$2"), wsID, brainMode).
 		Scan(&snap.OptedInAudience)
 	snap.UnansweredOpenCount, snap.TopUnanswered = s.unansweredPulse(ctx, wsID)
 
@@ -131,7 +139,7 @@ func (s *PostgresStore) BusinessSnapshot(wsID string) (intel.Snapshot, error) {
 		select (select count(*) from reputation_responses rr
 		         where rr.workspace_id=$1 and not rr.handled and `+unhandledComplaintPredicate+`)
 		     + (select count(*) from events e join bots b on b.id=e.bot_id
-		         where b.workspace_id=$1 and e.kind='complaint' and e.status='new')`, wsID).
+		         where b.workspace_id=$1 and b.vertical=$2 and e.kind='complaint' and e.status='new')`, wsID, brainMode).
 		Scan(&snap.ComplaintsCount)
 	// Reviews pulse: the 30-day rating average/count
 	// (reputation_responses is the Reviews pillar's single table). Rating 0 =
@@ -197,7 +205,7 @@ func (s *PostgresStore) BusinessIdentity(wsID string) string {
 func (s *PostgresStore) snapshotIdentity(ctx context.Context, wsID, wsName string) string {
 	var botName, prompt string
 	_ = s.pool.QueryRow(ctx,
-		`select name, system_prompt from bots where workspace_id=$1 order by created_at limit 1`, wsID).
+		`select name, system_prompt from bots where workspace_id=$1 and vertical=$2 order by created_at limit 1`, wsID, brainMode).
 		Scan(&botName, &prompt)
 	var tagline, about string
 	_ = s.pool.QueryRow(ctx, `
@@ -288,11 +296,11 @@ func (s *PostgresStore) topProducts(ctx context.Context, wsID string, days int) 
 		       coalesce(sum((i->>'qty')::int),0),
 		       coalesce(sum(((i->>'amount_each')::bigint) * (i->>'qty')::int),0) as revenue
 		  from orders o cross join lateral jsonb_array_elements(o.items) i
-		 where o.workspace_id=$1 and o.payment_status='paid'
+		 where o.workspace_id=$1 and o.vertical=$3 and o.payment_status='paid'
 		   and o.created_at >= now() - make_interval(days => $2)
 		 group by `+orderItemKeySQL+`
 		 order by revenue desc, 1
-		 limit `+strconv.Itoa(snapTopProducts), wsID, days)
+		 limit `+strconv.Itoa(snapTopProducts), wsID, days, brainMode)
 }
 
 // decliningProducts finds products that sold in the PRIOR 7-day window but at most
@@ -305,14 +313,14 @@ func (s *PostgresStore) decliningProducts(ctx context.Context, wsID string) []in
 		         sum((i->>'qty')::int) as qty,
 		         sum(((i->>'amount_each')::bigint) * (i->>'qty')::int) as revenue
 		    from orders o cross join lateral jsonb_array_elements(o.items) i
-		   where o.workspace_id=$1 and o.payment_status='paid'
+		   where o.workspace_id=$1 and o.vertical=$2 and o.payment_status='paid'
 		     and o.created_at >= now()-interval '7 days'
 		   group by 1
 		), prior as (
 		  select `+orderItemKeySQL+` as key, max(i->>'name') as name,
 		         sum((i->>'qty')::int) as qty
 		    from orders o cross join lateral jsonb_array_elements(o.items) i
-		   where o.workspace_id=$1 and o.payment_status='paid'
+		   where o.workspace_id=$1 and o.vertical=$2 and o.payment_status='paid'
 		     and o.created_at >= now()-interval '14 days' and o.created_at < now()-interval '7 days'
 		   group by 1
 		)
@@ -320,7 +328,7 @@ func (s *PostgresStore) decliningProducts(ctx context.Context, wsID string) []in
 		  from prior p left join recent r on r.key = p.key
 		 where p.qty > 0 and coalesce(r.qty, 0) * 2 <= p.qty
 		 order by p.qty desc
-		 limit `+strconv.Itoa(snapDeclining), wsID)
+		 limit `+strconv.Itoa(snapDeclining), wsID, brainMode)
 }
 
 // restockAlerts joins the last 30 days' sellers to the catalogue and flags the ones
@@ -332,19 +340,19 @@ func (s *PostgresStore) restockAlerts(ctx context.Context, wsID string) []intel.
 		with sold as (
 		  select `+orderItemKeySQL+` as key, sum((i->>'qty')::int) as qty
 		    from orders o cross join lateral jsonb_array_elements(o.items) i
-		   where o.workspace_id=$1 and o.payment_status='paid'
+		   where o.workspace_id=$1 and o.vertical=$3 and o.payment_status='paid'
 		     and o.created_at >= now()-interval '30 days'
 		   group by 1
 		)
 		select p.name, p.stock, coalesce(sum(s.qty),0)::int as sold
 		  from products p
 		  join sold s on s.key in ('p'||p.id::text, 'n'||p.name)
-		 where p.workspace_id=$1 and p.active
+		 where p.workspace_id=$1 and p.vertical=$3 and p.active
 		   and (p.stock = '0'
 		        or case when p.stock ~ '^[0-9]{1,9}$' then p.stock::int <= $2 else false end)
 		 group by p.id, p.name, p.stock
 		 order by sold desc
-		 limit `+strconv.Itoa(snapRestock), wsID, restockThreshold)
+		 limit `+strconv.Itoa(snapRestock), wsID, restockThreshold, brainMode)
 	if err != nil {
 		return nil
 	}
@@ -366,13 +374,13 @@ func (s *PostgresStore) neverSoldProducts(ctx context.Context, wsID string) []st
 	return s.queryStrings(ctx, `
 		select p.name
 		  from products p
-		 where p.workspace_id=$1 and p.active
+		 where p.workspace_id=$1 and p.vertical=$2 and p.active
 		   and not exists (
 		     select 1 from orders o cross join lateral jsonb_array_elements(o.items) i
-		      where o.workspace_id=$1 and o.payment_status='paid'
+		      where o.workspace_id=$1 and o.vertical=$2 and o.payment_status='paid'
 		        and (i->>'product_id' = p.id::text or i->>'name' = p.name))
 		 order by p.position, p.id
-		 limit `+strconv.Itoa(snapNeverSold), wsID)
+		 limit `+strconv.Itoa(snapNeverSold), wsID, brainMode)
 }
 
 // abandonedProducts lists the distinct product names sitting in unpaid (abandoned)
@@ -381,9 +389,9 @@ func (s *PostgresStore) abandonedProducts(ctx context.Context, wsID string) []st
 	return s.queryStrings(ctx, `
 		select distinct i->>'name'
 		  from orders o cross join lateral jsonb_array_elements(o.items) i
-		 where o.workspace_id=$1 and o.payment_status not in ('paid','refunded')
+		 where o.workspace_id=$1 and o.vertical=$2 and o.payment_status not in ('paid','refunded')
 		   and coalesce(i->>'name','') <> ''
-		 limit `+strconv.Itoa(snapAbandonedList), wsID)
+		 limit `+strconv.Itoa(snapAbandonedList), wsID, brainMode)
 }
 
 // lastCampaign returns the most recent non-draft marketing campaign's outcome, or nil.
@@ -402,8 +410,8 @@ func (s *PostgresStore) lastCampaign(ctx context.Context, wsID string) *intel.Ca
 		       (select count(distinct wa_id) from events   where campaign_id=mc.id and kind='enquiry' and intent in ('low','medium','high')),
 		       (select count(distinct wa_id) from events   where campaign_id=mc.id and kind='order')
 		  from marketing_campaigns mc
-		 where mc.workspace_id=$1 and mc.status <> 'draft'
-		 order by mc.updated_at desc limit 1`, wsID).
+		 where mc.workspace_id=$1 and mc.vertical=$2 and mc.status <> 'draft'
+		 order by mc.updated_at desc limit 1`, wsID, brainMode).
 		Scan(&c.Name, &c.Sent, &c.Delivered, &c.Read, &c.SentAt, &c.Replied, &c.Leads, &c.Orders)
 	if err != nil {
 		return nil
@@ -432,11 +440,11 @@ func (s *PostgresStore) topCustomers(ctx context.Context, wsID string, atRisk bo
 		       coalesce(sum(o.amount),0) as spent,
 		       count(o.*) as orders, max(o.created_at) as last
 		  from customer_profiles cp
-		  join orders o on o.customer_profile_id = cp.id and o.payment_status='paid'
+		  join orders o on o.customer_profile_id = cp.id and o.payment_status='paid' and o.vertical=$2
 		 where cp.workspace_id=$1
 		 group by cp.id, cp.phone_normalized, cp.name
 		 `+having+`
-		 order by spent desc nulls last limit 5`, wsID)
+		 order by spent desc nulls last limit 5`, wsID, brainMode)
 	if err != nil {
 		return nil
 	}
@@ -462,14 +470,15 @@ func (s *PostgresStore) topCustomers(ctx context.Context, wsID string, atRisk bo
 func (s *PostgresStore) unansweredPulse(ctx context.Context, wsID string) (int, []intel.UnansweredBrief) {
 	var n int
 	_ = s.pool.QueryRow(ctx,
-		`select count(*) from unanswered_questions where workspace_id=$1 and status='open'`, wsID).Scan(&n)
+		`select count(*) from unanswered_questions uq join bots b on b.id = uq.bot_id
+		  where uq.workspace_id=$1 and uq.status='open' and b.vertical=$2`, wsID, brainMode).Scan(&n)
 	if n == 0 {
 		return 0, nil
 	}
 	rows, err := s.pool.Query(ctx,
-		`select question, ask_count from unanswered_questions
-		  where workspace_id=$1 and status='open'
-		  order by ask_count desc, last_asked_at desc limit $2`, wsID, snapTopUnanswered)
+		`select uq.question, uq.ask_count from unanswered_questions uq join bots b on b.id = uq.bot_id
+		  where uq.workspace_id=$1 and uq.status='open' and b.vertical=$3
+		  order by uq.ask_count desc, uq.last_asked_at desc limit $2`, wsID, snapTopUnanswered, brainMode)
 	if err != nil {
 		return n, nil
 	}

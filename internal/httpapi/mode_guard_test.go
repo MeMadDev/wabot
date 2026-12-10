@@ -157,44 +157,47 @@ func TestModeShipOtherModeOrder(t *testing.T) {
 	}
 }
 
-// F4 (no DB): until campaigns are mode-scoped (S2b), every campaign route that
-// sends or prices a send answers 409 outside Products mode.
-func TestCampaignSendsRefusedOutsideProducts(t *testing.T) {
-	reached := false
-	h := campaignSendsInProductsOnly(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached = true }))
-	for _, mode := range []string{bot.VerticalPetShop, bot.VerticalNone} {
-		reached = false
-		r := httptest.NewRequest(http.MethodPost, "/api/marketing/campaigns/c1/send", nil)
+// No DB: the order-update automation routes answer 409 automations_not_in_mode
+// outside Products mode, and pass through in Products mode.
+func TestAutomationsRefusedOutsideProducts(t *testing.T) {
+	h := automationsInProductsOnly(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	}))
+	for mode, want := range map[string]int{bot.VerticalNone: http.StatusTeapot, bot.VerticalPetShop: http.StatusConflict} {
+		r := httptest.NewRequest(http.MethodGet, "/api/marketing/automations", nil)
 		r = r.WithContext(context.WithValue(r.Context(), ctxKeyVertical, mode))
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
-		pets := mode == bot.VerticalPetShop
-		if pets && (w.Code != http.StatusConflict || reached || !strings.Contains(w.Body.String(), "Broadcasts in Pets are coming soon")) {
-			t.Fatalf("Pets: %d %s reached=%v, want 409", w.Code, w.Body, reached)
+		if w.Code != want {
+			t.Fatalf("mode %q: %d %s, want %d", mode, w.Code, w.Body, want)
 		}
-		if !pets && !reached {
-			t.Fatal("Products: the campaign handler was not reached")
+		if want == http.StatusConflict && !strings.Contains(w.Body.String(), codeAutomationsNotInMode) {
+			t.Fatalf("mode %q: body %s lacks %s", mode, w.Body, codeAutomationsNotInMode)
 		}
 	}
 }
 
-// F4 over the real router (DB): send, resume and send-preview are refused in
-// Pets; listing campaigns is not.
-func TestModeCampaignRoutesInPets(t *testing.T) {
+// A bot of the workspace's other mode answers 404 with code bot_in_other_mode;
+// an unknown id and another workspace's bot answer a plain 404 with no code.
+func TestModeBotInOtherModeCode(t *testing.T) {
 	s, pg := knowledgeServer(t)
-	owner, wsID, _, _ := dualModeWorkspace(t, pg)
+	owner, wsID, gen, pet := dualModeWorkspace(t, pg)
+	_, _, _, foreign := dualModeWorkspace(t, pg)
 	setMode(t, pg, wsID, bot.VerticalPetShop)
 	h := modeRouter(s, owner)
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/api/marketing/campaigns/c1/send"},
-		{http.MethodPost, "/api/marketing/campaigns/c1/resume"},
-		{http.MethodGet, "/api/marketing/campaigns/c1/send-preview"},
-	} {
-		if w := modeDo(t, h, c.method, c.path, nil); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "broadcasts_not_in_mode") {
-			t.Errorf("%s %s in Pets = %d %s, want 409", c.method, c.path, w.Code, w.Body)
-		}
+	if w := modeDo(t, h, http.MethodGet, "/api/bots/"+pet.botID, nil); w.Code != http.StatusOK {
+		t.Fatalf("own-mode bot = %d %s", w.Code, w.Body)
 	}
-	if w := modeDo(t, h, http.MethodGet, "/api/marketing/campaigns", nil); w.Code == http.StatusConflict {
-		t.Errorf("list campaigns in Pets = 409")
+	for _, p := range []string{"", "/conversations"} { // getBot and requireBotInWorkspace
+		w := modeDo(t, h, http.MethodGet, "/api/bots/"+gen.botID+p, nil)
+		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), `"code":"`+codeBotInOtherMode+`"`) {
+			t.Fatalf("other-mode bot%s = %d %s, want 404 with code", p, w.Code, w.Body)
+		}
+		for label, id := range map[string]string{"unknown": "no-such-bot-" + randomTestUUID(t)[:8], "other workspace": foreign.botID} {
+			w := modeDo(t, h, http.MethodGet, "/api/bots/"+id+p, nil)
+			if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "code") {
+				t.Fatalf("%s bot%s = %d %s, want plain 404", label, p, w.Code, w.Body)
+			}
+		}
 	}
 }

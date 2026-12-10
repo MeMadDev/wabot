@@ -12,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -86,7 +87,7 @@ func (s *Server) createAutomationTemplate(w http.ResponseWriter, r *http.Request
 	}
 
 	// A submit needs a connected WABA — surface a human-readable prompt, not a raw error.
-	_, token, wabaID, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
+	_, token, wabaID, connected := conn.MarketingCreds(wsID, bot.VerticalNone)
 	if !connected || wabaID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("Connect your WhatsApp Business Account before submitting a template for approval."))
 		return
@@ -139,23 +140,23 @@ func submitAndLinkDraftTemplate(ctx context.Context, ms marketing.Store, as mark
 	// Reuse the linked row when it's still a draft or was rejected, so a retry / edit-
 	// resubmit updates it in place instead of colliding on the unique (workspace, name).
 	if auto.TemplateID != "" {
-		if prev, perr := ms.GetMarketingTemplate(wsID, auto.TemplateID); perr == nil && reusableDraftTemplate(prev) {
+		if prev, perr := ms.GetMarketingTemplate(wsID, bot.VerticalNone, auto.TemplateID); perr == nil && reusableDraftTemplate(prev) {
 			tpl.ID = prev.ID
 		}
 	}
 	insertedNew := tpl.ID == ""
 
-	saved, err := ms.SaveMarketingTemplate(wsID, tpl)
+	saved, err := ms.SaveMarketingTemplate(wsID, bot.VerticalNone, tpl)
 	if err != nil {
 		return marketing.Automation{}, marketing.Template{}, fmt.Errorf("%w: %v", errDraftStore, err)
 	}
 	res, err := creator.CreateTemplate(ctx, token, wabaID, toMetaTemplate(saved, ""))
 	if err != nil {
-		rollbackDraftInsert(ms, wsID, saved.ID, insertedNew)
+		rollbackDraftInsert(ms, wsID, bot.VerticalNone, saved.ID, insertedNew)
 		return marketing.Automation{}, marketing.Template{}, err // raw Meta error
 	}
 	if err := ms.SetMarketingTemplateMeta(wsID, saved.ID, saved.Name, mapMetaStatus(res.Status), ""); err != nil {
-		rollbackDraftInsert(ms, wsID, saved.ID, insertedNew)
+		rollbackDraftInsert(ms, wsID, bot.VerticalNone, saved.ID, insertedNew)
 		return marketing.Automation{}, marketing.Template{}, fmt.Errorf("%w: %v", errDraftStore, err)
 	}
 
@@ -171,7 +172,7 @@ func submitAndLinkDraftTemplate(ctx context.Context, ms marketing.Store, as mark
 		return marketing.Automation{}, marketing.Template{}, fmt.Errorf("%w: %v", errDraftStore, err)
 	}
 
-	out, _ := ms.GetMarketingTemplate(wsID, saved.ID)
+	out, _ := ms.GetMarketingTemplate(wsID, bot.VerticalNone, saved.ID)
 	linked, _ := as.GetMarketingAutomation(wsID, event)
 	return linked, out, nil
 }
@@ -190,9 +191,9 @@ func reusableDraftTemplate(t marketing.Template) bool {
 // rollbackDraftInsert deletes a just-inserted local template row after a post-insert
 // failure, so no orphan Draft is left to collide with a same-name retry. It's a no-op when
 // the row was an in-place reuse (not freshly inserted).
-func rollbackDraftInsert(ms marketing.Store, wsID, id string, insertedNew bool) {
+func rollbackDraftInsert(ms marketing.Store, wsID, vertical, id string, insertedNew bool) {
 	if insertedNew && id != "" {
-		_ = ms.DeleteMarketingTemplate(wsID, id)
+		_ = ms.DeleteMarketingTemplate(wsID, vertical, id)
 	}
 }
 

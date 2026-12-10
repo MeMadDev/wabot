@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type CustomerProfile, type CustomerEvent, type Order } from "@/lib/api";
+import ResubscribeButton from "@/components/ResubscribeButton";
 
 const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", website: "Website", marketing: "Marketing", reviews: "Reviews" };
 const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", instagram: "#E1306C", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
@@ -237,6 +238,17 @@ export default function CustomerProfilePage() {
                   </a>
                 )}
               </div>
+            </div>
+
+            {/* Opted out of WhatsApp messages: staff can turn them back on for this mode. The
+                result line stays after the refetch, so it sits outside the opted-out note. */}
+            <div className="mt-5 space-y-3 empty:hidden">
+              {p.opt_in_status === "opted_out" && (
+                <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                  This customer stopped WhatsApp messages from your business. If they asked to hear from you again, turn messages back on.
+                </p>
+              )}
+              <ResubscribeButton phone={p.phone} optedOut={p.opt_in_status === "opted_out"} onDone={() => load()} />
             </div>
 
             {/* Edit / merge panel */}

@@ -17,8 +17,8 @@ type fakeRevokingOptOut struct {
 	err     error
 }
 
-func (f *fakeRevokingOptOut) RevokeOnWhatsAppOptOut(_ context.Context, ws, phone string) (int, error) {
-	f.revoked = append(f.revoked, optOutRow{ws: ws, phone: phone})
+func (f *fakeRevokingOptOut) RevokeOnWhatsAppOptOut(_ context.Context, ws, vertical, phone string) (int, error) {
+	f.revoked = append(f.revoked, optOutRow{ws: ws, phone: phone, vertical: vertical})
 	return 2, f.err
 }
 

@@ -21,6 +21,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-10 · Before blaming the DB pool for slow requests, compare client time with server-side `request_logs.latency_ms` and Supavisor `pg_stat_activity.backend_start`: if the handler time is small and every app connection is new, the process cold-booted (Render free spin-down), not the pool · 12–17 s stalls had handler ≤271 ms; all conns started 12:20:07 with no deploy · active
 - 2026-12-10 · An `ON CONFLICT … DO UPDATE` on a key wider than the scope you mean (global bot id, per-workspace external key) needs a `DO UPDATE … WHERE <same scope>` plus a no-row check (RowsAffected / ErrNoRows → explicit error); without it a write lands on, or silently skips, another mode's or workspace's row and still returns 200 · S2a security review F1/F2/F5 · active
 
+- 2026-12-10 · A SQL-fragment helper that takes a column (`profileInModeSQL`) must get a table-qualified column: a bare name inside its `exists (select … from t2 where t2.col = col)` binds to the subquery's own column and matches every row · S2b: Pets contacts leaked into the Products contacts list; build, vet and goldens were green, and only a dual-mode test that read the other mode caught it · active
+
+- 2026-12-10 · When an interface method's signature changes, add `var _ Iface = (*fake)(nil)` to every test fake reached through a runtime type assertion (`s.store.(marketing.OptOutStore)`): a stale fake compiles, the assertion quietly fails, and the guarded check (an opt-out) is skipped · S2b fix round: `lifecycleFake.ClearModeOptOut` kept 4 args, so the order-lifecycle opt-out test sent to an opted-out phone; vet stayed green · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

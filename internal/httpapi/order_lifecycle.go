@@ -53,6 +53,12 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 	if event == "" || phone == "" {
 		return
 	}
+	// Order updates are a Products-mode automation (marketing_automations is not
+	// per mode yet): a Pets order or counter bill never sends one.
+	if order.Vertical != bot.VerticalNone {
+		s.log.Info("order lifecycle skip: not a Products-mode order", "event", event, "order", order.ID, "vertical", order.Vertical)
+		return
+	}
 	order.CustomerPhone = phone
 
 	// 1. Exactly-once. Claim BEFORE any send so a re-fired courier webhook or a
@@ -68,9 +74,16 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 		}
 	}
 
-	// 2. Opt-out (STOP) suppresses every lifecycle message.
+	// 2. Opt-out: a STOP to the order's mode (whose number sends it), or the legacy
+	// all-mode flag, suppresses every lifecycle message. Fails closed: when the
+	// opt-out cannot be read, nothing is sent.
 	if oo, ok := s.store.(marketing.OptOutStore); ok {
-		if status, _, err := oo.MarketingOptInStatus(wsID, phone); err == nil && status == string(marketing.OptedOut) {
+		out, err := oo.OptedOutOfMode(ctx, wsID, order.Vertical, phone)
+		if err != nil {
+			s.log.Error("order lifecycle skip: opt-out lookup failed", "event", event, "order", order.ID, "error", err)
+			return
+		}
+		if out {
 			s.log.Info("order lifecycle skip: contact opted out", "event", event, "order", order.ID)
 			return
 		}
@@ -213,7 +226,7 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 	if !ok || !ok2 || client == nil || auto.TemplateID == "" {
 		return
 	}
-	tpl, err := ms.GetMarketingTemplate(wsID, auto.TemplateID)
+	tpl, err := ms.GetMarketingTemplate(wsID, bot.VerticalNone, auto.TemplateID)
 	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
 		s.log.Info("order lifecycle skip: template unavailable or unapproved", "event", auto.Event, "order", order.ID)
 		return

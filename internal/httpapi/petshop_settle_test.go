@@ -120,7 +120,7 @@ func TestPetSettleDueBill(t *testing.T) {
 	}
 
 	// The customer's total due drops; total spent stays the same.
-	prof, err := pg.GetCustomerByPhone(ws, "919820077701")
+	prof, err := pg.GetCustomerByPhone(ws, bot.VerticalPetShop, "919820077701")
 	if err != nil || prof.TotalSpent != 50000 || prof.TotalDue != 0 {
 		t.Fatalf("customer after settle: spent %d due %d (%v)", prof.TotalSpent, prof.TotalDue, err)
 	}

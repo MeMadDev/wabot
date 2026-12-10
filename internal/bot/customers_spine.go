@@ -21,24 +21,27 @@ import (
 // marketing contact. Return types are unchanged, so the API and frontend are
 // untouched.
 
-// ListCustomersByWorkspace returns every customer in the workspace (one row per
-// person), newest activity first.
-func (s *PostgresStore) ListCustomersByWorkspace(wsID string) ([]CustomerSummary, error) {
+// ListCustomersByWorkspace returns the customers of one mode (one row per person
+// who is a member of it), newest activity first. Orders, chats and needs-reply
+// count only that mode's orders and bots.
+func (s *PostgresStore) ListCustomersByWorkspace(wsID, vertical string) ([]CustomerSummary, error) {
 	ctx := context.Background()
 	rows, err := s.pool.Query(ctx, `
 		select cp.phone_normalized, cp.name, cp.channels, cp.last_activity_at,
-		       (select count(*)::int from orders o where o.customer_profile_id = cp.id) as orders,
+		       (select count(*)::int from orders o where o.customer_profile_id = cp.id and o.vertical = $2) as orders,
 		       (select coalesce(sum(amount),0)::bigint from orders o
-		          where o.customer_profile_id = cp.id and `+spendSQL+`) as spent,
+		          where o.customer_profile_id = cp.id and o.vertical = $2 and `+spendSQL+`) as spent,
 		       (select coalesce(sum(amount),0)::bigint from orders o
-		          where o.customer_profile_id = cp.id and `+dueSQL+`) as due,
-		       (select count(*)::int from messages m where m.customer_profile_id = cp.id) as conversations,
+		          where o.customer_profile_id = cp.id and o.vertical = $2 and `+dueSQL+`) as due,
+		       (select count(*)::int from messages m join bots b on b.id = m.bot_id
+		         where m.customer_profile_id = cp.id and b.vertical = $2) as conversations,
 		       exists(select 1 from events e
 		                join messages m on m.bot_id = e.bot_id and m.wa_id = e.wa_id
-		               where m.customer_profile_id = cp.id and e.status = 'new') as needs_attention
+		                join bots b on b.id = e.bot_id
+		               where m.customer_profile_id = cp.id and e.status = 'new' and b.vertical = $2) as needs_attention
 		  from customer_profiles cp
-		 where cp.workspace_id = $1
-		 order by cp.last_activity_at desc nulls last, cp.phone_normalized`, wsID)
+		 where cp.workspace_id = $1 and `+profileInModeSQL("cp.id", "$2")+`
+		 order by cp.last_activity_at desc nulls last, cp.phone_normalized`, wsID, vertical)
 	if err != nil {
 		return nil, err
 	}
@@ -62,7 +65,7 @@ func (s *PostgresStore) ListCustomersByWorkspace(wsID string) ([]CustomerSummary
 	}
 
 	// opt-in status + tags live on the marketing contact; attach by phone.
-	for phone, c := range s.marketingByPhone(wsID) {
+	for phone, c := range s.marketingByPhone(wsID, vertical) {
 		for i := range out {
 			if out[i].Phone == phone {
 				out[i].OptInStatus = string(c.OptInStatus)
@@ -76,9 +79,11 @@ func (s *PostgresStore) ListCustomersByWorkspace(wsID string) ([]CustomerSummary
 	return out, nil
 }
 
-// GetCustomerByPhone builds the full 360 profile for one normalized phone, reading
-// the profile + its linked orders / messages / reputation by FK.
-func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfile, error) {
+// GetCustomerByPhone builds the full 360 profile for one normalized phone in one
+// mode, reading the profile + its linked orders / messages of that mode (and, in
+// Products, reputation) by FK. A customer who is not a member of the mode reads
+// as an empty profile, the same as an unknown phone.
+func (s *PostgresStore) GetCustomerByPhone(wsID, vertical, rawPhone string) (CustomerProfile, error) {
 	phone := marketing.NormalizePhone(rawPhone)
 	if phone == "" {
 		phone = rawPhone
@@ -92,21 +97,31 @@ func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfi
 	if err != nil {
 		return prof, err
 	}
+	var inMode bool
+	if err := s.pool.QueryRow(context.Background(),
+		`select `+profileInModeSQL("$1::uuid", "$2::text"), p.ID, vertical).Scan(&inMode); err != nil {
+		return prof, err
+	}
+	if !inMode {
+		return prof, nil
+	}
 	prof.Name = p.Name
 	prof.Email = p.Email
 	prof.Channels = p.Channels
 
-	if err := s.appendProfileOrders(&prof, p.ID); err != nil {
+	if err := s.appendProfileOrders(&prof, p.ID, vertical); err != nil {
 		return prof, err
 	}
-	if err := s.appendMessageDigest(&prof, p.ID); err != nil {
+	if err := s.appendMessageDigest(&prof, p.ID, vertical); err != nil {
 		return prof, err
 	}
-	s.appendProfileEnquiries(&prof, p.ID)
-	s.appendProfileReputation(&prof, p.ID)
+	s.appendProfileEnquiries(&prof, p.ID, vertical)
+	if vertical == VerticalNone { // Reviews is a Products-mode pillar
+		s.appendProfileReputation(&prof, p.ID)
+	}
 
 	// opt-in status + tags + name fallback from the marketing contact.
-	if c, ok := s.marketingByPhone(wsID)[phone]; ok {
+	if c, ok := s.marketingByPhone(wsID, vertical)[phone]; ok {
 		prof.OptInStatus = string(c.OptInStatus)
 		prof.Tags = c.Tags
 		if prof.Name == "" {
@@ -121,11 +136,12 @@ func (s *PostgresStore) GetCustomerByPhone(wsID, rawPhone string) (CustomerProfi
 	return prof, nil
 }
 
-// marketingByPhone returns the workspace's marketing contacts keyed by normalized
-// phone (for opt-in/tags attachment). Best-effort: an error yields an empty map.
-func (s *PostgresStore) marketingByPhone(wsID string) map[string]marketing.Contact {
+// marketingByPhone returns the mode's marketing contacts keyed by normalized
+// phone (for opt-in/tags attachment; a STOP in the mode reads opted_out).
+// Best-effort: an error yields an empty map.
+func (s *PostgresStore) marketingByPhone(wsID, vertical string) map[string]marketing.Contact {
 	out := map[string]marketing.Contact{}
-	contacts, err := s.ListMarketingContacts(wsID)
+	contacts, err := s.ListMarketingContacts(wsID, vertical)
 	if err != nil {
 		return out
 	}
@@ -137,9 +153,9 @@ func (s *PostgresStore) marketingByPhone(wsID string) map[string]marketing.Conta
 	return out
 }
 
-func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid string) error {
+func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid, vertical string) error {
 	rows, err := s.pool.Query(context.Background(),
-		orderSelect+` where customer_profile_id=$1 order by created_at desc`, pid)
+		orderSelect+` where customer_profile_id=$1 and vertical=$2 order by created_at desc`, pid, vertical)
 	if err != nil {
 		return err
 	}
@@ -172,14 +188,15 @@ func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid string) e
 // chat deep link). It deliberately does NOT pull the thread: the conversation panel
 // owns that, and the 360 page only needs the digest. Every read is filtered by
 // customer_profile_id (covered by messages_profile_idx) — no full scan, no new index.
-func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid string) error {
+func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid, vertical string) error {
 	ctx := context.Background()
 
-	// Count + first contact in one cheap aggregate.
+	// Count + first contact in one cheap aggregate (the mode's bots only).
 	var count int
 	var firstSeen *time.Time
 	if err := s.pool.QueryRow(ctx,
-		`select count(*)::int, min(created_at) from messages where customer_profile_id=$1`, pid,
+		`select count(*)::int, min(m.created_at) from messages m join bots b on b.id = m.bot_id
+		  where m.customer_profile_id=$1 and b.vertical=$2`, pid, vertical,
 	).Scan(&count, &firstSeen); err != nil {
 		return err
 	}
@@ -195,8 +212,9 @@ func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid string) e
 	var lm StoredMessage
 	var at time.Time
 	err := s.pool.QueryRow(ctx,
-		`select direction, body, coalesce(status,''), coalesce(error_reason,''), created_at
-		   from messages where customer_profile_id=$1 order by created_at desc, id desc limit 1`, pid,
+		`select m.direction, m.body, coalesce(m.status,''), coalesce(m.error_reason,''), m.created_at
+		   from messages m join bots b on b.id = m.bot_id
+		  where m.customer_profile_id=$1 and b.vertical=$2 order by m.created_at desc, m.id desc limit 1`, pid, vertical,
 	).Scan(&lm.Direction, &lm.Body, &lm.Status, &lm.ErrorReason, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // no messages on this profile
@@ -211,9 +229,9 @@ func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid string) e
 	// Left empty for a web/IG-only contact (the frontend then hides the link).
 	var botID string
 	err = s.pool.QueryRow(ctx,
-		`select bot_id from messages
-		  where customer_profile_id=$1 and channel='whatsapp'
-		  order by created_at desc, id desc limit 1`, pid,
+		`select m.bot_id from messages m join bots b on b.id = m.bot_id
+		  where m.customer_profile_id=$1 and m.channel='whatsapp' and b.vertical=$2
+		  order by m.created_at desc, m.id desc limit 1`, pid, vertical,
 	).Scan(&botID)
 	switch {
 	case err == nil:
@@ -233,15 +251,15 @@ func (s *PostgresStore) appendMessageDigest(prof *CustomerProfile, pid string) e
 // needs-attention. Only kind='enquiry' is taken: order-kind events are already
 // represented via the orders table (appendProfileOrders), so pulling them here would
 // double up. Best-effort — a query error just yields no enquiry rows.
-func (s *PostgresStore) appendProfileEnquiries(prof *CustomerProfile, pid string) {
+func (s *PostgresStore) appendProfileEnquiries(prof *CustomerProfile, pid, vertical string) {
 	rows, err := s.pool.Query(context.Background(),
 		`select e.summary, coalesce(e.intent,''), e.created_at
-		   from events e
-		  where e.kind='enquiry'
+		   from events e join bots b on b.id = e.bot_id
+		  where e.kind='enquiry' and b.vertical=$2
 		    and (e.bot_id, e.wa_id) in (
 		        select distinct m.bot_id, m.wa_id from messages m where m.customer_profile_id=$1)
 		  order by e.created_at desc
-		  limit 50`, pid)
+		  limit 50`, pid, vertical)
 	if err != nil {
 		return
 	}
@@ -288,4 +306,22 @@ func (s *PostgresStore) appendProfileReputation(prof *CustomerProfile, pid strin
 			Text: text,
 		})
 	}
+}
+
+// CustomerInMode reports whether the workspace has a customer with this phone who
+// is a member of the mode. An unusable phone is false.
+func (s *PostgresStore) CustomerInMode(ctx context.Context, wsID, vertical, rawPhone string) (bool, error) {
+	phone := marketing.NormalizePhone(rawPhone)
+	if phone == "" {
+		return false, nil
+	}
+	var in bool
+	err := s.pool.QueryRow(ctx, `
+		select exists (select 1 from customer_profiles cp
+		                where cp.workspace_id=$1 and cp.phone_normalized=$2 and `+profileInModeSQL("cp.id", "$3")+`)`,
+		wsID, phone, vertical).Scan(&in)
+	if isMissing(err) {
+		return false, nil
+	}
+	return in, err
 }

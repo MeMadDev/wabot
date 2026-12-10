@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/consent"
+	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/subjects"
@@ -178,20 +179,19 @@ func TestRevokeOnWhatsAppOptOut(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()
 
-	// A workspace without the vertical: a no-op, no consent row written.
-	plain, plainPID := verticalFixture(t, s, "919811000004")
-	if n, err := s.RevokeOnWhatsAppOptOut(ctx, plain, "919811000004"); err != nil || n != 0 {
-		t.Fatalf("plain workspace: %d %v", n, err)
-	}
-	if _, found, _ := s.GetConsent(ctx, plain, plainPID, consent.CategoryReminders); found {
-		t.Fatal("consent row written for a workspace without the pet vertical")
-	}
-
+	// A STOP to a Products-mode number: a no-op for reminders, no consent row
+	// written, even in a Pets workspace.
 	ws, pid := verticalFixture(t, s, "919811000005")
 	if err := s.SetWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.RevokeOnWhatsAppOptOut(ctx, ws, "919999999999"); err != nil || n != 0 {
+	if n, err := s.RevokeOnWhatsAppOptOut(ctx, ws, VerticalNone, "919811000005"); err != nil || n != 0 {
+		t.Fatalf("products-number STOP: %d %v", n, err)
+	}
+	if _, found, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders); found {
+		t.Fatal("consent row written for a STOP to a Products number")
+	}
+	if n, err := s.RevokeOnWhatsAppOptOut(ctx, ws, VerticalPetShop, "919999999999"); err != nil || n != 0 {
 		t.Fatalf("unknown phone: %d %v", n, err)
 	}
 	if _, _, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: ws, CustomerProfileID: pid,
@@ -204,13 +204,16 @@ func TestRevokeOnWhatsAppOptOut(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	n, err := s.RevokeOnWhatsAppOptOut(ctx, ws, "919811000005")
+	n, err := s.RevokeOnWhatsAppOptOut(ctx, ws, VerticalPetShop, "919811000005")
 	if err != nil || n != 2 {
 		t.Fatalf("revoke: %d %v, want 2 cancelled", n, err)
 	}
 	c, _, _ := s.GetConsent(ctx, ws, pid, consent.CategoryReminders)
 	if c.Status != consent.StatusRevoked || c.Source != consent.SourceStopKeyword {
 		t.Fatalf("consent = %+v", c)
+	}
+	if _, found, _ := s.GetConsent(ctx, ws, pid, consent.CategoryWhatsApp); found {
+		t.Fatal("a workspace-wide whatsapp revoke was written; a STOP is per mode now")
 	}
 	rows, _ := s.ListScheduledByCustomer(ctx, ws, pid, 10)
 	for _, r := range rows {
@@ -219,22 +222,19 @@ func TestRevokeOnWhatsAppOptOut(t *testing.T) {
 		}
 	}
 	// Idempotent: a second STOP is fine.
-	if _, err := s.RevokeOnWhatsAppOptOut(ctx, ws, "919811000005"); err != nil {
+	if _, err := s.RevokeOnWhatsAppOptOut(ctx, ws, VerticalPetShop, "919811000005"); err != nil {
 		t.Fatal(err)
 	}
 
-	// A workspace in Products mode that has a Pets bot: its reminders still go out
-	// from the Pets number, so a STOP must still revoke and cancel them.
-	if _, err := s.SaveInWorkspace(BotConfig{ID: "stop-pets-" + plain[:8], Name: "Pets",
-		Vertical: VerticalPetShop}, plain); err != nil {
-		t.Fatal(err)
-	}
+	// The receiving bot's mode decides, not the workspace's: a Products-mode
+	// workspace's STOP to its Pets number still cancels the Pets reminders.
+	plain, plainPID := verticalFixture(t, s, "919811000004")
 	if _, err := s.EnqueueScheduled(ctx, scheduler.Message{WorkspaceID: plain, CustomerProfileID: plainPID,
 		Kind: "k", Category: consent.CategoryReminders, DueAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if n, err := s.RevokeOnWhatsAppOptOut(ctx, plain, "919811000004"); err != nil || n != 1 {
-		t.Fatalf("products-mode workspace with a Pets bot: %d %v, want 1 cancelled", n, err)
+	if n, err := s.RevokeOnWhatsAppOptOut(ctx, plain, VerticalPetShop, "919811000004"); err != nil || n != 1 {
+		t.Fatalf("products-mode workspace, Pets number: %d %v, want 1 cancelled", n, err)
 	}
 }
 
@@ -278,7 +278,8 @@ func TestWorkerTickEndToEnd(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.SetMarketingOptOut(ws, "919811000007", "Ravi"); err != nil {
+	if _, err := s.UpsertMarketingContact(ws, VerticalPetShop, marketing.Contact{Phone: "919811000007", Name: "Ravi",
+		OptInStatus: marketing.OptedOut, OptInSource: marketing.SourceWhatsApp}); err != nil { // legacy all-mode STOP
 		t.Fatal(err)
 	}
 	plain, plainPID := verticalFixture(t, s, "919811000008")

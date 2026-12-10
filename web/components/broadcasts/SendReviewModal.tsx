@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
-import { api, segmentTitle, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding } from "@/lib/api";
+import { api, apiErrorText, segmentTitle, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding, type ApiError } from "@/lib/api";
 
 // Human-readable description of what each {{n}} resolves to at send time.
 function bindingLabel(b: VariableBinding): string {
@@ -68,7 +68,7 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
       .finally(() => { if (live) setLoaded(true); });
     api.campaignSendPreview(campaign.id)
       .then((r) => { if (live) setPreview(r); })
-      .catch(() => {});
+      .catch((e: ApiError) => { if (live && e.code === "broadcasts_not_in_mode") setErr(apiErrorText(e)); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campaign.id]);
@@ -101,7 +101,7 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
       await api.sendCampaign(campaign.id);
       onSent();
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(apiErrorText(e));
       setBusy(false); // keep the modal open so the owner can retry
     }
   };

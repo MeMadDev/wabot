@@ -34,6 +34,11 @@ export const articles: HelpArticle[] = [
               <strong>Reminders</strong>, <strong>WhatsApp inbox</strong>, <strong>Products</strong> and{" "}
               <strong>Orders</strong>. Pet mode uses a light look so bills and prices are easy to read at the counter.
             </P>
+            <P>
+              Your account keeps Pets and Products apart: each has its own WhatsApp bot, number, chats, products and
+              orders, and nothing is deleted when the mode changes. Each mode needs its own WhatsApp number. Switching
+              between Pets and Products is done by SmartSeller: write to us and we switch it for you.
+            </P>
           </>
         ),
       },

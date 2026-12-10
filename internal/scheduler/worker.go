@@ -118,9 +118,10 @@ func NoRetryCategories(retry time.Duration) []string {
 // DefaultPolicies: a receipt's consent is the customer handing over the number at
 // the counter (PETSHOP_PLAN §3), and it answers a purchase that just happened, so
 // it ignores the send window — and is dropped rather than sent hours late. Every
-// other category is strict: an explicit grant and the send window. A full WhatsApp opt-out (a typed STOP → marketing
-// opted_out) blocks every category, receipts included; a category-only revoke
-// (e.g. the slice-2 "Stop reminders" button) blocks only its own category.
+// other category is strict: an explicit grant and the send window. A WhatsApp
+// opt-out for the row's mode (a STOP typed to that mode's number, or a legacy
+// all-mode opt-out; Env.OptedOut) blocks every category, receipts included; a
+// category-only revoke (e.g. the "Stop reminders" button) blocks only its own.
 func DefaultPolicies() map[string]CategoryPolicy {
 	return map[string]CategoryPolicy{consent.CategoryReceipt: {ImpliedConsent: true, AnyHour: true,
 		MaxAge: ReceiptMaxAge, StaleReason: ReasonReceiptStale}}
@@ -132,8 +133,9 @@ type Env interface {
 	Consent(ctx context.Context, wsID, profileID, category string) (st consent.Status, found bool, err error)
 	// CustomerPhone returns the profile's normalized phone ("" = none / no profile).
 	CustomerPhone(ctx context.Context, wsID, profileID string) (string, error)
-	// OptedOut reports the existing WhatsApp STOP state (marketing_contacts).
-	OptedOut(ctx context.Context, wsID, phone string) (bool, error)
+	// OptedOut reports whether the phone opted out of WhatsApp from this mode
+	// (vertical = the row's mode, whose number sends it) or of every mode.
+	OptedOut(ctx context.Context, wsID, vertical, phone string) (bool, error)
 	// SubjectActive: false when the subject is gone, in memory or archived.
 	SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error)
 	// Voided reports whether the record the message is about no longer stands
@@ -396,7 +398,7 @@ func (w *Worker) blocked(ctx context.Context, m Message, c *tickCache) (phone st
 }
 
 func (w *Worker) optedOut(ctx context.Context, m Message, phone string) (outcome, bool) {
-	out, err := w.env.OptedOut(ctx, m.WorkspaceID, phone)
+	out, err := w.env.OptedOut(ctx, m.WorkspaceID, m.Vertical, phone)
 	if err != nil {
 		return w.checkFailed(m, "opt_out", err), true
 	}

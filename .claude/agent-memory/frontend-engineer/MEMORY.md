@@ -25,3 +25,4 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - Before writing Meera chips or help copy, grep `internal/assistant/kb*.md` for what she actually knows (kb_pets.md is appended for pet workspaces) (2026-12-10, nearly shipped generic chips).
 - A sidebar group that auto-opens can never fit 1440×800 with a pinned footer button: measure item bottoms vs `innerHeight`, and move sub-pages into in-page tabs when needed (2026-12-10, pet WhatsApp group).
 - Admin "revoke" that deletes a row makes the owner look brand-new ("Try free"); check the owner's screen for every admin action (2026-12-10).
+- Browser-checking `next dev` without real auth: open it on `localhost` (127.0.0.1 never hydrates: Next 16 dev-origin block, page stuck on "Loading…"); seed a fake `sb-<ref>-auth-token` in localStorage and FULFIL (not abort) Supabase calls, or the dev overlay covers the page (2026-12-10, S3 mode-separation).

@@ -65,10 +65,11 @@ func (s *PostgresStore) BackfillProfiles(ctx context.Context) (BackfillReport, e
 			tag, _ := s.pool.Exec(ctx,
 				`update orders set customer_profile_id=$1 where id=$2 and customer_profile_id is null`, p.ID, o.ID)
 			rep.OrdersLinked += int(tag.RowsAffected())
+			_ = touchProfileVertical(ctx, s.pool, ws, p.ID, o.Vertical)
 		}
 
 		// 2. Marketing contacts → identity + opt-in name + FK.
-		contacts, err := s.ListMarketingContacts(ws)
+		contacts, err := s.listAllMarketingContacts(ws)
 		if err == nil {
 			for _, c := range contacts {
 				p, err := s.ResolveProfile(ws, c.Phone, "", c.Name, "marketing")
@@ -126,6 +127,7 @@ func (s *PostgresStore) BackfillProfiles(ctx context.Context) (BackfillReport, e
 						`update messages set customer_profile_id=$1 where bot_id=$2 and wa_id=$3 and customer_profile_id is null`,
 						p.ID, b.ID, c.WaID)
 					rep.MessagesLinked += int(tag.RowsAffected())
+					_ = touchProfileVertical(ctx, s.pool, ws, p.ID, b.Vertical)
 				}
 			}
 		}

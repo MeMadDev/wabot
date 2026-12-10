@@ -357,7 +357,7 @@ func TestModePetSendsUsePetNumberOnly(t *testing.T) {
 	if b := s.connectedBot(ws, bot.VerticalPetShop); b == nil || b.PhoneNumberID != petNumber {
 		t.Fatalf("consent ask bot = %+v, want the Pets number", b)
 	}
-	tpls, _ := pg.ListMarketingTemplates(ws)
+	tpls, _ := pg.ListMarketingTemplates(ws, bot.VerticalPetShop)
 	for _, tp := range tpls {
 		if tp.MetaName() == out.TemplateKey {
 			params := make([]string, marketing.TemplateVariableCount(tp.Body))

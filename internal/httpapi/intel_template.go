@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/products"
@@ -97,7 +98,7 @@ func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Requ
 	mode := "ready"
 	if !reused {
 		draft := s.acquireBrainTemplate(r.Context(), wsID, rec, s.templateDraftInput(wsID, rec))
-		saved, serr := ms.SaveMarketingTemplate(wsID, draft)
+		saved, serr := ms.SaveMarketingTemplate(wsID, bot.VerticalNone, draft)
 		if serr != nil {
 			writeErr(w, http.StatusInternalServerError, serr)
 			return
@@ -113,7 +114,7 @@ func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusInternalServerError, aerr)
 		return
 	}
-	camp, cerr := cs.CreateMarketingCampaign(wsID, marketing.Campaign{
+	camp, cerr := cs.CreateMarketingCampaign(wsID, bot.VerticalNone, marketing.Campaign{
 		Name:         campaignName(rec.Title),
 		TemplateID:   tpl.ID,
 		TemplateName: metaName,
@@ -157,7 +158,7 @@ func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Requ
 // template ("ready") is shared and must never be deleted. Best-effort.
 func (s *Server) cleanupDraftTemplate(wsID string, ms marketing.Store, templateID, mode string) {
 	if mode == "template_drafted" && templateID != "" {
-		_ = ms.DeleteMarketingTemplate(wsID, templateID)
+		_ = ms.DeleteMarketingTemplate(wsID, bot.VerticalNone, templateID)
 	}
 }
 
@@ -165,7 +166,7 @@ func (s *Server) cleanupDraftTemplate(wsID string, ms marketing.Store, templateI
 // approved it (the owner can send), else "template_drafted" (awaiting submit/approval).
 func (s *Server) templateMode(wsID, templateID string) string {
 	if ms, ok := s.marketingStore(); ok && templateID != "" {
-		if t, err := ms.GetMarketingTemplate(wsID, templateID); err == nil && t.MetaStatus == marketing.TemplateApproved {
+		if t, err := ms.GetMarketingTemplate(wsID, bot.VerticalNone, templateID); err == nil && t.MetaStatus == marketing.TemplateApproved {
 			return "ready"
 		}
 	}

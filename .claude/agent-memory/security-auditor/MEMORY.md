@@ -16,6 +16,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-10 · When a new scope column is added (mode/vertical), audit every `ON CONFLICT ... DO UPDATE` whose conflict key lacks it, and every deterministic-id upsert (`wa-<pnid>`): they silently cross the scope · mode-separation S2a: a Pets POST /api/products with external_source/external_id rewrote a Products product; a Pets ES connect re-pointed a Products bot `wa-<pnid>` (both proven via overlay probe) · active
 
+- 2026-12-10 · When opt-out moves from a shared row to a per-scope table, probe three things: (a) staff edits from scope B on the shared row (they lift scope A's legacy opt-out), (b) "split to every other key in the lookup table" (it leaves keys added later uncovered), (c) profile merge (per-phone rows do not follow the merge the way per-profile consent did) · mode-separation S2b: all three proven with an overlay probe · active
+
 ## My usual mistakes (max 5)
 - Auditing the diff only and missing a route registered elsewhere.
 - Not trying an admin screen or endpoint as a normal user.

@@ -266,7 +266,9 @@ func (s *PostgresStore) RecentDismissals(wsID string, since time.Time) (map[stri
 const unhandledComplaintPredicate = "(rr.route='feedback' and rr.rating<=3)"
 
 // audienceSQL returns the spine query that resolves the exact recipients for a
-// capability (name + normalized phone). Empty ⇒ no audience concept for it.
+// capability (name + normalized phone) in one mode: $1 = workspace, $2 = mode
+// (the Brain binds brainMode; a broadcast segment binds the campaign's mode).
+// Empty ⇒ no audience concept for it.
 func audienceSQL(capabilityID string) string {
 	switch capabilityID {
 	case "follow_up_hot_lead":
@@ -275,21 +277,21 @@ func audienceSQL(capabilityID string) string {
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id
 		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
-		         where b.workspace_id=$1 and e.status='new' and e.intent='high' and e.kind <> 'complaint'`
+		         where b.workspace_id=$1 and b.vertical=$2 and e.status='new' and e.intent='high' and e.kind <> 'complaint'`
 	case "reply_enquiry":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id
 		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
-		         where b.workspace_id=$1 and e.status='new'`
+		         where b.workspace_id=$1 and b.vertical=$2 and e.status='new'`
 	case "address_complaint":
 		return `select distinct coalesce(cp.name,''), cp.phone_normalized
 		          from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
-		         where rr.workspace_id=$1 and not rr.handled and ` + unhandledComplaintPredicate + `
+		         where rr.workspace_id=$1 and $2 = '` + VerticalNone + `' and not rr.handled and ` + unhandledComplaintPredicate + `
 		        union
 		        select coalesce(cp.name,''), cp.phone_normalized
 		          from events e join bots b on b.id=e.bot_id
 		          join customer_profiles cp on cp.workspace_id=$1 and cp.phone_normalized=e.wa_id
-		         where b.workspace_id=$1 and e.kind='complaint' and e.status='new'`
+		         where b.workspace_id=$1 and b.vertical=$2 and e.kind='complaint' and e.status='new'`
 	// Every PROMO lane below carries the same complaint-suppression exclusion that
 	// request_review already has (BRAIN_V2_PLAN §5.2, hard version of the S1 synthesis
 	// rule): never pitch a customer who has an open low-rating/feedback row. The
@@ -297,26 +299,26 @@ func audienceSQL(capabilityID string) string {
 	case "winback_whatsapp":
 		return `select cp.name, cp.phone_normalized from customer_profiles cp
 		         where cp.workspace_id=$1
-		           and exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid')
-		           and not exists(select 1 from orders o where o.customer_profile_id=cp.id and o.payment_status='paid' and o.created_at >= now()-interval '30 days')
+		           and exists(select 1 from orders o where o.customer_profile_id=cp.id and o.vertical=$2 and o.payment_status='paid')
+		           and not exists(select 1 from orders o where o.customer_profile_id=cp.id and o.vertical=$2 and o.payment_status='paid' and o.created_at >= now()-interval '30 days')
 		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "abandoned_cart_nudge":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp
 		          join orders o on o.customer_profile_id=cp.id
-		         where o.workspace_id=$1 and o.payment_status not in ('paid','refunded')
+		         where o.workspace_id=$1 and o.vertical=$2 and o.payment_status not in ('paid','refunded')
 		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "launch_campaign":
 		return `select coalesce(mc.name,''), mc.phone from marketing_contacts mc
-		         where mc.workspace_id=$1 and mc.opt_in_status='opted_in'
+		         where mc.workspace_id=$1 and mc.opt_in_status='opted_in' and ` + audienceInModeSQL("mc", "$2") + `
 		           and not exists(select 1 from reputation_responses rr join customer_profiles cp on cp.id=rr.customer_profile_id
 		                           where cp.workspace_id=$1 and cp.phone_normalized=mc.phone and ` + unhandledComplaintPredicate + `)`
 	case "recommend_upsell":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
-		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '14 days'
+		         where o.workspace_id=$1 and o.vertical=$2 and o.payment_status='paid' and o.created_at >= now()-interval '14 days'
 		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	case "request_review":
 		return `select distinct cp.name, cp.phone_normalized from customer_profiles cp join orders o on o.customer_profile_id=cp.id
-		         where o.workspace_id=$1 and o.payment_status='paid' and o.created_at >= now()-interval '30 days'
+		         where o.workspace_id=$1 and o.vertical=$2 and o.payment_status='paid' and o.created_at >= now()-interval '30 days'
 		           and not exists(select 1 from reputation_responses rr where rr.customer_profile_id=cp.id and ` + unhandledComplaintPredicate + `)`
 	default:
 		return ""
@@ -324,13 +326,14 @@ func audienceSQL(capabilityID string) string {
 }
 
 // ResolveAudience returns the recipients (name + phone) for a recommendation's
-// capability, capped at 500. Empty for capabilities with no audience.
+// capability in the Brain's mode, capped at 500. Empty for capabilities with no
+// audience.
 func (s *PostgresStore) ResolveAudience(wsID, capabilityID string) ([]intel.CustomerBrief, error) {
 	sql := audienceSQL(capabilityID)
 	if sql == "" {
 		return nil, nil
 	}
-	rows, err := s.pool.Query(context.Background(), sql+` limit 500`, wsID)
+	rows, err := s.pool.Query(context.Background(), sql+` limit 500`, wsID, brainMode)
 	if err != nil {
 		return nil, err
 	}

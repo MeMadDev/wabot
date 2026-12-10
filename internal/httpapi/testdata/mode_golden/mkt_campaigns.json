@@ -1,0 +1,1 @@
+[{"id":"<uuid>","workspace_id":"WSUUID","name":"Weekend gen","template_id":"<uuid>","template_name":"weekend_offer_gen","language":"en","variables":[{"kind":"name"}],"audience":{"tags":["vip"]},"status":"draft","total_count":0,"sent_count":0,"delivered_count":0,"read_count":0,"failed_count":0,"created_at":"<ts>","updated_at":"<ts>"}]

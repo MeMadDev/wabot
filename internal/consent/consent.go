@@ -3,11 +3,14 @@
 // (workspace, customer, category); no row = never asked = NOT granted.
 //
 // Send-time rules the scheduler worker applies (PM decisions, 2026-12-07):
-//   - CategoryReminders needs a granted row AND no full WhatsApp opt-out.
+//   - CategoryReminders needs a granted row AND no WhatsApp opt-out for the
+//     message's mode.
 //   - CategoryReceipt needs NO consent row: the customer handing over their
 //     number at the counter for the bill is the basis. A reminders STOP does not
-//     block receipts (PETSHOP_PLAN §2); only a full WhatsApp opt-out ("Stop all",
-//     marketing_contacts.opt_in_status = 'opted_out') does.
+//     block receipts (PETSHOP_PLAN §2); a WhatsApp opt-out for the mode does: a
+//     STOP typed to that mode's number (contact_opt_outs, founder 2026-12-10) or
+//     a legacy all-mode opt-out from before modes existed (marketing_contacts
+//     opted_out, or a CategoryWhatsApp revoke). bot.OptedOutOfMode checks all.
 //
 // Leaf package (types + interface only); the Postgres implementation lives in
 // internal/bot (consent_store.go), mirroring internal/reputation.

@@ -68,7 +68,7 @@ func (s *Server) receiptBlocked(ctx context.Context, ps petStore, wsID, phone st
 	if skip, err := s.whatsAppPlanSkip(wsID); skip != "" || err != nil {
 		return skip, err
 	}
-	if out, err := ps.WhatsAppOptedOut(ctx, wsID, phone); err != nil || out {
+	if out, err := ps.OptedOutOfMode(ctx, wsID, bot.VerticalPetShop, phone); err != nil || out {
 		return petshop.ReceiptSkipOptedOut, err
 	}
 	if _, _, _, ok := ps.MarketingCreds(wsID, bot.VerticalPetShop); !ok {
@@ -98,7 +98,7 @@ func (s *Server) whatsAppPlanSkip(wsID string) (string, error) {
 // row counts (petshop.Sendable), never an owner template that shares the name
 // or a pack row Meta recategorised or that was edited away from our copy.
 func approvedReceiptKey(ps petStore, wsID, language string) (string, error) {
-	tpls, err := ps.ListMarketingTemplates(wsID)
+	tpls, err := ps.ListMarketingTemplates(wsID, bot.VerticalPetShop)
 	if err != nil {
 		return "", err
 	}

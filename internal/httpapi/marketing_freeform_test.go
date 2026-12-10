@@ -99,6 +99,8 @@ func TestSendCampaignBatch_FreeformRetriesTemplate(t *testing.T) {
 // previewTestStore satisfies bot.Store + marketing.CampaignStore/WindowStore (via the
 // embedded fakes) plus marketing.Store (templates) + marketing.Connection, so the
 // send-preview handler's type-asserts all resolve like Postgres mode.
+var _ marketing.Store = (*previewTestStore)(nil)
+
 type previewTestStore struct {
 	*fakeStore
 	*fakeCampaignStore
@@ -109,7 +111,7 @@ type previewTestStore struct {
 
 // marketing.Store — only GetMarketingTemplate is exercised; the rest are stubs. It
 // mirrors Postgres: a found template carries its id; a missing one is an error.
-func (p *previewTestStore) GetMarketingTemplate(_, id string) (marketing.Template, error) {
+func (p *previewTestStore) GetMarketingTemplate(_, _, id string) (marketing.Template, error) {
 	tpl, found := p.templates[id]
 	if !found {
 		return marketing.Template{}, fmt.Errorf("template not found")
@@ -117,27 +119,27 @@ func (p *previewTestStore) GetMarketingTemplate(_, id string) (marketing.Templat
 	tpl.ID = id
 	return tpl, nil
 }
-func (p *previewTestStore) ListMarketingContacts(string) ([]marketing.Contact, error) {
+func (p *previewTestStore) ListMarketingContacts(string, string) ([]marketing.Contact, error) {
 	return nil, nil
 }
-func (p *previewTestStore) UpsertMarketingContact(string, marketing.Contact) (marketing.Contact, error) {
+func (p *previewTestStore) UpsertMarketingContact(string, string, marketing.Contact) (marketing.Contact, error) {
 	return marketing.Contact{}, nil
 }
-func (p *previewTestStore) DeleteMarketingContact(string, string) error { return nil }
-func (p *previewTestStore) ImportMarketingContacts(string, []marketing.Contact) (marketing.ImportResult, error) {
+func (p *previewTestStore) DeleteMarketingContact(string, string, string) error { return nil }
+func (p *previewTestStore) ImportMarketingContacts(string, string, []marketing.Contact) (marketing.ImportResult, error) {
 	return marketing.ImportResult{}, nil
 }
-func (p *previewTestStore) ListMarketingTemplates(string) ([]marketing.Template, error) {
+func (p *previewTestStore) ListMarketingTemplates(string, string) ([]marketing.Template, error) {
 	return nil, nil
 }
-func (p *previewTestStore) SaveMarketingTemplate(string, marketing.Template) (marketing.Template, error) {
+func (p *previewTestStore) SaveMarketingTemplate(string, string, marketing.Template) (marketing.Template, error) {
 	return marketing.Template{}, nil
 }
 func (p *previewTestStore) ReuseBrainTemplate(string, string) (marketing.Template, bool, error) {
 	return marketing.Template{}, false, nil
 }
-func (p *previewTestStore) DeleteMarketingTemplate(string, string) error        { return nil }
-func (p *previewTestStore) SetMarketingTemplateMeta(_, _, _, _, _ string) error { return nil }
+func (p *previewTestStore) DeleteMarketingTemplate(string, string, string) error { return nil }
+func (p *previewTestStore) SetMarketingTemplateMeta(_, _, _, _, _ string) error  { return nil }
 
 // marketing.Connection
 func (p *previewTestStore) MarketingCreds(string, string) (string, string, string, bool) {

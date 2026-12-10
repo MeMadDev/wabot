@@ -244,9 +244,9 @@ func (s *PostgresStore) CancelScheduledBySubject(ctx context.Context, wsID, subj
 	return cancelOpen(ctx, s.pool, `workspace_id=$2 and subject_id=$3`, reason, wsID, subjectID)
 }
 
-func (s *PostgresStore) CancelScheduledByCustomer(ctx context.Context, wsID, profileID, category, reason string) (int, error) {
-	return cancelOpen(ctx, s.pool, `workspace_id=$2 and customer_profile_id=$3 and ($4::text = '' or category=$4)`,
-		reason, wsID, profileID, category)
+func (s *PostgresStore) CancelScheduledByCustomer(ctx context.Context, wsID, profileID, vertical, category, reason string) (int, error) {
+	return cancelOpen(ctx, s.pool, `workspace_id=$2 and customer_profile_id=$3 and vertical=$4 and ($5::text = '' or category=$5)`,
+		reason, wsID, profileID, vertical, category)
 }
 
 func (s *PostgresStore) GetScheduled(ctx context.Context, wsID, id string) (scheduler.Message, error) {

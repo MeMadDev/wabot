@@ -69,7 +69,7 @@ export const RECEIPT_REASONS: Record<string, ReasonCopy> = {
   quota_exhausted: { copy: "This month's WhatsApp messages are used up. Bill saved.", action: ADD_MESSAGES },
   opted_out: { copy: "This customer has stopped WhatsApp messages from your shop. Bill saved, no receipt sent." },
   whatsapp_not_connected: {
-    copy: "Connect your WhatsApp number to send receipts. Bill saved.",
+    copy: "Connect your Pets WhatsApp number to send receipts. Bill saved.",
     action: CONNECT_WHATSAPP,
   },
   not_indian_mobile: {

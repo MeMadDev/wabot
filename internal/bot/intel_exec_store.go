@@ -82,16 +82,19 @@ func (s *PostgresStore) TagAudienceContacts(wsID string, phones []string, tag st
 	if len(phones) == 0 {
 		return 0, 0, nil
 	}
+	// Only the Brain's mode's contacts are tagged; the opted-in count is its
+	// send-eligible audience (audienceInModeSQL: no STOP to that mode).
 	err = s.pool.QueryRow(context.Background(), `
 		with upd as (
 		  update marketing_contacts
 		     set tags = case when tags @> to_jsonb($3::text) then tags
 		                     else coalesce(tags,'[]'::jsonb) || to_jsonb($3::text) end
 		   where workspace_id=$1 and phone = any($2::text[])
-		  returning opt_in_status
+		     and `+profileInModeSQL("marketing_contacts.customer_profile_id", "$4")+`
+		  returning opt_in_status = 'opted_in' and `+audienceInModeSQL("marketing_contacts", "$4")+` as eligible
 		)
-		select count(*), count(*) filter (where opt_in_status='opted_in') from upd`,
-		wsID, phones, tag).Scan(&matched, &optedIn)
+		select count(*), count(*) filter (where eligible) from upd`,
+		wsID, phones, tag, brainMode).Scan(&matched, &optedIn)
 	return matched, optedIn, err
 }
 
@@ -106,8 +109,9 @@ func (s *PostgresStore) CountOptedInAmong(wsID string, phones []string) (int, er
 	var n int
 	err := s.pool.QueryRow(context.Background(),
 		`select count(*) from marketing_contacts
-		  where workspace_id=$1 and phone = any($2::text[]) and opt_in_status='opted_in'`,
-		wsID, phones).Scan(&n)
+		  where workspace_id=$1 and phone = any($2::text[]) and opt_in_status='opted_in'
+		    and `+audienceInModeSQL("marketing_contacts", "$3"),
+		wsID, phones, brainMode).Scan(&n)
 	return n, err
 }
 
@@ -164,7 +168,8 @@ func (s *PostgresStore) ComputeOutcomes(wsID string) error {
 
 	// (2) Attribute outcomes for executed recs with a frozen send anchor. `returned`
 	// and `revenue_paise` count ONLY within the cohort we actually messaged — the
-	// opted-in recipients (an EXISTS on marketing_contacts) — so the returned set is a
+	// opted-in recipients in the Brain's mode with no STOP to it (an EXISTS on
+	// marketing_contacts + audienceInModeSQL) — so the returned set is a
 	// strict subset of `sent` (= opted_in_count) and can never exceed it (an audience
 	// member who is not opted-in was never sent to, so a paid order from them is not
 	// attributed). Orders are double-scoped to the rec's workspace (defense-in-depth).
@@ -179,24 +184,26 @@ func (s *PostgresStore) ComputeOutcomes(wsID string) error {
 		                       where campaign_id = nullif(r.audience->>'campaign_id','')::uuid
 		                         and kind='enquiry' and intent in ('low','medium','high')),
 		    'returned',      (select count(distinct o.customer_profile_id)
-		                        from customer_profiles cp join orders o on o.customer_profile_id=cp.id and o.workspace_id=r.workspace_id
+		                        from customer_profiles cp join orders o on o.customer_profile_id=cp.id and o.workspace_id=r.workspace_id and o.vertical=r.vertical
 		                       where cp.workspace_id=r.workspace_id
 		                         and cp.phone_normalized in (select jsonb_array_elements_text(r.audience->'phones'))
 		                         and exists (select 1 from marketing_contacts mc
 		                                      where mc.workspace_id=r.workspace_id
 		                                        and mc.phone=cp.phone_normalized
-		                                        and mc.opt_in_status='opted_in')
+		                                        and mc.opt_in_status='opted_in'
+		                                        and `+audienceInModeSQL("mc", "$2")+`)
 		                         and o.payment_status='paid'
 		                         and o.created_at >= (r.audience->>'sent_at')::timestamptz
 		                         and o.created_at <= (r.audience->>'sent_at')::timestamptz + interval '7 days'),
 		    'revenue_paise', (select coalesce(sum(o.amount),0)
-		                        from customer_profiles cp join orders o on o.customer_profile_id=cp.id and o.workspace_id=r.workspace_id
+		                        from customer_profiles cp join orders o on o.customer_profile_id=cp.id and o.workspace_id=r.workspace_id and o.vertical=r.vertical
 		                       where cp.workspace_id=r.workspace_id
 		                         and cp.phone_normalized in (select jsonb_array_elements_text(r.audience->'phones'))
 		                         and exists (select 1 from marketing_contacts mc
 		                                      where mc.workspace_id=r.workspace_id
 		                                        and mc.phone=cp.phone_normalized
-		                                        and mc.opt_in_status='opted_in')
+		                                        and mc.opt_in_status='opted_in'
+		                                        and `+audienceInModeSQL("mc", "$2")+`)
 		                         and o.payment_status='paid'
 		                         and o.created_at >= (r.audience->>'sent_at')::timestamptz
 		                         and o.created_at <= (r.audience->>'sent_at')::timestamptz + interval '7 days'),
@@ -207,7 +214,7 @@ func (s *PostgresStore) ComputeOutcomes(wsID string) error {
 		   and r.status = 'executed'
 		   and r.created_at >= now() - interval '30 days'
 		   and coalesce(r.audience->>'sent_at','') <> ''
-		   and coalesce(r.outcome->>'final','') <> 'true'`, wsID)
+		   and coalesce(r.outcome->>'final','') <> 'true'`, wsID, brainMode)
 	return err
 }
 

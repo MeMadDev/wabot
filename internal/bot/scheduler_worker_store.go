@@ -70,38 +70,32 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 	return tag.RowsAffected() > 0, nil
 }
 
-// RevokeOnWhatsAppOptOut is the pet-shop side of the existing WhatsApp STOP — a
-// FULL opt-out (marketing_contacts opted_out), which also blocks receipts: it
-// records the opt-out as a 'whatsapp' consent revoke (staff can't edit it — see
-// WhatsAppOptedOut), revokes 'reminders' (source stop_keyword) and cancels
-// every OPEN scheduled message for them. Only workspaces in Pets mode or with a
-// Pets bot (its reminders keep going out while the owner is in Products), and
-// with a profile for that phone, are touched; for everyone else it is a single read and a no-op.
-// (A reminders-only stop is a plain SetConsent revoke of that category.)
-// Returns how many rows were cancelled.
-func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, phone string) (int, error) {
+// RevokeOnWhatsAppOptOut is the Pets side of a WhatsApp STOP typed to a Pets
+// number (vertical = the receiving bot's mode; any other mode is a no-op): it
+// revokes the customer's 'reminders' consent (source stop_keyword, so only the
+// customer can grant it again) and cancels their OPEN scheduled messages of that
+// mode. The STOP itself is the contact_opt_outs row (RecordModeOptOut), so no
+// workspace-wide 'whatsapp' revoke is written. Returns how many rows changed.
+func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, vertical, phone string) (int, error) {
+	if vertical != VerticalPetShop {
+		return 0, nil
+	}
 	var profileID string
-	err := s.pool.QueryRow(ctx, `
-		select p.id::text from customer_profiles p join workspaces w on w.id = p.workspace_id
-		 where p.workspace_id=$1 and p.phone_normalized=$2
-		   and (w.vertical=$3 or exists (select 1 from bots b where b.workspace_id=w.id and b.vertical=$3))`,
-		wsID, phone, VerticalPetShop).Scan(&profileID)
+	err := s.pool.QueryRow(ctx,
+		`select id::text from customer_profiles where workspace_id=$1 and phone_normalized=$2`,
+		wsID, phone).Scan(&profileID)
 	if isMissing(err) {
 		return 0, nil
 	}
 	if err != nil {
 		return 0, err
 	}
-	n := 0
-	for _, cat := range []string{consent.CategoryWhatsApp, consent.CategoryReminders} {
-		_, c, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: wsID, CustomerProfileID: profileID,
-			Category: cat, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword})
-		if err != nil {
-			return 0, fmt.Errorf("revoke %s consent: %w", cat, err)
-		}
-		n += c
+	_, n, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: wsID, CustomerProfileID: profileID,
+		Category: consent.CategoryReminders, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword})
+	if err != nil {
+		return 0, fmt.Errorf("revoke reminders consent: %w", err)
 	}
-	m, err := s.CancelScheduledByCustomer(ctx, wsID, profileID, "", scheduler.ReasonOptedOut)
+	m, err := s.CancelScheduledByCustomer(ctx, wsID, profileID, vertical, "", scheduler.ReasonOptedOut)
 	return n + m, err
 }
 
@@ -170,41 +164,10 @@ func (e SchedulerEnv) CustomerPhone(ctx context.Context, wsID, profileID string)
 	return marketing.NormalizePhone(phone), err
 }
 
-// OptedOut is WhatsAppOptedOut with the worker's context.
-func (e SchedulerEnv) OptedOut(ctx context.Context, wsID, phone string) (bool, error) {
-	return e.s.WhatsAppOptedOut(ctx, wsID, phone)
-}
-
-// WhatsAppOptedOut is THE full-opt-out check for platform sends (receipts, the
-// consent question, the scheduler): the contact list says opted_out, OR the
-// customer's own STOP is on record as a 'whatsapp' consent revoke — which no
-// staff edit of the contact list can undo. Phone must be normalized.
-func (s *PostgresStore) WhatsAppOptedOut(ctx context.Context, wsID, phone string) (bool, error) {
-	var out bool
-	err := s.pool.QueryRow(ctx, `select `+whatsAppOptedOutSQL("$1", "$2", 3),
-		append([]any{wsID, phone}, whatsAppOptedOutArgs()...)...).Scan(&out)
-	if isMissing(err) {
-		return false, nil
-	}
-	return out, err
-}
-
-// whatsAppOptedOutSQL is the full-opt-out predicate for the workspace and
-// normalized phone SQL expressions ws / phone (WhatsAppOptedOut). Its constants
-// are bound as $first..$first+2 — pass whatsAppOptedOutArgs() at that position.
-func whatsAppOptedOutSQL(ws, phone string, first int) string {
-	status, category, revoked := fmt.Sprintf("$%d", first), fmt.Sprintf("$%d", first+1), fmt.Sprintf("$%d", first+2)
-	return `(exists (select 1 from marketing_contacts oo_mc
-	                   where oo_mc.workspace_id = ` + ws + ` and oo_mc.phone = ` + phone + ` and oo_mc.opt_in_status = ` + status + `)
-	     or exists (select 1 from contact_consents oo_cc
-	                  join customer_profiles oo_cp on oo_cp.workspace_id = oo_cc.workspace_id and oo_cp.id = oo_cc.customer_profile_id
-	                 where oo_cc.workspace_id = ` + ws + ` and oo_cp.phone_normalized = ` + phone + `
-	                   and oo_cc.category = ` + category + ` and oo_cc.status = ` + revoked + `))`
-}
-
-// whatsAppOptedOutArgs are whatsAppOptedOutSQL's bound constants, in order.
-func whatsAppOptedOutArgs() []any {
-	return []any{string(marketing.OptedOut), consent.CategoryWhatsApp, string(consent.StatusRevoked)}
+// OptedOut: the row's mode is also the sending number's mode (the sender picks
+// MarketingCreds(ws, row.Vertical)), so one mode covers both.
+func (e SchedulerEnv) OptedOut(ctx context.Context, wsID, vertical, phone string) (bool, error) {
+	return e.s.OptedOutOfMode(ctx, wsID, vertical, phone)
 }
 
 func (e SchedulerEnv) SubjectActive(ctx context.Context, wsID, subjectID string) (bool, error) {

@@ -1,6 +1,9 @@
 package marketing
 
-import "strings"
+import (
+	"context"
+	"strings"
+)
 
 // stopKeywords is the curated set of WHOLE-message opt-out phrases (English +
 // Hindi/Hinglish) that flip a contact to opted_out. It is matched against the
@@ -40,18 +43,50 @@ func normalizeKeyword(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
 }
 
-// OptOutStore is the narrow persistence seam the inbound STOP handler needs: read
-// a contact's current opt-in status and record an opt-out. It is a strict subset
-// of the contact store (bot.PostgresStore implements it), kept separate so the
-// Processor can take it nil-safe — file/dev mode has no store and simply skips
-// opt-out handling. All methods are workspace-scoped; phone must be normalized by
-// the caller (NormalizePhone).
+// startKeywords is the curated set of WHOLE-message re-subscribe phrases: the
+// customer's own way back after a STOP. Matched exactly like stopKeywords. It
+// only acts when that number's mode holds a STOP for the sender, so a first
+// "start" from a new customer is answered normally.
+var startKeywords = map[string]bool{
+	// English
+	"start":     true,
+	"subscribe": true,
+	"unstop":    true,
+	"opt in":    true,
+	"optin":     true,
+	// Hindi / Hinglish
+	"shuru karo": true,
+	"chalu karo": true,
+}
+
+// IsStartKeyword reports whether the whole message is a re-subscribe request
+// (same normalisation as IsStopKeyword).
+func IsStartKeyword(body string) bool {
+	return startKeywords[normalizeKeyword(body)]
+}
+
+// Per-mode opt-out sources (contact_opt_outs.source).
+const (
+	OptOutSourceStopKeyword  = "stop_keyword"  // the customer typed STOP to that mode's number
+	OptOutSourceLegacySplit  = "legacy_split"  // staff re-subscribed one mode of an all-mode opt-out
+	OptOutSourceStartKeyword = "start_keyword" // the customer texted START to that mode's number (audit only)
+)
+
+// OptOutStore is the narrow persistence seam the inbound STOP / START handler
+// needs (bot.PostgresStore implements it). A WhatsApp opt-out is per mode
+// (vertical: "" = Products, "pet_shop" = Pets): a STOP to one mode's number
+// stops only that mode. The legacy all-mode flag (marketing_contacts opted_out,
+// written before migration 0062) still blocks every mode and is never cleared
+// here. Kept separate so the Processor can take it nil-safe (file mode skips
+// opt-out handling). Phone must be normalized by the caller (NormalizePhone).
 type OptOutStore interface {
-	// MarketingOptInStatus returns the contact's current opt-in status and whether
-	// a row exists for (wsID, phone). A missing row is ("", false, nil), not an error.
-	MarketingOptInStatus(wsID, phone string) (status string, exists bool, err error)
-	// SetMarketingOptOut upserts the contact to opted_out (opt_in_source='whatsapp'),
-	// creating the row when the number never opted in so a first-contact STOP still
-	// suppresses future marketing.
-	SetMarketingOptOut(wsID, phone, name string) error
+	// OptedOutOfMode reports whether the phone is opted out of the mode: the
+	// legacy all-mode flag, or a STOP on record for that mode.
+	OptedOutOfMode(ctx context.Context, wsID, vertical, phone string) (bool, error)
+	// RecordModeOptOut stores a STOP for (workspace, mode, phone); botID is the
+	// number that received it ("" = none). inserted=false when already on record.
+	RecordModeOptOut(ctx context.Context, wsID, vertical, phone, botID string) (inserted bool, err error)
+	// ClearModeOptOut removes the mode's STOP for the phone (the customer's own
+	// START). removed=false when there was none. Never touches the legacy flag.
+	ClearModeOptOut(ctx context.Context, wsID, vertical, phone, botID string) (removed bool, err error)
 }

@@ -238,7 +238,8 @@ func (s *PostgresStore) linkOrderProfile(o Order, email string) {
 	if o.Source == "whatsapp" {
 		ch = "whatsapp"
 	}
-	p, err := s.ResolveProfile(o.WorkspaceID, o.CustomerPhone, email, o.CustomerName, ch)
+	// The buyer is a customer of the order's mode.
+	p, err := s.ResolveProfileInMode(o.WorkspaceID, o.CustomerPhone, email, o.CustomerName, ch, o.Vertical)
 	if err != nil {
 		return // ErrNoPhone or transient — leave FK null
 	}
@@ -246,8 +247,10 @@ func (s *PostgresStore) linkOrderProfile(o Order, email string) {
 		`update orders set customer_profile_id=$1 where id=$2 and customer_profile_id is null`, p.ID, o.ID)
 }
 
-func (s *PostgresStore) linkContactProfile(wsID, contactID, phone, name string) {
-	p, err := s.ResolveProfile(wsID, phone, "", name, "marketing")
+// linkContactProfile links a contact saved in mode vertical and tags its
+// customer with that mode.
+func (s *PostgresStore) linkContactProfile(wsID, vertical, contactID, phone, name string) {
+	p, err := s.ResolveProfileInMode(wsID, phone, "", name, "marketing", vertical)
 	if err != nil {
 		return
 	}
@@ -255,8 +258,9 @@ func (s *PostgresStore) linkContactProfile(wsID, contactID, phone, name string) 
 		`update marketing_contacts set customer_profile_id=$1 where id=$2 and customer_profile_id is null`, p.ID, contactID)
 }
 
+// linkReputationProfile: Reviews is a Products-mode pillar.
 func (s *PostgresStore) linkReputationProfile(wsID, responseID, contact string) {
-	p, err := s.ResolveProfile(wsID, contact, "", "", "reviews")
+	p, err := s.ResolveProfileInMode(wsID, contact, "", "", "reviews", VerticalNone)
 	if err != nil {
 		return
 	}

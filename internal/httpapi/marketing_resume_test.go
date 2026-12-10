@@ -171,10 +171,10 @@ func (f *fakeCampaignStore) ReconcileStuckCampaigns() (int, error) {
 }
 
 // Unused-by-tests interface methods.
-func (f *fakeCampaignStore) ListMarketingCampaigns(string) ([]marketing.Campaign, error) {
+func (f *fakeCampaignStore) ListMarketingCampaigns(string, string) ([]marketing.Campaign, error) {
 	return nil, nil
 }
-func (f *fakeCampaignStore) GetMarketingCampaign(wsID, id string) (marketing.Campaign, error) {
+func (f *fakeCampaignStore) GetMarketingCampaign(wsID, _, id string) (marketing.Campaign, error) {
 	// Workspace-aware like the real store: a campaign seeded with a WorkspaceID is
 	// invisible from any other workspace (a workspace-less seed stays reachable for
 	// the older worker tests).
@@ -183,10 +183,10 @@ func (f *fakeCampaignStore) GetMarketingCampaign(wsID, id string) (marketing.Cam
 	}
 	return marketing.Campaign{}, fmt.Errorf("campaign not found")
 }
-func (f *fakeCampaignStore) CreateMarketingCampaign(_ string, c marketing.Campaign) (marketing.Campaign, error) {
+func (f *fakeCampaignStore) CreateMarketingCampaign(_, _ string, c marketing.Campaign) (marketing.Campaign, error) {
 	return c, nil
 }
-func (f *fakeCampaignStore) ListOptedInContacts(_ string, filter marketing.AudienceFilter) ([]marketing.Contact, error) {
+func (f *fakeCampaignStore) ListOptedInContacts(_, _ string, filter marketing.AudienceFilter) ([]marketing.Contact, error) {
 	f.lastFilter = filter
 	return f.optedIn, nil
 }
@@ -202,7 +202,7 @@ func (f *fakeCampaignStore) InWindowPhones(_, _ string, phones []string) (map[st
 	return out, nil
 }
 func (f *fakeCampaignStore) UpdateCampaignSendByWAMID(string, string, string) bool { return false }
-func (f *fakeCampaignStore) CountBroadcastsSent(string) (int, error)               { return 0, nil }
+func (f *fakeCampaignStore) CountBroadcastsSent(string, string) (int, error)       { return 0, nil }
 func (f *fakeCampaignStore) CampaignAttributionCounts(string) (int, int, error) {
 	f.attribCalls++
 	return f.replied, f.leads, nil

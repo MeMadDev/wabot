@@ -90,7 +90,7 @@ func (s *PostgresStore) CreateSubjectForPhone(ctx context.Context, wsID, phone, 
 	return out, tx.Commit(ctx)
 }
 
-func insertSubject(ctx context.Context, db queryRower, wsID string, sub subjects.Subject) (subjects.Subject, error) {
+func insertSubject(ctx context.Context, db queryExecer, wsID string, sub subjects.Subject) (subjects.Subject, error) {
 	attrs, err := cleanSubject(&sub)
 	if err != nil {
 		return subjects.Subject{}, err
@@ -113,6 +113,12 @@ func insertSubject(ctx context.Context, db queryRower, wsID string, sub subjects
 		string(sub.Status), attrs))
 	if err != nil {
 		return subjects.Subject{}, notFoundIfBadRef(err, subjects.ErrNotFound)
+	}
+	// A pet's owner is a customer of Pets mode (customer_profile_verticals).
+	if out.Kind == subjects.KindPet {
+		if err := touchProfileVertical(ctx, db, wsID, out.CustomerProfileID, VerticalPetShop); err != nil {
+			return subjects.Subject{}, err
+		}
 	}
 	return out, nil
 }

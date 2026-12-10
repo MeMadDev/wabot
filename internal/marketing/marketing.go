@@ -88,28 +88,37 @@ type ImportResult struct {
 // so bot.PostgresStore can implement several stores without collisions. All are
 // workspace-scoped — a workspace never sees another's contacts.
 type Store interface {
-	// ListMarketingContacts returns the workspace's contacts, newest first.
-	ListMarketingContacts(wsID string) ([]Contact, error)
+	// Every method takes the mode (vertical: "" = Products, "pet_shop" = Pets).
+	// A contact row is per workspace; which mode it shows in is its customer's
+	// mode membership, and its opt_in_status reads opted_out when the customer
+	// STOPped that mode.
+
+	// ListMarketingContacts returns the mode's contacts, newest first.
+	ListMarketingContacts(wsID, vertical string) ([]Contact, error)
 	// UpsertMarketingContact inserts or (on a matching workspace+phone) updates a
-	// single contact, returning the stored row. Phone must already be normalized.
-	UpsertMarketingContact(wsID string, c Contact) (Contact, error)
-	// DeleteMarketingContact removes one contact by id (workspace-scoped);
+	// single contact and tags its customer with the mode, returning the stored
+	// row. Phone must already be normalized.
+	UpsertMarketingContact(wsID, vertical string, c Contact) (Contact, error)
+	// DeleteMarketingContact removes one contact of the mode by id;
 	// ErrOptOutLocked for a customer's own WhatsApp STOP.
-	DeleteMarketingContact(wsID, id string) error
-	// ImportMarketingContacts upserts a batch (CSV import); existing phones are
-	// updated, new ones added. Returns the add/update/skip counts.
-	ImportMarketingContacts(wsID string, contacts []Contact) (ImportResult, error)
+	DeleteMarketingContact(wsID, vertical, id string) error
+	// ImportMarketingContacts upserts a batch (CSV import) into the mode; existing
+	// phones are updated, new ones added. Returns the add/update/skip counts.
+	ImportMarketingContacts(wsID, vertical string, contacts []Contact) (ImportResult, error)
 
 	// ── Templates (M1) ──────────────────────────────────────────────────────
-	ListMarketingTemplates(wsID string) ([]Template, error)
-	GetMarketingTemplate(wsID, id string) (Template, error)
+	ListMarketingTemplates(wsID, vertical string) ([]Template, error)
+	// GetMarketingTemplate: another mode's template is "template not found".
+	GetMarketingTemplate(wsID, vertical, id string) (Template, error)
 	// ReuseBrainTemplate returns the newest Meta-approved template the Brain drafted
 	// for a capability (origin_capability, migration 0031) — the reuse key that lets a
 	// repeat campaign skip the drafting LLM. ok=false (no error) when none exists.
+	// The Brain is Products-mode only, so it reads Products templates only.
 	ReuseBrainTemplate(wsID, capabilityID string) (Template, bool, error)
-	// SaveMarketingTemplate inserts (empty id) or updates a template, returning it.
-	SaveMarketingTemplate(wsID string, t Template) (Template, error)
-	DeleteMarketingTemplate(wsID, id string) error
+	// SaveMarketingTemplate inserts (empty id, stamped with the mode) or updates
+	// one of the mode's templates, returning it.
+	SaveMarketingTemplate(wsID, vertical string, t Template) (Template, error)
+	DeleteMarketingTemplate(wsID, vertical, id string) error
 	// SetMarketingTemplateMeta records the Meta registration + review state after a
 	// submit or a status sync.
 	SetMarketingTemplateMeta(wsID, id, metaName, status, reason string) error

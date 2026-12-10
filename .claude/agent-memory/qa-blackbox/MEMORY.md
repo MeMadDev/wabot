@@ -12,6 +12,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12 (week of 12-07) · A price, plan name or pricing sentence lives in one constant per app and is listed in `docs/kb/product/TRUTH_SOURCES.md`; rulings go to `docs/kb/decisions/LOG.md` · pet pricing copy drifted across billing, help, landing and Meera after 3 founder rulings in 4 days · active
 - 2026-12 (week of 12-07) · Edit only the files the ticket owns; the orchestrator stages explicit paths; never `git add -A`, `git stash`, `git reset --hard`, `git clean` · parallel agents in one working tree overlapped on files · active
 - undated · One handler per path: two handlers on `GET /api/products` built green while `/billing` read the wrong data; boot the server and curl the real endpoint · `docs/reference/TEST.md` · active
+- 2026-12-10 · Bash tool shell is zsh: `set -- $var` does not word-split (use `${=var}`); the pet worker only sends inside the shop's send window (default 10:00–20:00 IST, widen via PUT /api/pet/settings/send-window) and the bot router caches phone bindings (restart after a SQL bind) · mode-separation S2b/S3 QA lost time on all three
+- 2026-12-10 · Drive the real UI with a CDP script that logs every :8091 request (OPTIONS + POST status, ACAO header) and supports click/type/shell/nav steps: it gives the cross-origin proof and lets an admin mode switch happen mid-session (scratchpad `qa/ui.mjs` pattern) · S2b/S3 QA
 
 ## My usual mistakes (max 5)
 - Walking only the owner's path; the operator (admin) path is where the missing admin control hid.

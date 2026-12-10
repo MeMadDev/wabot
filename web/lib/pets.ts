@@ -46,3 +46,8 @@ export const PET_PRICING_NOTE =
   "SmartSeller Pets will have one price that includes WhatsApp replies. The price isn't published yet. We'll tell you before your trial ends, and nothing is charged without your say-so.";
 /** Settings → Appearance in pet mode (light-only, ruling 4). */
 export const PET_APPEARANCE_NOTE = "SmartSeller Pets uses the light look so bills and prices stay easy to read at the counter.";
+
+// ── Mode separation (docs/plans/MODE_SEPARATION_PLAN.md §4) ───────────────────
+/** /setup in Pets: the wizard's title and the "already set up" line. One bot per mode. */
+export const PET_SETUP_TITLE = "Set up your shop's WhatsApp assistant";
+export const PET_SETUP_DONE_TITLE = "Your shop's WhatsApp assistant is set up";

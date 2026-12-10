@@ -291,7 +291,7 @@ func TestImportContactsSpineLive(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := s.ImportMarketingContacts(wsID, []marketing.Contact{
+	res, err := s.ImportMarketingContacts(wsID, VerticalNone, []marketing.Contact{
 		{Phone: "919876511111", Name: "Asha Devi", OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceImport},
 		{Phone: "919876522222", Name: "Ravi Kumar", OptInStatus: marketing.OptInUnknown, OptInSource: marketing.SourceImport},
 	})
@@ -339,7 +339,7 @@ func TestImportContactsSpineLive(t *testing.T) {
 	}
 
 	// And the Customers panel read path sees both people.
-	list, err := s.ListCustomersByWorkspace(wsID)
+	list, err := s.ListCustomersByWorkspace(wsID, VerticalNone)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,7 +348,7 @@ func TestImportContactsSpineLive(t *testing.T) {
 	}
 
 	// Re-import is idempotent: no new profiles, counts flip to updated.
-	res2, err := s.ImportMarketingContacts(wsID, []marketing.Contact{
+	res2, err := s.ImportMarketingContacts(wsID, VerticalNone, []marketing.Contact{
 		{Phone: "919876522222", Name: "Ravi Kumar", OptInStatus: marketing.OptInUnknown, OptInSource: marketing.SourceImport},
 	})
 	if err != nil {

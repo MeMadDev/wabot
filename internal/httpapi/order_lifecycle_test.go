@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"strings"
@@ -18,6 +19,7 @@ type lifecycleFake struct {
 	*fakeStore
 	claims        map[string]bool                 // "orderID|event" already claimed (exactly-once)
 	optedOut      map[string]bool                 // phone → opted out
+	optOutErr     error                           // OptedOutOfMode fails
 	autos         map[string]marketing.Automation // event → saved row (UpdatedAt set marks "saved")
 	inWindow      map[string]bool                 // phone → inside the 24h window
 	connected     bool
@@ -47,13 +49,17 @@ func (f *lifecycleFake) ClaimOrderNotification(orderID, event string) (bool, err
 }
 
 // marketing.OptOutStore
-func (f *lifecycleFake) MarketingOptInStatus(_, phone string) (string, bool, error) {
-	if f.optedOut[phone] {
-		return string(marketing.OptedOut), true, nil
-	}
-	return "", false, nil
+var _ marketing.OptOutStore = (*lifecycleFake)(nil)
+
+func (f *lifecycleFake) OptedOutOfMode(_ context.Context, _, _, phone string) (bool, error) {
+	return f.optedOut[phone], f.optOutErr
 }
-func (f *lifecycleFake) SetMarketingOptOut(_, _, _ string) error { return nil }
+func (f *lifecycleFake) RecordModeOptOut(context.Context, string, string, string, string) (bool, error) {
+	return true, nil
+}
+func (f *lifecycleFake) ClearModeOptOut(context.Context, string, string, string, string) (bool, error) {
+	return false, nil
+}
 
 // marketing.AutomationStore
 func (f *lifecycleFake) ListMarketingAutomations(string) ([]marketing.Automation, error) {
@@ -178,6 +184,29 @@ func TestDeliverOrderLifecycle(t *testing.T) {
 		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", testOrder("confirmed"), marketing.EventOrderConfirmed, tx)
 		if len(tx.freeforms) != 0 || tx.templates != 0 {
 			t.Errorf("opted-out contact must get nothing, got %d/%d", len(tx.freeforms), tx.templates)
+		}
+	})
+
+	t.Run("an opt-out lookup error sends nothing (fail closed)", func(t *testing.T) {
+		f := newLifecycleFake()
+		f.inWindow[phone] = true
+		f.optOutErr = errors.New("db down")
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", testOrder("confirmed"), marketing.EventOrderConfirmed, tx)
+		if len(tx.freeforms) != 0 || tx.templates != 0 {
+			t.Errorf("opt-out lookup failed but a message went out, %d/%d", len(tx.freeforms), tx.templates)
+		}
+	})
+
+	t.Run("a Pets order (counter bill) never sends an order update", func(t *testing.T) {
+		f := newLifecycleFake()
+		f.inWindow[phone] = true
+		pet := testOrder("confirmed")
+		pet.Vertical = bot.VerticalPetShop
+		tx := &fakeTransport{}
+		lifecycleServer(f).deliverOrderLifecycle(context.Background(), "wsA", pet, marketing.EventOrderConfirmed, tx)
+		if len(tx.freeforms) != 0 || tx.templates != 0 {
+			t.Errorf("Pets order got an order update, %d/%d", len(tx.freeforms), tx.templates)
 		}
 	})
 

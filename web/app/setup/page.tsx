@@ -13,7 +13,7 @@ import { PromptTips, TemplateTips } from "@/components/Guidance";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import PageHeader from "@/components/PageHeader";
 import { useVertical } from "@/components/VerticalProvider";
-import { PET_PAGE_WIDTH } from "@/lib/pets";
+import { PET_PAGE_WIDTH, PET_SETUP_DONE_TITLE, PET_SETUP_TITLE } from "@/lib/pets";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -43,9 +43,10 @@ const STEPS = ["Your business", "Behaviour prompt", "Templates", "Review"];
 type StartMode = "link" | "describe";
 
 export default function SetupWizard() {
-  const { isPet } = useVertical();
+  const { isPet, vertical } = useVertical();
   // Pet mode: the pet page width and left edge; the wizard keeps a readable column.
   const width = isPet ? `${PET_PAGE_WIDTH} *:max-w-3xl` : "max-w-3xl";
+  const eyebrow = isPet ? "WhatsApp" : "WhatsApp AI";
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -93,16 +94,20 @@ export default function SetupWizard() {
     };
   }, []);
 
-  // Phase 1 = one WhatsApp bot per workspace (the sidebar, dashboard and WhatsApp
-  // connect all use the first bot). If one exists, /setup points to it; creating
-  // another is an explicit secondary action. undefined = still loading.
+  // Phase 1 = one WhatsApp bot per mode (Products and Pets each keep their own; the
+  // server lists only the active mode's bots, and the sidebar, dashboard and WhatsApp
+  // connect all use that mode's first bot). If one exists, /setup points to it; creating
+  // another is an explicit secondary action. undefined = still loading. Re-checked when
+  // the mode changes, so a switch never shows the other mode's bot.
   const [existingBot, setExistingBot] = useState<BotConfig | null | undefined>(undefined);
   const [forceNew, setForceNew] = useState(false);
   useEffect(() => {
+    let live = true;
     api.listBots()
-      .then((bots) => setExistingBot(primaryBot(bots)))
-      .catch(() => setExistingBot(null));
-  }, []);
+      .then((bots) => { if (live) setExistingBot(primaryBot(bots)); })
+      .catch(() => { if (live) setExistingBot(null); });
+    return () => { live = false; };
+  }, [vertical]);
 
   const [mode, setMode] = useState<StartMode>("link");
   const [notice, setNotice] = useState<string | null>(null);
@@ -216,7 +221,7 @@ export default function SetupWizard() {
   if (existingBot && !forceNew) {
     return (
       <div className={`p-4 sm:p-6 lg:p-8 mx-auto space-y-6 animate-fade-up ${width}`}>
-        <PageHeader eyebrow="WhatsApp AI" title="Your bot is already set up" />
+        <PageHeader eyebrow={eyebrow} title={isPet ? PET_SETUP_DONE_TITLE : "Your bot is already set up"} />
         <div className="rounded-2xl p-5 sm:p-6 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
             <strong style={{ color: "var(--text-primary)" }}>{existingBot.name || "Your WhatsApp bot"}</strong> is ready.{" "}
@@ -241,7 +246,7 @@ export default function SetupWizard() {
             </Link>
           </div>
         </div>
-        {/* A pet shop runs one number, one bot: no second-bot path. */}
+        {/* Pets mode runs one number, one bot: no second-bot path. */}
         {!isPet && (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             One WhatsApp number runs one bot, so most businesses need only this one.{" "}
@@ -264,7 +269,7 @@ export default function SetupWizard() {
   return (
     <div className={`p-4 sm:p-6 lg:p-8 mx-auto space-y-6 animate-fade-up ${width}`}>
       {/* Header */}
-      <PageHeader eyebrow="WhatsApp AI" title="Set up your bot" actions={<WatchHowChip step="assistant" />} />
+      <PageHeader eyebrow={eyebrow} title={isPet ? PET_SETUP_TITLE : "Set up your bot"} actions={<WatchHowChip step="assistant" />} />
 
       {/* Step pills */}
       <ol className="flex flex-wrap gap-2 text-sm">

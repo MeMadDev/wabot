@@ -85,7 +85,8 @@ func TestWorkspaceVertical(t *testing.T) {
 	}
 }
 
-// AdoptWorkspaceVertical (self-serve "turn on pet mode"): set-if-empty only.
+// AdoptWorkspaceVertical (self-serve "turn on pet mode"): set-if-empty, and only
+// with no Products-mode data (founder ruling 2026-12-10).
 func TestAdoptWorkspaceVertical(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()
@@ -99,6 +100,16 @@ func TestAdoptWorkspaceVertical(t *testing.T) {
 		if _, err := s.AdoptWorkspaceVertical(ctx, id, VerticalPetShop); !errors.Is(err, ErrNotFound) {
 			t.Errorf("adopt on workspace %q err = %v, want ErrNotFound", id, err)
 		}
+	}
+	// The fixture's Products-mode bot is Products data: only the admin may switch.
+	if got, err := s.AdoptWorkspaceVertical(ctx, ws, VerticalPetShop); !errors.Is(err, ErrHasProductsData) || got != "" {
+		t.Fatalf("adopt with a Products bot = %q, %v, want ErrHasProductsData", got, err)
+	}
+	if w, _ := s.GetWorkspace(ws); w.Vertical != VerticalNone {
+		t.Fatalf("a refused adopt stored %q", w.Vertical)
+	}
+	if _, err := s.pool.Exec(ctx, `update bots set vertical=$2 where workspace_id=$1`, ws, VerticalPetShop); err != nil {
+		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ { // '' → pet_shop, then a no-op
 		if got, err := s.AdoptWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil || got != VerticalPetShop {
@@ -436,10 +447,10 @@ func TestScheduledCancelBySubjectAndStatus(t *testing.T) {
 	// Cancel by customer with a category filter.
 	mk("", "r1")
 	enq(t, s, scheduler.Message{WorkspaceID: ws, CustomerProfileID: prof, Kind: "bill", Category: "receipt", DueAt: due})
-	if n, err := s.CancelScheduledByCustomer(ctx, ws, prof, "reminders", "STOP"); err != nil || n != 1 {
+	if n, err := s.CancelScheduledByCustomer(ctx, ws, prof, VerticalPetShop, "reminders", "STOP"); err != nil || n != 1 {
 		t.Fatalf("cancel by customer(reminders) = %d, %v; want 1 (r1; coco rows already cancelled)", n, err)
 	}
-	if n, err := s.CancelScheduledByCustomer(ctx, ws, prof, "", "all"); err != nil || n != 1 {
+	if n, err := s.CancelScheduledByCustomer(ctx, ws, prof, VerticalPetShop, "", "all"); err != nil || n != 1 {
 		t.Fatalf("cancel by customer(all) = %d, %v; want 1 (receipt)", n, err)
 	}
 	list, err := s.ListScheduledByCustomer(ctx, ws, prof, 0)

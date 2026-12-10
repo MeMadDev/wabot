@@ -164,7 +164,7 @@ func TestAssistantUnansweredToolWorkspaceIsolation(t *testing.T) {
 	_ = pg.RecordUnanswered(b.ID, bb.ID, "919822222222", "whatsapp", "Secret question from Beta?")
 
 	var tool func(context.Context) (any, error)
-	for _, tl := range s.assistantTools(a.ID) {
+	for _, tl := range s.assistantTools(a.ID, bot.VerticalNone) {
 		if tl.Name == "unanswered_questions" {
 			tool = tl.Run
 		}
@@ -199,7 +199,7 @@ func TestAssistantComplaintsToolWorkspaceIsolation(t *testing.T) {
 	pg.Flag(bb.ID, "919822224444", "complaint", "Beta secret complaint", "none", "")
 
 	var tool func(context.Context) (any, error)
-	for _, tl := range s.assistantTools(a.ID) {
+	for _, tl := range s.assistantTools(a.ID, bot.VerticalNone) {
 		if tl.Name == "complaints" {
 			tool = tl.Run
 		}

@@ -41,10 +41,6 @@ func fallbackNote(aiErr error, customerMsg string) string {
 // the very indirection that just vanished; it must answer in plain words.
 const recoveryPromptSuffix = "\n\nIMPORTANT: reply in plain, warm text only — do NOT use any template, product card, catalogue, or image; they are unavailable. Answer the customer's message directly."
 
-// optOutConfirm is the one-time acknowledgement sent when a contact texts a STOP
-// keyword and is unsubscribed from promotional messages.
-const optOutConfirm = "You're unsubscribed — you won't get any more promotional messages from us. Reply anytime if you need help. 🙏"
-
 // mediaAckTemplate is the deterministic acknowledgement for an inbound media
 // message (%s = the human-readable kind, e.g. "voice note"). We don't process
 // media in v1, so a human is flagged and the customer is never left on read.
@@ -457,6 +453,10 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	if p.handleStopKeyword(ctx, b, in, channel, send) {
 		return
 	}
+	// The customer's own way back: START after a STOP to this number's mode.
+	if p.handleStartKeyword(ctx, b, in, channel, send) {
+		return
+	}
 
 	// Pet shop reminders-consent button (pet:* ids only; inert elsewhere). Before
 	// the plan gate, like STOP: a customer's "Stop reminders" is always honoured.
@@ -553,7 +553,15 @@ func (p *Processor) resolveCustomerName(b *Bot, in Inbound, channel string) {
 	if name == "" {
 		return
 	}
-	prof, err := p.profiles.ResolveProfile(b.WorkspaceID, in.SenderID, "", name, channel)
+	// The customer wrote to this bot, so they are a customer of the bot's mode:
+	// tagged in the same transaction that creates the profile when supported.
+	var prof Profile
+	var err error
+	if t, ok := p.profiles.(profileModeResolver); ok {
+		prof, err = t.ResolveProfileInMode(b.WorkspaceID, in.SenderID, "", name, channel, b.Vertical)
+	} else {
+		prof, err = p.profiles.ResolveProfile(b.WorkspaceID, in.SenderID, "", name, channel)
+	}
 	if err != nil {
 		p.log.Warn("resolve customer name failed", "bot", b.Name, "error", err)
 		return
@@ -566,18 +574,12 @@ func (p *Processor) resolveCustomerName(b *Bot, in Inbound, channel string) {
 			p.log.Warn("link conversation to customer profile failed", "bot", b.Name, "error", err)
 		}
 	}
-	// The customer wrote to this bot, so they are a customer of the bot's mode.
-	if t, ok := p.profiles.(profileModeTagger); ok && prof.ID != "" {
-		if err := t.TouchProfileVertical(b.WorkspaceID, prof.ID, b.Vertical); err != nil {
-			p.log.Warn("tag customer profile with mode failed", "bot", b.Name, "error", err)
-		}
-	}
 }
 
-// profileModeTagger records a profile's membership of a mode
-// (customer_profile_verticals). Optional: PostgresStore implements it.
-type profileModeTagger interface {
-	TouchProfileVertical(wsID, profileID, vertical string) error
+// profileModeResolver resolves a profile and records its membership of a mode
+// (customer_profile_verticals) atomically. Optional: PostgresStore implements it.
+type profileModeResolver interface {
+	ResolveProfileInMode(wsID, rawPhone, email, name, channel, vertical string) (Profile, error)
 }
 
 // conversationLinker stamps a conversation's not-yet-linked messages with the
@@ -585,83 +587,6 @@ type profileModeTagger interface {
 // Optional: PostgresStore implements it; file mode and test fakes needn't.
 type conversationLinker interface {
 	LinkConversationProfile(botID, waID, profileID string) error
-}
-
-// handleStopKeyword auto-unsubscribes a WhatsApp sender who texts a STOP keyword
-// (English/Hindi/Hinglish) from promotional messages and returns true when the
-// message was fully handled, so the caller must NOT fall through to the AI. It is
-// deliberately conservative: any precondition miss or non-fatal error returns
-// false so a normal reply is never swallowed. WhatsApp-only, workspace-scoped, and
-// skipped in file mode (p.optOut nil). Idempotent — an already opted_out contact
-// is acknowledged silently, never re-confirmed.
-func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
-	if channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {
-		return false
-	}
-	if !isWholeMessageStop(in) {
-		return false
-	}
-	phone := marketing.NormalizePhone(in.SenderID)
-	if phone == "" {
-		return false // unparseable sender — let the normal engine handle it
-	}
-	status, _, err := p.optOut.MarketingOptInStatus(b.WorkspaceID, phone)
-	if err != nil {
-		p.log.Error("marketing opt-out status lookup failed", "bot", b.Name, "error", err)
-		return false // a lookup error must never swallow a normal reply
-	}
-	if status == string(marketing.OptedOut) {
-		p.revokeScheduledOnOptOut(ctx, b, phone)
-		p.log.Info("stop keyword from already-opted-out contact, no re-confirm", "bot", b.Name, "from", in.SenderID)
-		return true
-	}
-	if err := p.optOut.SetMarketingOptOut(b.WorkspaceID, phone, in.SenderName); err != nil {
-		p.log.Error("marketing opt-out write failed", "bot", b.Name, "error", err)
-		return false // couldn't record it — fall through rather than lie to the user
-	}
-	p.revokeScheduledOnOptOut(ctx, b, phone)
-	if msgID, serr := send(ctx, outbound.Text(optOutConfirm)); serr != nil {
-		p.log.Error("opt-out confirm send failed", "error", serr, "to", in.SenderID)
-	} else {
-		p.convos.RecordOutbound(b.ID, in.SenderID, optOutConfirm, msgID, channel)
-	}
-	p.log.Info("marketing opt-out recorded via whatsapp stop", "bot", b.Name, "from", in.SenderID)
-	return true
-}
-
-// scheduledOptOutRevoker is the optional pet-shop side of a WhatsApp STOP
-// (PostgresStore implements it): revoke reminders consent + cancel open
-// scheduled messages. A no-op for workspaces without the pet shop vertical.
-type scheduledOptOutRevoker interface {
-	RevokeOnWhatsAppOptOut(ctx context.Context, wsID, phone string) (int, error)
-}
-
-// revokeScheduledOnOptOut runs after the opt-out is recorded (also for an
-// already-opted-out contact, so a consent granted since is still revoked). Its
-// errors are logged only — the STOP reply is never affected.
-func (p *Processor) revokeScheduledOnOptOut(ctx context.Context, b *Bot, phone string) {
-	r, ok := p.optOut.(scheduledOptOutRevoker)
-	if !ok {
-		return
-	}
-	n, err := r.RevokeOnWhatsAppOptOut(ctx, b.WorkspaceID, phone)
-	if err != nil {
-		p.log.Error("revoke scheduled messages on opt-out failed", "bot", b.Name, "error", err)
-		return
-	}
-	if n > 0 {
-		p.log.Info("scheduled messages cancelled on opt-out", "bot", b.Name, "count", n)
-	}
-}
-
-// isWholeMessageStop reports whether this inbound is a whole free-text STOP
-// message. An interactive tap's Body is the button/list-row TITLE (a common
-// label like "Cancel"), so it never counts — treating it as STOP would silently
-// opt the customer out and swallow the tap, mirroring the interactive-skip
-// generateReply applies to template matching. Shared by the opt-out handler and the
-// campaign-attribution guard so the interactive exemption can't drift.
-func isWholeMessageStop(in Inbound) bool {
-	return !in.Interactive && marketing.IsStopKeyword(in.Body)
 }
 
 // campaignAttribution resolves the last-touch marketing campaign for one inbound

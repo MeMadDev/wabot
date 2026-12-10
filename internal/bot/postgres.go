@@ -385,12 +385,20 @@ func (s *PostgresStore) SetWorkspaceVertical(ctx context.Context, wsID, vertical
 // one or another) is never overwritten, and none is ever cleared here — the
 // self-serve "turn on" path; SetWorkspaceVertical stays the admin path. The
 // conditional UPDATE makes concurrent calls safe. A missing workspace is
-// ErrNotFound; VerticalNone or an unknown value is ErrUnknownVertical.
+// ErrNotFound; VerticalNone or an unknown value is ErrUnknownVertical; a
+// workspace with Products-mode data (productsDataSQL) is ErrHasProductsData.
+//
+// Accepted race (security review m6): the guard is one UPDATE under READ
+// COMMITTED, so a Products bot, product or order created concurrently while the
+// workspace is still in Products mode can commit just after the check and end up hidden behind
+// Pets. Impact is limited to the owner's own data being hidden (nothing lost or
+// leaked) and the admin can switch the mode back. productsDataSQL deliberately
+// ignores Products contacts and campaigns: they alone do not block the switch.
 func (s *PostgresStore) AdoptWorkspaceVertical(ctx context.Context, wsID, vertical string) (string, error) {
 	if vertical == VerticalNone || !IsKnownVertical(vertical) {
 		return "", fmt.Errorf("%w: %q", ErrUnknownVertical, vertical)
 	}
-	tag, err := s.pool.Exec(ctx, `update workspaces set vertical=$2 where id=$1 and vertical=''`, wsID, vertical)
+	tag, err := s.pool.Exec(ctx, `update workspaces set vertical=$2 where id=$1 and vertical='' and not `+productsDataSQL, wsID, vertical)
 	if err != nil {
 		return "", notFoundIfBadRef(err, ErrNotFound)
 	}
@@ -400,6 +408,9 @@ func (s *PostgresStore) AdoptWorkspaceVertical(ctx context.Context, wsID, vertic
 	var cur string
 	if err := s.pool.QueryRow(ctx, `select vertical from workspaces where id=$1`, wsID).Scan(&cur); err != nil {
 		return "", notFoundIfBadRef(err, ErrNotFound)
+	}
+	if cur == VerticalNone {
+		return "", ErrHasProductsData
 	}
 	return cur, nil
 }

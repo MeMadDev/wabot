@@ -108,7 +108,7 @@ func syncPetPack(ctx context.Context, ms marketing.Store, client petTemplateClie
 	for _, i := range infos {
 		byName[i.Name] = i
 	}
-	rows, err := ms.ListMarketingTemplates(wsID)
+	rows, err := ms.ListMarketingTemplates(wsID, bot.VerticalPetShop)
 	if err != nil {
 		return err
 	}
@@ -143,7 +143,7 @@ func syncPetPack(ctx context.Context, ms marketing.Store, client petTemplateClie
 // answer (transport error, timeout, 5xx). One failure never stops the rest; each
 // result carries its own error.
 func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateClient, throttle *rateLimiter, wsID, token, wabaID string, variants map[string]bool) ([]petTemplateJSON, error) {
-	rows, err := ms.ListMarketingTemplates(wsID)
+	rows, err := ms.ListMarketingTemplates(wsID, bot.VerticalPetShop)
 	if err != nil {
 		return nil, err
 	}
@@ -173,14 +173,14 @@ func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateCl
 		if exists {
 			tpl.ID = prev.ID
 		}
-		saved, err := ms.SaveMarketingTemplate(wsID, tpl)
+		saved, err := ms.SaveMarketingTemplate(wsID, bot.VerticalPetShop, tpl)
 		if err != nil {
 			throttle.release(key)
 			return nil, err
 		}
 		res, err := client.CreateTemplate(ctx, token, wabaID, toMetaTemplate(saved, ""))
 		if err != nil {
-			rollbackDraftInsert(ms, wsID, saved.ID, !exists)
+			rollbackDraftInsert(ms, wsID, bot.VerticalPetShop, saved.ID, !exists)
 			if errors.Is(err, whatsapp.ErrNotSent) {
 				slog.Warn("pet template submit refused", "workspace", wsID, "template", pt.Key(), "error", err)
 				v.Error = petSubmitRefused
@@ -232,7 +232,7 @@ func (s *Server) petPackState(ctx context.Context, ps petStore, client petTempla
 			synced = true
 		}
 	}
-	rows, err = ps.ListMarketingTemplates(wsID)
+	rows, err = ps.ListMarketingTemplates(wsID, bot.VerticalPetShop)
 	return rows, synced, err
 }
 

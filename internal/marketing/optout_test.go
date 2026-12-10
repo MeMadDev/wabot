@@ -44,3 +44,18 @@ func TestIsStopKeyword(t *testing.T) {
 		}
 	}
 }
+
+func TestIsStartKeyword(t *testing.T) {
+	for in, want := range map[string]bool{
+		"start": true, " START ": true, "subscribe": true, "unstop": true, "opt  in": true,
+		"optin": true, "shuru karo": true, "Chalu Karo": true,
+		"start my order": false, "can I subscribe to offers?": false, "stop": false, "": false,
+	} {
+		if got := IsStartKeyword(in); got != want {
+			t.Errorf("IsStartKeyword(%q) = %v, want %v", in, got, want)
+		}
+		if IsStartKeyword(in) && IsStopKeyword(in) {
+			t.Errorf("%q is both a STOP and a START keyword", in)
+		}
+	}
+}

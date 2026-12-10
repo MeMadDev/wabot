@@ -33,9 +33,9 @@ type Creds interface {
 	MarketingCreds(wsID, vertical string) (phoneNumberID, token, wabaID string, ok bool)
 }
 
-// Templates lists a workspace's synced WhatsApp templates (bot.PostgresStore).
+// Templates lists one mode's synced WhatsApp templates (bot.PostgresStore).
 type Templates interface {
-	ListMarketingTemplates(wsID string) ([]marketing.Template, error)
+	ListMarketingTemplates(wsID, vertical string) ([]marketing.Template, error)
 }
 
 // TemplateClient sends an approved template (*whatsapp.Client).
@@ -59,7 +59,7 @@ func (s *TemplateSender) Send(ctx context.Context, o Outgoing) (string, error) {
 	if !ok {
 		return "", ErrNotConnected
 	}
-	tpl, err := s.approvedTemplate(o.WorkspaceID, o.TemplateKey)
+	tpl, err := s.approvedTemplate(o.WorkspaceID, o.Vertical, o.TemplateKey)
 	if err != nil {
 		return "", err
 	}
@@ -81,11 +81,11 @@ func (s *TemplateSender) Send(ctx context.Context, o Outgoing) (string, error) {
 	return wamid, err
 }
 
-func (s *TemplateSender) approvedTemplate(wsID, key string) (marketing.Template, error) {
+func (s *TemplateSender) approvedTemplate(wsID, vertical, key string) (marketing.Template, error) {
 	if key == "" {
 		return marketing.Template{}, ErrTemplateUnavailable
 	}
-	tpls, err := s.templates.ListMarketingTemplates(wsID)
+	tpls, err := s.templates.ListMarketingTemplates(wsID, vertical)
 	if err != nil {
 		return marketing.Template{}, fmt.Errorf("%w: %v", ErrTemplateLookup, err)
 	}

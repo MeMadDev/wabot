@@ -150,7 +150,7 @@ export function consentResult(e: ApiError | null): ConsentResult & { rateLimited
     case "opted_out":
       return { tone: "error", text: "They've stopped WhatsApp messages from your shop." };
     case "whatsapp_not_connected":
-      return { tone: "error", text: "Connect your WhatsApp number first.", action: CONNECT_WHATSAPP };
+      return { tone: "error", text: "Connect your Pets WhatsApp number first.", action: CONNECT_WHATSAPP };
     case "send_blocked":
       // The server's line is safe to show as-is (the WhatsApp plan's own message).
       if (e.message.startsWith(SEND_BLOCKED_REFUSED)) return { tone: "error", text: e.message, askClosed: true, revealCounter: true };

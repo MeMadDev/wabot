@@ -38,10 +38,10 @@ type petStore interface {
 	marketing.OptOutStore
 	GetWorkspace(id string) (bot.Workspace, error)
 	AdoptWorkspaceVertical(ctx context.Context, wsID, vertical string) (string, error)
+	WorkspaceHasProductsData(ctx context.Context, wsID string) (bool, error)
 	Entitlements(wsID string) ([]products.Entitlement, error)
 	EntitledTo(wsID string, sku products.SKU) (bool, error)
 	CreateSubjectForPhone(ctx context.Context, wsID, phone, customerName string, sub subjects.Subject) (subjects.Subject, error)
-	WhatsAppOptedOut(ctx context.Context, wsID, phone string) (bool, error)
 	GetProfileByID(wsID, id string) (bot.Profile, error)
 	GetProfileByPhone(wsID, rawPhone string) (bot.Profile, error)
 	ListProductsByWorkspace(wsID, vertical string) ([]bot.Product, error)
@@ -74,6 +74,7 @@ const (
 	petCodeNotFound         = "not_found"
 	petCodeInvalid          = "invalid"
 	petCodeVerticalConflict = "vertical_conflict"
+	petCodeAdminSwitch      = "admin_switch_required" // Products data exists: only the admin switches mode
 	petCodeNotLive          = "pet_shop_not_live"
 	petCodeNotConnected     = "whatsapp_not_connected"
 	petCodeOptedOut         = "opted_out"
@@ -210,7 +211,7 @@ type petStatusJSON struct {
 	Entitlement string `json:"entitlement"` // "" (none) | test | active | past_due | canceled
 	Granted     bool   `json:"granted"`     // the entitlement unlocks the pet tools
 	Live        bool   `json:"live"`
-	CanActivate bool   `json:"can_activate"` // pet mode can be turned on (no vertical yet)
+	CanActivate bool   `json:"can_activate"` // pet mode can be turned on self-serve (no vertical, no Products data)
 	Period      string `json:"period"`       // "trial" on a free-trial entitlement (running or ended), else ""
 	EndsAt      string `json:"ends_at"`      // the trial's end (RFC3339), "" unless Period is "trial"
 }
@@ -224,7 +225,7 @@ func (s *Server) petStatus(w http.ResponseWriter, r *http.Request) {
 		petNotFound(w)
 		return
 	}
-	st, err := s.petStatusOf(ps, wsID)
+	st, err := s.petStatusOf(r.Context(), ps, wsID)
 	if err != nil {
 		s.petInternal(w, err)
 		return
@@ -232,10 +233,18 @@ func (s *Server) petStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, st)
 }
 
-func (s *Server) petStatusOf(ps petStore, wsID string) (petStatusJSON, error) {
+func (s *Server) petStatusOf(ctx context.Context, ps petStore, wsID string) (petStatusJSON, error) {
 	ws, err := ps.GetWorkspace(wsID)
 	if err != nil {
 		return petStatusJSON{}, err
+	}
+	canActivate := ws.Vertical == bot.VerticalNone
+	if canActivate {
+		has, err := ps.WorkspaceHasProductsData(ctx, wsID)
+		if err != nil {
+			return petStatusJSON{}, err
+		}
+		canActivate = !has
 	}
 	ent, err := petEntitlement(ps, wsID)
 	if err != nil {
@@ -251,7 +260,7 @@ func (s *Server) petStatusOf(ps petStore, wsID string) (petStatusJSON, error) {
 		Entitlement: state,
 		Granted:     petGranted(state),
 		Live:        petStateLive(state),
-		CanActivate: ws.Vertical == bot.VerticalNone,
+		CanActivate: canActivate,
 	}, nil
 }
 
@@ -293,8 +302,10 @@ func petStateLive(state string) bool { return products.Live(products.State(state
 
 // POST /api/pet/activate — turn on pet mode (the pets look) for the caller's
 // workspace. No entitlement needed: the tools stay dark until an admin grants
-// pet_shop. Only sets an empty vertical; idempotent when already pet_shop; 409
-// for any other vertical (never overwritten). Turning it off is admin-only.
+// pet_shop. Only sets an empty vertical on a workspace with no Products-mode
+// data; idempotent when already pet_shop; 409 vertical_conflict for any other
+// vertical (never overwritten) and 409 admin_switch_required when Products data
+// exists (founder ruling 2026-12-10). Any other switch is admin-only.
 func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.petStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -307,6 +318,9 @@ func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, bot.ErrNotFound):
 		petNotFound(w)
 		return
+	case errors.Is(err, bot.ErrHasProductsData):
+		petErr(w, http.StatusConflict, petCodeAdminSwitch, "Ask SmartSeller to switch your workspace to Pets")
+		return
 	case err != nil:
 		s.petInternal(w, err)
 		return
@@ -314,7 +328,7 @@ func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 		petErr(w, http.StatusConflict, petCodeVerticalConflict, "this account already runs a different business system")
 		return
 	}
-	st, err := s.petStatusOf(ps, wsID)
+	st, err := s.petStatusOf(r.Context(), ps, wsID)
 	if err != nil {
 		s.petInternal(w, err)
 		return

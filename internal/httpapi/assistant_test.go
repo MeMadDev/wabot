@@ -201,7 +201,7 @@ func TestAssistantTeachToolUsesVerticalChecklist(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := &Server{store: pg, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	out, err := s.toolUnanswered(ws.ID)
+	out, err := s.toolUnanswered(ws.ID, bot.VerticalNone)
 	if err != nil {
 		t.Fatal(err)
 	}
