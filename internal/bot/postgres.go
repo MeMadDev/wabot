@@ -69,16 +69,16 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 	)`); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
+	// One read for every recorded hash: a per-file check costs one pooler round
+	// trip each, which a cold boot on Render pays before it can serve.
+	applied, err := s.appliedMigrations(ctx)
+	if err != nil {
+		return err
+	}
 	for _, m := range steps {
 		sum := sha256.Sum256([]byte(m.SQL))
 		hash := hex.EncodeToString(sum[:])
-		var applied bool
-		if err := s.pool.QueryRow(ctx,
-			`select exists(select 1 from schema_migrations where name=$1 and sha256=$2)`,
-			m.Name, hash).Scan(&applied); err != nil {
-			return fmt.Errorf("check migration %s: %w", m.Name, err)
-		}
-		if applied {
+		if applied[m.Name] == hash {
 			continue
 		}
 		if _, err := s.pool.Exec(ctx, m.SQL); err != nil {
@@ -92,6 +92,27 @@ func (s *PostgresStore) Migrate(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// appliedMigrations maps each recorded migration name to its content hash.
+func (s *PostgresStore) appliedMigrations(ctx context.Context) (map[string]string, error) {
+	rows, err := s.pool.Query(ctx, `select name, sha256 from schema_migrations`)
+	if err != nil {
+		return nil, fmt.Errorf("read schema_migrations: %w", err)
+	}
+	defer rows.Close()
+	m := map[string]string{}
+	for rows.Next() {
+		var name, hash string
+		if err := rows.Scan(&name, &hash); err != nil {
+			return nil, fmt.Errorf("read schema_migrations: %w", err)
+		}
+		m[name] = hash
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read schema_migrations: %w", err)
+	}
+	return m, nil
 }
 
 // Close releases the pool.
