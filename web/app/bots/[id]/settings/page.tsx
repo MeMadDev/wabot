@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { api, type BotConfig, type Template } from "@/lib/api";
 import TemplateEditor, { blankTemplate } from "@/components/TemplateEditor";
 import MissingTemplateRefsCallout from "@/components/MissingTemplateRefsCallout";
@@ -11,6 +12,7 @@ import { findMissingTemplateRefs } from "@/lib/templateRefs";
 import EmbeddedSignup from "@/components/EmbeddedSignup";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import Modal from "@/components/Modal";
+import { useVertical } from "@/components/VerticalProvider";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -46,6 +48,7 @@ type SettingsForm = { name: string; disabled: boolean; whatsapp_number: string; 
 
 export default function EditBot() {
   const { id } = useParams<{ id: string }>();
+  const { isPet } = useVertical();
   const router = useRouter();
 
   // ── live config + the settings-card working copy ────────────────────────────
@@ -112,6 +115,13 @@ export default function EditBot() {
       })
       .catch((e) => setError(e.message));
   }, [id]);
+
+  // Deep links to #connect (Connect WhatsApp buttons elsewhere) land before the bot has
+  // loaded, so the browser can't scroll there itself: scroll once the section exists.
+  useEffect(() => {
+    if (!hydrated || window.location.hash !== "#connect") return;
+    document.getElementById("connect")?.scrollIntoView({ block: "start" });
+  }, [hydrated]);
 
   const draftDiffersFromLive = useMemo(() => {
     if (!live) return false;
@@ -428,7 +438,7 @@ export default function EditBot() {
           />
 
           <div>
-            <label className={labelCls} style={{ color: "var(--text-muted)" }}>WhatsApp number (for share links)</label>
+            <label className={labelCls} style={{ color: "var(--text-muted)" }}>{isPet ? "Your WhatsApp number (for your chat link)" : "WhatsApp number (for share links)"}</label>
             <input
               className={inputCls}
               style={inputStyle}
@@ -487,6 +497,20 @@ export default function EditBot() {
             </div>
           </div>
 
+          {/* Behaviour prompt + Templates: the standard CRM only. A pet shop teaches its bot
+              in plain words on Teach your bot; both stay as they are, just not shown. */}
+          {isPet ? (
+            <section className="rounded-2xl p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+              <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>What your bot says</h2>
+              <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+                Tell your bot about your shop in plain words: timings, delivery, brands you keep.{" "}
+                <Link href={`/bots/${encodeURIComponent(id)}/teach`} className="font-semibold underline" style={{ color: "var(--brand)" }}>
+                  Teach your bot
+                </Link>
+              </p>
+            </section>
+          ) : (
+          <>
           {/* Behaviour prompt */}
           <section
             className="rounded-2xl p-5 space-y-4"
@@ -526,6 +550,8 @@ export default function EditBot() {
             <TemplateTips />
             <TemplateEditor templates={draftTemplates} onChange={(templates) => setDraftTemplates(templates)} />
           </section>
+          </>
+          )}
         </div>
       </div>
 

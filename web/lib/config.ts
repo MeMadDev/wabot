@@ -15,6 +15,9 @@ export const MIN_PASSWORD_LENGTH = 8;
 /** Customer-facing support email (dedicated product inbox). */
 export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 
+/** The bot setup wizard: where "Connect WhatsApp" goes before the shop has a bot. */
+export const SETUP_HREF = "/setup";
+
 /** Base URL of the Go management API. NEXT_PUBLIC_* bakes in at build time. */
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8080";

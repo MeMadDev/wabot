@@ -1,18 +1,33 @@
 // Single source for the pets.smartseller.in landing (app/(pets)): copy, sample data
 // and media paths. Spec: docs/plans/PETS_LANDING_SPEC.md. Every name and message is a
 // sample. Only WhatsApp replies are live; pet-shop tools are early access; clinics
-// come later. Never put pet_shop in a signup link (tryHref("whatsapp") only).
-import { SUPPORT_MAILTO } from "./config";
-import { PLAN_TERMS, termMonthsLabel } from "./products";
+// come later. pet_shop never goes in products= — the pets look rides on the separate
+// vertical= hint (petsSignupHref / petsLoginHref), which grants nothing by itself.
+import { LOGIN_URL, SUPPORT_MAILTO } from "./config";
+import { PLAN_TERMS, termMonthsLabel, tryHref } from "./products";
 
-export type PetStatus = "live" | "early" | "later";
+export type PetStatus = "live" | "early" | "next" | "later";
 
 // "Live today" here vs "Live now" on the main site's Solutions: different surfaces, intentionally.
 export const STATUS_LABEL: Record<PetStatus, string> = {
   live: "Live today",
   early: "Early access",
+  next: "Coming next",
   later: "Coming later",
 };
+
+// ── Auth links (the CRM reads vertical= against its own allow-list) ─────────
+const PETS_VERTICAL = "pet_shop";
+
+/** Signup with WhatsApp preselected and the pets look; the vertical is a hint, never a SKU. */
+export function petsSignupHref(): string {
+  return `${tryHref("whatsapp")}&vertical=${PETS_VERTICAL}`;
+}
+
+/** Login in the pets look (look only; writes nothing). */
+export function petsLoginHref(): string {
+  return `${LOGIN_URL}?vertical=${PETS_VERTICAL}`;
+}
 
 // ── Media (public/pets-media, versioned file names, cached immutable) ──────────
 const MEDIA = "/pets-media";
@@ -61,7 +76,7 @@ export const PETS_META = {
 export const PETS_NAV = [
   { label: "How it works", href: "#walkthrough", hint: "Five moments on WhatsApp" },
   { label: "Features", href: "#features", hint: "What it does today and next" },
-  { label: "Pricing", href: "#pricing", hint: "One plan, three ways to pay" },
+  { label: "Pricing", href: "#pricing", hint: "Free trial, then one price" },
   { label: "Pilot", href: "#early-access", hint: "Get pet tools first" },
 ] as const;
 
@@ -161,7 +176,7 @@ export const SCENES: Scene[] = [
     id: "refill",
     number: "04",
     duration: 7,
-    status: "early",
+    status: "next",
     tag: "Refill Nudge",
     title: "A nudge before the bag runs out",
     caption:
@@ -174,7 +189,7 @@ export const SCENES: Scene[] = [
     id: "care",
     number: "05",
     duration: 7,
-    status: "early",
+    status: "next",
     tag: "Care Reminders",
     title: "Grooming and vaccination reminders",
     caption:
@@ -302,7 +317,7 @@ export const SLIDE_FEATURES: SlideFeature[] = [
     ],
     shopExample: "Remember Bella needs unscented shampoo.",
     clinicExample: null,
-    statusDetail: "Early access. Being built now.",
+    statusDetail: "Early access. Ask for a free trial inside the app.",
   },
   {
     id: "bill",
@@ -322,12 +337,12 @@ export const SLIDE_FEATURES: SlideFeature[] = [
     ],
     shopExample: "Send Kabir his bill for Chicken & Rice Adult Dog Food 3kg.",
     clinicExample: null,
-    statusDetail: "Early access. Being built now.",
+    statusDetail: "Early access. Ask for a free trial inside the app.",
   },
   {
     id: "refill",
     title: "Food Refill Nudges",
-    status: "early",
+    status: "next",
     petMood: "Kibble check!",
     summary: "A friendly reminder when a bag may be running low.",
     defaultState: "3 kg = 30 days",
@@ -342,12 +357,12 @@ export const SLIDE_FEATURES: SlideFeature[] = [
     ],
     shopExample: "Nudge Kabir when Simba's 3 kg bag may be running low.",
     clinicExample: null,
-    statusDetail: "Early access. Only for customers who tapped 'Yes, remind me'.",
+    statusDetail: "Coming next. Only for customers who tapped 'Yes, remind me'.",
   },
   {
     id: "care",
     title: "Grooming & Vaccination",
-    status: "early",
+    status: "next",
     petMood: "Spa day soon",
     summary: "Reminders for grooming due and the care dates you note.",
     defaultState: "Bella · groom due",
@@ -362,7 +377,7 @@ export const SLIDE_FEATURES: SlideFeature[] = [
     ],
     shopExample: "Remind Priya that Bella's grooming is due.",
     clinicExample: null,
-    statusDetail: "Early access. Customers choose to get reminders and can stop any time.",
+    statusDetail: "Coming next. Customers choose to get reminders and can stop any time.",
   },
   {
     id: "clinic",
@@ -587,27 +602,41 @@ export const WORKSPACE_MODES: Record<WorkspaceMode["id"], WorkspaceMode> = {
 // ── Pricing (prices come ONLY from the live price book — see PetsPricing) ──────
 export const PETS_PRICING = {
   eyebrow: "PRICING",
-  title: "One simple plan. Three ways to pay.",
-  sub: "Start free and test with your own products. Pay only when you go live on WhatsApp.",
+  title: "SmartSeller Pets: one price, WhatsApp replies included.",
+  sub: "The Pets price isn't published yet, so you start with a free trial. Want WhatsApp replies only? Those plans are below.",
+  /** Under the Pets card: what SmartSeller Pets is next to the WhatsApp-only plans. */
+  note: "SmartSeller Pets (counter bills, pet profiles, reminders, plus WhatsApp replies) is one product with one price. Ask for a free trial inside the app. We share the price before you pay anything.",
+  /** The lead card: SmartSeller Pets itself. No amount — the price isn't published
+   *  (PET_TRIAL_PLAN §8); the CRM says the same in PET_PRICING_NOTE (web/lib/pets.ts). */
+  pets: {
+    mono: "SMARTSELLER PETS",
+    name: "SmartSeller Pets",
+    badge: "Free trial",
+    line: "Free trial — price shared before you pay anything.",
+    bullets: [
+      "Counter bills sent on WhatsApp",
+      "Pet profiles and reminders customers ask for",
+      "WhatsApp replies to your customers, 24/7",
+      "One price for everything",
+    ],
+    cta: "Ask for a free trial",
+    ctaNote: "Sign up free, then tap Request free trial. No payment needed.",
+  },
+  /** The WhatsApp-only plans, below the Pets card. */
+  waOnlyTitle: "Want WhatsApp replies only?",
+  waOnlySub: "WhatsApp AI on its own, without the pet-shop tools. Prices are live.",
   /** The shared plan terms (lib/products.ts) plus the pets card's mono label. */
   terms: PLAN_TERMS.map((t) => ({ ...t, mono: `WHATSAPP · ${termMonthsLabel(t.billing).toUpperCase()}` })),
   perMonth: "/month",
-  bullets: [
-    "Answers customers 24/7 on your WhatsApp number",
-    "Exact prices from your own list, never made up",
-    "Orders and questions passed to your team",
-    "10,000 messages a month included",
-  ],
   cta: "Start free",
   ctaNote: "Pay only when you go live",
-  includesTitle: "Every plan includes",
+  includesTitle: "Every WhatsApp plan includes",
   includes: [
     "Replies in English, Hindi and Hinglish",
     "10,000 messages a month, then ₹100 per 1,000",
     "Takes orders and bookings in the chat",
     "Every enquiry saved as a lead",
     "Step into any chat, any time",
-    "Pet-shop tools for early-access shops as they launch — pricing confirmed before they do",
   ],
   metaNote: "Each business pays Meta directly for WhatsApp conversation fees.",
   loginLead: "Already with us?",
@@ -636,7 +665,7 @@ export const HOW_IT_WORKS_STEPS: { step: string; title: string; status: PetStatu
   {
     step: "03",
     title: "Reminders they asked for",
-    status: "early",
+    status: "next",
     description:
       'Refill, grooming and vaccination reminders go only to customers who tapped "Yes, remind me".',
   },

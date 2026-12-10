@@ -27,6 +27,52 @@ export function dayMonth(iso?: string): string {
   return new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short" }).format(d);
 }
 
+/** "25 Dec 2026" in IST; "" for a bad timestamp. */
+export function dateIST(iso?: string): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", { timeZone: IST, day: "numeric", month: "short", year: "numeric" }).format(d);
+}
+
+/** "12 Dec, 4:05 pm" (or "12 Dec 2026, 4:05 pm" with `year`) in IST; "" for a bad timestamp. */
+export function dateTimeIST(iso?: string, year = false): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: IST,
+    day: "numeric",
+    month: "short",
+    ...(year ? { year: "numeric" as const } : {}),
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(d);
+}
+
+const DAY_MS = 86_400_000;
+const istDay = (d: Date) => Date.parse(`${new Intl.DateTimeFormat("en-CA", { timeZone: IST }).format(d)}T00:00:00Z`);
+
+/** Whole IST calendar days from today to the day of `iso` (0 = it is today, never negative);
+ *  null for a bad timestamp. */
+export function daysLeftIST(iso?: string, now: Date = new Date()): number | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return null;
+  return Math.max(0, Math.round((istDay(d) - istDay(now)) / DAY_MS));
+}
+
+/** "5 days left" / "1 day left" / "last day today". */
+export function daysLeftLabel(n: number): string {
+  return n === 0 ? "last day today" : `${n} ${n === 1 ? "day" : "days"} left`;
+}
+
+/** The IST date `days` days from today, as "25 Dec 2026" (where a trial of that length ends). */
+export function dateAfterDaysIST(days: number, now: Date = new Date()): string {
+  return dateIST(new Date(istDay(now) + days * DAY_MS + DAY_MS / 2).toISOString());
+}
+
 export const FREE = "Free";
 /** Where an amount has nothing to show yet (no items, no sales). */
 export const NO_AMOUNT = "—";

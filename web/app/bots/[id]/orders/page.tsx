@@ -153,8 +153,8 @@ function FilterDropdown<T extends string>({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "color-mix(in srgb, var(--brand) 10%, transparent)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "color-mix(in srgb, var(--brand) 40%, transparent)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -203,7 +203,7 @@ function FilterDropdown<T extends string>({
                     style={{
                       backgroundColor: danger
                         ? (selected ? "var(--danger-border)" : "var(--bg-hover)")
-                        : (selected ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)"),
+                        : (selected ? "color-mix(in srgb, var(--brand) 20%, transparent)" : "var(--bg-hover)"),
                       color: danger ? "var(--danger)" : selected ? "var(--brand)" : "var(--text-muted)",
                     }}
                   >
@@ -269,8 +269,8 @@ function DateDropdown({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "color-mix(in srgb, var(--brand) 10%, transparent)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "color-mix(in srgb, var(--brand) 40%, transparent)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -653,7 +653,7 @@ export default function Orders() {
             className="rounded-2xl p-4 transition-all"
             style={{
               backgroundColor: "var(--bg-card)",
-              border: `1px solid ${e.status === "new" ? "rgba(84, 72, 217,0.3)" : "var(--border)"}`,
+              border: `1px solid ${e.status === "new" ? "color-mix(in srgb, var(--brand) 30%, transparent)" : "var(--border)"}`,
             }}
           >
             <div className="min-w-0">

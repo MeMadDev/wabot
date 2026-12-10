@@ -415,6 +415,13 @@ func liveConnected(t *testing.T, pg *bot.PostgresStore, ws string) {
 	if err := pg.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateActive}); err != nil {
 		t.Fatal(err)
 	}
+	connectForReceipts(t, pg, ws)
+}
+
+// connectForReceipts names the shop, connects a WhatsApp number and approves the
+// English receipt template — everything a receipt needs but the entitlements.
+func connectForReceipts(t *testing.T, pg *bot.PostgresStore, ws string) {
+	t.Helper()
 	w, _ := pg.GetWorkspace(ws)
 	w.Name = "Happy Paws"
 	if _, err := pg.UpdateWorkspace(w); err != nil {
@@ -645,13 +652,8 @@ func TestPetTemplateSubmitUnreachableRetriesImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res) != 6 {
-		t.Fatalf("results %d", len(res))
-	}
-	for _, r := range res {
-		if r.Error != petSubmitUnreachable || r.Status != petTemplateNotSubmitted {
-			t.Fatalf("unreachable result = %+v", r)
-		}
+	if len(res) != 1 || res[0].Error != petSubmitUnreachable || res[0].Status != petTemplateNotSubmitted {
+		t.Fatalf("unreachable results = %+v", res)
 	}
 	if rows, _ := pg.ListMarketingTemplates(a); len(rows) != 0 {
 		t.Fatalf("an unreached submit left %d rows behind", len(rows))
@@ -662,13 +664,11 @@ func TestPetTemplateSubmitUnreachableRetriesImmediately(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(meta.created) != 6 {
-		t.Fatalf("immediate retry created %v, want all 6", meta.created)
+	if len(meta.created) != 1 || meta.created[0] != "ss_pet_receipt" {
+		t.Fatalf("immediate retry created %v, want the receipt", meta.created)
 	}
-	for _, r := range res {
-		if r.Error != "" || r.Status != marketing.TemplatePending {
-			t.Fatalf("retried result = %+v", r)
-		}
+	if len(res) != 1 || res[0].Error != "" || res[0].Status != marketing.TemplatePending {
+		t.Fatalf("retried results = %+v", res)
 	}
 }
 
@@ -676,68 +676,106 @@ func TestPetTemplatePack(t *testing.T) {
 	s, pg := knowledgeServer(t)
 	ctx := context.Background()
 	a := petWorkspace(t, pg, true)
-	meta := &fakePetMeta{failOn: "ss_pet_care_due"}
+	const hinglish = "ss_pet_receipt_hinglish"
+	meta := &fakePetMeta{failOn: hinglish}
 	clock := time.Now()
 	throttle := newRateLimiter(1, petResubmitEvery)
 	throttle.now = func() time.Time { return clock }
+	en := map[string]bool{petshop.VariantEnglish: true}
+	both := map[string]bool{petshop.VariantEnglish: true, petshop.VariantHinglish: true}
 
-	res, err := submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", map[string]bool{petshop.VariantEnglish: true})
+	// Only the receipt goes to Meta: the reminder templates wait for their slices.
+	res, err := submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", en)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res) != 6 || len(meta.created) != 5 {
-		t.Fatalf("results %d, created %v", len(res), meta.created)
+	if len(res) != 1 || res[0].Key != "ss_pet_receipt" || len(meta.created) != 1 {
+		t.Fatalf("english submit: results %+v, created %v", res, meta.created)
+	}
+	// Both variants: the pending English one is skipped, Meta refuses the Hinglish one.
+	res, err = submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", both)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || len(meta.created) != 1 {
+		t.Fatalf("both variants: results %+v, created %v", res, meta.created)
 	}
 	for _, r := range res {
-		if r.Variant != petshop.VariantEnglish {
-			t.Fatalf("hinglish submitted without asking: %s", r.Key)
+		if r.Purpose != petshop.PurposeReceipt {
+			t.Fatalf("submitted a template that isn't submittable yet: %s", r.Key)
 		}
-		if r.Key == "ss_pet_care_due" && (r.Error != petSubmitRefused || r.Status != petTemplateNotSubmitted) {
+		if r.Key == hinglish && (r.Error != petSubmitRefused || r.Status != petTemplateNotSubmitted) {
 			t.Fatalf("failed one = %+v (Meta's raw text must not leak)", r)
 		}
 	}
 	rows, _ := pg.ListMarketingTemplates(a)
-	for _, r := range rows {
-		if r.Name == "ss_pet_care_due" {
-			t.Fatal("a refused template left a row behind")
-		}
+	if len(rows) != 1 || rows[0].Name != "ss_pet_receipt" {
+		t.Fatalf("stored rows = %+v, want only the accepted receipt", rows)
 	}
 	// Meta's 4xx is a definitive answer: an immediate retry is debounced (no Meta
 	// call); after the interval it goes.
 	meta.failOn, meta.created = "", nil
-	res, err = submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", map[string]bool{petshop.VariantEnglish: true})
+	res, err = submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", both)
 	if err != nil || len(meta.created) != 0 {
 		t.Fatalf("debounced retry created %v err %v", meta.created, err)
 	}
 	for _, r := range res {
-		if r.Key == "ss_pet_care_due" && r.Error != petSubmitTooSoon {
+		if r.Key == hinglish && r.Error != petSubmitTooSoon {
 			t.Fatalf("debounced one = %+v", r)
 		}
 	}
 	clock = clock.Add(petResubmitEvery + time.Second)
 	// Resubmitting skips pending ones and retries the failed one.
-	if _, err := submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", map[string]bool{petshop.VariantEnglish: true}); err != nil {
+	if _, err := submitPetPack(ctx, pg, meta, throttle, a, "tok", "waba", both); err != nil {
 		t.Fatal(err)
 	}
-	if len(meta.created) != 1 || meta.created[0] != "ss_pet_care_due" {
+	if len(meta.created) != 1 || meta.created[0] != hinglish {
 		t.Fatalf("resubmit created %v", meta.created)
 	}
 
-	// Sync: the receipt is approved → the receipts feature is ready; others wait.
+	// Sync: English approved, Hinglish rejected → the receipts feature is ready.
 	meta.infos = []whatsapp.TemplateInfo{{Name: "ss_pet_receipt", Status: "APPROVED", RejectedReason: "NONE"},
-		{Name: "ss_pet_refill_due", Status: "REJECTED", RejectedReason: "PROMOTIONAL"}}
+		{Name: hinglish, Status: "REJECTED", RejectedReason: "PROMOTIONAL"}}
 	if err := syncPetPack(ctx, pg, meta, a, "tok", "waba"); err != nil {
+		t.Fatal(err)
+	}
+	// A reminder row left by a submit made before the allow-list still reads
+	// not_available, whatever Meta said about it.
+	var care marketing.Template
+	for _, pt := range petshop.Pack() {
+		if pt.Key() == petshop.PackKey(petshop.PurposeCareDue, petshop.VariantEnglish) {
+			if care, err = pg.SaveMarketingTemplate(a, pt.Template); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := pg.SetMarketingTemplateMeta(a, care.ID, care.Name, marketing.TemplateApproved, ""); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = pg.ListMarketingTemplates(a)
 	tpls, features := petPackView(rows)
-	if features[petshop.PurposeReceipt] != petshop.FeatureReady || features[petshop.PurposeRefillDue] != petshop.FeatureRejected ||
-		features[petshop.PurposeCareDue] != petshop.FeatureWaiting {
-		t.Fatalf("features = %v", features)
+	if len(tpls) != 12 || len(features) != 6 {
+		t.Fatalf("pack view: %d templates, features %v", len(tpls), features)
+	}
+	for purpose, f := range features {
+		want := petshop.FeatureNotAvailable
+		if purpose == petshop.PurposeReceipt {
+			want = petshop.FeatureReady
+		}
+		if f != want {
+			t.Fatalf("feature %s = %s, want %s", purpose, f, want)
+		}
 	}
 	for _, tp := range tpls {
-		if tp.Key == "ss_pet_refill_due" && tp.RejectReason != "PROMOTIONAL" {
-			t.Fatalf("reject reason = %+v", tp)
+		switch {
+		case tp.Purpose != petshop.PurposeReceipt:
+			if tp.Status != petTemplateNotAvailable || tp.RejectReason != "" {
+				t.Fatalf("not-yet-available template = %+v", tp)
+			}
+		case tp.Key == hinglish && (tp.Status != marketing.TemplateRejected || tp.RejectReason != "PROMOTIONAL"):
+			t.Fatalf("rejected one = %+v", tp)
+		case tp.Key == "ss_pet_receipt" && tp.Status != marketing.TemplateApproved:
+			t.Fatalf("approved one = %+v", tp)
 		}
 	}
 
@@ -758,7 +796,8 @@ func TestPetTemplatePack(t *testing.T) {
 		Templates []petTemplateJSON
 	}
 	decodeInto(t, petCall(s, a, http.MethodGet, "/pet/templates", nil), &view)
-	if view.Connected || len(view.Templates) != 12 || view.Features[petshop.PurposeReceipt] != petshop.FeatureReady {
+	if view.Connected || len(view.Templates) != 12 || view.Features[petshop.PurposeReceipt] != petshop.FeatureReady ||
+		view.Features[petshop.PurposeCareDue] != petshop.FeatureNotAvailable {
 		t.Fatalf("templates view = %+v", view)
 	}
 }
@@ -789,12 +828,10 @@ func TestPetBillReceiptGuards(t *testing.T) {
 		return w.Code, out
 	}
 
-	// WhatsApp itself not live: the bill is saved, the receipt honestly not queued.
-	if code, got := create(bill("g-1", "9820044401")); code != http.StatusCreated || got.Receipt.Reason != petshop.ReceiptSkipWANotLive {
-		t.Fatalf("whatsapp not live = %d %+v", code, got.Receipt)
-	}
-	if err := pg.SetEntitlement(a, products.Entitlement{SKU: products.WhatsApp, State: products.StateActive}); err != nil {
-		t.Fatal(err)
+	// One price: a live pet_shop row is the WhatsApp plan, so the receipt goes
+	// out with no whatsapp entitlement at all.
+	if code, got := create(bill("g-1", "9820044401")); code != http.StatusCreated || got.Receipt.Status != petshop.ReceiptQueued {
+		t.Fatalf("pet_shop live, no whatsapp row = %d %+v", code, got.Receipt)
 	}
 	// Per-phone throttle: five receipts a day, then the bill still saves without one.
 	for i := 0; i < petshop.ReceiptPerPhoneDaily; i++ {
@@ -878,8 +915,8 @@ func TestPetBillReceiptGuards(t *testing.T) {
 	}
 	decodeInto(t, petCall(s, a, http.MethodGet, "/pet/today", nil), &today)
 	// Bills: g-1, five per-phone ones, g-p-over, g-q, g-owner, g-consent = 10; no
-	// receipt queued for g-1, g-p-over, g-owner and g-consent (no platform template).
-	if today.BillsCount != 10 || today.ReceiptsFailed != 4 {
+	// receipt queued for g-p-over, g-owner and g-consent (no platform template).
+	if today.BillsCount != 10 || today.ReceiptsFailed != 3 {
 		t.Fatalf("today = %+v", today)
 	}
 }

@@ -79,7 +79,8 @@ Prereqs: Go 1.23+ and Node 18+. Full step-by-step (incl. WhatsApp + migrations) 
 
 **Backend** (`:8080`):
 ```bash
-cp .env.example .env        # fill in GEMINI_API_KEY (free) + WHATSAPP_* values
+cp .env.example .env        # fill in GEMINI_API_KEY (free) + WHATSAPP_* values,
+                            # and SUPABASE_URL (or AUTH_DISABLED=dev for an open local API)
 go mod tidy                 # resolves deps, generates go.sum
 set -a; source .env; set +a
 go run ./cmd/server
@@ -126,7 +127,8 @@ it hot-reloads the running registry, so changes take effect without a restart.
 | POST | `/api/bots/{id}/events/{eventId}/handle` | mark an order/enquiry handled |
 | GET/POST/PUT/DELETE | `/api/bots/{id}/products[/{pid}]` | products CRUD (the catalogue source) |
 
-All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`) when `SUPABASE_URL` is set.
+All `/api/*` require a Supabase Auth JWT (`Authorization: Bearer`). The server refuses to
+start without `SUPABASE_URL` unless `AUTH_DISABLED=dev` (local development only — API open).
 
 ## Connect the WhatsApp test number
 

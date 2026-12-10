@@ -2,7 +2,12 @@
 
 Dev-flow `petshop-v1`, ticket e5f958bc. Founder decisions: one CRM (web/) on app.smartseller.in; pet mode via
 `workspaces.vertical='pet_shop'`; signup from pets site sets the vertical (look) only; pet tools unlock on admin
-`pet_shop` grant; one plan = WhatsApp AI price.
+`pet_shop` grant; ~~one plan = WhatsApp AI price~~.
+
+> **Superseded 2026-12-10 — [PET_TRIAL_PLAN.md](PET_TRIAL_PLAN.md) wins.** "One plan = WhatsApp AI price" is
+> withdrawn: SmartSeller Pets is a separate product with ONE price that includes WhatsApp replies (price not
+> published), started by an owner-requested, admin-granted timed free trial. A live `pet_shop` row counts as a
+> live WhatsApp plan (`products.Satisfies`, PET_TRIAL_PLAN §8).
 
 ## Orchestrator rulings (where the PM plan and the design spec differ — these WIN)
 1. **Gate model = PM's**: vertical = look + pet nav; `granted` (admin pet_shop test/active/past_due) = tools;
@@ -135,6 +140,10 @@ Decision 3 says signup sets the vertical but never the entitlement. If we change
 | 2 | `GET /api/pet/customers` rows lack `reminders` and `whatsapp_opted_out`; add them | Slice 0 |
 | 3 | That list only has customers with at least one pet, so a bill-only customer with consent never shows on Reminders. Widen it to "≥1 pet OR ≥1 counter bill" | Slice 0, recommended |
 | 4 | No "retry receipt / edit number" endpoint | Deferred; v1 shows the reason plus "Message them from the inbox" |
+
+> **Superseded 2026-12-10 by [PET_TRIAL_PLAN.md](PET_TRIAL_PLAN.md) §8** — the paragraph below is history. Built
+> instead: sends need a live `pet_shop` row only (it counts as the WhatsApp plan via `products.Satisfies`); the
+> `whatsapp` card keeps the name "WhatsApp AI"; Pets is its own product row with a free trial.
 
 **Founder decision 4, backend:** nothing needed now. The pilot sends need the `pet_shop` grant plus a live WhatsApp plan, and the admin grants `pet_shop`. **Later**, when pet goes self-serve: change `petLive` (petshop.go:161) and the scheduler's `VerticalSKU` check from the `pet_shop` entitlement to "vertical = pet_shop AND a live WhatsApp plan". `pet_shop` then becomes only the pilot/tools flag, or is retired. Billing in pet mode needs a display-name change only: the `whatsapp` card is titled "SmartSeller Pets", the coming-soon cards are hidden, the SKU and checkout don't change. One small thing remains: the Razorpay description string is set by the backend.
 

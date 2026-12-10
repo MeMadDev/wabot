@@ -88,8 +88,10 @@ export function priceNumber(p?: string): number | null {
 }
 
 // notFoundMeta is the shared noindex metadata for a store page that can't resolve.
+// Store titles are `absolute`: the CRM's "%s · SmartSeller" template (app/layout.tsx) must
+// never brand a merchant's store.
 export function notFoundMeta(): Metadata {
-  return { title: "Not found", robots: { index: false, follow: false } };
+  return { title: { absolute: "Not found" }, robots: { index: false, follow: false } };
 }
 
 // findPage returns a published standalone page by handle (About/Contact/policies), or
@@ -108,7 +110,7 @@ export function pageMetadata(site: PublicSite, page: WebsitePage, slug: string, 
   const canonical = `${storeURL(slug)}${canonicalPath}`;
   return {
     metadataBase: new URL(storeURL(slug)),
-    title,
+    title: { absolute: title },
     description,
     keywords: page.seo?.keywords,
     alternates: { canonical },

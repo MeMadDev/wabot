@@ -27,18 +27,20 @@ export function WaggingMascot({ className = "h-9 w-9" }: { className?: string })
 const STATUS_TEXT: Record<PetStatus, string> = {
   live: "text-pet-green-deep",
   early: "text-pet-amber",
+  next: "text-pet-amber",
   later: "text-pet-ink-muted",
 };
 
 const STATUS_DOT: Record<PetStatus, string> = {
   live: "bg-pet-green",
   early: "bg-pet-amber",
+  next: "bg-pet-amber",
   later: "bg-pet-ink-muted",
 };
 
 export type PillSurface = "light" | "dark" | "gold";
 
-/** Dot + label status marker: live "Live today" · early "Early access" · later "Coming later". */
+/** Dot + label status marker: live "Live today" · early "Early access" · next "Coming next" · later "Coming later". */
 export function StatusPill({
   status,
   label,

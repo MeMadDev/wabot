@@ -253,6 +253,11 @@ function BillsSection({ customerId }: { customerId: string }) {
                       <span className="block truncate text-sm" style={{ color: "var(--text-secondary)" }}>
                         <span className="pet-mono">#{b.number}</span> · {itemsLabel(b.items)}
                       </span>
+                      {b.due_paise > 0 && !voided && (
+                        <span className="pet-tabular block text-sm font-semibold" style={{ color: "var(--warn)" }}>
+                          Due {b.due}
+                        </span>
+                      )}
                     </span>
                     <span className="flex shrink-0 flex-col items-end gap-1">
                       <span className={`pet-tabular text-[15px] font-semibold ${voided ? "line-through" : ""}`} style={{ color: voided ? "var(--text-muted)" : "var(--text-primary)" }}>
@@ -270,7 +275,16 @@ function BillsSection({ customerId }: { customerId: string }) {
           )}
         </>
       )}
-      {open && <BillSheet bill={open} onClose={() => setOpen(null)} />}
+      {open && (
+        <BillSheet
+          bill={open}
+          onClose={() => setOpen(null)}
+          onChange={(nb) => {
+            setOpen(nb);
+            setState((s) => (s.kind === "ready" ? { kind: "ready", rows: s.rows.map((r) => (r.id === nb.id ? nb : r)) } : s));
+          }}
+        />
+      )}
     </PetCard>
   );
 }

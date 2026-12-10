@@ -2,6 +2,7 @@ package knowledge
 
 import (
 	"strings"
+	"unicode"
 )
 
 // The industry starter checklists: the details customers of each kind of
@@ -29,6 +30,10 @@ type Industry struct {
 // IndustryGeneral is the fallback when the business type is unknown.
 const IndustryGeneral = "general"
 
+// IndustryPetShop is the pet-shop checklist; a workspace running the pet shop
+// system gets it by default (BuildChecklistWithDefault).
+const IndustryPetShop = "pet_shop"
+
 // Industries is the catalogue, in selector order. Keep items to what customers
 // genuinely ask on WhatsApp in India.
 var Industries = []Industry{
@@ -39,7 +44,7 @@ var Industries = []Industry{
 			{Key: "hotel.smoking", Question: "Smoking policy", Example: "Rooms are non-smoking. Smoking allowed on the terrace.", Keywords: []string{"smoking", "smoke"}},
 			{Key: "hotel.amenities", Question: "Room amenities (TV, AC, Wi-Fi)", Example: "All rooms have AC, a 32\" TV, free Wi-Fi and hot water.", Keywords: []string{"wifi", "wi-fi", " tv", "television", "air condition", " ac "}},
 			{Key: "hotel.parking", Question: "Parking", Example: "Free parking for cars and bikes inside the property.", Keywords: []string{"parking"}},
-			{Key: "hotel.pets", Question: "Pets allowed?", Example: "Sorry, pets are not allowed.", Keywords: []string{" pet", "pets", " dog"}},
+			{Key: "hotel.pets", Question: "Pets allowed?", Example: "Sorry, pets are not allowed.", Keywords: []string{" pet", " dog"}},
 			{Key: "hotel.cancellation", Question: "Cancellation policy", Example: "Free cancellation up to 48 hours before check-in; after that 1 night is charged.", Keywords: []string{"cancellation", "cancel", "refund"}},
 			{Key: "hotel.location", Question: "Address / Google Maps link", Example: "MG Road, Udaipur. Map: https://maps.google.com/…", Keywords: []string{"address", "location", "maps.google", "goo.gl/maps", "map link"}},
 			{Key: "hotel.nearby", Question: "Nearby places to visit", Example: "City Palace 2 km, Lake Pichola 1 km, Fateh Sagar 4 km.", Keywords: []string{"nearby", "near by", "attractions", "places to visit", "sightseeing"}},
@@ -79,6 +84,22 @@ var Industries = []Industry{
 			{Key: "clinic.insurance", Question: "Insurance / payment", Example: "Cash, UPI and cards. No cashless insurance.", Keywords: []string{"insurance", "cashless", "upi", "payment"}},
 			{Key: "clinic.reports", Question: "Reports / home sample collection", Example: "Reports on WhatsApp in 24 hours. Home collection ₹150.", Keywords: []string{"report", "home collection", "sample"}},
 			{Key: "clinic.location", Question: "Address / Google Maps link", Example: "2nd floor, Apollo Pharmacy building, Andheri West. Map: https://maps.google.com/…", Keywords: []string{"address", "location", "maps.google", "goo.gl/maps"}},
+		}},
+	// Listed before boutique so "… Pet Shop" (one hit each on "pet shop" and
+	// "shop") resolves here: ties go to catalogue order. Detect words start with
+	// a space (a word start) so "carpet shop" and "hotdog" don't count.
+	{ID: IndustryPetShop, Label: "Pet shop / pet grooming", detect: []string{" pet shop", " pet store", " pet food", " pets", " pet care", " pet groom", " dog", " pupp", " kitten", " cat food", " paws", " aquarium", " kennel", " pedigree", " royal canin"},
+		Items: []Item{
+			{Key: "pet.brands", Question: "Brands you stock", Example: "Royal Canin, Pedigree, Drools, Farmina and Whiskas. Other brands on order in 2–3 days.", Keywords: []string{"brand", "royal canin", "pedigree", "drools", "farmina", "whiskas"}},
+			{Key: "pet.delivery", Question: "Home delivery area & charge", Example: "Free home delivery within 5 km on orders above ₹500; otherwise ₹40. Same day if ordered before 6 PM.", Keywords: []string{"delivery", "deliver"}},
+			{Key: "pet.grooming", Question: "Grooming services & prices", Example: "Bath & blow-dry ₹600, full grooming ₹1,200 (small breeds), ₹1,600 (large breeds). Nail trim ₹150.", Keywords: []string{"grooming", "groom", "bath", "haircut", "nail trim"}},
+			{Key: "pet.booking", Question: "How to book grooming / how early", Example: "Book on WhatsApp at least one day ahead. Slots 11 AM–6 PM, Tuesday closed.", Keywords: []string{"appointment", "slot", "book ahead", "day ahead", "in advance", "walk-in", "walk in"}},
+			{Key: "pet.returns", Question: "Return / exchange on food", Example: "Sealed, unopened packs can be exchanged within 7 days with the bill. No return on opened food.", Keywords: []string{"return", "exchange", "refund"}},
+			{Key: "pet.timings", Question: "Opening hours", Example: "10 AM – 9 PM, all days.", Keywords: []string{"timing", "hours"}},
+			{Key: "pet.payment", Question: "Payment methods", Example: "UPI, cards and cash. Cash on delivery for home orders.", Keywords: []string{"upi", "payment", "cash", " cod"}},
+			{Key: "pet.boarding", Question: "Boarding / day care", Example: "We don't offer boarding. (Or: boarding ₹700 per night, vaccination card required.)", Keywords: []string{"boarding", "day care", "daycare", "hostel"}},
+			{Key: "pet.vet", Question: "Vet you work with / recommend", Example: "No vet in the shop. Nearest clinic: Dr. Rao's Pet Clinic, 500 m away, 98xxxxxx10.", Keywords: []string{" vet", "veterinar", "pet clinic"}},
+			{Key: "pet.location", Question: "Shop address / Google Maps link", Example: "Shop 7, Sector 50 market, Noida. Map: https://maps.google.com/…", Keywords: []string{"address", "location", "maps.google", "goo.gl/maps"}},
 		}},
 	{ID: "boutique", Label: "Boutique / clothing / shop", detect: []string{"boutique", "saree", "sari", "kurti", "lehenga", "clothing", "fashion", "garment", "apparel", "jewellery", "jewelry", "shop", "store", "collection"},
 		Items: []Item{
@@ -139,11 +160,19 @@ func ValidIndustry(id string) bool {
 // order), or general when nothing matches.
 func DetectIndustry(text string) string {
 	t := " " + strings.ToLower(text) + " "
+	words := " " + strings.Map(func(r rune) rune {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			return r
+		}
+		return ' '
+	}, strings.ToLower(text)) + " "
 	best, bestHits := IndustryGeneral, 0
 	for _, in := range Industries {
 		hits := 0
 		for _, w := range in.detect {
-			if strings.Contains(t, w) {
+			// words is the text with punctuation as spaces, so a word-start
+			// keyword (" dog") also matches "(dogs" and "Paws&Dogs".
+			if strings.Contains(t, w) || strings.Contains(words, w) {
 				hits++
 			}
 		}
@@ -182,8 +211,20 @@ type IndustryOption struct {
 // instructions. chosen is the owner-picked type ("" → detected from the
 // instructions and bot name).
 func BuildChecklist(chosen, botName, instructions string, facts []Fact) Checklist {
+	return BuildChecklistWithDefault(chosen, "", botName, instructions, facts)
+}
+
+// BuildChecklistWithDefault is BuildChecklist for a business whose type is
+// already known from elsewhere (the workspace's vertical): when the owner
+// hasn't picked, fallback wins over guessing from the text. Still reported as
+// Detected — the owner can pick another type.
+func BuildChecklistWithDefault(chosen, fallback, botName, instructions string, facts []Fact) Checklist {
 	detected := false
-	if !ValidIndustry(chosen) {
+	switch {
+	case ValidIndustry(chosen):
+	case ValidIndustry(fallback):
+		chosen, detected = fallback, true
+	default:
 		chosen, detected = DetectIndustry(botName+" "+instructions), true
 	}
 	in := FindIndustry(chosen)

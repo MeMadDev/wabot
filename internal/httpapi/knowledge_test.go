@@ -222,3 +222,36 @@ func TestAssistantComplaintsToolWorkspaceIsolation(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// A pet-shop workspace gets the pet-shop checklist by default; another
+// workspace's checklist is still detected from its bot.
+func TestKnowledgeChecklistFollowsWorkspaceVertical(t *testing.T) {
+	s, pg := knowledgeServer(t)
+	pet, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	other, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	if err := pg.SetWorkspaceVertical(context.Background(), pet.ID, bot.VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	cfg := bot.BotConfig{Name: "Sharma Store", SystemPrompt: "Friendly assistant."}
+	checklist := func(wsID, botID string) knowledge.Checklist {
+		t.Helper()
+		c := cfg
+		c.ID = botID
+		if _, err := pg.SaveInWorkspace(c, wsID); err != nil {
+			t.Fatal(err)
+		}
+		w := knowledgeCall(s, wsID, http.MethodGet, "/bots/"+botID+"/knowledge", nil)
+		if w.Code != http.StatusOK {
+			t.Fatalf("get: %d %s", w.Code, w.Body)
+		}
+		var view struct{ Checklist knowledge.Checklist }
+		_ = json.Unmarshal(w.Body.Bytes(), &view)
+		return view.Checklist
+	}
+	if cl := checklist(pet.ID, "itest-kb-pet-"+pet.ID[:8]); cl.Industry != knowledge.IndustryPetShop || !cl.Detected {
+		t.Errorf("pet workspace checklist = %q detected=%v, want pet_shop/true", cl.Industry, cl.Detected)
+	}
+	if cl := checklist(other.ID, "itest-kb-gen-"+other.ID[:8]); cl.Industry != "boutique" {
+		t.Errorf("non-pet workspace checklist = %q, want the detected boutique", cl.Industry)
+	}
+}

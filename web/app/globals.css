@@ -70,7 +70,10 @@
      themes — these are deliberately NOT overridden under [data-theme="light"]. */
   --auth-surface:        rgba(255, 255, 255, 0.04);
   --auth-border:         rgba(255, 255, 255, 0.08);
+  --auth-fg:             #fff;
   --auth-input-bg:       rgba(255, 255, 255, 0.05);
+  --auth-input-fg:       #fff;
+  --auth-input-border:   var(--auth-border);
   --auth-muted:          rgba(255, 255, 255, 0.55);
   --auth-glow-brand:     rgba(84, 72, 217, 0.08);
   --auth-glow-blue:      rgba(59, 130, 246, 0.06);
@@ -361,8 +364,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
    Stamped on <html data-vertical="pet_shop"> by the head script / VerticalProvider.
    Light-only in v1 (data-theme is forced light), so this one block carries the light
    values; it sits last so it beats both :root and [data-theme="light"]. Token-only:
-   every shared screen re-skins with no call-site edits (the orange ramp included). */
-[data-vertical="pet_shop"] {
+   every shared screen re-skins with no call-site edits (the orange ramp included).
+   .auth-pets = the pets look on the auth pages (the ?vertical= hint), which never carry
+   data-vertical on <html>; it takes the same tokens on its own wrapper. */
+[data-vertical="pet_shop"],
+.auth-pets {
   --color-orange-50:  #FFF8F5;
   --color-orange-100: #FFF0EC;
   --color-orange-200: #FFD9CC;
@@ -399,9 +405,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   --success:        #0B7A43;
   --success-soft:   #E8FAF0;
   --success-border: #A7EBC7;
-  --info:        #4C2EC4;
-  --info-soft:   #F2EEFF;
-  --info-border: #DCD2FF;
+  --info:        #4A4652; /* warm neutral, no lavender: 7.9:1 on --info-soft, 9.2:1 on white */
+  --info-soft:   #F3EEE6;
+  --info-border: #E6DFD3;
   --danger:        #C01F2F;
   --danger-soft:   #FDF0F1;
   --danger-border: rgba(192, 31, 47, 0.22);
@@ -420,6 +426,8 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   --nav-chip-bg:      #312D38;
   --pet-gold:   #FFD447;  /* brand-mark corner dot, badges on ink — never text on white */
 
+  --pet-shadow-card: 0 1px 2px rgba(22, 20, 26, 0.05), 0 8px 24px rgba(22, 20, 26, 0.06);
+
   --radius-card:    24px;
   --radius-control: 9999px;
 
@@ -429,7 +437,9 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 [data-vertical="pet_shop"] body { font-family: var(--font-pet-body); }
 [data-vertical="pet_shop"] h1,
-[data-vertical="pet_shop"] h2 {
+[data-vertical="pet_shop"] h2,
+.auth-pets h1,
+.auth-pets h2 {
   font-family: var(--font-pet-display);
   letter-spacing: -0.03em;
   font-optical-sizing: auto;
@@ -460,11 +470,35 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   letter-spacing: 0.12em;
 }
 
+/* Pets auth look (App. B §8): the --auth-* tokens re-pointed at the pet tokens (which
+   .auth-pets carries, see the block above). Standard (dark) auth pages are untouched. */
+.auth-pets {
+  --auth-surface:        var(--bg-card);
+  --auth-border:         var(--border);
+  --auth-fg:             var(--text-primary);
+  --auth-input-bg:       var(--input-bg);
+  --auth-input-fg:       var(--text-primary);
+  --auth-input-border:   var(--input-border);
+  --auth-muted:          var(--text-secondary);
+  --auth-danger-soft:    var(--danger-soft);
+  --auth-danger-border:  var(--danger-border);
+  --auth-success-soft:   var(--success-soft);
+  --auth-success-border: var(--success-border);
+  font-family: var(--font-pet-body);
+  color: var(--text-primary);
+}
+.auth-pets .auth-card { border-radius: 28px; box-shadow: var(--pet-shadow-card); }
+.auth-pets input { min-height: 48px; font-size: 16px; }
+.auth-pets input:focus { box-shadow: 0 0 0 2px var(--brand); }
+.auth-pets .auth-pill { min-height: 48px; border-radius: 9999px; }
+.auth-pets [role="alert"] { color: var(--danger); }
+.auth-pets [role="status"] { color: var(--success); }
+
 /* Pet screens (S2: Today, Counter bill, pet settings). Class-scoped: nothing here
    matches an element on a standard CRM screen. */
 .pet-tabular { font-variant-numeric: tabular-nums; }
 .pet-shadow-float { box-shadow: 0 -8px 24px rgba(22, 20, 26, 0.08), 0 -1px 0 rgba(22, 20, 26, 0.04); }
-.pet-shadow-card { box-shadow: 0 1px 2px rgba(22, 20, 26, 0.05), 0 8px 24px rgba(22, 20, 26, 0.06); }
+.pet-shadow-card { box-shadow: var(--pet-shadow-card); }
 .pet-input {
   background-color: var(--input-bg, var(--bg-card));
   border: 1px solid var(--input-border, var(--border));
@@ -500,8 +534,4 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .pet-toast-in { animation: pet-toast-in .2s ease-out; }
 @media (prefers-reduced-motion: reduce) {
   .pet-pulse, .pet-toast-in { animation: none; }
-}
-/* Pet mode, phones/tablets: Meera docked in the 52px ink top bar sits inside it, flat. */
-@media (max-width: 1023px) {
-  [data-vertical="pet_shop"] [data-meera-docked] { top: 4px; box-shadow: none; }
 }

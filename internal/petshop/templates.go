@@ -24,6 +24,16 @@ const (
 	PurposeCareDue           = "care_due"
 )
 
+// submittablePurposes is the allow-list of purposes whose templates are sent to
+// the shop's WhatsApp account for Meta review: only features that are shipped.
+// A later slice turns its reminders on by adding its purpose here.
+var submittablePurposes = map[string]bool{
+	PurposeReceipt: true,
+}
+
+// Submittable reports whether purpose's templates may be submitted to Meta yet.
+func Submittable(purpose string) bool { return submittablePurposes[purpose] }
+
 // Variants. Both are registered with Meta language code "en" (Hinglish is
 // Latin-script); the variant lives in the template name.
 const (
@@ -149,6 +159,8 @@ const (
 	FeatureWaiting      = "waiting_for_approval"
 	FeatureRejected     = "rejected"
 	FeatureNotSubmitted = "not_submitted"
+	// FeatureNotAvailable: the purpose is not Submittable yet (feature not shipped).
+	FeatureNotAvailable = "not_available"
 )
 
 // FeatureStatus folds a purpose's variant statuses (marketing.Template*

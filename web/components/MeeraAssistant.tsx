@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
-import { COMPOSER_MEERA_CLS, floatHideCls, useComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import { FLOAT_ABOVE_PILL_CLS, FLOAT_BOTTOM_CLS, floatHideCls, OPEN_MEERA_EVENT, PET_MEERA_CLS, useHideOnScrollDown } from "@/lib/floating";
+import { useVertical } from "@/components/VerticalProvider";
 import SimpleMarkdown from "@/components/SimpleMarkdown";
 
 // Meera inside the CRM — a read-only helper that explains what's going on with the
@@ -16,8 +17,13 @@ type Msg = { role: "user" | "assistant"; text: string; links?: AssistantLink[] }
 const STORE_KEY = "meera-crm-chat";
 const MAX_KEEP = 30;
 
+// Pet mode: only things that work today and that Meera's pet knowledge covers
+// (internal/assistant/kb_pets.md: counter bill, receipts, reminders consent).
+const PET_SUGGESTIONS = ["Bill kaise banaun?", "Receipt WhatsApp pe kaise jaati hai?", "Reminder ke liye haan kaise lein?"];
+
 // Suggested questions change with the page the owner is on.
-function suggestions(path: string): string[] {
+function suggestions(path: string, isPet: boolean): string[] {
+  if (isPet && !path.includes("/chats") && !path.startsWith("/broadcasts")) return PET_SUGGESTIONS;
   if (path.startsWith("/broadcasts")) return ["Broadcast kaise bhejun?", "Why was my template rejected?", "Kitne messages bache hain?"];
   if (path.includes("/chats")) return ["Kaun reply ka wait kar raha hai?", "How do I reply with a photo?", "Bot ne kyun reply nahi kiya?"];
   if (path.startsWith("/billing")) return ["Which plan is best for me?", "Kitne messages bache hain?", "How do I add more messages?"];
@@ -28,14 +34,21 @@ function suggestions(path: string): string[] {
 
 export default function MeeraAssistant() {
   const pathname = usePathname() || "/";
-  const composer = useComposerPage();
   const scrollHidden = useHideOnScrollDown();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const { isPet } = useVertical();
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+
+  // The pet mobile top bar opens Meera from its own button.
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_MEERA_EVENT, show);
+    return () => window.removeEventListener(OPEN_MEERA_EVENT, show);
+  }, []);
 
   useEffect(() => {
     try {
@@ -82,17 +95,14 @@ export default function MeeraAssistant() {
         <button
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
-          data-meera-docked={composer ? "" : undefined}
           className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
-            // With the Setup guide pill showing: beside it on phones (one compact row),
-            // above it from sm up; otherwise take the corner. On chat/test pages the
-            // composer + list own the bottom edge, so dock at the TOP-right instead (in
-            // the empty end of the phone top bar / beside the page title on desktop).
-            // (#setup-guide-pill = SETUP_PILL_ID in lib/floating.)
-            composer
-              ? COMPOSER_MEERA_CLS
-              : `right-4 bottom-4 [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4 sm:[body:has(#setup-guide-pill)_&]:bottom-[4.25rem] ${floatHideCls(scrollHidden)}`
-          }`}
+            isPet
+              ? PET_MEERA_CLS
+              : `right-4 ${FLOAT_BOTTOM_CLS} ${FLOAT_ABOVE_PILL_CLS} [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4`
+          } ${floatHideCls(scrollHidden)}`}
+          // Standard CRM: bottom-right on every page, beside the Setup guide pill on phones
+          // (one compact row), above it from sm up (#setup-guide-pill = SETUP_PILL_ID).
+          // Pet mode: lg+ only, beside the pill (below lg it lives in the mobile top bar).
           style={{ backgroundColor: "var(--brand)" }}
         >
           <span aria-hidden className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-sm">M</span>
@@ -135,7 +145,7 @@ export default function MeeraAssistant() {
                   Namaste! 👋 I can check what&apos;s happening with your WhatsApp bot and show you how to do anything here. Ask me in English, Hindi or Hinglish.
                 </p>
                 <div className="flex flex-wrap gap-2">
-                  {suggestions(pathname).map((s) => (
+                  {suggestions(pathname, isPet).map((s) => (
                     <button
                       key={s}
                       onClick={() => ask(s)}
@@ -203,7 +213,8 @@ export default function MeeraAssistant() {
               }}
               rows={1}
               maxLength={1000}
-              placeholder="Ask anything… e.g. bot reply kyun nahi kar raha?"
+              placeholder="Ask anything…"
+              aria-label="Ask Meera anything, e.g. bot reply kyun nahi kar raha?"
               className="max-h-28 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
               style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
             />

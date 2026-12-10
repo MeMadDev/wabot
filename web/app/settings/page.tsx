@@ -4,18 +4,18 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import Alert from "@/components/Alert";
-import { api, type Workspace, type ProductPrice } from "@/lib/api";
-import { PRODUCTS } from "@/lib/products";
+import { api, type Entitlement, type Workspace, type ProductPrice } from "@/lib/api";
+import PageHeader from "@/components/PageHeader";
+import StatusBadge, { GRANTED_STATE, INCLUDED_STATE, PLAN_STATE } from "@/components/StatusBadge";
+import { isAdminGranted, whatsappPlan } from "@/lib/entitlements";
+import { TRIAL_COPY } from "@/lib/pets/trial";
+import { PET_SHOP_SKU, PRODUCTS, VERTICAL_PLAN_SKUS } from "@/lib/products";
+import { dateIST } from "@/lib/pets/format";
+import { PetPlanSummary } from "@/components/pets/PetToolsPlanRow";
 import { useVertical } from "@/components/VerticalProvider";
 import PetSettingsCard, { PetBusinessNameHelp } from "@/components/pets/PetSettingsCard";
-import { PET_APPEARANCE_NOTE } from "@/lib/pets";
+import { PET_APPEARANCE_NOTE, PET_PAGE_WIDTH } from "@/lib/pets";
 
-const STATE_BADGE: Record<string, { label: string; bg: string; text: string }> = {
-  active: { label: "Live", bg: "rgba(16,185,129,0.12)", text: "#10b981" },
-  past_due: { label: "Renewal due", bg: "rgba(234,179,8,0.12)", text: "#eab308" },
-  test: { label: "Testing — free", bg: "rgba(59,130,246,0.12)", text: "#60a5fa" },
-  canceled: { label: "Canceled", bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
-};
 
 function rupees(paise?: number) {
   return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
@@ -117,11 +117,12 @@ function DurationDropdown({
 }
 
 export default function Settings() {
-  const { isPet, granted, live } = useVertical();
+  const { isPet, granted, live, vertical } = useVertical();
   const [email, setEmail] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
   const [ents, setEnts] = useState<Record<string, string>>({});
+  const [entRows, setEntRows] = useState<Entitlement[]>([]);
   // Password changes go through an emailed recovery link, never an in-session form,
   // so a hijacked session can't take over the account.
   const RESET_COOLDOWN_SECONDS = 60;
@@ -151,10 +152,19 @@ export default function Settings() {
       const m: Record<string, string> = {};
       r.entitlements.forEach((e) => (m[e.sku] = e.state));
       setEnts(m);
+      setEntRows(r.entitlements);
     }).catch(() => {});
   }, []);
 
   const allAccessActive = ents["all_access"] === "active" || ents["all_access"] === "past_due";
+  // WhatsApp AI covered by SmartSeller Pets (trial or active): "Included", no price.
+  const petCover = whatsappPlan(entRows);
+  const coveredByPets = petCover.via === PET_SHOP_SKU;
+  // Live products first; a vertical lists only its own plans (pet mode: WhatsApp AI, after
+  // SmartSeller Pets).
+  const onlySkus = vertical ? VERTICAL_PLAN_SKUS[vertical] : undefined;
+  const isSoonSku = (p: (typeof PRODUCTS)[number]) => (prices[p.sku]?.status ?? p.status) === "coming_soon";
+  const productRows = PRODUCTS.filter((p) => !onlySkus || onlySkus.includes(p.sku)).sort((a, b) => Number(isSoonSku(a)) - Number(isSoonSku(b)));
 
   const saveWorkspaceName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -208,17 +218,12 @@ export default function Settings() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto space-y-8 animate-fade-up">
+    // Pet mode: the same page width and left edge as every pet screen; the cards keep a
+    // readable column inside it.
+    <div className={`p-4 sm:p-6 lg:p-8 mx-auto animate-fade-up ${isPet ? PET_PAGE_WIDTH : "max-w-2xl"}`}>
+    <div className={isPet ? "max-w-3xl space-y-8" : "space-y-8"}>
       {/* Header */}
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-          Account
-        </p>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Settings</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          Manage your account and subscription.
-        </p>
-      </div>
+      <PageHeader eyebrow="Account" title="Settings" sub="Manage your account and subscription." />
 
       {/* Business / workspace name */}
       <section
@@ -227,8 +232,8 @@ export default function Settings() {
       >
         <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Business name</h2>
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Shown across your dashboard and used as the default name for your website and bot. Changing it
-          here is safe — your existing website address and bot links don&apos;t change.
+          Shown across your dashboard and used as your WhatsApp assistant&apos;s business name. Changing it
+          here is safe — your bot links don&apos;t change.
         </p>
         <form onSubmit={saveWorkspaceName} className="space-y-3">
           <input
@@ -348,19 +353,31 @@ export default function Settings() {
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
           <Link href="/billing" className="text-xs font-semibold" style={{ color: "var(--brand)" }}>
-            Manage in Subscriptions →
+            {isPet ? "Manage in Billing →" : "Manage in Subscriptions →"}
           </Link>
         </div>
 
         <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          Try any product free — pay only when you go live. Prices below are live.
+          {isPet ? "Your plan and what it includes." : "Try any product free — pay only when you go live. Prices below are live."}
         </p>
 
         <div className="space-y-3">
-          {PRODUCTS.map((p) => {
+          {isPet && <PetPlanSummary />}
+          {productRows.map((p) => {
             const soon = (prices[p.sku]?.status ?? p.status) === "coming_soon";
             const state = allAccessActive ? "active" : ents[p.sku];
-            const badge = state ? STATE_BADGE[state] : undefined;
+            // A coming-soon product shows only "Coming soon" — never a "Testing — free" state.
+            const covered = p.sku === "whatsapp" && coveredByPets && !allAccessActive && !(state === "active" || state === "past_due");
+            const given = !soon && isAdminGranted(entRows.find((e) => e.sku === (allAccessActive ? "all_access" : p.sku)));
+            const badge = covered
+              ? INCLUDED_STATE
+              : given
+                ? GRANTED_STATE
+              : state && !soon
+                ? state === "active"
+                  ? { ...PLAN_STATE.active, label: "Live" }
+                  : PLAN_STATE[state]
+                : undefined;
             return (
               <div
                 key={p.sku}
@@ -375,13 +392,17 @@ export default function Settings() {
                   </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  {badge && (
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: badge.bg, color: badge.text }}>
-                      {badge.label}
-                    </span>
-                  )}
+                  {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
                   <span className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
-                    {soon ? "Coming soon" : `${rupees(prices[p.sku]?.monthly_paise)}/mo`}
+                    {soon
+                      ? "Coming soon"
+                      : covered
+                        ? petCover.trialEndsAt
+                          ? TRIAL_COPY.whatsappIncluded(dateIST(petCover.trialEndsAt))
+                          : TRIAL_COPY.whatsappIncludedActive
+                        : given
+                          ? "Nothing to pay"
+                          : `${rupees(prices[p.sku]?.monthly_paise)}/mo`}
                   </span>
                 </div>
               </div>
@@ -389,6 +410,7 @@ export default function Settings() {
           })}
         </div>
       </section>
+    </div>
     </div>
   );
 }

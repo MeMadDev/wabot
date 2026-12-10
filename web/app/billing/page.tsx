@@ -1,28 +1,31 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
 import Script from "next/script";
 import { supabase } from "@/lib/supabase";
-import { api, primaryBot, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
-import { SUPPORT_EMAIL } from "@/lib/config";
+import { api, isWhatsAppConnected, primaryBot, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
+import { SETUP_HREF, SUPPORT_EMAIL } from "@/lib/config";
 import MySubscription from "@/components/billing/MySubscription";
-import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, type Product, type ProductSku } from "@/lib/products";
+import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, PET_SHOP_SKU, VERTICAL_PLAN_SKUS, planDisplayName, verticalPlanNote, type Product, type ProductSku } from "@/lib/products";
+import { useVertical } from "@/components/VerticalProvider";
+import MetaBillingNote from "@/components/MetaBillingNote";
+import PetToolsPlanRow from "@/components/pets/PetToolsPlanRow";
+import { PET_HOME, PET_PAGE_WIDTH } from "@/lib/pets";
+import { dateIST } from "@/lib/pets/format";
+import { TRIAL_COPY } from "@/lib/pets/trial";
+import { isAdminGranted, whatsappPlan } from "@/lib/entitlements";
+import { botHref, connectHref } from "@/lib/connectWhatsApp";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
 import { termTotal, perMonth, termLine, savingPct } from "@/lib/pricing";
+import PageHeader from "@/components/PageHeader";
+import ProductCard, { CheckIcon, IncludedList, SAVE_PILL, type Cfg } from "@/components/billing/ProductCard";
+import { navLabel } from "@/lib/nav";
 import "@/lib/razorpay"; // window.Razorpay type (Checkout.js loads via <Script> below)
 
 type Period = "monthly" | "quarterly" | "yearly";
 
 
-const STATE_BADGE: Record<string, { label: string; bg: string; text: string }> = {
-  active: { label: "Live", bg: "rgba(16,185,129,0.14)", text: "#10b981" },
-  test: { label: "Testing — free", bg: "rgba(59,130,246,0.14)", text: "#60a5fa" },
-  past_due: { label: "Renewal due", bg: "rgba(234,179,8,0.14)", text: "#eab308" },
-  canceled: { label: "Canceled", bg: "rgba(100,116,139,0.14)", text: "#94a3b8" },
-  none: { label: "Not added", bg: "rgba(100,116,139,0.12)", text: "#94a3b8" },
-};
 
 // Short pillar names for the All-Access channel chips (mirrors site Pricing).
 const SHORT: Record<string, string> = {
@@ -45,57 +48,6 @@ function periodSavePct(p: ProductPrice | undefined, period: Period): number {
 
 function fmtDate(iso?: string) {
   return iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
-}
-
-type Tone = "default" | "light" | "muted";
-
-function CheckIcon({ tone = "default" }: { tone?: Tone }) {
-  const stroke = tone === "light" ? "rgba(255,255,255,0.85)" : tone === "muted" ? "var(--text-muted)" : "#10b981";
-  return (
-    <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" style={{ stroke }} strokeWidth={2.5}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-    </svg>
-  );
-}
-
-// ── "What you get" checklist (shared card internals, mirrors site Pricing) ─────
-// On the mobile stack long lists collapse behind "See everything included" so
-// cards stay compact in a vertical flow; nothing is removed — every fact stays
-// one tap away. Desktop always shows the full list.
-const COLLAPSED_COUNT = 5;
-
-function IncludedList({ items, tone = "default", collapsible = false }: { items: readonly string[]; tone?: Tone; collapsible?: boolean }) {
-  const [open, setOpen] = useState(false);
-  // Only collapse when it hides ≥2 rows — a "+1 more" button is worse than the row.
-  const canCollapse = collapsible && items.length > COLLAPSED_COUNT + 1;
-  const shown = canCollapse && !open ? items.slice(0, COLLAPSED_COUNT) : items;
-  return (
-    <>
-      <ul className="mt-3 space-y-2">
-        {shown.map((f) => (
-          <li
-            key={f}
-            className={`flex items-start gap-2.5 text-sm leading-relaxed ${tone === "light" ? "text-white/90" : ""}`}
-            style={tone === "light" ? undefined : { color: tone === "muted" ? "var(--text-muted)" : "var(--text-secondary)" }}
-          >
-            <CheckIcon tone={tone} />
-            <span>{f}</span>
-          </li>
-        ))}
-      </ul>
-      {canCollapse && (
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          aria-expanded={open}
-          className="mt-1 min-h-11 self-start text-left text-sm font-semibold"
-          style={{ color: tone === "light" ? "#fff" : "var(--brand)" }}
-        >
-          {open ? "Show less" : `See everything included (+${items.length - COLLAPSED_COUNT} more)`}
-        </button>
-      )}
-    </>
-  );
 }
 
 // ── The 5 channels as chips (on the All-Access gradient) ───────────────────────
@@ -289,204 +241,11 @@ function AllAccessCard(a: AaProps) {
   );
 }
 
-// ── Per-product card — site Pricing anatomy, CRM entitlement states ────────────
-type Cfg = { ok: boolean; text: string; href?: string } | null;
-
-function ProductCard({
-  p,
-  soon,
-  state,
-  priceText,
-  per,
-  sub,
-  savePct,
-  endDate,
-  billed,
-  cfg,
-  busy,
-  collapsible = false,
-  canCancel,
-  cancelScheduled,
-  onTryFree,
-  onGoLive,
-  onRenew,
-  onCancel,
-}: {
-  p: Product;
-  soon: boolean;
-  state: string;
-  priceText: string;
-  per: string;
-  sub: string;
-  savePct: number;
-  endDate?: string;
-  billed?: string;
-  cfg: Cfg;
-  busy: boolean;
-  collapsible?: boolean;
-  canCancel: boolean;
-  cancelScheduled: boolean;
-  onTryFree: () => void;
-  onGoLive: () => void;
-  onRenew: () => void;
-  onCancel: () => void;
-}) {
-  const badge = STATE_BADGE[state] ?? STATE_BADGE.none;
-  return (
-    <div
-      className="flex h-full flex-col rounded-2xl p-5 transition-all duration-300 sm:p-6 lg:hover:-translate-y-1"
-      style={{
-        backgroundColor: soon ? "var(--bg-card-alt)" : "var(--bg-card)",
-        border: `1px solid ${state === "active" ? "rgba(16,185,129,0.3)" : "var(--border)"}`,
-      }}
-    >
-      <div className="flex items-start justify-between gap-3">
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-2xl" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>
-          {p.icon}
-        </span>
-        <span
-          className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold"
-          style={soon ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" } : { backgroundColor: badge.bg, color: badge.text }}
-        >
-          {soon ? "Coming soon" : badge.label}
-        </span>
-      </div>
-
-      <h3 className="mt-4 text-lg font-bold" style={{ color: soon ? "var(--text-secondary)" : "var(--text-primary)" }}>
-        {p.name}
-      </h3>
-      {/* min-h keeps every card's price row on the same baseline across the set. */}
-      <p className="mt-0.5 min-h-10 text-sm" style={{ color: "var(--text-muted)" }}>
-        {p.tagline}
-      </p>
-
-      {!soon && (
-        <>
-          <div className="mt-3 flex items-baseline gap-1.5">
-            <span className="text-3xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
-              {priceText}
-            </span>
-            <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }}>
-              /{per}
-            </span>
-            {savePct > 0 && (
-              <span className="ml-1 rounded-full px-2 py-0.5 text-[11px] font-bold" style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}>
-                save {savePct}%
-              </span>
-            )}
-          </div>
-          {/* Yearly shows the effective per-month rate above; this keeps the real
-              yearly commitment honest right underneath. */}
-          <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{sub}</p>
-        </>
-      )}
-
-      {/* Equal-height rows: leftover height splits across these two spacers
-          instead of pooling into one visible void above the CTA. */}
-      <div aria-hidden className="grow" />
-      <p className="mt-5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-        {soon ? "What's coming" : "What you get"}
-      </p>
-      <IncludedList items={p.included} tone={soon ? "muted" : "default"} collapsible={collapsible} />
-      <div aria-hidden className="grow" />
-
-      {/* Tenure / renewal date for a paid product */}
-      {(state === "active" || state === "past_due") && endDate && (
-        <p className="mt-4 text-xs" style={{ color: "var(--text-muted)" }}>
-          {cancelScheduled ? "Access until " : state === "past_due" ? "⚠ Renewal was due " : "Active until "}
-          <strong style={{ color: "var(--text-secondary)" }}>{fmtDate(endDate)}</strong>
-          {cancelScheduled ? " · won't renew" : ` · billed ${billed || "monthly"}`}
-        </p>
-      )}
-
-      {/* Config status for a live product (the next step to actually use it) */}
-      {cfg && (
-        <div
-          className="mt-3 flex items-center gap-2 rounded-lg px-3 py-2 text-xs"
-          style={{ backgroundColor: cfg.ok ? "rgba(16,185,129,0.08)" : "rgba(234,179,8,0.10)", color: cfg.ok ? "#10b981" : "#eab308" }}
-        >
-          <span>{cfg.ok ? "✓" : "⚠"}</span>
-          <span className="flex-1">{cfg.text}</span>
-          {cfg.href && (
-            <Link href={cfg.href} className="shrink-0 font-semibold underline">
-              Set up
-            </Link>
-          )}
-        </div>
-      )}
-
-      {/* CTA — the SAME action per state as before (Try free / Go live / Renew / Live) */}
-      <div className="pt-5">
-        {soon ? (
-          <p className="rounded-xl border border-dashed px-4 py-3 text-center text-xs font-medium" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
-            Included in All-Access the moment it launches
-          </p>
-        ) : state === "active" ? (
-          <>
-            <div className="w-full rounded-xl py-3 text-center text-sm font-semibold" style={{ color: "#10b981", backgroundColor: "rgba(16,185,129,0.10)" }}>
-              Live ✓
-            </div>
-            {canCancel && !cancelScheduled && (
-              <button
-                onClick={onCancel}
-                disabled={busy}
-                className="mt-2 w-full text-center text-xs underline transition-opacity hover:opacity-80 disabled:opacity-50"
-                style={{ color: "var(--text-muted)" }}
-              >
-                {busy ? "…" : "Cancel plan"}
-              </button>
-            )}
-          </>
-        ) : state === "past_due" ? (
-          <>
-            <button
-              onClick={onRenew}
-              disabled={busy}
-              className="min-h-11 w-full rounded-xl py-3 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
-              style={{ backgroundColor: "var(--brand)" }}
-            >
-              {busy ? "…" : "Renew now →"}
-            </button>
-            <p className="mt-2 text-center text-xs" style={{ color: "#eab308" }}>
-              Renew to keep it live — nothing is deleted
-            </p>
-          </>
-        ) : state === "test" ? (
-          <>
-            <button
-              onClick={onGoLive}
-              disabled={busy}
-              className="min-h-11 w-full rounded-xl py-3 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
-              style={{ backgroundColor: "var(--brand)" }}
-            >
-              {busy ? "…" : "Go live →"}
-            </button>
-            <p className="mt-2 text-center text-xs" style={{ color: "var(--text-muted)" }}>
-              {p.live}
-            </p>
-          </>
-        ) : (
-          <>
-            <button
-              onClick={onTryFree}
-              disabled={busy}
-              className="min-h-11 w-full rounded-xl py-3 text-sm font-semibold transition-all hover:opacity-90 disabled:opacity-60"
-              style={{ color: "var(--brand)", backgroundColor: "var(--brand-soft)" }}
-            >
-              {busy ? "…" : "Try free →"}
-            </button>
-            <p className="mt-2 text-center text-xs" style={{ color: "var(--text-muted)" }}>
-              {p.test}
-            </p>
-          </>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ── The page ────────────────────────────────────────────────────────────────────
 export default function Billing() {
+  // A vertical (pet mode) shows only its own plans, no All-Access (App. B §7; founder 2026-12-10).
+  const { vertical, isPet } = useVertical();
+  const onlySkus = vertical ? (VERTICAL_PLAN_SKUS[vertical] ?? null) : null;
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
   const [ents, setEnts] = useState<Record<string, Entitlement>>({});
   const [waBot, setWaBot] = useState<BotConfig | null>(null);
@@ -507,7 +266,7 @@ export default function Billing() {
   };
   const scrollToPlans = () => document.getElementById("plans")?.scrollIntoView({ behavior: "smooth", block: "start" });
   const manageHref = (sku: string) =>
-    sku === "whatsapp" ? (waBot ? `/bots/${waBot.id}` : "/setup") : sku === "all_access" ? "/" : `/${sku}`;
+    sku === "whatsapp" ? (waBot?.id ? botHref(waBot.id) : SETUP_HREF) : sku === "all_access" ? "/" : sku === PET_SHOP_SKU ? PET_HOME : `/${sku}`;
   const paymentsOffMsg = `Online payment isn't enabled yet — contact us at ${SUPPORT_EMAIL} and we'll set up your plan.`;
 
   useEffect(() => {
@@ -536,7 +295,7 @@ export default function Billing() {
     setMsg(null);
     setConfirm({
       sku,
-      name: isBundle ? ALL_ACCESS.name : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? sku),
+      name: isBundle ? ALL_ACCESS.name : planDisplayName(sku),
       icon: isBundle ? "✨" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.icon ?? "🚀"),
       pricePaise: paise,
       period,
@@ -588,7 +347,7 @@ export default function Billing() {
   const cancelPlan = async (sku: string) => {
     const ent = ents[sku];
     const until = ent?.current_period_end ? fmtDate(ent.current_period_end) : "the end of your paid period";
-    const label = sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "this plan");
+    const label = planDisplayName(sku);
     if (!window.confirm(`Cancel ${label}? It won't renew, but you keep full access until ${until}. Nothing is deleted.`)) return;
     setBusy(sku); setMsg(null);
     try {
@@ -603,7 +362,7 @@ export default function Billing() {
     try {
       if (!window.Razorpay) throw new Error("Payment is still loading — try again in a moment.");
       const co = await api.billingCheckout(sku, period);
-      const name = sku === "all_access" ? "All-Access" : (PRODUCT_MAP[sku as keyof typeof PRODUCT_MAP]?.name ?? "Your product");
+      const name = planDisplayName(sku);
       // Monthly opens Razorpay as a subscription (autopay mandate); yearly as a
       // one-time order. The two modes differ only in these id fields.
       const opts: Record<string, unknown> = {
@@ -669,11 +428,20 @@ export default function Billing() {
   // setting a period's price to 0 in /admin/pricing removes it from this toggle.
   const offered = (p: Period) =>
     p === "monthly" ||
-    [...PRODUCTS.map((x) => x.sku as string), "all_access"].some(
+    (onlySkus ?? [...PRODUCTS.map((x) => x.sku as string), "all_access"]).some(
       (s) => (prices[s]?.status ?? "live") === "live" && termTotal(prices[s], p) > 0,
     );
   const periods = (["monthly", "quarterly", "yearly"] as Period[]).filter(offered);
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
+  /** WhatsApp live through SmartSeller Pets (trial or active): the WhatsApp AI card says so. */
+  const waPlan = whatsappPlan(Object.values(ents));
+  const waIncludedBy =
+    waPlan.via === PET_SHOP_SKU
+      ? {
+          text: waPlan.trialEndsAt ? TRIAL_COPY.whatsappIncluded(dateIST(waPlan.trialEndsAt)) : TRIAL_COPY.whatsappIncludedActive,
+          trial: !!waPlan.trialEndsAt,
+        }
+      : undefined;
   const aaState = ents["all_access"]?.state ?? "none";
   const aaPeriodPaise = priceFor("all_access");
 
@@ -681,8 +449,11 @@ export default function Billing() {
   const configStatus = (sku: string, state: string): Cfg => {
     if (state !== "active" && state !== "past_due") return null;
     if (sku === "whatsapp") {
-      if (waBot?.whatsapp_connected && waBot?.phone_number_id) return { ok: true, text: "Connected to WhatsApp" };
-      return { ok: false, text: "Not connected yet — add your Phone Number ID & token", href: waBot ? `/bots/${waBot.id}/settings` : "/setup" };
+      // Same rule as everywhere: a real phone_number_id = connected (Embedded Signup).
+      if (isWhatsAppConnected(waBot)) return { ok: true, text: "Connected to WhatsApp" };
+      return waBot?.id
+        ? { ok: false, text: "Connect your WhatsApp number to start replying to customers.", href: connectHref(waBot.id), cta: "Connect WhatsApp" }
+        : { ok: false, text: "Set up your WhatsApp assistant, then connect your number.", href: SETUP_HREF, cta: "Set up" };
     }
     return null;
   };
@@ -691,7 +462,7 @@ export default function Billing() {
   // default; "hidden" products drop out of the page entirely.
   const statusOf = (sku: string) => prices[sku]?.status ?? PRODUCT_MAP[sku as ProductSku]?.status ?? "live";
   const isSoon = (sku: string) => statusOf(sku) === "coming_soon";
-  const visible = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden");
+  const visible = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden" && (!onlySkus || onlySkus.includes(p.sku)));
   const liveList = visible.filter((p) => !isSoon(p.sku));
   const soonList = visible.filter((p) => isSoon(p.sku));
   // All-Access respects its own status too — shown "Coming soon", not buyable, when set so.
@@ -700,7 +471,7 @@ export default function Billing() {
 
   // Everything computed from the LIVE price book — never hard-coded numbers.
   const maxSavePct = (p: Period) =>
-    Math.max(0, ...[...liveList.map((x) => x.sku as string), ...(aaSoon ? [] : ["all_access"])].map((s) => periodSavePct(prices[s], p)));
+    Math.max(0, ...[...liveList.map((x) => x.sku as string), ...(aaSoon || onlySkus ? [] : ["all_access"])].map((s) => periodSavePct(prices[s], p)));
   const alaCartePaise = liveList.reduce((s, p) => s + (priceFor(p.sku) ?? 0), 0);
   const aaSavePct = !aaSoon && aaPeriodPaise && alaCartePaise > aaPeriodPaise ? Math.round((1 - aaPeriodPaise / alaCartePaise) * 100) : 0;
   const aaHint = termLine(prices["all_access"], period);
@@ -733,13 +504,45 @@ export default function Billing() {
     onGo: () => openConfirm("all_access"),
   };
 
+  // Monthly / 3 months / Yearly. Pet mode shows it inside the WhatsApp AI card (the only
+  // card it changes); the standard page above the plans.
+  const periodToggle = (
+    <div className={onlySkus ? "grid w-full grid-cols-3 rounded-xl p-1" : "inline-flex rounded-xl p-1"} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      {periods.map((p) => (
+        <button
+          key={p}
+          onClick={() => setPeriod(p)}
+          className={`inline-flex min-h-11 items-center justify-center sm:min-h-0 rounded-lg ${onlySkus ? "flex-col gap-0.5 whitespace-nowrap px-2 sm:flex-row sm:gap-0 sm:px-4" : "px-4"} py-1.5 text-sm font-semibold transition-all`}
+          style={period === p ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-muted)" }}
+        >
+          {p === "monthly" ? "Monthly" : p === "quarterly" ? "3 months" : "Yearly"}
+          {p !== "monthly" && maxSavePct(p) > 0 && (
+            <span
+              className={`rounded-full px-1.5 py-0.5 ${onlySkus ? "text-[11px] sm:ml-1.5" : "ml-1.5 text-[10px]"} font-bold`}
+              style={period === p ? { backgroundColor: "rgba(255,255,255,0.2)", color: "#fff" } : SAVE_PILL}
+            >
+              save {maxSavePct(p)}%
+            </span>
+          )}
+        </button>
+      ))}
+    </div>
+  );
+
   const productCard = (p: Product, collapsible: boolean) => {
     const soon = isSoon(p.sku);
     const state = allAccessActive ? "active" : (ents[p.sku]?.state ?? "none");
+    // WhatsApp replies come with SmartSeller Pets: say so. During a trial buying WhatsApp
+    // AI on its own stays possible but secondary; once Pets is active there is nothing to buy.
+    const whatsapp = p.sku === "whatsapp";
+
     return (
       <ProductCard
         key={p.sku}
         p={p}
+        note={verticalPlanNote(p.sku, vertical)}
+        includedBy={whatsapp ? waIncludedBy : undefined}
+        termPicker={isPet && whatsapp ? periodToggle : undefined}
         soon={soon}
         state={state}
         priceText={rupees(bigPaise(p.sku))}
@@ -748,6 +551,7 @@ export default function Billing() {
         savePct={periodSavePct(prices[p.sku], period)}
         endDate={allAccessActive ? ents["all_access"]?.current_period_end : ents[p.sku]?.current_period_end}
         billed={(allAccessActive ? ents["all_access"]?.period : ents[p.sku]?.period) || "monthly"}
+        granted={isAdminGranted(allAccessActive ? ents["all_access"] : ents[p.sku])}
         cfg={configStatus(p.sku, state)}
         busy={busy === p.sku}
         collapsible={collapsible}
@@ -762,13 +566,14 @@ export default function Billing() {
   };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6 animate-fade-up">
+    <div className={`p-4 sm:p-6 lg:p-8 ${isPet ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto space-y-6 animate-fade-up`}>
       <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="afterInteractive" />
 
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Subscriptions</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Your plan, message usage and payments — and every plan you can switch to.</p>
-      </div>
+      <PageHeader
+        eyebrow="Account"
+        title={navLabel(vertical ?? "standard", "/billing")}
+        sub="Your plan, message usage and payments — and every plan you can switch to."
+      />
 
       {msg && (
         <div className="sticky top-2 z-20">
@@ -793,28 +598,9 @@ export default function Billing() {
       <div id="plans" className="flex scroll-mt-4 items-start justify-between gap-4 flex-wrap pt-4">
         <div>
           <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Plans</h2>
-          <p className="text-sm mt-0.5" style={{ color: "var(--text-muted)" }}>Try any product free. Pay only when you go live.</p>
+          <p className="text-sm mt-0.5" style={{ color: "var(--text-muted)" }}>{isPet ? TRIAL_COPY.plansHeader : onlySkus ? "Try it free. Pay only when you go live on WhatsApp." : "Try any product free. Pay only when you go live."}</p>
         </div>
-        <div className="inline-flex rounded-xl p-1" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          {periods.map((p) => (
-            <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className="inline-flex min-h-11 items-center justify-center sm:min-h-0 rounded-lg px-4 py-1.5 text-sm font-semibold transition-all"
-              style={period === p ? { backgroundColor: "var(--brand)", color: "#fff" } : { color: "var(--text-muted)" }}
-            >
-              {p === "monthly" ? "Monthly" : p === "quarterly" ? "3 months" : "Yearly"}
-              {p !== "monthly" && maxSavePct(p) > 0 && (
-                <span
-                  className="ml-1.5 rounded-full px-1.5 py-0.5 text-[10px] font-bold"
-                  style={period === p ? { backgroundColor: "rgba(255,255,255,0.2)", color: "#fff" } : { backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}
-                >
-                  save {maxSavePct(p)}%
-                </span>
-              )}
-            </button>
-          ))}
-        </div>
+        {!isPet && periodToggle}
       </div>
 
       {loadErr && (
@@ -825,10 +611,19 @@ export default function Billing() {
 
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {[0, 1, 2, 3].map((i) => (
+          {(onlySkus ? [0, 1] : [0, 1, 2, 3]).map((i) => (
             <div key={i} className="rounded-2xl h-56 animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
           ))}
         </div>
+      ) : onlySkus ? (
+        <>
+          {/* ── A vertical: its own plan(s) beside the pet-shop tools status; no All-Access. */}
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+            {isPet && <PetToolsPlanRow />}
+            {liveList.map((p) => productCard(p, true))}
+          </div>
+          <MetaBillingNote />
+        </>
       ) : (
         <>
           {/* ── Mobile / tablet (<lg): simple vertical stack — All-Access first

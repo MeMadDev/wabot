@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/memaddev/wabot/internal/products"
 )
 
@@ -103,15 +105,20 @@ func (s *PostgresStore) Entitlements(workspaceID string) ([]products.Entitlement
 	return out, rows.Err()
 }
 
-// SetEntitlement upserts one (workspace, sku) entitlement. A zero CurrentPeriodEnd
-// stores NULL (no expiry / lifetime grant).
-func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlement) error {
-	var end *time.Time
-	if e.CurrentPeriodEnd != "" {
-		if t, err := time.Parse(time.RFC3339, e.CurrentPeriodEnd); err == nil {
-			end = &t
-		}
+// periodEnd parses an RFC3339 period end; "" (or unparseable) is NULL — no
+// expiry / lifetime grant.
+func periodEnd(v string) *time.Time {
+	if v == "" {
+		return nil
 	}
+	if t, err := time.Parse(time.RFC3339, v); err == nil {
+		return &t
+	}
+	return nil
+}
+
+// SetEntitlement upserts one (workspace, sku) entitlement, every column.
+func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlement) error {
 	_, err := s.pool.Exec(context.Background(),
 		`insert into workspace_products
 		   (workspace_id, sku, state, period, current_period_end,
@@ -123,24 +130,64 @@ func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlemen
 		   razorpay_subscription_id=excluded.razorpay_subscription_id,
 		   razorpay_order_id=excluded.razorpay_order_id,
 		   cancel_at_period_end=excluded.cancel_at_period_end, updated_at=now()`,
-		workspaceID, string(e.SKU), string(e.State), e.Period, end,
+		workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd),
 		e.RazorpaySubscriptionID, e.RazorpayOrderID, e.CancelAtPeriodEnd)
 	return err
 }
 
-// RemoveEntitlement hard-deletes a (workspace, sku) row.
+// AdjustEntitlement upserts state/period/current_period_end. A running monthly
+// autopay keeps its Razorpay subscription link (the webhook finds the row by
+// it). Any other grant (lifetime, a term, a trial), or a row whose autopay was
+// already cancelled, is unlinked: a later event of that old subscription
+// (completed, cancelled, halted) must not cancel or degrade the grant.
+func (s *PostgresStore) AdjustEntitlement(workspaceID string, e products.Entitlement) error {
+	return adjustEntitlement(context.Background(), s.pool, workspaceID, e)
+}
+
+// pgExecer is the Exec surface shared by the pool and a transaction.
+type pgExecer interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+}
+
+func adjustEntitlement(ctx context.Context, q pgExecer, workspaceID string, e products.Entitlement) error {
+	_, err := q.Exec(ctx,
+		`insert into workspace_products (workspace_id, sku, state, period, current_period_end, updated_at)
+		 values ($1,$2,$3,$4,$5,now())
+		 on conflict (workspace_id, sku) do update set
+		   state=excluded.state, period=excluded.period,
+		   current_period_end=excluded.current_period_end,
+		   razorpay_subscription_id = case when excluded.period <> $6 or workspace_products.cancel_at_period_end
+		                                   then '' else workspace_products.razorpay_subscription_id end,
+		   cancel_at_period_end = false,
+		   updated_at=now()`,
+		workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd), products.PeriodMonthly)
+	return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+}
+
+// RemoveEntitlement hard-deletes a (workspace, sku) row. Deleting a row that
+// doesn't exist in a real workspace is a no-op; an unknown workspace is
+// ErrWorkspaceNotFound.
 func (s *PostgresStore) RemoveEntitlement(workspaceID string, sku products.SKU) error {
-	_, err := s.pool.Exec(context.Background(),
-		`delete from workspace_products where workspace_id=$1 and sku=$2`,
-		workspaceID, string(sku))
-	return err
+	var found bool
+	err := s.pool.QueryRow(context.Background(),
+		`with ws as (select id from workspaces where id=$1),
+		      gone as (delete from workspace_products
+		                where workspace_id in (select id from ws) and sku=$2)
+		 select exists (select 1 from ws)`,
+		workspaceID, string(sku)).Scan(&found)
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if !found {
+		return products.ErrWorkspaceNotFound
+	}
+	return nil
 }
 
 // EntitledTo reports whether the workspace may use sku's LIVE features — an
-// active (or in-grace past_due) row for sku, or for All-Access when sku is a
-// pillar (a vertical service like pet_shop is sold separately). past_due counts
-// as live so a lapsed customer keeps serving through the grace window (P-D8);
-// ProcessLapses flips it to canceled (not live) once grace expires.
+// active (or in-grace past_due) row for any SKU in products.Satisfies(sku).
+// past_due counts as live so a lapsed customer keeps serving through the grace
+// window (P-D8); ProcessLapses flips it to canceled (not live) once grace expires.
 func (s *PostgresStore) EntitledTo(workspaceID string, sku products.SKU) (bool, error) {
 	return s.entitledTo(context.Background(), workspaceID, sku)
 }
@@ -150,21 +197,37 @@ func (s *PostgresStore) entitledTo(ctx context.Context, workspaceID string, sku 
 	err := s.pool.QueryRow(ctx,
 		`select exists (
 		   select 1 from workspace_products
-		    where workspace_id=$1 and state in ('active','past_due')
-		      and (sku=$2 or (sku='all_access' and $3)))`,
-		workspaceID, string(sku), products.IsPillar(sku)).Scan(&ok)
+		    where workspace_id=$1 and state in ('active','past_due') and sku = any($2))`,
+		workspaceID, skuStrings(products.Satisfies(sku))).Scan(&ok)
 	return ok, err
 }
 
-// ProcessLapses advances the entitlement lifecycle (run periodically): an active
-// product whose paid period has ended -> past_due (grace begins); a past_due
-// product past the grace window -> canceled (no longer live). Lifetime grants
-// (NULL current_period_end — e.g. the grandfathered workspaces) never lapse.
+func skuStrings(skus []products.SKU) []string {
+	out := make([]string, len(skus))
+	for i, s := range skus {
+		out[i] = string(s)
+	}
+	return out
+}
+
+// ProcessLapses advances the entitlement lifecycle (run periodically): a free
+// trial (period 'trial') past its end -> canceled at once (no grace, and the
+// row keeps its period + end so "trial ended on" stays readable); any other
+// active product whose paid period has ended -> past_due (grace begins); a
+// past_due product past the grace window -> canceled (no longer live). Lifetime
+// grants (NULL current_period_end — e.g. the grandfathered workspaces) never lapse.
 func (s *PostgresStore) ProcessLapses(graceDays int) error {
 	ctx := context.Background()
 	if _, err := s.pool.Exec(ctx,
+		`update workspace_products set state='canceled', updated_at=now()
+		   where state='active' and period=$1
+		     and current_period_end is not null and current_period_end < now()`, products.PeriodTrial); err != nil {
+		return err
+	}
+	if _, err := s.pool.Exec(ctx,
 		`update workspace_products set state='past_due', updated_at=now()
-		   where state='active' and current_period_end is not null and current_period_end < now()`); err != nil {
+		   where state='active' and period<>$1
+		     and current_period_end is not null and current_period_end < now()`, products.PeriodTrial); err != nil {
 		return err
 	}
 	_, err := s.pool.Exec(ctx,

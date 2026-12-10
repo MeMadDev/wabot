@@ -65,7 +65,7 @@ func TestLiveMeera(t *testing.T) {
 			t.Errorf("%q: %s", c.q, c.reason)
 		}
 		for _, l := range r.Links {
-			if !LinkAllowed(l.Href, "b1") {
+			if !LinkAllowed(l.Href, "b1", false) {
 				t.Errorf("%q: disallowed link %s", c.q, l.Href)
 			}
 		}

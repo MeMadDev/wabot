@@ -44,7 +44,9 @@ export function receiptOnItsWay(status: string): boolean {
   return status === "queued" || status === "sending" || status === "sent";
 }
 
-export type ReceiptAction = { label: string; href: string } | { label: string; focusPhone: true };
+/** A link, the shop's own "Connect WhatsApp" card (resolved by the renderer), or a local
+ *  "focus the phone field" button. */
+export type ReceiptAction = { label: string; href: string } | { label: string; connectWhatsApp: true } | { label: string; focusPhone: true };
 
 export type ReasonCopy = { copy: string; action?: ReceiptAction };
 
@@ -56,7 +58,7 @@ const SETTINGS_RECEIPTS = "/settings#pet-receipts";
 
 const GO_LIVE: ReceiptAction = { label: "Go live", href: "/billing" };
 /** Where every "connect your number" message points (receipts and the consent ask). */
-export const CONNECT_WHATSAPP = { label: "Connect WhatsApp", href: "/setup" } as const;
+export const CONNECT_WHATSAPP = { label: "Connect WhatsApp", connectWhatsApp: true } as const;
 const ADD_MESSAGES: ReceiptAction = { label: "Add messages", href: "/billing" };
 const GENERIC: ReasonCopy = { copy: "The receipt didn't go out. Bill saved." };
 
@@ -172,11 +174,9 @@ export function tooLateCopy(r: BillReceipt | undefined): string {
 // ── Setup banners (what stands between a bill and its receipt) ──────────────
 
 export const SETUP_COPY = {
-  trialTitle: "Trial mode",
-  trial: "Bills save and customers are added, but receipts don't go on WhatsApp yet. We'll switch on sending when your pilot starts.",
-  trialShort: "Trial mode — bills save, receipts don't go out yet.",
-  goLiveTitle: "Go live on WhatsApp to send receipts",
-  goLive: "Bills save now. Receipts start once your WhatsApp plan is live.",
+  setupTitle: "Setup mode",
+  setup: "Bills save and customers are added. Receipts start when your free trial begins.",
+  setupShort: "Setup mode — bills save. Receipts start when your free trial begins.",
   connectTitle: "Connect your WhatsApp number",
   connect: "Receipts go from your shop's own WhatsApp number.",
   approvingTitle: "WhatsApp is approving your receipt message",

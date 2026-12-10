@@ -1,13 +1,19 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import type { Bill } from "@/lib/petApi";
-import { displayPhone, itemsLabel, moneyOrFree, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
+import { dateTimeIST, displayPhone, itemsLabel, moneyOrFree } from "@/lib/pets/format";
+import { billHeaderPayment } from "@/lib/pets/payment";
 import { ReceiptChip, ReceiptReason, SheetFrame } from "./ui";
+import PaymentPanel from "./PaymentPanel";
 
 // One bill, read-only: lines, total, payment, receipt state + reason (App. B §3.3).
 // Every amount is the server's rupee string.
-export default function BillSheet({ bill, onClose }: { bill: Bill; onClose: () => void }) {
+export default function BillSheet({ bill: initial, onClose, onChange }: { bill: Bill; onClose: () => void; onChange?: (b: Bill) => void }) {
+  // A recorded payment replaces the bill in place (and tells the list behind, if any).
+  const [bill, setBill] = useState(initial);
+  useEffect(() => setBill(initial), [initial]);
   const voided = bill.status === "cancelled";
   return (
     <SheetFrame
@@ -23,8 +29,7 @@ export default function BillSheet({ bill, onClose }: { bill: Bill; onClose: () =
       }
     >
       <p className="pet-mono" style={{ color: "var(--text-muted)" }}>
-        {timeIST(bill.created_at)} · {PAYMENT_LABEL[bill.payment] ?? bill.payment}
-        {bill.payment === "due" ? " · unpaid" : ""}
+        {dateTimeIST(bill.created_at)} · {billHeaderPayment(bill)}
       </p>
       <p className="mt-2 text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>
         {bill.customer_name || displayPhone(bill.customer_phone)}
@@ -55,7 +60,17 @@ export default function BillSheet({ bill, onClose }: { bill: Bill; onClose: () =
         </span>
       </div>
 
-      <div className="mt-5 space-y-2 rounded-2xl p-4" style={{ backgroundColor: "var(--bg-app)" }}>
+      <div className="mt-5">
+        <PaymentPanel
+          bill={bill}
+          onPaid={(b) => {
+            setBill(b);
+            onChange?.(b);
+          }}
+        />
+      </div>
+
+      <div className="mt-3 space-y-2 rounded-2xl p-4" style={{ backgroundColor: "var(--bg-app)" }}>
         <div className="flex items-center justify-between gap-2">
           <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>WhatsApp receipt</span>
           <ReceiptChip receipt={bill.receipt} billStatus={bill.status} />

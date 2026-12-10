@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -64,12 +65,14 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	botID, _ := s.primaryBot(wsID)
+	ws, _ := s.workspace(wsID) // zero value when unknown: the standard prompt
 	req := assistant.Request{
 		Message:  body.Message,
 		History:  body.History,
 		Page:     cleanPage(body.Page),
 		BotID:    botID,
-		Business: s.workspaceName(wsID),
+		Business: ws.Name,
+		PetShop:  ws.Vertical == bot.VerticalPetShop,
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
 	defer cancel()
@@ -102,17 +105,6 @@ func cleanPage(p string) string {
 		return "/"
 	}
 	return p
-}
-
-func (s *Server) workspaceName(wsID string) string {
-	if ws, ok := s.store.(interface {
-		GetWorkspace(id string) (bot.Workspace, error)
-	}); ok {
-		if w, err := ws.GetWorkspace(wsID); err == nil {
-			return w.Name
-		}
-	}
-	return ""
 }
 
 // primaryBot is the workspace's WhatsApp bot (a connected one first), or "".
@@ -212,14 +204,28 @@ func (s *Server) toolComplaints(wsID string) (any, error) {
 	}, nil
 }
 
+// whatsAppPlanRow picks the entitlement that decides whether WhatsApp is live
+// (any SKU in products.Satisfies(whatsapp)): a live row wins over a lapsed one.
+func whatsAppPlanRow(ents []products.Entitlement) (products.Entitlement, bool) {
+	var best products.Entitlement
+	found := false
+	for _, e := range ents {
+		if !slices.Contains(products.Satisfies(products.WhatsApp), e.SKU) {
+			continue
+		}
+		if !found || products.Live(e.State) || !products.Live(best.State) {
+			best, found = e, true
+		}
+	}
+	return best, found
+}
+
 func (s *Server) toolSetupStatus(wsID string) (any, error) {
 	out := map[string]any{"plan_live": s.entitled(wsID, products.WhatsApp)}
 	if es, ok := s.entitlementStore(); ok {
 		if ents, err := es.Entitlements(wsID); err == nil {
-			for _, e := range ents {
-				if e.SKU == products.WhatsApp || e.SKU == products.AllAccess {
-					out["plan"] = map[string]any{"state": e.State, "period": e.Period, "ends": e.CurrentPeriodEnd}
-				}
+			if e, found := whatsAppPlanRow(ents); found {
+				out["plan"] = map[string]any{"state": e.State, "period": e.Period, "ends": e.CurrentPeriodEnd}
 			}
 		}
 	}
@@ -439,11 +445,7 @@ func (s *Server) toolUnanswered(wsID string) (any, error) {
 	for _, x := range qs {
 		open = append(open, q{x.Question, x.Count, x.LastAskedAt})
 	}
-	chosen := ""
-	if bt, ok := s.store.(businessTypeStore); ok {
-		chosen, _ = bt.BotBusinessType(wsID, botID)
-	}
-	cl := knowledge.BuildChecklist(chosen, b.Name, b.SystemPrompt, facts)
+	cl := s.checklistFor(wsID, botID, b.Name, b.SystemPrompt, facts)
 	var missing []string
 	for _, it := range cl.Items {
 		if !it.Covered && len(missing) < 6 {

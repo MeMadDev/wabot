@@ -33,12 +33,16 @@ type petTemplateJSON struct {
 	Body         string                     `json:"body"`
 	Footer       string                     `json:"footer,omitempty"`
 	Buttons      []marketing.TemplateButton `json:"buttons,omitempty"`
-	Status       string                     `json:"status"` // not_submitted | pending | approved | rejected
+	Status       string                     `json:"status"` // not_available | not_submitted | pending | approved | rejected
 	RejectReason string                     `json:"reject_reason,omitempty"`
 	Error        string                     `json:"error,omitempty"` // submit only: why this one failed
 }
 
-const petTemplateNotSubmitted = "not_submitted"
+const (
+	petTemplateNotSubmitted = "not_submitted"
+	// petTemplateNotAvailable: the template's purpose is not petshop.Submittable yet.
+	petTemplateNotAvailable = petshop.FeatureNotAvailable
+)
 
 // Meta call budgets (per workspace, per process): the GET syncs review states at
 // most once a minute; a template is (re)submitted at most once per 10 minutes —
@@ -63,7 +67,8 @@ const (
 )
 
 // petPackView joins the pack with the workspace's stored rows and folds the
-// per-purpose feature readiness.
+// per-purpose feature readiness. A purpose that is not petshop.Submittable yet
+// reads not_available whatever an earlier submit left stored.
 func petPackView(rows []marketing.Template) ([]petTemplateJSON, map[string]string) {
 	byName := make(map[string]marketing.Template, len(rows))
 	for _, t := range rows {
@@ -74,7 +79,9 @@ func petPackView(rows []marketing.Template) ([]petTemplateJSON, map[string]strin
 	for _, pt := range petshop.Pack() {
 		v := petTemplateJSON{Key: pt.Key(), Purpose: pt.Purpose, Variant: pt.Variant, Category: pt.Template.Category,
 			Body: pt.Template.Body, Footer: pt.Template.Footer, Buttons: pt.Template.Buttons, Status: petTemplateNotSubmitted}
-		if row, ok := byName[pt.Key()]; ok && row.MetaStatus != marketing.TemplateDraft && row.MetaStatus != "" {
+		if !petshop.Submittable(pt.Purpose) {
+			v.Status = petTemplateNotAvailable
+		} else if row, ok := byName[pt.Key()]; ok && row.MetaStatus != marketing.TemplateDraft && row.MetaStatus != "" {
 			v.Status, v.RejectReason = row.MetaStatus, row.MetaRejectReason
 			statuses[pt.Purpose] = append(statuses[pt.Purpose], row.MetaStatus)
 		}
@@ -82,7 +89,10 @@ func petPackView(rows []marketing.Template) ([]petTemplateJSON, map[string]strin
 	}
 	features := map[string]string{}
 	for _, pt := range petshop.Pack() {
-		features[pt.Purpose] = petshop.FeatureStatus(statuses[pt.Purpose])
+		features[pt.Purpose] = petshop.FeatureNotAvailable
+		if petshop.Submittable(pt.Purpose) {
+			features[pt.Purpose] = petshop.FeatureStatus(statuses[pt.Purpose])
+		}
 	}
 	return out, features
 }
@@ -124,8 +134,8 @@ func syncPetPack(ctx context.Context, ms marketing.Store, client petTemplateClie
 	return nil
 }
 
-// submitPetPack submits every pack template of the chosen variants that is not
-// already pending or approved: a fresh row is inserted (and removed again if
+// submitPetPack submits every pack template of the chosen variants whose purpose
+// is petshop.Submittable and that is not already pending or approved: a fresh row is inserted (and removed again if
 // Meta refuses it), a draft or rejected row is updated in place and resubmitted —
 // each at most once per throttle interval. The throttle slot is claimed before
 // the call (no double submit in flight) and released when Meta gave no definitive
@@ -144,7 +154,7 @@ func submitPetPack(ctx context.Context, ms marketing.Store, client petTemplateCl
 	var out []petTemplateJSON
 	for i, pt := range petshop.Pack() {
 		v := views[i]
-		if !variants[pt.Variant] {
+		if !variants[pt.Variant] || !petshop.Submittable(pt.Purpose) {
 			continue
 		}
 		prev, exists := byName[pt.Key()]
@@ -210,6 +220,21 @@ func (s *Server) petTemplateCreds(w http.ResponseWriter, wsID string) (client pe
 	return client, token, wabaID, connected, true
 }
 
+// petPackState is the workspace's pack as stored, after syncing review states
+// from Meta when a WhatsApp account is connected and the per-workspace sync
+// budget allows (synced=false: not connected, throttled or Meta unreachable).
+func (s *Server) petPackState(ctx context.Context, ps petStore, client petTemplateClient, wsID, token, wabaID string, connected bool) (rows []marketing.Template, synced bool, err error) {
+	if connected && client != nil && petSyncThrottle.allow(wsID) {
+		if err := syncPetPack(ctx, ps, client, wsID, token, wabaID); err != nil {
+			s.log.Warn("pet template sync failed", "workspace", wsID, "error", err)
+		} else {
+			synced = true
+		}
+	}
+	rows, err = ps.ListMarketingTemplates(wsID)
+	return rows, synced, err
+}
+
 // GET /api/pet/templates — the pack with each template's review state (synced
 // from Meta when connected, at most once a minute; otherwise — or on a Meta
 // error — the stored state with synced=false) and per-feature readiness.
@@ -220,15 +245,7 @@ func (s *Server) petListTemplates(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	synced := false
-	if connected && client != nil && petSyncThrottle.allow(wsID) {
-		if err := syncPetPack(r.Context(), ps, client, wsID, token, wabaID); err != nil {
-			s.log.Warn("pet template sync failed", "workspace", wsID, "error", err)
-		} else {
-			synced = true
-		}
-	}
-	rows, err := ps.ListMarketingTemplates(wsID)
+	rows, synced, err := s.petPackState(r.Context(), ps, client, wsID, token, wabaID, connected)
 	if err != nil {
 		s.petInternal(w, err)
 		return

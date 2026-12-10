@@ -20,6 +20,7 @@ export function NavItem({
   lockedHref,
   lockedNote,
   exact,
+  activePrefix,
 }: {
   href: string;
   icon: React.ReactNode;
@@ -33,10 +34,14 @@ export function NavItem({
   /** Why it's locked, read by screen readers: "<label>, <note>" (e.g. "early access"). */
   lockedNote?: string;
   exact?: boolean;
+  /** Also lit on these route roots (e.g. the pet WhatsApp item on /bots and /broadcasts). */
+  activePrefix?: string[];
 }) {
   const pathname = usePathname();
   const { collapsed } = useSidebar();
-  const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/") || pathname.startsWith(href);
+  const active =
+    (exact ? pathname === href : pathname === href || pathname.startsWith(href + "/") || pathname.startsWith(href)) ||
+    !!activePrefix?.some((p) => pathname.startsWith(p));
 
   return (
     <Link

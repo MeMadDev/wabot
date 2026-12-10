@@ -2,13 +2,16 @@
 
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { Bill } from "@/lib/petApi";
+import { useIsMac } from "@/lib/dom";
+import { useFloatDock } from "@/lib/floating";
 import { moneyOrFree } from "@/lib/pets/format";
 import PetSetupBanners from "../PetSetupBanners";
 import { CARD_STYLE, ReceiptChip } from "../ui";
 
 // The counter bill's two shells. ≥768: item picker left, ticket panel right with the
-// send bar pinned at its foot. 375: one column (customer → lines → payment → picker)
-// and a fixed bottom dock (toast + send bar) the page pads for.
+// send bar pinned at its foot. 375: one column (customer → picker → lines → payment)
+// and a fixed bottom dock (toast + send bar) the page pads for. Both publish the send
+// bar's height so the floating Meera / Setup buttons sit above it, never on Send or the total.
 
 export type CounterSlots = {
   strip: ReactNode;
@@ -66,6 +69,9 @@ function ItemsLabel() {
 }
 
 export function WideLayout(s: CounterSlots) {
+  const mac = useIsMac();
+  const footRef = useRef<HTMLDivElement>(null);
+  useFloatDock(footRef);
   return (
     <div className="grid h-[calc(100dvh-53px)] grid-cols-[1fr_340px] lg:h-dvh xl:grid-cols-[1fr_400px]">
       <div className="min-h-0 space-y-5 overflow-y-auto p-6 lg:p-8">
@@ -75,16 +81,21 @@ export function WideLayout(s: CounterSlots) {
         <div inert={s.locked} className={CARD} style={CARD_STYLE}>
           {s.picker}
         </div>
-        <p className="hidden pet-mono lg:block" style={{ color: "var(--text-muted)" }}>
-          / search · Enter add · Ctrl+Enter send · U undo
-        </p>
+        {/* Closed by default: a list of keys reads like instructions to a new owner. */}
+        <details className="hidden lg:block">
+          <summary className="inline-flex min-h-11 cursor-pointer items-center text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>
+            Keyboard shortcuts
+          </summary>
+          <p className="pet-mono" style={{ color: "var(--text-muted)" }}>
+            / search · Enter add · {mac ? "⌘" : "Ctrl"}+Enter send · U undo
+          </p>
+        </details>
       </div>
       <aside aria-label="Bill" className="flex min-h-0 flex-col" style={{ backgroundColor: "var(--bg-card)", borderLeft: "1px solid var(--border)" }}>
-        <div inert={s.locked} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5 lg:pt-0">
-          {/* Desktop: the docked Ask Meera / Setup pills sit over this panel's top; a
-              sticky fade keeps scrolled content from running under them. */}
-          <div aria-hidden className="pointer-events-none sticky top-0 z-10 -mx-5 hidden h-20 lg:block" style={{ background: "linear-gradient(var(--bg-card) 70%, transparent)" }} />
-          <div className="space-y-5 lg:-mt-5">
+        {/* pb-32: the floating Meera / Setup buttons sit over this pane's foot, above the
+            send bar — the last row can always scroll clear of them. */}
+        <div inert={s.locked} className="min-h-0 flex-1 overflow-y-auto p-5 pb-32">
+          <div className="space-y-5">
             {s.customer}
             <div>
               <ItemsLabel />
@@ -95,7 +106,7 @@ export function WideLayout(s: CounterSlots) {
             {s.language}
           </div>
         </div>
-        <div className="space-y-3 p-5" style={{ borderTop: "1px solid var(--border)" }}>
+        <div ref={footRef} className="space-y-3 p-5" style={{ borderTop: "1px solid var(--border)" }}>
           {s.toast}
           {s.sendBar}
         </div>
@@ -116,15 +127,25 @@ export function NarrowLayout({ showLines, ...s }: CounterSlots & { showLines: bo
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  useFloatDock(dockRef);
 
   return (
-    <div className="space-y-4 p-4" style={{ paddingBottom: dockH + 16 }}>
+    // Pads for the fixed dock plus the floating buttons that sit above it (one row on
+    // phones, a stack of two from sm up).
+    <div
+      className="space-y-4 p-4 pb-[calc(var(--dock-h)_+_5rem)] sm:pb-[calc(var(--dock-h)_+_8rem)]"
+      style={{ "--dock-h": `${dockH}px` } as React.CSSProperties}
+    >
       <Header />
       {s.strip}
       <PetSetupBanners compact />
       <div inert={s.locked} className="space-y-4">
         <section className={CARD} style={CARD_STYLE} aria-label="Customer">
           {s.customer}
+        </section>
+        {/* Search + products right after the phone: the counter's next move. */}
+        <section className={CARD} style={CARD_STYLE} aria-label="Add items">
+          {s.picker}
         </section>
         {showLines && (
           <section className={CARD} style={CARD_STYLE} aria-label="Items on this bill">
@@ -136,9 +157,6 @@ export function NarrowLayout({ showLines, ...s }: CounterSlots & { showLines: bo
           {s.payment}
           {s.consent}
           {s.language}
-        </section>
-        <section className={CARD} style={CARD_STYLE} aria-label="Add items">
-          {s.picker}
         </section>
       </div>
       <div ref={dockRef} className="fixed inset-x-0 bottom-0 z-30">

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import MetaBillingNote from "@/components/MetaBillingNote";
+import { useVertical } from "@/components/VerticalProvider";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
 
 // Broadcasts — the workspace-scoped WhatsApp template broadcast area. Tabs: Campaigns
 // (send an approved template to opted-in contacts), Templates (author + submit templates
@@ -16,9 +18,10 @@ const TABS = [
 
 export default function BroadcastsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { isPet } = useVertical();
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className={`p-4 sm:p-6 lg:p-8 ${isPet ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto animate-fade-up space-y-6`}>
       {/* Tab bar — mirrors the dark CRM pill-tabs used on the Instagram workspace. */}
       <div
         className="flex gap-0.5 rounded-xl p-0.5 w-full sm:w-fit"

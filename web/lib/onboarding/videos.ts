@@ -13,7 +13,14 @@ export type OnboardingStepId =
   | "products"
   | "test"
   | "connect"
-  | "inbox";
+  | "inbox"
+  // Pet mode (SmartSeller Pets) — no videos yet
+  | "pet_trial"
+  | "pet_connect"
+  | "pet_products"
+  | "pet_receipt"
+  | "pet_first_bill"
+  | "pet_reminders";
 
 export interface OnboardingStep {
   id: OnboardingStepId;
@@ -54,7 +61,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   {
     id: "products",
     title: "Add your products",
-    blurb: "One catalogue powers WhatsApp and your website.",
+    blurb: "Your assistant quotes their exact prices on WhatsApp.",
     youtubeId: "",
     duration: "1:00",
     deepLink: "/products",
@@ -85,8 +92,61 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   },
 ];
 
+/** The pet-shop checklist (pet mode). Every step is derived from real data in
+ *  useOnboarding; a step the shop can't take yet is left out, never shown as done. */
+export const PET_ONBOARDING_STEPS: OnboardingStep[] = [
+  {
+    id: "pet_trial",
+    title: "Request your free trial",
+    blurb: "Counter bills on WhatsApp, pet profiles and replies. We switch it on for you.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/billing#pet-plan",
+  },
+  {
+    id: "pet_connect",
+    title: "Connect your WhatsApp",
+    blurb: "One tap with Meta. Receipts and replies go from your shop's own number.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/bots/{bot}/settings#connect",
+  },
+  {
+    id: "pet_products",
+    title: "Add your products",
+    blurb: "Bills and WhatsApp replies use these exact prices.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/products",
+  },
+  {
+    id: "pet_receipt",
+    title: "Submit the receipt message for approval",
+    blurb: "WhatsApp checks it once. Then every bill sends a receipt.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/settings#pet-receipts",
+  },
+  {
+    id: "pet_first_bill",
+    title: "Make your first bill",
+    blurb: "Phone number, items, Send. The customer gets it on WhatsApp.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/pet/bill",
+  },
+  {
+    id: "pet_reminders",
+    title: "Ask a customer about reminders",
+    blurb: "Note a yes at the counter or ask on WhatsApp. Reminders go only to customers who said yes.",
+    youtubeId: "",
+    duration: "",
+    deepLink: "/pet/customers",
+  },
+];
+
 export function stepById(id: OnboardingStepId): OnboardingStep {
-  return ONBOARDING_STEPS.find((s) => s.id === id)!;
+  return [...ONBOARDING_STEPS, ...PET_ONBOARDING_STEPS].find((s) => s.id === id)!;
 }
 
 // Anywhere in the CRM can request a video by step id (the PaywallModal event

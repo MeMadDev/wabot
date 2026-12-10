@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/knowledge"
 )
 
@@ -31,6 +32,41 @@ const maxKnowledgeBody = 8 << 10
 type businessTypeStore interface {
 	BotBusinessType(wsID, botID string) (string, error)
 	SetBotBusinessType(wsID, botID, industry string) error
+}
+
+// workspace reads the workspace by id; ok=false when the store can't say.
+func (s *Server) workspace(wsID string) (bot.Workspace, bool) {
+	ws, ok := s.store.(interface {
+		GetWorkspace(id string) (bot.Workspace, error)
+	})
+	if !ok {
+		return bot.Workspace{}, false
+	}
+	w, err := ws.GetWorkspace(wsID)
+	if err != nil {
+		return bot.Workspace{}, false
+	}
+	return w, true
+}
+
+// verticalIndustry is the checklist a workspace's vertical implies ("" for the
+// generic product): a pet shop gets the pet-shop checklist without picking it.
+func (s *Server) verticalIndustry(wsID string) string {
+	if w, ok := s.workspace(wsID); ok && w.Vertical == bot.VerticalPetShop {
+		return knowledge.IndustryPetShop
+	}
+	return ""
+}
+
+// checklistFor is the bot's "common details" checklist: the owner-picked type,
+// else the workspace vertical's, else one guessed from the bot. The Teach page
+// and Meera's teach tool both read it, so they always agree.
+func (s *Server) checklistFor(wsID, botID, botName, instructions string, facts []knowledge.Fact) knowledge.Checklist {
+	chosen := ""
+	if bt, ok := s.store.(businessTypeStore); ok {
+		chosen, _ = bt.BotBusinessType(wsID, botID)
+	}
+	return knowledge.BuildChecklistWithDefault(chosen, s.verticalIndustry(wsID), botName, instructions, facts)
 }
 
 func (s *Server) knowledgeRoutes(r chi.Router) {
@@ -84,14 +120,10 @@ func (s *Server) getKnowledge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	chosen := ""
-	if bt, ok := s.store.(businessTypeStore); ok {
-		chosen, _ = bt.BotBusinessType(wsID, botID)
-	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"facts":          facts,
 		"questions":      questions,
-		"checklist":      knowledge.BuildChecklist(chosen, cfg.Name, cfg.SystemPrompt, facts),
+		"checklist":      s.checklistFor(wsID, botID, cfg.Name, cfg.SystemPrompt, facts),
 		"max_facts":      knowledge.MaxFacts,
 		"open_questions": openCount,
 		// New questions stop being captured at the cap — the CRM asks the owner

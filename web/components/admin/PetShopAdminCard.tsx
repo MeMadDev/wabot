@@ -1,42 +1,46 @@
 "use client";
 
-import { useState } from "react";
-import { api } from "@/lib/api";
-import type { ProductState } from "@/lib/products";
-import { VERTICALS, type Vertical } from "@/lib/vertical";
+import { useCallback, useEffect, useState } from "react";
+import { api, type AdminWorkspacePet, type ApiError } from "@/lib/api";
+import { isLiveState } from "@/lib/entitlements";
+import { dateIST, daysLeftIST, daysLeftLabel } from "@/lib/pets/format";
+import { PET_SHOP_SKU, type ProductState } from "@/lib/products";
+import { PET_VERTICAL } from "@/lib/vertical";
+import StatusBadge, { type StatusTone } from "@/components/StatusBadge";
+import PetPilotHealth from "./PetPilotHealth";
+import { ActionButton, ConfirmRow, DaysForm, TRIAL_DAYS } from "./petAdminUi";
+import TrialRequestBox from "./TrialRequestBox";
 
-// Admin: put a workspace into pet mode and grant its pet tools (PET_MODE_PLAN
-// Slice 0 — vertical = the look, pet_shop grant = the tools, live grant + live
-// WhatsApp plan = receipts/reminders send). pet_shop is managed only here, never
-// in the generic Products & access grant list.
+// Admin: SmartSeller Pets for one workspace (PET_TRIAL_PLAN §4 + §8). Pet mode (vertical)
+// is the look; the pet tools (pet_shop entitlement) are a separate product the owner asks
+// to try and an admin switches on as a timed free trial — every feature, WhatsApp replies
+// included. pet_shop is managed only here, never in the generic Products & access list.
 
-const PET_SKU = "pet_shop";
-const PET_VERTICAL: Vertical = VERTICALS[0];
 // Mirrors products.VerticalGrantedStates: the states that unlock the pet tools.
 const GRANTED_STATES: ProductState[] = ["test", "active", "past_due"];
-
-type Tone = "success" | "info" | "warn" | "muted";
-const TONE: Record<Tone, { bg: string; text: string }> = {
-  success: { bg: "var(--success-soft)", text: "var(--success)" },
-  info:    { bg: "var(--info-soft)",    text: "var(--info)" },
-  warn:    { bg: "var(--warn-soft)",    text: "var(--warn)" },
-  muted:   { bg: "var(--bg-card)",      text: "var(--text-muted)" },
-};
+type Tone = StatusTone;
 
 const TOOLS_BADGE: Record<ProductState, { tone: Tone; label: string }> = {
   none:     { tone: "muted",   label: "Not granted" },
-  test:     { tone: "info",    label: "Trial" },
+  test:     { tone: "info",    label: "Setup only" },
   active:   { tone: "success", label: "Active" },
   past_due: { tone: "warn",    label: "Past due" },
-  canceled: { tone: "muted",   label: "Canceled" },
+  canceled: { tone: "muted",   label: "Revoked" },
 };
 
-type Action = "mode_on" | "mode_off" | "trial" | "active" | "revoke";
+type Action = "mode_on" | "mode_off" | "trial" | "end_trial" | "decline" | "setup" | "active" | "revoke";
+
+const CONFLICTS: Record<string, string> = {
+  paid_plan: "Pet tools are already on with no end date, so there is no trial to start or end here. Use Revoke to switch them off.",
+  vertical_conflict: "This workspace runs a different business type, so pet mode can't be turned on. Nothing was changed.",
+};
 
 function errorText(e: unknown): string {
-  const m = e instanceof Error ? e.message : "";
-  if (e instanceof TypeError || !m) return "Couldn't reach the server — try again.";
-  return m;
+  const { status, code, message } = (e ?? {}) as ApiError;
+  if (status === 409 && code && CONFLICTS[code]) return CONFLICTS[code];
+  if (status === 400 && code === "invalid") return `Pick ${TRIAL_DAYS.min} to ${TRIAL_DAYS.max} days.`;
+  if (e instanceof TypeError || !message) return "Couldn't reach the server — try again.";
+  return message;
 }
 
 function toState(s: string | undefined): ProductState {
@@ -44,97 +48,14 @@ function toState(s: string | undefined): ProductState {
 }
 
 function Badge({ tone, label }: { tone: Tone; label: string }) {
-  const t = TONE[tone];
-  return (
-    <span
-      className="inline-block mt-0.5 text-[11px] font-semibold px-2 py-0.5 rounded-full"
-      style={{ backgroundColor: t.bg, color: t.text, border: tone === "muted" ? "1px solid var(--border-soft)" : undefined }}
-    >
-      {label}
-    </span>
-  );
-}
-
-function ActionButton({
-  label,
-  busyLabel,
-  onClick,
-  disabled,
-  busy,
-  tone,
-}: {
-  label: string;
-  busyLabel: string;
-  onClick: () => void;
-  disabled: boolean;
-  busy: boolean;
-  tone: "success" | "info" | "danger" | "brand";
-}) {
-  const style =
-    tone === "danger"
-      ? { backgroundColor: "var(--danger-soft)", color: "var(--danger)" }
-      : tone === "brand"
-        ? { backgroundColor: "var(--brand-soft)", color: "var(--text-primary)" }
-        : { backgroundColor: TONE[tone].bg, color: TONE[tone].text };
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      aria-busy={busy}
-      className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-      style={style}
-    >
-      {busy ? busyLabel : label}
-    </button>
-  );
-}
-
-function ConfirmRow({
-  text,
-  confirmLabel,
-  onConfirm,
-  onCancel,
-}: {
-  text: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  onCancel: () => void;
-}) {
-  return (
-    <div
-      role="alertdialog"
-      aria-label={confirmLabel}
-      className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg px-3 py-2.5"
-      style={{ backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)" }}
-    >
-      <p className="text-xs flex-1" style={{ color: "var(--text-secondary)" }}>{text}</p>
-      <div className="flex gap-2 shrink-0">
-        <button
-          type="button"
-          onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold"
-          style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-        >
-          Cancel
-        </button>
-        <button
-          type="button"
-          onClick={onConfirm}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
-          style={{ backgroundColor: "var(--danger)" }}
-        >
-          {confirmLabel}
-        </button>
-      </div>
-    </div>
-  );
+  return <StatusBadge tone={tone} className="mt-0.5">{label}</StatusBadge>;
 }
 
 export default function PetShopAdminCard({
   workspaceId,
   vertical,
   petState,
+  ownWhatsApp,
   onVerticalChange,
   onEntitlementsChange,
 }: {
@@ -143,30 +64,69 @@ export default function PetShopAdminCard({
   vertical: string;
   /** The pet_shop entitlement state; undefined = not granted. */
   petState: string | undefined;
+  /** The workspace has its own live WhatsApp / All-Access plan. */
+  ownWhatsApp: boolean;
   onVerticalChange: (vertical: string) => void;
   /** Called after a pet tools change succeeds. */
   onEntitlementsChange: () => Promise<void> | void;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
-  const [confirm, setConfirm] = useState<"mode_off" | "revoke" | null>(null);
+  const [confirm, setConfirm] = useState<"mode_off" | "revoke" | "end_trial" | null>(null);
+  const [daysForm, setDaysForm] = useState(false);
+  const [startingDays, setStartingDays] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [health, setHealth] = useState<AdminWorkspacePet | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
+  const [healthFailed, setHealthFailed] = useState(false);
+
+  const loadHealth = useCallback(() => {
+    setHealthLoading(true);
+    setHealthFailed(false);
+    return api
+      .adminWorkspacePet(workspaceId)
+      .then(setHealth)
+      .catch(() => setHealthFailed(true))
+      .finally(() => setHealthLoading(false));
+  }, [workspaceId]);
+
+  useEffect(() => {
+    void loadHealth();
+  }, [loadHealth]);
 
   const modeOn = vertical === PET_VERTICAL;
   const state = toState(petState);
-  const badge = TOOLS_BADGE[state];
   const granted = GRANTED_STATES.includes(state);
+  const isTrial = health?.period === "trial";
+  const onTrial = isTrial && isLiveState(state);
+  const trialEnded = isTrial && state === "canceled";
+  // "Make active" / paid: on with no end date — a trial can't be started over it (409 paid_plan).
+  const onForGood = isLiveState(state) && !isTrial;
+  // Trial actions wait for the health read (it says whether a live row is a trial).
+  const ready = !!health || healthFailed;
+  const request = health?.open_request ?? null;
+  const endDate = dateIST(health?.ends_at);
+  const daysLeft = onTrial ? daysLeftIST(health?.ends_at) : null;
 
-  const run = async (action: Action, fn: () => Promise<void>, okText: string) => {
+  const badge = onTrial
+    ? { tone: "info" as Tone, label: `Free trial · ends ${endDate}${daysLeft === null ? "" : ` (${daysLeftLabel(daysLeft)})`}` }
+    : trialEnded
+      ? { tone: "muted" as Tone, label: `Trial ended ${endDate}` }
+      : TOOLS_BADGE[state];
+
+  const run = async (action: Action, fn: () => Promise<string>) => {
     setBusy(action);
     setMsg(null);
     setConfirm(null);
     try {
-      await fn();
-      setMsg({ ok: true, text: okText });
+      setMsg({ ok: true, text: await fn() });
+      setDaysForm(false);
     } catch (e) {
       setMsg({ ok: false, text: errorText(e) });
+      // A refusal (409) can mean our copy is stale: re-read the plan rows too.
+      void onEntitlementsChange();
     } finally {
       setBusy(null);
+      void loadHealth();
     }
   };
 
@@ -175,36 +135,86 @@ export default function PetShopAdminCard({
       const v = on ? PET_VERTICAL : "";
       await api.adminSetWorkspaceVertical(workspaceId, v);
       onVerticalChange(v);
-    }, on ? "Pet mode is on. The owner sees the pet screens on their next page load." : "Pet mode is off. The owner is back on the standard CRM.");
+      return on ? "Pet mode is on. The owner sees the pet screens on their next page load." : "Pet mode is off. The owner is back on the standard CRM.";
+    });
 
-  const setTools = (action: "trial" | "active" | "revoke") => {
-    const next = action === "trial" ? "test" : action === "active" ? "active" : "";
-    const okText =
-      action === "trial" ? "Pet tools granted as a trial." :
-      action === "active" ? "Pet tools are active." :
-      "Pet tools revoked.";
-    return run(action, async () => {
-      await api.adminSetWorkspaceProduct(workspaceId, PET_SKU, { state: next });
+  const setTools = (action: "setup" | "active" | "revoke") =>
+    run(action, async () => {
+      // Revoke keeps the row as `canceled` (not deleted) so the owner sees "paused — talk to
+      // us", not a fresh "Try free" offer.
+      const next = action === "setup" ? "test" : action === "active" ? "active" : "canceled";
+      await api.adminSetWorkspaceProduct(workspaceId, PET_SHOP_SKU, { state: next });
       await onEntitlementsChange();
-    }, okText);
+      return action === "setup"
+        ? "Setup only: the pet screens work and bills save. Nothing sends."
+        : action === "active"
+          ? "Pet tools are active with no end date. WhatsApp replies are included."
+          : "Pet tools revoked.";
+    });
+
+  const startTrial = (days: number) => {
+    setStartingDays(days);
+    return run("trial", async () => {
+      const r = await api.adminStartPetTrial(workspaceId, days);
+      // The badge follows the answer at once; the reload in run() confirms it.
+      setHealth((h) => (h ? { ...h, pet_tools: r.pet_tools, period: r.period, ends_at: r.ends_at, open_request: null } : h));
+      onVerticalChange(r.vertical);
+      await onEntitlementsChange();
+      return `Free trial on until ${dateIST(r.ends_at)}. Pet mode ${r.vertical === PET_VERTICAL ? "on" : "off"}. WhatsApp: ${
+        r.whatsapp === "own_plan" ? "already live — not changed" : "included in the trial"
+      }.`;
+    });
   };
 
+  const endTrial = () =>
+    run("end_trial", async () => {
+      await api.adminEndPetTrial(workspaceId);
+      await onEntitlementsChange();
+      return "Trial ended. Pet tools are locked; the shop's data is kept.";
+    });
+
+  const decline = (id: string) =>
+    run("decline", async () => {
+      await api.adminDeclineTrialRequest(id);
+      setHealth((h) => (h ? { ...h, open_request: null } : h));
+      return "Request declined. Nothing was switched on.";
+    });
+
   const anyBusy = busy !== null;
+
+  const startButtons = (
+    <>
+      <ActionButton label={`Start ${TRIAL_DAYS.short}-day trial`} busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.short} disabled={anyBusy} onClick={() => startTrial(TRIAL_DAYS.short)} />
+      <ActionButton label="Start 1-month trial" busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.month} disabled={anyBusy} onClick={() => startTrial(TRIAL_DAYS.month)} />
+      <ActionButton label="Custom…" busyLabel="Custom…" tone="brand" busy={false} disabled={anyBusy || daysForm} onClick={() => { setMsg(null); setConfirm(null); setDaysForm(true); }} />
+    </>
+  );
 
   return (
     <section
       className="rounded-2xl p-5 space-y-4"
       style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
     >
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Pet shop</h2>
-        <span className="text-xs" style={{ color: "var(--text-muted)" }}>Pilot workspaces only</span>
+        <span className="text-xs" style={{ color: "var(--text-muted)" }}>Separate product · free trial by admin</span>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
         <strong style={{ color: "var(--text-secondary)" }}>Pet mode</strong> switches the owner&apos;s CRM to the pet look and menu.{" "}
         <strong style={{ color: "var(--text-secondary)" }}>Pet tools</strong>{" "}unlock the counter bill, customers &amp; pets and reminders.
-        The owner needs both.
+        The owner needs both. Starting a free trial turns on both.
       </p>
+
+      {request && (
+        <TrialRequestBox
+          request={request}
+          startButtons={!onTrial && !onForGood ? startButtons : null}
+          trialRunning={onTrial}
+          declining={busy === "decline"}
+          disabled={anyBusy}
+          onDecline={() => decline(request.id)}
+        />
+      )}
 
       <div className="space-y-2">
         {/* Pet mode (workspace vertical) */}
@@ -251,7 +261,7 @@ export default function PetShopAdminCard({
 
         {/* Pet tools (pet_shop entitlement) */}
         <div className="rounded-xl px-4 py-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <span className="text-lg" aria-hidden>🧾</span>
               <div className="min-w-0">
@@ -259,36 +269,70 @@ export default function PetShopAdminCard({
                 <Badge tone={badge.tone} label={badge.label} />
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <ActionButton
-                label="Grant trial"
-                busyLabel="Granting…"
-                tone="info"
-                busy={busy === "trial"}
-                disabled={anyBusy || state === "test"}
-                onClick={() => setTools("trial")}
-              />
-              <ActionButton
-                label="Make active"
-                busyLabel="Activating…"
-                tone="success"
-                busy={busy === "active"}
-                disabled={anyBusy || state === "active"}
-                onClick={() => setTools("active")}
-              />
-              <ActionButton
-                label="Revoke"
-                busyLabel="Revoking…"
-                tone="danger"
-                busy={busy === "revoke"}
-                disabled={anyBusy || state === "none" || confirm === "revoke"}
-                onClick={() => { setMsg(null); setConfirm("revoke"); }}
-              />
+            <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+              {!ready ? null : onTrial ? (
+                <>
+                  <ActionButton label="Extend…" busyLabel="Saving…" tone="info" busy={busy === "trial"} disabled={anyBusy || daysForm} onClick={() => { setMsg(null); setConfirm(null); setDaysForm(true); }} />
+                  <ActionButton label="End trial now" busyLabel="Ending…" tone="danger" busy={busy === "end_trial"} disabled={anyBusy || confirm === "end_trial"} onClick={() => { setMsg(null); setDaysForm(false); setConfirm("end_trial"); }} />
+                </>
+              ) : (
+                !onForGood && !request && startButtons
+              )}
             </div>
           </div>
+          {daysForm && (
+            <DaysForm
+              initial={onTrial ? Math.max(daysLeft ?? TRIAL_DAYS.short, TRIAL_DAYS.min) : TRIAL_DAYS.month}
+              currentDays={onTrial ? daysLeft : null}
+              submitLabel={onTrial ? "Move end date" : "Start trial"}
+              busy={busy === "trial"}
+              onSubmit={startTrial}
+              onCancel={() => setDaysForm(false)}
+            />
+          )}
+          {confirm === "end_trial" && (
+            <ConfirmRow
+              text="End the trial now? Pet tools lock and, if WhatsApp was part of the trial, the bot stops replying. Data is kept."
+              confirmLabel="End trial now"
+              onConfirm={endTrial}
+              onCancel={() => setConfirm(null)}
+            />
+          )}
           <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
-            Trial: the tools work but no WhatsApp receipts or reminders are sent. Active: they send too, once the
-            workspace also has a live WhatsApp plan and a connected number.
+            Free trial: every feature, including WhatsApp replies and receipts, until the end date. The shop&apos;s own
+            WhatsApp plan, if any, is never changed. Meta&apos;s message fees are billed to the shop&apos;s own WhatsApp account.
+          </p>
+
+          <div className="mt-3 flex flex-wrap items-center gap-2 pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
+            <span className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Other</span>
+            <ActionButton
+              label="Setup only (nothing sends)"
+              busyLabel="Saving…"
+              tone="brand"
+              busy={busy === "setup"}
+              disabled={anyBusy || state === "test"}
+              onClick={() => setTools("setup")}
+            />
+            <ActionButton
+              label="Make active"
+              busyLabel="Activating…"
+              tone="success"
+              busy={busy === "active"}
+              disabled={anyBusy || onForGood}
+              onClick={() => setTools("active")}
+            />
+            <ActionButton
+              label="Revoke"
+              busyLabel="Revoking…"
+              tone="danger"
+              busy={busy === "revoke"}
+              disabled={anyBusy || state === "none" || (state === "canceled" && !trialEnded) || confirm === "revoke"}
+              onClick={() => { setMsg(null); setConfirm("revoke"); }}
+            />
+          </div>
+          <p className="mt-2 text-xs" style={{ color: "var(--text-muted)" }}>
+            Setup only: the screens work and bills save, nothing sends. Make active: on with no end date, WhatsApp replies
+            included.
           </p>
           {state === "past_due" && (
             <p className="mt-1 text-xs" style={{ color: "var(--warn)" }}>
@@ -297,7 +341,7 @@ export default function PetShopAdminCard({
           )}
           {state === "canceled" && (
             <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
-              Canceled: the tools are locked. Grant a trial or make active to turn them back on.
+              {trialEnded ? "Trial ended" : "Revoked"}: the tools are locked. Start a trial or make active to turn them back on.
             </p>
           )}
           {confirm === "revoke" && (
@@ -329,14 +373,14 @@ export default function PetShopAdminCard({
           />
         </div>
       )}
-      {modeOn && !granted && (
+      {modeOn && !granted && !request && (
         <div
           className="rounded-xl px-4 py-3"
           style={{ backgroundColor: "var(--info-soft)", border: "1px solid var(--info-border)" }}
         >
           <p className="text-xs" style={{ color: "var(--text-secondary)" }}>
-            Pet mode is on but pet tools aren&apos;t granted — the owner sees an &ldquo;Early access — awaiting pilot
-            approval&rdquo; card. Grant a trial to let them start.
+            Pet mode is on but pet tools aren&apos;t — the owner sees {trialEnded ? "\u201cYour free trial ended\u201d" : "the \u201cTry SmartSeller Pets free\u201d card"} and
+            can request a free trial. Start a trial to let them begin.
           </p>
         </div>
       )}
@@ -345,6 +389,12 @@ export default function PetShopAdminCard({
         <p role="status" className="text-xs font-medium" style={{ color: msg.ok ? "var(--success)" : "var(--danger)" }}>
           {msg.text}
         </p>
+      )}
+
+      {(modeOn || granted) && (
+        <div className="pt-4" style={{ borderTop: "1px solid var(--border-soft)" }}>
+          <PetPilotHealth health={health} loading={healthLoading} failed={healthFailed} ownWhatsApp={ownWhatsApp} onReload={() => void loadHealth()} />
+        </div>
       )}
     </section>
   );

@@ -15,8 +15,10 @@ import Alert from "@/components/Alert";
 import { api } from "@/lib/api";
 import { getPetToday, type Bill, type PetToday as TodayData } from "@/lib/petApi";
 import { billReceiptMissed, billsCount, freeBillsLine, reasonCopyShort } from "@/lib/pets/receipt";
-import { dayIST, displayPhone, itemsLabel, moneyOrFree, NO_AMOUNT, PAYMENT_LABEL, timeIST } from "@/lib/pets/format";
-import { PET_BILL, PET_REMINDERS } from "@/lib/pets";
+import { billHeaderPayment } from "@/lib/pets/payment";
+import { dayIST, displayPhone, itemsLabel, moneyOrFree, NO_AMOUNT, timeIST } from "@/lib/pets/format";
+import { PET_BILL, PET_PAGE_WIDTH, PET_REMINDERS } from "@/lib/pets";
+import PageHeader from "@/components/PageHeader";
 
 // Today — pet mode's home (PET_MODE_PLAN App. B §3). GET /api/pet/today, refreshed on
 // focus and every 60 s while the tab is visible. Money is the server's rupee strings.
@@ -29,16 +31,16 @@ const n = (x: number) => x.toLocaleString("en-IN");
 type Load = { kind: "loading" } | { kind: "error" } | { kind: "ready"; data: TodayData };
 
 export default function PetTodayPage() {
-  const { loading, granted, entitlement } = useVertical();
+  const { loading, granted } = useVertical();
 
   return (
-    <div className="mx-auto max-w-[1200px] space-y-6 p-4 pb-24 animate-fade-up sm:p-6 sm:pb-24 lg:p-8 lg:pb-8">
+    <div className={`mx-auto ${PET_PAGE_WIDTH} space-y-6 p-4 pb-24 animate-fade-up sm:p-6 sm:pb-24 lg:p-8 lg:pb-8`}>
       {loading && !granted ? (
         <PetPageSkeleton />
       ) : !granted ? (
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="lg:col-span-8">
-            <EarlyAccess ended={entitlement === "canceled"} />
+            <EarlyAccess />
           </div>
           <div className="lg:col-span-4">
             <WhatsAppCard />
@@ -95,17 +97,17 @@ function GrantedToday() {
 
   return (
     <>
-      <header className="flex items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="pet-mono" style={{ color: "var(--text-muted)" }}>Today · {dayIST()}</p>
-          <h1 className="mt-1 text-2xl font-bold sm:text-[28px] lg:text-[32px]" style={{ color: "var(--text-primary)" }}>Today</h1>
-          {shopName && <p className="mt-0.5 truncate text-sm" style={{ color: "var(--text-secondary)" }}>{shopName}</p>}
-        </div>
-        <Link href={PET_BILL} className="pet-btn-primary hidden h-11 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-semibold lg:inline-flex">
-          <IconPlus className="w-4 h-4" />
-          New bill
-        </Link>
-      </header>
+      <PageHeader
+        eyebrow={`Today · ${dayIST()}`}
+        title="Today"
+        sub={shopName || undefined}
+        actions={
+          <Link href={PET_BILL} className="pet-btn-primary hidden h-11 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-semibold lg:inline-flex">
+            <IconPlus className="w-4 h-4" />
+            New bill
+          </Link>
+        }
+      />
 
       <PetSetupBanners shopNameMissing={shopNameMissing} />
 
@@ -211,7 +213,8 @@ function NotOutCard({ data, onOpen }: { data: TodayData; onOpen: (b: Bill) => vo
               <p className="text-sm" style={{ color: "var(--text-primary)" }}>
                 <span className="pet-tabular font-semibold">{billsCount(count)} ·</span> {copy.copy}
               </p>
-              <ReasonAction reason={copy} />
+              {/* "Connect WhatsApp" lives once, in the setup banner above this card. */}
+              <ReasonAction reason={copy.action && "connectWhatsApp" in copy.action ? { copy: copy.copy } : copy} />
               {bills.length > 0 && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {bills.map((b) => (
@@ -273,7 +276,7 @@ function RecentBills({ data, onOpen }: { data: TodayData | null; onOpen: (b: Bil
                       {b.customer_name || displayPhone(b.customer_phone)}
                     </span>
                     <span className="block text-sm" style={{ color: "var(--text-secondary)" }}>
-                      {itemsLabel(b.items)} · {PAYMENT_LABEL[b.payment] ?? b.payment}
+                      {itemsLabel(b.items)} · {billHeaderPayment(b)}
                     </span>
                   </span>
                   <span className="flex shrink-0 flex-col items-end gap-1">

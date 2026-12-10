@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Alert from "@/components/Alert";
+import { useConnectWhatsAppHref, useLinkAction, useWhatsAppConnected } from "@/lib/connectWhatsApp";
 import type { ApiError } from "@/lib/api";
 import { askPetConsent, setPetConsent, type PetCustomer, type RemindersConsent } from "@/lib/petApi";
 import { displayPhone } from "@/lib/pets/format";
@@ -45,6 +46,11 @@ export default function ConsentCard({
   const locked = stoppedByCustomer(r) && !optedOut;
   const granted = r?.status === "granted";
   const who = customer.name || displayPhone(customer.phone);
+  const waConnected = useWhatsAppConnected();
+  const connectHref = useConnectWhatsAppHref();
+  const linkAction = useLinkAction();
+  // No number connected: Ask can't send, so it shows disabled with the reason up front.
+  const noNumber = waConnected === false;
   const askable = canAsk(customer);
   const counterYesOk = canNoteCounterYes(customer);
 
@@ -93,7 +99,8 @@ export default function ConsentCard({
     <button
       type="button"
       onClick={ask}
-      disabled={asking || askedToday || askClosed}
+      disabled={asking || askedToday || askClosed || noNumber}
+      title={noNumber ? CONSENT_COPY.askNeedsNumber : undefined}
       aria-busy={asking}
       className="pet-btn-secondary inline-flex h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold"
     >
@@ -122,6 +129,14 @@ export default function ConsentCard({
         {line.text}
       </p>
       <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>{CONSENT_COPY.help}</p>
+      <p className="mt-2 rounded-xl px-3 py-2 text-sm" role="note" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}>
+        {CONSENT_COPY.comingSoon}
+      </p>
+      {askable && noNumber && (
+        <Alert variant="warning" size="sm" className="mt-3" action={{ label: "Connect WhatsApp", href: connectHref }}>
+          {CONSENT_COPY.askNeedsNumber}
+        </Alert>
+      )}
 
       {optedOut && (
         <p className="mt-3 rounded-xl px-3 py-2 text-sm" role="note" style={{ backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)", color: "var(--text-primary)" }}>
@@ -136,7 +151,7 @@ export default function ConsentCard({
       )}
 
       {result && (
-        <Alert variant={result.tone} size="sm" className="mt-3" action={result.action}>
+        <Alert variant={result.tone} size="sm" className="mt-3" action={result.action ? linkAction(result.action) : undefined}>
           {result.text}
         </Alert>
       )}

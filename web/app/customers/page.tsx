@@ -145,7 +145,12 @@ export default function Customers() {
               </div>
               {/* stats */}
               <div className="hidden sm:block text-right shrink-0">
-                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{rupees(c.total_spent)}</p>
+                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                  {rupees(c.total_spent)}
+                  {(c.total_due ?? 0) > 0 && (
+                    <span className="font-medium" style={{ color: "var(--warn)" }}> · {rupees(c.total_due ?? 0)} due</span>
+                  )}
+                </p>
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>{c.orders} {c.orders === 1 ? "order" : "orders"}</p>
               </div>
               <div className="text-right shrink-0 w-16">

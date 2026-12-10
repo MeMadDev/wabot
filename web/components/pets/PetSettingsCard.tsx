@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useConnectWhatsAppHref } from "@/lib/connectWhatsApp";
 import Alert from "@/components/Alert";
 import type { ApiError } from "@/lib/api";
 import {
@@ -14,7 +16,7 @@ import {
   type SendWindow,
 } from "@/lib/petApi";
 import { ToneChip } from "./ui";
-import type { ReceiptTone } from "@/lib/pets/receipt";
+import { CONNECT_WHATSAPP, type ReceiptTone } from "@/lib/pets/receipt";
 import { NETWORK_ERROR, PILOT_STARTS } from "@/lib/pets";
 
 // Settings → pet shop (granted pet mode only; App. A (e) "load-bearing"): the WhatsApp
@@ -26,6 +28,7 @@ const FEATURE: Record<PetFeatureState, { label: string; tone: ReceiptTone }> = {
   waiting_for_approval: { label: "Waiting for WhatsApp approval", tone: "neutral" },
   rejected: { label: "Not approved", tone: "danger" },
   not_submitted: { label: "Not submitted", tone: "warn" },
+  not_available: { label: "Coming later", tone: "neutral" },
 };
 
 const PURPOSE_LABEL: Record<string, string> = {
@@ -36,7 +39,7 @@ const PURPOSE_LABEL: Record<string, string> = {
   grooming_due: "Grooming due reminders",
   care_due: "Vaccination & care reminders",
 };
-/** Pack templates used by later slices: shown as one muted line, not six rows. */
+/** Reminder purposes: "not_available" until their slice ships — one "Coming later" row, never submitted. */
 const LATER_PURPOSES = ["refill_due", "grooming_confirmed", "grooming_day_before", "grooming_due", "care_due"];
 
 /** The server's per-template submit errors are fixed lines (PET_API "POST /templates/submit"). */
@@ -81,12 +84,12 @@ function Select({ label, value, onChange, children }: { label: string; value: st
   );
 }
 
-function submitErrorCopy(e: ApiError): { text: string; href?: string; cta?: string } {
+function submitErrorCopy(e: ApiError): { text: string; connect?: boolean } {
   switch (e.code) {
     case "pet_shop_not_live":
       return { text: PILOT_STARTS };
     case "whatsapp_not_connected":
-      return { text: "Connect your WhatsApp number first.", href: "/setup", cta: "Connect WhatsApp" };
+      return { text: "Connect your WhatsApp number first.", connect: true };
     case "unavailable":
       return { text: "Not available right now. Please try again later." };
     default:
@@ -108,6 +111,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
   const [loadErr, setLoadErr] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<ReturnType<typeof submitErrorCopy> | null>(null);
+  const connectHref = useConnectWhatsAppHref();
   const [result, setResult] = useState<PetTemplate[] | null>(null);
 
   const load = useCallback(() => {
@@ -123,7 +127,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
     if (data && window.location.hash === "#pet-receipts") document.getElementById("pet-receipts")?.scrollIntoView({ block: "start" });
   }, [data]);
 
-  const toSubmit = (data?.templates ?? []).filter((t) => t.status === "not_submitted" || t.status === "rejected").length;
+  const toSubmit = (data?.templates ?? []).filter((t) => t.purpose === "receipt" && (t.status === "not_submitted" || t.status === "rejected")).length;
 
   const submit = async () => {
     setBusy(true);
@@ -144,7 +148,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
   // One line per distinct message ("Couldn't reach WhatsApp" for several reads once).
   const failureLines = [...new Set(failures.map((f) => f.text))];
   const receipt = data?.features.receipt;
-  const laterStates = LATER_PURPOSES.map((k) => (data?.features as Record<string, PetFeatureState | undefined> | undefined)?.[k] ?? "not_submitted");
+  const laterStates = LATER_PURPOSES.map((k) => (data?.features as Record<string, PetFeatureState | undefined> | undefined)?.[k] ?? "not_available");
   const laterReady = laterStates.filter((x) => x === "ready").length;
   const laterWaiting = laterStates.filter((x) => x === "waiting_for_approval").length;
 
@@ -169,7 +173,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
       ) : (
         <>
           {!data.connected && (
-            <Alert variant="warning" size="sm" action={{ label: "Connect WhatsApp", href: "/setup" }}>
+            <Alert variant="warning" size="sm" action={{ label: "Connect WhatsApp", href: connectHref }}>
               Connect your WhatsApp number to send receipts.
             </Alert>
           )}
@@ -187,17 +191,23 @@ function ReceiptsPack({ live }: { live: boolean }) {
             </span>
             <ToneChip tone={FEATURE[receipt ?? "not_submitted"].tone}>{FEATURE[receipt ?? "not_submitted"].label}</ToneChip>
           </div>
-          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-            Reminder messages (refills, grooming, vaccination) are for later
-            {laterReady ? ` · ${laterReady} ready` : ""}
-            {laterWaiting ? ` · ${laterWaiting} waiting for WhatsApp` : ""}. They&apos;re submitted with the receipt.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5" style={{ border: "1px solid var(--border-soft)" }}>
+            <span className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              Reminder messages
+              <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
+                Refills, grooming and vaccination
+                {laterReady ? ` · ${laterReady} ready` : ""}
+                {laterWaiting ? ` · ${laterWaiting} waiting for WhatsApp` : ""}
+              </span>
+            </span>
+            <ToneChip tone={FEATURE.not_available.tone}>{FEATURE.not_available.label}</ToneChip>
+          </div>
           {!data.synced && data.connected && (
             <p className="text-xs" style={{ color: "var(--text-muted)" }}>Showing the last status we have — WhatsApp is checked at most once a minute.</p>
           )}
 
           {err && (
-            <Alert variant="error" size="sm" action={err.href ? { label: err.cta!, href: err.href } : undefined}>
+            <Alert variant="error" size="sm" action={err.connect ? { label: CONNECT_WHATSAPP.label, href: connectHref } : undefined}>
               {err.text}
             </Alert>
           )}
@@ -223,7 +233,18 @@ function ReceiptsPack({ live }: { live: boolean }) {
               >
                 {busy ? "Submitting…" : failures.some((f) => f.retryNow) ? "Try again" : receipt === "rejected" ? "Submit again for WhatsApp approval" : "Submit for WhatsApp approval"}
               </button>
-              {!live && <p className="text-xs" style={{ color: "var(--text-muted)" }}>{PILOT_STARTS}</p>}
+              {!live ? (
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>{PILOT_STARTS}</p>
+              ) : (
+                !data.connected && (
+                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+                    Connect WhatsApp first.{" "}
+                    <Link href={connectHref} className="inline-flex min-h-11 items-center font-semibold underline" style={{ color: "var(--brand)" }}>
+                      {CONNECT_WHATSAPP.label}
+                    </Link>
+                  </p>
+                )
+              )}
             </div>
           ) : (
             receipt !== "ready" && (
@@ -281,6 +302,9 @@ function SendWindowCard() {
         <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
           Reminders wait for these hours (India time). Receipts go straight away — they answer a purchase that just happened.
         </p>
+        <p className="mt-2 text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>
+          Reminder messages are coming soon. Set the hours now and they&apos;ll be used from the day reminders start.
+        </p>
       </div>
       {loadErr ? (
         <Alert variant="error" size="sm" action={{ label: "Try again", onClick: load }}>
@@ -323,6 +347,7 @@ function SendWindowCard() {
           >
             {busy ? "Saving…" : "Save hours"}
           </button>
+          {!dirty && !busy && <p className="text-xs" style={{ color: "var(--text-muted)" }}>Change a time to save.</p>}
         </>
       )}
     </section>

@@ -1,8 +1,10 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
+import { api } from "@/lib/api";
 import { BrandMark } from "@/components/Logo";
 
 /* ── Per-section icons ─────────────────────────────────────────────────────── */
@@ -40,13 +42,15 @@ function IDevFlow() {
   return <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}><path strokeLinecap="round" strokeLinejoin="round" d="M5 7a2 2 0 100-4 2 2 0 000 4zm0 0v10a2 2 0 002 2h2m10-2a2 2 0 11-4 0 2 2 0 014 0zm-2-2V9a2 2 0 00-2-2h-4" /></svg>;
 }
 
+const USERS_HREF = "/admin/users";
+
 // Admin nav, grouped into clear sections so every tab is mapped to a purpose.
 const NAV_SECTIONS = [
   {
     title: "Platform",
     items: [
       { href: "/admin", label: "Overview", icon: <IOverview />, exact: true, desc: "Platform snapshot" },
-      { href: "/admin/users", label: "Users", icon: <IUsers />, desc: "All accounts & plans" },
+      { href: USERS_HREF, label: "Users", icon: <IUsers />, desc: "All accounts & plans" },
       { href: "/admin/workspaces", label: "Workspaces", icon: <IWorkspaces />, desc: "Tenants & channels" },
       { href: "/admin/bots", label: "Bots", icon: <IBots />, desc: "Every WhatsApp bot" },
     ],
@@ -75,7 +79,33 @@ const NAV_SECTIONS = [
 ];
 const NAV = NAV_SECTIONS.flatMap((s) => s.items); // flat list for the mobile bar
 
-function NavLink({ href, label, icon, exact, desc }: (typeof NAV)[number]) {
+/** Open free-trial requests, for the count on "Users". Read once; a failure shows nothing. */
+function useOpenTrialRequests(): number {
+  const [count, setCount] = useState(0);
+  useEffect(() => {
+    api
+      .adminTrialRequests()
+      .then((r) => setCount(r.open_count ?? 0))
+      .catch(() => {});
+  }, []);
+  return count;
+}
+
+function CountBadge({ count }: { count: number }) {
+  if (count <= 0) return null;
+  return (
+    <span
+      className="shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold leading-none"
+      style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)", border: "1px solid var(--warn-border)" }}
+      title={`${count} free-trial ${count === 1 ? "request" : "requests"} waiting`}
+    >
+      {count > 99 ? "99+" : count}
+      <span className="sr-only"> free-trial {count === 1 ? "request" : "requests"} waiting</span>
+    </span>
+  );
+}
+
+function NavLink({ href, label, icon, exact, desc, count = 0 }: (typeof NAV)[number] & { count?: number }) {
   const pathname = usePathname();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
   return (
@@ -92,16 +122,56 @@ function NavLink({ href, label, icon, exact, desc }: (typeof NAV)[number]) {
         <span className="block text-sm font-semibold leading-tight" style={{ color: active ? "var(--brand)" : "var(--text-secondary)" }}>{label}</span>
         <span className="block text-[11px] leading-tight truncate" style={{ color: "var(--text-muted)" }}>{desc}</span>
       </span>
+      <CountBadge count={count} />
     </Link>
   );
 }
 
 // AdminShell is the dedicated admin panel chrome — its own left sidebar (separate
-// from the CRM sidebar), opened in its own browser tab from the CRM. The is_admin
-// gate stays in app/admin/layout.tsx; this is purely the frame.
+// from the CRM sidebar), opened in its own browser tab from the CRM. It owns the
+// is_admin gate (AdminOnly); the server enforces admin on every call regardless.
 export default function AdminShell({ children }: { children: React.ReactNode }) {
   return (
     <AuthGuard>
+      <AdminOnly>
+        <AdminFrame>{children}</AdminFrame>
+      </AdminOnly>
+    </AuthGuard>
+  );
+}
+
+/** The is_admin gate: a non-admin never sees the admin menu or a page, only this card.
+ *  The server enforces admin on every call. */
+function AdminOnly({ children }: { children: React.ReactNode }) {
+  const [allowed, setAllowed] = useState<boolean | null>(null);
+  useEffect(() => {
+    api.adminMe().then((me) => setAllowed(!!me.is_admin)).catch(() => setAllowed(false));
+  }, []);
+  if (allowed === null) return <div className="min-h-screen" style={{ backgroundColor: "var(--bg-app)" }} />;
+  if (!allowed) {
+    return (
+      <div className="min-h-screen px-4 py-16" style={{ backgroundColor: "var(--bg-app)" }}>
+        <div className="mx-auto max-w-md rounded-2xl p-8 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+          <div className="mb-4 text-4xl" aria-hidden>🔒</div>
+          <h1 className="mb-2 text-xl font-bold" style={{ color: "var(--text-primary)" }}>Admin access only</h1>
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            Your account does not have platform admin privileges.
+          </p>
+          <Link href="/" className="mt-6 inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>
+            Back to your dashboard
+          </Link>
+        </div>
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+function AdminFrame({ children }: { children: React.ReactNode }) {
+  const trialRequests = useOpenTrialRequests();
+  const countFor = (href: string) => (href === USERS_HREF ? trialRequests : 0);
+  return (
+    <>
       <div className="flex min-h-screen" style={{ backgroundColor: "var(--bg-app)" }}>
         {/* Desktop sidebar */}
         <aside className="hidden lg:flex w-64 shrink-0 flex-col sticky top-0 h-screen"
@@ -117,7 +187,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
             {NAV_SECTIONS.map((section) => (
               <div key={section.title} className="space-y-1">
                 <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{section.title}</p>
-                {section.items.map((n) => <NavLink key={n.href} {...n} />)}
+                {section.items.map((n) => <NavLink key={n.href} {...n} count={countFor(n.href)} />)}
               </div>
             ))}
           </nav>
@@ -138,25 +208,26 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
               <Link href="/" className="ml-auto text-xs font-medium" style={{ color: "var(--text-muted)" }}>← CRM</Link>
             </div>
             <div className="flex gap-1 overflow-x-auto px-3 pb-2">
-              {NAV.map((n) => <MobileLink key={n.href} {...n} />)}
+              {NAV.map((n) => <MobileLink key={n.href} {...n} count={countFor(n.href)} />)}
             </div>
           </div>
           <main className="min-w-0 flex-1 overflow-y-auto">{children}</main>
         </div>
       </div>
-    </AuthGuard>
+    </>
   );
 }
 
-function MobileLink({ href, label, exact }: (typeof NAV)[number]) {
+function MobileLink({ href, label, exact, count = 0 }: (typeof NAV)[number] & { count?: number }) {
   const pathname = usePathname();
   const active = exact ? pathname === href : pathname === href || pathname.startsWith(href + "/");
   return (
-    <Link href={href} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
+    <Link href={href} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap"
       style={active
         ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
         : { color: "var(--text-muted)", border: "1px solid var(--border)" }}>
       {label}
+      <CountBadge count={count} />
     </Link>
   );
 }

@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -34,6 +35,14 @@ import (
 
 //go:embed kb.md
 var knowledgeBase string
+
+// knowledgePets is appended only for pet-mode workspaces, so other businesses
+// never pay its tokens. Keep its numbers in sync with the UI and server: the 8 s
+// Undo (web/components/pets/bill/BillToast.tsx UNDO_MAX_MS), receipt reasons and
+// limits (web/lib/pets/receipt.ts; 500/shop, 5/number, 6 h — docs/reference/PET_API.md).
+//
+//go:embed kb_pets.md
+var knowledgePets string
 
 // Limits for one question.
 const (
@@ -88,6 +97,7 @@ type Request struct {
 	Page     string // current CRM path, e.g. "/broadcasts/campaigns"
 	BotID    string // the workspace's bot (fills {bot} in links); "" if none yet
 	Business string // business name, for a friendly tone
+	PetShop  bool   // the workspace runs pet mode: adds the pet knowledge + pet links
 }
 
 // Engine answers questions with a set of tools.
@@ -277,7 +287,7 @@ func finish(r Reply, req Request) Reply {
 			}
 		}
 		label := strings.TrimSpace(l.Label)
-		if label == "" || !LinkAllowed(href, req.BotID) {
+		if label == "" || !LinkAllowed(href, req.BotID, req.PetShop) {
 			continue
 		}
 		if len([]rune(label)) > 40 {
@@ -300,12 +310,20 @@ var crmPages = []string{
 	"/bots/{bot}/teach",
 }
 
+// petPages are linkable only for a pet-mode workspace. A customer's own page
+// (/pet/customers/{id}) is left out: Meera's tools never return customer ids.
+var petPages = []string{"/pet", "/pet/bill", "/pet/customers", "/pet/reminders"}
+
 var helpArticleRE = regexp.MustCompile(`^/help/[a-z0-9-]{1,80}$`)
 
 // LinkAllowed reports whether href is a CRM page Meera may link to: an exact known
-// page (with this workspace's bot id), or a help article. No external URLs.
-func LinkAllowed(href, botID string) bool {
+// page (with this workspace's bot id), a pet page for a pet-mode workspace, or a
+// help article. No external URLs.
+func LinkAllowed(href, botID string, petShop bool) bool {
 	if helpArticleRE.MatchString(href) {
+		return true
+	}
+	if petShop && slices.Contains(petPages, href) {
 		return true
 	}
 	for _, p := range crmPages {
@@ -501,5 +519,12 @@ Links must be CRM paths from the knowledge base (use {bot} for the bot's pages) 
 /help/<article>. No other URLs.
 
 KNOWLEDGE BASE:
-` + knowledgeBase
+` + knowledgeBase + petKnowledge(req)
+}
+
+func petKnowledge(req Request) string {
+	if !req.PetShop {
+		return ""
+	}
+	return "\n" + knowledgePets
 }

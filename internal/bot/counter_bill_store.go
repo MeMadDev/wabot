@@ -54,6 +54,10 @@ type CounterBill struct {
 	Receipt   *scheduler.Message
 	// ReceiptSkip is why no receipt was queued for the bill ("" = one was).
 	ReceiptSkip string
+	// PaidAt / PaidVia: when and how a due bill was settled later (nil / "" =
+	// not settled later; a cash or UPI bill was paid at CreatedAt).
+	PaidAt  *time.Time
+	PaidVia string
 }
 
 // maxCounterBillList caps one ListCounterBills page.
@@ -69,14 +73,14 @@ type CounterBillFilter struct {
 }
 
 const counterSelect = `select ` + orderColumns +
-	`, coalesce(customer_profile_id::text, ''), coalesce(receipt_skip, '') from orders`
+	`, coalesce(customer_profile_id::text, ''), coalesce(receipt_skip, ''), paid_at, coalesce(paid_via, '') from orders`
 
 // errBillReplayed: a concurrent request with the same idempotency key won the insert.
 var errBillReplayed = errors.New("counter bill: idempotency key already used")
 
 func scanCounterBill(row pgx.Row) (CounterBill, error) {
 	var b CounterBill
-	o, err := scanOrderWith(row, &b.ProfileID, &b.ReceiptSkip)
+	o, err := scanOrderWith(row, &b.ProfileID, &b.ReceiptSkip, &b.PaidAt, &b.PaidVia)
 	b.Order = o
 	return b, err
 }

@@ -5,8 +5,15 @@ import Link from "next/link";
 import { api, formatINR, isWhatsAppConnected, primaryBot, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
 import Modal from "@/components/Modal";
 import { useVertical } from "@/components/VerticalProvider";
-import { displayPhone, moneyOrFree } from "@/lib/pets/format";
+import { dateTimeIST, displayPhone, moneyOrFree } from "@/lib/pets/format";
+import { getBill, type Bill } from "@/lib/petApi";
+import PaymentPanel from "@/components/pets/PaymentPanel";
 import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLabel } from "@/components/orders/ShipmentCard";
+import { connectOrSetupHref } from "@/lib/connectWhatsApp";
+import { SETUP_HREF } from "@/lib/config";
+import { orderRowPayment } from "@/lib/pets/payment";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
+import PageHeader from "@/components/PageHeader";
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
 type DatePreset = "all" | "today" | "7d" | "month" | "custom";
@@ -75,8 +82,8 @@ function FilterDropdown<T extends string>({
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
         style={{
-          backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)",
-          border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`,
+          backgroundColor: isActive ? "color-mix(in srgb, var(--brand) 10%, transparent)" : "var(--bg-hover)",
+          border: `1px solid ${isActive ? "color-mix(in srgb, var(--brand) 40%, transparent)" : "var(--border)"}`,
           color: isActive ? "var(--brand)" : "var(--text-secondary)",
         }}
       >
@@ -92,7 +99,7 @@ function FilterDropdown<T extends string>({
             <button key={o.value} onClick={() => { onChange(o.value); setOpen(false); }} className="w-full flex items-center justify-between gap-4 px-4 py-2.5 text-sm transition-all text-left" style={{ backgroundColor: value === o.value ? "var(--brand-soft)" : "transparent", color: value === o.value ? "var(--brand)" : "var(--text-secondary)" }}>
               <span className="font-medium">{o.label}</span>
               {o.count !== undefined && (
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: value === o.value ? "rgba(84, 72, 217,0.2)" : "var(--bg-hover)", color: value === o.value ? "var(--brand)" : "var(--text-muted)" }}>{o.count}</span>
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: value === o.value ? "color-mix(in srgb, var(--brand) 20%, transparent)" : "var(--bg-hover)", color: value === o.value ? "var(--brand)" : "var(--text-muted)" }}>{o.count}</span>
               )}
             </button>
           ))}
@@ -123,7 +130,7 @@ function DateDropdown({ value, onChange }: { value: ActiveDate; onChange: (v: Ac
       <button
         onClick={() => setOpen((o) => !o)}
         className="flex items-center gap-2 h-11 sm:h-9 px-3.5 rounded-xl text-sm font-medium transition-all select-none"
-        style={{ backgroundColor: isActive ? "rgba(84, 72, 217,0.1)" : "var(--bg-hover)", border: `1px solid ${isActive ? "rgba(84, 72, 217,0.4)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
+        style={{ backgroundColor: isActive ? "color-mix(in srgb, var(--brand) 10%, transparent)" : "var(--bg-hover)", border: `1px solid ${isActive ? "color-mix(in srgb, var(--brand) 40%, transparent)" : "var(--border)"}`, color: isActive ? "var(--brand)" : "var(--text-secondary)" }}
       >
         <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>Date</span>
         <span style={{ color: isActive ? "var(--brand)" : "var(--text-primary)", fontWeight: 600 }}>{isActive ? dateLabel(value) : "All time"}</span>
@@ -188,14 +195,6 @@ function orderMoney(o: Pick<Order, "source">, paise: number): string {
   return o.source === "counter" ? moneyOrFree(paise, formatINR(paise)) : formatINR(paise);
 }
 
-function formatDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleString("en-IN", {
-      day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
-    });
-  } catch { return iso; }
-}
-
 function waHref(phone: string): string | null {
   const digits = (phone || "").replace(/[^\d]/g, "");
   return digits.length >= 8 ? `https://wa.me/${digits}` : null;
@@ -205,6 +204,8 @@ export default function Orders() {
   const { isPet } = useVertical();
   const [orders, setOrders] = useState<Order[] | null>(null);
   const [selected, setSelected] = useState<Order | null>(null);
+  /** The counter bill behind the open order (payment state + Record payment). */
+  const [selBill, setSelBill] = useState<Bill | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [updating, setUpdating] = useState(false);
 
@@ -232,14 +233,14 @@ export default function Orders() {
   // dashboard (a real phone_number_id on a bot); indeterminate degrades to the
   // connected copy so we never wrongly tell a connected owner to connect.
   const [waConnected, setWaConnected] = useState<boolean | null>(null);
-  const [connectHref, setConnectHref] = useState("/setup");
+  const [connectHref, setConnectHref] = useState(SETUP_HREF);
 
   const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
   useEffect(() => {
     load();
     api.listBots().then((bs) => {
       const bot = primaryBot(bs);
-      setConnectHref(bot?.id ? `/bots/${bot.id}/settings` : "/setup");
+      setConnectHref(connectOrSetupHref(bot?.id));
       setWaConnected(isWhatsAppConnected(bot));
     }).catch(() => {});
     api.listCatalogue().then((ps) => {
@@ -336,24 +337,44 @@ export default function Orders() {
   };
 
   const counter = selected?.source === "counter";
+  const selId = selected?.id;
+  useEffect(() => {
+    setSelBill(null);
+    if (!selId || !counter) return;
+    let alive = true;
+    getBill(selId).then((b) => alive && setSelBill(b)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [selId, counter]);
+  const onBillPaid = (b: Bill) => {
+    setSelBill(b);
+    const patch = (o: Order) => (o.id === b.id ? { ...o, payment_status: b.payment_status as Order["payment_status"] } : o);
+    setSelected((o) => (o ? patch(o) : o));
+    setOrders((list) => (list ? list.map(patch) : list));
+  };
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>Commerce</p>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Orders</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          {isPet
+    <div className={`p-4 sm:p-6 lg:p-8 ${isPet ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto animate-fade-up space-y-6`}>
+      <PageHeader
+        eyebrow={isPet ? "Shop" : "Commerce"}
+        title="Orders"
+        sub={
+          isPet
             ? "Counter bills and WhatsApp orders. Counter bills never send status messages to the customer."
-            : <>Orders &amp; bookings from your website. Update the status and the customer is notified on WhatsApp.</>}
-        </p>
-      </div>
+            : "Orders and bookings from your WhatsApp chats. Update the status and the customer is notified on WhatsApp."
+        }
+      />
 
       {error && <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>{error}</div>}
 
       {orders && orders.length === 0 && (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>No orders yet. When customers buy or book on your website, they&apos;ll appear here.</p>
+          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+            {isPet
+              ? "No bills or orders yet. Counter bills you send and orders from your WhatsApp chats appear here."
+              : "No orders yet. Orders and bookings from your WhatsApp chats appear here. Convert a lead into an order from Leads."}
+          </p>
         </div>
       )}
 
@@ -365,7 +386,8 @@ export default function Orders() {
             <input
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search name, phone, item, order #…"
+              placeholder="Search orders"
+              aria-label="Search by name, phone, item or order number"
               className="h-11 sm:h-9 w-full rounded-xl pl-9 pr-3 text-sm outline-none"
               style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
             />
@@ -428,7 +450,9 @@ export default function Orders() {
       )}
 
       <div className="space-y-2.5">
-        {filtered.map((o) => (
+        {filtered.map((o) => {
+          const pay = orderRowPayment(o);
+          return (
           <button
             key={o.id}
             onClick={() => openOrder(o)}
@@ -438,10 +462,12 @@ export default function Orders() {
             <div className="min-w-0 flex-1">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:flex-nowrap">
                 <span className="max-w-full truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{o.customer_name || "Customer"}</span>
-                <Tag>{o.kind === "booking" ? "Booking" : "Order"}</Tag>
+                {/* One tag: a counter bill is just "Counter bill". */}
+                {o.source !== "counter" && <Tag>{o.kind === "booking" ? "Booking" : "Order"}</Tag>}
                 <SourceTag source={o.source} />
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                <span className="shrink-0">{dateTimeIST(o.created_at)}</span>
                 <span className="font-mono shrink-0" style={{ color: "var(--text-muted)" }}>#{o.id.slice(0, 8).toUpperCase()}</span>
                 <span className="truncate">{o.items.map((it) => `${it.qty}× ${it.name}`).join(", ")}</span>
               </div>
@@ -455,14 +481,15 @@ export default function Orders() {
               )}
             </div>
             <div className="text-right shrink-0">
-              <div className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{orderMoney(o, o.amount)}</div>
-              <div className="text-xs font-medium" style={{ color: payColor[o.payment_status] }}>{o.payment_status}</div>
+              <div className={`text-sm font-bold ${o.status === "cancelled" ? "line-through" : ""}`} style={{ color: o.status === "cancelled" ? "var(--text-muted)" : "var(--text-primary)" }}>{orderMoney(o, o.amount)}</div>
+              {pay && <div className="text-xs font-medium" style={{ color: payColor[o.payment_status] }}>{pay}</div>}
             </div>
             <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: statusColor[o.status] }}>
               {o.status}
             </span>
           </button>
-        ))}
+          );
+        })}
       </div>
 
       {/* Detail modal */}
@@ -486,7 +513,7 @@ export default function Orders() {
                   )}
                   <SourceTag source={selected.source} />
                 </div>
-                <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{formatDate(selected.created_at)}</p>
+                <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{dateTimeIST(selected.created_at, true)}</p>
               </div>
               <button onClick={() => setSelected(null)} className="grid h-11 w-11 -m-2.5 shrink-0 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
             </div>
@@ -508,6 +535,8 @@ export default function Orders() {
                 )}
                 <span className="ml-auto text-lg font-extrabold" style={{ color: "var(--text-primary)" }}>{orderMoney(selected, selected.amount)}</span>
               </div>
+
+              {counter && selBill && <PaymentPanel bill={selBill} onPaid={onBillPaid} />}
 
               {/* Customer card */}
               <div className="rounded-xl p-4" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>

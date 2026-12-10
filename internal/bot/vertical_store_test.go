@@ -10,8 +10,10 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/consent"
+	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/subjects"
+	"github.com/memaddev/wabot/internal/trial"
 )
 
 // DB-gated tests for migrations 0050/0051/0053/0054 (pet shop slice 1a). Skip
@@ -31,7 +33,7 @@ func verticalFixture(t *testing.T, s *PostgresStore, phone string) (wsID, profil
 func TestVerticalMigrationsIdempotent(t *testing.T) {
 	s := knowledgeTestStore(t) // Migrate() already ran (from empty when the DB is fresh)
 	ctx := context.Background()
-	for _, tbl := range []string{"subjects", "scheduled_messages", "contact_consents"} {
+	for _, tbl := range []string{"subjects", "scheduled_messages", "contact_consents", "trial_requests"} {
 		var ok bool
 		if err := s.pool.QueryRow(ctx, `select to_regclass($1) is not null`, tbl).Scan(&ok); err != nil || !ok {
 			t.Fatalf("table %s missing (err=%v)", tbl, err)
@@ -112,26 +114,7 @@ func TestAdoptWorkspaceVertical(t *testing.T) {
 func TestListAdminWorkspacesVertical(t *testing.T) {
 	s := knowledgeTestStore(t)
 	ctx := context.Background()
-	// auth.users is Supabase-owned; a local test Postgres needs a minimal stand-in.
-	// Never touch a real Supabase auth schema: only create the stand-in when absent,
-	// and skip if an existing auth.users isn't our 2-column stand-in.
-	var exists bool
-	if err := s.pool.QueryRow(ctx, `select to_regclass('auth.users') is not null`).Scan(&exists); err != nil {
-		t.Fatal(err)
-	}
-	if exists {
-		var cols int
-		if err := s.pool.QueryRow(ctx, `select count(*) from information_schema.columns
-			where table_schema='auth' and table_name='users'`).Scan(&cols); err != nil {
-			t.Fatal(err)
-		}
-		if cols != 2 {
-			t.Skip("auth.users is a real Supabase schema; this test needs a local test Postgres")
-		}
-	} else if _, err := s.pool.Exec(ctx, `create schema if not exists auth;
-		create table auth.users (id uuid primary key, email text)`); err != nil {
-		t.Fatal(err)
-	}
+	authUsersStandIn(t, s)
 	ws, _ := verticalFixture(t, s, "919800000040")
 	w, err := s.GetWorkspace(ws)
 	if err != nil {
@@ -669,5 +652,164 @@ func TestMergeProfilesCarriesVerticalRows(t *testing.T) {
 	// The whole workspace still deletes (NO ACTION is checked after the cascade).
 	if _, err := s.pool.Exec(ctx, `delete from workspaces where id=$1`, ws); err != nil {
 		t.Fatalf("workspace delete blocked: %v", err)
+	}
+}
+
+// authUsersStandIn gives a local test Postgres the few auth.users columns the
+// admin queries read. auth.users is Supabase-owned: a real one (it has
+// encrypted_password) is never touched — the test is skipped instead.
+func authUsersStandIn(t *testing.T, s *PostgresStore) {
+	t.Helper()
+	ctx := context.Background()
+	var real bool
+	if err := s.pool.QueryRow(ctx, `select exists (select 1 from information_schema.columns
+		where table_schema='auth' and table_name='users' and column_name='encrypted_password')`).Scan(&real); err != nil {
+		t.Fatal(err)
+	}
+	if real {
+		t.Skip("auth.users is a real Supabase schema; this test needs a local test Postgres")
+	}
+	if _, err := s.pool.Exec(ctx, `create schema if not exists auth;
+		create table if not exists auth.users (id uuid primary key, email text);
+		alter table auth.users add column if not exists created_at timestamptz not null default now();
+		alter table auth.users add column if not exists last_sign_in_at timestamptz;
+		alter table auth.users add column if not exists raw_user_meta_data jsonb not null default '{}'::jsonb`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSignupVerticalAllowList(t *testing.T) {
+	for raw, want := range map[string]string{"pet_shop": VerticalPetShop, "": "", "clinic": "", "PET_SHOP": "", "<script>": ""} {
+		if got := signupVertical(raw); got != want {
+			t.Errorf("signupVertical(%q) = %q, want %q", raw, got, want)
+		}
+	}
+}
+
+// The admin users list finds pet shops: the workspace's vertical, its pet tools
+// state, and a pets-site signup that has no workspace yet.
+func TestListAuthUsersPetColumns(t *testing.T) {
+	s := knowledgeTestStore(t)
+	ctx := context.Background()
+	authUsersStandIn(t, s)
+	ws, _ := verticalFixture(t, s, "919800000041")
+	plain, _ := verticalFixture(t, s, "919800000042")
+	owner := func(wsID string) string {
+		t.Helper()
+		w, err := s.GetWorkspace(wsID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.OwnerID
+	}
+	const signedUp, spoofed = "7a1f0000-0000-4000-8000-0000000000a1", "7a1f0000-0000-4000-8000-0000000000a2"
+	users := map[string]string{owner(ws): `{"vertical":"pet_shop"}`, owner(plain): `{}`,
+		signedUp: `{"vertical":"pet_shop"}`, spoofed: `{"vertical":"clinic"}`}
+	for id, meta := range users {
+		if _, err := s.pool.Exec(ctx, `insert into auth.users (id, email, raw_user_meta_data) values ($1, $2, $3::jsonb)
+			on conflict (id) do update set raw_user_meta_data = excluded.raw_user_meta_data`, id, id+"@example.test", meta); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		for id := range users {
+			_, _ = s.pool.Exec(context.Background(), `delete from auth.users where id=$1`, id)
+		}
+	})
+	if err := s.SetWorkspaceVertical(ctx, ws, VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []products.Entitlement{{SKU: products.PetShop, State: products.StateTest},
+		{SKU: products.WhatsApp, State: products.StateActive}} {
+		if err := s.SetEntitlement(ws, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.SetEntitlement(plain, products.Entitlement{SKU: products.WhatsApp, State: products.StateActive}); err != nil {
+		t.Fatal(err)
+	}
+
+	list, err := s.ListAuthUsers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct{ ws, vertical, petTools, signup string }
+	got := map[string]row{}
+	for _, u := range list {
+		if _, ok := users[u.ID]; ok {
+			if _, dup := got[u.ID]; dup {
+				t.Fatalf("user %s listed twice (entitlement join fan-out)", u.ID)
+			}
+			got[u.ID] = row{u.WorkspaceID, u.Vertical, u.PetTools, u.SignupVertical}
+		}
+	}
+	want := map[string]row{
+		owner(ws):    {ws, VerticalPetShop, string(products.StateTest), VerticalPetShop},
+		owner(plain): {plain, "", "", ""},
+		signedUp:     {"", "", "", VerticalPetShop},
+		spoofed:      {"", "", "", ""},
+	}
+	for id, w := range want {
+		if got[id] != w {
+			t.Errorf("user %s = %+v, want %+v", id, got[id], w)
+		}
+	}
+	for _, u := range list {
+		if _, ok := users[u.ID]; ok && (u.PetTrialEndsAt != "" || u.PetRequestAt != "") {
+			t.Errorf("user %s has trial facts before any trial: %+v", u.ID, u)
+		}
+	}
+
+	// A free trial and an open request (next to an older, declined one) show on
+	// the row, and the request join never duplicates it.
+	req := trial.Request{WorkspaceID: plain, SKU: string(products.PetShop), ShopName: "Paws", City: "Noida", WhatsAppPhone: "919820012345"}
+	old, err := s.CreateTrialRequest(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeclineTrialRequest(ctx, old.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.pool.Exec(ctx, `update trial_requests set created_at = now() - interval '2 days' where id=$1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	open, err := s.CreateTrialRequest(ctx, req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	end := trial.EndsAt(time.Now(), 15)
+	if _, err := s.StartTrial(ctx, ws, products.PetShop, end, 15, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	if list, err = s.ListAuthUsers(ctx); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]int{}
+	for _, u := range list {
+		seen[u.ID]++
+		switch u.ID {
+		case owner(ws):
+			if ends, _ := time.Parse(time.RFC3339, u.PetTrialEndsAt); !ends.Equal(end) || u.PetRequestAt != "" || u.PetTools != string(products.StateActive) {
+				t.Errorf("trial shop row = %+v, want trial end %s", u, end)
+			}
+		case owner(plain):
+			if at, _ := time.Parse(time.RFC3339, u.PetRequestAt); !at.Equal(open.CreatedAt.Truncate(time.Second)) || u.PetTrialEndsAt != "" {
+				t.Errorf("requesting shop row = %+v, want request at %s", u, open.CreatedAt)
+			}
+		}
+	}
+	for id := range users {
+		if seen[id] != 1 {
+			t.Errorf("user %s listed %d times", id, seen[id])
+		}
+	}
+}
+
+func TestPetPilotSummaryUnknownWorkspace(t *testing.T) {
+	s := knowledgeTestStore(t)
+	for _, id := range []string{"00000000-0000-4000-8000-00000000dead", "not-a-uuid", ""} {
+		if _, err := s.PetPilotSummary(context.Background(), id, time.Now()); !errors.Is(err, ErrNotFound) {
+			t.Errorf("summary of workspace %q err = %v, want ErrNotFound", id, err)
+		}
 	}
 }

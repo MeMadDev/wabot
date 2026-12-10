@@ -487,6 +487,27 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
+		// A renewal (or a bare activation) only counts for the subscription the
+		// entitlement is linked to; a first charge is a fresh purchase and links
+		// it, unless the row is a live grant with no end (an admin comp), which a
+		// monthly plan would only shorten.
+		var keep bool
+		var err error
+		if firstCharge := evt.Event == "subscription.charged" && sub.PaidCount <= 1; firstCharge {
+			keep, err = s.liveOpenEndedGrant(es, wsID, sku)
+		} else {
+			var owns bool
+			owns, err = s.subscriptionOwnsEntitlement(es, wsID, sku, sub.ID, evt.Event)
+			keep = !owns
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, errorString("activation failed")) // Razorpay retries
+			return
+		}
+		if keep {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
 		end := time.Now().AddDate(0, 1, 0)
 		if sub.CurrentEnd > 0 {
 			end = time.Unix(sub.CurrentEnd, 0)
@@ -512,6 +533,14 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 		// Autopay failed / mandate issue → past_due (grace; nothing is deleted).
 		sub := evt.Payload.Subscription.Entity
 		if wsID, sku := sub.Notes["workspace_id"], products.SKU(sub.Notes["sku"]); wsID != "" && products.Valid(sku) {
+			owns, err := s.subscriptionOwnsEntitlement(es, wsID, sku, sub.ID, evt.Event)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, errorString("webhook failed")) // Razorpay retries
+				return
+			}
+			if !owns {
+				break
+			}
 			if err := s.setEntitlementState(es, wsID, sku, products.StatePastDue); err != nil {
 				s.log.Error("billing webhook: past_due failed", "sub", sub.ID, "error", err)
 			}
@@ -520,12 +549,57 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 	case "subscription.cancelled", "subscription.completed":
 		sub := evt.Payload.Subscription.Entity
 		if wsID, sku := sub.Notes["workspace_id"], products.SKU(sub.Notes["sku"]); wsID != "" && products.Valid(sku) {
+			owns, err := s.subscriptionOwnsEntitlement(es, wsID, sku, sub.ID, evt.Event)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, errorString("webhook failed")) // Razorpay retries
+				return
+			}
+			if !owns {
+				break
+			}
 			if err := s.setEntitlementState(es, wsID, sku, products.StateCanceled); err != nil {
 				s.log.Error("billing webhook: cancel failed", "sub", sub.ID, "error", err)
 			}
 		}
 	}
 	w.WriteHeader(http.StatusOK) // ack everything else so Razorpay stops retrying
+}
+
+// subscriptionOwnsEntitlement reports whether the workspace's sku row is a
+// monthly autopay row linked to this Razorpay subscription. Events of any other subscription (an old one
+// still firing after the row moved to a trial, an admin grant or a new plan)
+// must not change the row; the caller acks them.
+func (s *Server) subscriptionOwnsEntitlement(es products.Store, wsID string, sku products.SKU, subID, event string) (bool, error) {
+	ents, err := es.Entitlements(wsID)
+	if err != nil {
+		s.log.Error("billing webhook: entitlement lookup failed", "ws", wsID, "sku", sku, "sub", subID, "error", err)
+		return false, err
+	}
+	for _, e := range ents {
+		if e.SKU == sku && e.Period == products.PeriodMonthly && subID != "" && e.RazorpaySubscriptionID == subID {
+			return true, nil
+		}
+	}
+	s.log.Warn("billing webhook: ignored event of a subscription the entitlement is not linked to",
+		"event", event, "ws", wsID, "sku", sku, "sub", subID)
+	return false, nil
+}
+
+// liveOpenEndedGrant reports whether the workspace's sku row is live with no
+// end date (an admin grant); a first autopay charge then leaves it alone.
+func (s *Server) liveOpenEndedGrant(es products.Store, wsID string, sku products.SKU) (bool, error) {
+	ents, err := es.Entitlements(wsID)
+	if err != nil {
+		s.log.Error("billing webhook: entitlement lookup failed", "ws", wsID, "sku", sku, "error", err)
+		return false, err
+	}
+	for _, e := range ents {
+		if e.SKU == sku && products.Live(e.State) && e.CurrentPeriodEnd == "" {
+			s.log.Warn("billing webhook: first charge kept the live grant with no end date", "ws", wsID, "sku", sku)
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // creditMessagePackFromWebhook credits a paid message pack from order.paid — the

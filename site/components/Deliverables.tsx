@@ -57,8 +57,8 @@ export default function Deliverables() {
             }
             sub={
               <>
-                That was SmartSeller working. It runs five channels for you — Website, WhatsApp
-                and Reviews live today; Instagram and Marketing next — 24/7, like a full team,
+                That was SmartSeller working. It runs your channels for you — WhatsApp live today;
+                Website, Reviews, Instagram and Marketing coming soon — 24/7, like a full team,
                 without the cost.
               </>
             }

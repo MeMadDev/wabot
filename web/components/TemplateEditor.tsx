@@ -1,5 +1,6 @@
 "use client";
 
+import { useVertical } from "@/components/VerticalProvider";
 import type {
   ButtonSpec,
   RowSpec,
@@ -10,6 +11,19 @@ import type {
 
 const TYPES: TemplateType[] = ["text", "image", "buttons", "list"];
 const TRIGGERS: Trigger[] = ["keyword", "exact", "regex"];
+
+// Pet mode shows plain words for the same values (the stored values never change).
+const PLAIN_TRIGGER: Record<Trigger, string> = {
+  keyword: "Message contains these words",
+  exact: "Message is exactly",
+  regex: "Advanced pattern",
+};
+const PLAIN_TYPE: Record<TemplateType, string> = {
+  text: "Text",
+  image: "Photo",
+  buttons: "Text with up to 3 buttons",
+  list: "Menu list",
+};
 
 const labelCls = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
 const labelStyle = { color: "var(--text-muted)" };
@@ -39,6 +53,7 @@ export default function TemplateEditor({
   templates: Template[];
   onChange: (next: Template[]) => void;
 }) {
+  const plain = useVertical().isPet;
   const update = (i: number, patch: Partial<Template>) => {
     const next = templates.slice();
     next[i] = { ...next[i], ...patch };
@@ -88,7 +103,7 @@ export default function TemplateEditor({
               />
             </div>
             <div>
-              <label className={labelCls} style={labelStyle}>Trigger</label>
+              <label className={labelCls} style={labelStyle}>{plain ? "Send it when" : "Trigger"}</label>
               <select
                 className={inputCls}
                 style={inputStyle}
@@ -96,7 +111,7 @@ export default function TemplateEditor({
                 onChange={(e) => update(i, { trigger: e.target.value as Trigger })}
               >
                 {TRIGGERS.map((tr) => (
-                  <option key={tr} value={tr}>{tr}</option>
+                  <option key={tr} value={tr}>{plain ? PLAIN_TRIGGER[tr] : tr}</option>
                 ))}
               </select>
             </div>
@@ -114,7 +129,7 @@ export default function TemplateEditor({
               <label className={labelCls} style={labelStyle}>
                 Pattern{" "}
                 <span style={{ color: "var(--text-muted)", fontWeight: 400 }}>
-                  ({t.trigger === "regex" ? "regex" : "word/phrase"})
+                  ({t.trigger === "regex" ? (plain ? "advanced" : "regex") : "word/phrase"})
                 </span>
               </label>
               <input
@@ -126,7 +141,7 @@ export default function TemplateEditor({
               />
             </div>
             <div className="col-span-2">
-              <label className={labelCls} style={labelStyle}>Reply type</label>
+              <label className={labelCls} style={labelStyle}>{plain ? "Reply as" : "Reply type"}</label>
               <select
                 className={inputCls}
                 style={inputStyle}
@@ -134,7 +149,7 @@ export default function TemplateEditor({
                 onChange={(e) => update(i, { type: e.target.value as TemplateType })}
               >
                 {TYPES.map((ty) => (
-                  <option key={ty} value={ty}>{ty}</option>
+                  <option key={ty} value={ty}>{plain ? PLAIN_TYPE[ty] : ty}</option>
                 ))}
               </select>
             </div>

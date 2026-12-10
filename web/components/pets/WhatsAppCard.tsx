@@ -2,7 +2,12 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
+import { useVertical } from "@/components/VerticalProvider";
 import { api, primaryBot } from "@/lib/api";
+import { SETUP_HREF } from "@/lib/config";
+import { botHref } from "@/lib/connectWhatsApp";
+import { deriveOwned } from "@/lib/entitlements";
+import { TRIAL_COPY } from "@/lib/pets/trial";
 
 // Today's WhatsApp card (PET_MODE_PLAN App. B §3.3): chats waiting for a reply + hot leads,
 // straight into the inbox; with no bot yet, the way to set one up. Reads the same
@@ -12,21 +17,27 @@ type State =
   | { kind: "loading" }
   | { kind: "error" }
   | { kind: "no_bot" }
+  | { kind: "paused" }
   | { kind: "ready"; botId: string; needsReply: number; hotLeads: number };
 
 export default function WhatsAppCard() {
+  const { entitlement, period } = useVertical();
   const [state, setState] = useState<State>({ kind: "loading" });
+  // SmartSeller Pets is off: unless the shop has its own WhatsApp plan, the inbox is locked
+  // (Sidebar), so this card says replies are paused instead of offering a setup step.
+  const petsOff = entitlement === "canceled";
 
   const load = useCallback(() => {
     setState({ kind: "loading" });
-    Promise.all([api.listBots(), api.dashboardStats()])
-      .then(([bots, stats]) => {
+    Promise.all([api.listBots(), api.dashboardStats(), petsOff ? api.myProducts() : null])
+      .then(([bots, stats, mine]) => {
+        if (mine && !deriveOwned(mine.entitlements).has("whatsapp")) return setState({ kind: "paused" });
         const bot = primaryBot(bots);
         if (!bot?.id) return setState({ kind: "no_bot" });
         setState({ kind: "ready", botId: bot.id, needsReply: stats.needs_reply ?? 0, hotLeads: stats.hot_leads ?? 0 });
       })
       .catch(() => setState({ kind: "error" }));
-  }, []);
+  }, [petsOff]);
 
   useEffect(() => {
     load();
@@ -55,12 +66,21 @@ export default function WhatsAppCard() {
         </p>
       )}
 
+      {state.kind === "paused" && (
+        <>
+          <p className="mt-2 text-[15px]" style={{ color: "var(--text-primary)" }}>
+            {TRIAL_COPY.whatsappPaused(period === "trial")}
+          </p>
+          <CardButton href="/billing">See Billing</CardButton>
+        </>
+      )}
+
       {state.kind === "no_bot" && (
         <>
           <p className="mt-2 text-[15px]" style={{ color: "var(--text-primary)" }}>
             Set up WhatsApp so SmartSeller can answer customers.
           </p>
-          <CardButton href="/setup">Set up WhatsApp</CardButton>
+          <CardButton href={SETUP_HREF}>Set up WhatsApp</CardButton>
         </>
       )}
 
@@ -73,7 +93,7 @@ export default function WhatsAppCard() {
           </p>
           {state.hotLeads > 0 && (
             <Link
-              href={`/bots/${state.botId}/orders`}
+              href={`${botHref(state.botId)}/orders`}
               className="mt-1 inline-flex min-h-[44px] items-center gap-2 text-sm underline-offset-2 hover:underline"
               style={{ color: "var(--danger)" }}
             >
@@ -82,7 +102,7 @@ export default function WhatsAppCard() {
             </Link>
           )}
           <div>
-            <CardButton href={`/bots/${state.botId}/chats`}>Open inbox</CardButton>
+            <CardButton href={`${botHref(state.botId)}/chats`}>Open inbox</CardButton>
           </div>
         </>
       )}

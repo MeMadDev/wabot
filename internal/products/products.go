@@ -9,7 +9,14 @@
 // however, are true constants and are the authority for entitlement checks.
 package products
 
-import "slices"
+import (
+	"errors"
+	"slices"
+)
+
+// ErrWorkspaceNotFound: the workspace an entitlement change targets does not
+// exist (or the id is not a uuid).
+var ErrWorkspaceNotFound = errors.New("workspace not found")
 
 // SKU identifies a sellable product (a pillar) or the bundle.
 type SKU string
@@ -124,6 +131,22 @@ func IsPillar(s SKU) bool {
 	return false
 }
 
+// Satisfies lists the SKUs whose live entitlement makes sku live — the single
+// source for every "is this product live" check. sku itself; All-Access for a
+// pillar; and SmartSeller Pets for WhatsApp AI (one price: the Pets product
+// includes WhatsApp replies — PET_TRIAL_PLAN §8). Nothing but pet_shop itself
+// grants pet_shop.
+func Satisfies(sku SKU) []SKU {
+	out := []SKU{sku}
+	if IsPillar(sku) {
+		out = append(out, AllAccess)
+	}
+	if sku == WhatsApp {
+		out = append(out, PetShop)
+	}
+	return out
+}
+
 // Buyable reports whether s can be purchased today (live status; the two
 // coming-soon pillars are not yet sellable).
 func Buyable(s SKU) bool {
@@ -153,6 +176,25 @@ const (
 	StateCanceled State = "canceled"
 )
 
+// PeriodTrial is the Entitlement.Period of an admin-granted timed free trial:
+// state active until current_period_end, then straight to canceled (no grace).
+const PeriodTrial = "trial"
+
+// PeriodMonthly is the Entitlement.Period of a Razorpay monthly autopay
+// subscription, the only period a subscription webhook event may change.
+const PeriodMonthly = "monthly"
+
+// AdminGrantPeriod reports whether an admin product grant may set period p:
+// "" (no term) or a paid term. Trials go through the trial route only.
+func AdminGrantPeriod(p string) bool {
+	_, term := TermMonths[p]
+	return p == "" || term
+}
+
+// Live reports whether s lets the product's real features run (active, or
+// past_due inside the grace window).
+func Live(s State) bool { return s == StateActive || s == StatePastDue }
+
 // VerticalGrantedStates are the states in which a vertical service (pet_shop —
 // sold separately, never self-seeded) is switched on for the workspace: an admin
 // grant, a trial "test" included (tools unlocked, live sends still need
@@ -166,7 +208,7 @@ func VerticalGranted(s State) bool { return slices.Contains(VerticalGrantedState
 type Entitlement struct {
 	SKU              SKU    `json:"sku"`
 	State            State  `json:"state"`
-	Period           string `json:"period,omitempty"`             // ""|monthly|quarterly|yearly
+	Period           string `json:"period,omitempty"`             // ""|monthly|quarterly|yearly|trial
 	CurrentPeriodEnd string `json:"current_period_end,omitempty"` // RFC3339, "" = no expiry
 	// CancelAtPeriodEnd is true when a monthly autopay subscription has been
 	// cancelled but is still inside the paid cycle (stays live until the period
@@ -210,12 +252,19 @@ type Store interface {
 	SeedTestEntitlements(workspaceID string, skus []SKU) error
 	// Entitlements returns every entitlement row for a workspace.
 	Entitlements(workspaceID string) ([]Entitlement, error)
-	// SetEntitlement upserts one (workspace, sku) entitlement.
+	// SetEntitlement upserts one (workspace, sku) entitlement, every column —
+	// the billing paths (checkout verify, Razorpay webhook, cancel) own the
+	// Razorpay linkage and set it here.
 	SetEntitlement(workspaceID string, e Entitlement) error
+	// AdjustEntitlement is the admin grant/adjust: upserts only state, period
+	// and current_period_end, preserving the Razorpay subscription/order ids and
+	// cancel_at_period_end. ErrWorkspaceNotFound for an unknown workspace.
+	AdjustEntitlement(workspaceID string, e Entitlement) error
 	// RemoveEntitlement deletes a (workspace, sku) row (hard revoke).
+	// ErrWorkspaceNotFound for an unknown workspace.
 	RemoveEntitlement(workspaceID string, sku SKU) error
 	// EntitledTo reports whether the workspace may use the LIVE features of sku
-	// (active sku, OR active all_access when sku is a pillar).
+	// (an active row that satisfies sku: see Satisfies).
 	EntitledTo(workspaceID string, sku SKU) (bool, error)
 	// LogBilling appends a ledger entry.
 	LogBilling(workspaceID string, ev BillingEvent) error

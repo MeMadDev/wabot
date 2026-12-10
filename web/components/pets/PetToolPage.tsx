@@ -2,8 +2,10 @@
 
 import { useVertical } from "@/components/VerticalProvider";
 import EarlyAccess from "@/components/pets/EarlyAccess";
+import PageHeader from "@/components/PageHeader";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
 
-// Frame for a pet tool screen: the Early access card until the admin pilot grant, the
+// Frame for a pet tool screen: the free-trial (Early access) card until the admin grant, the
 // page once granted. app/pet/layout.tsx has already sent non-pet workspaces away.
 
 export function PetPageSkeleton() {
@@ -21,7 +23,7 @@ export default function PetToolPage({
   title,
   sub,
   actions,
-  wide = false,
+  wide = true,
   hideHeader = false,
   children,
 }: {
@@ -31,32 +33,25 @@ export default function PetToolPage({
   sub?: React.ReactNode;
   /** Buttons beside the title (they wrap below it on phones). */
   actions?: React.ReactNode;
-  /** Master-detail screens: up to 1200px instead of 1024px. */
+  /** Up to 1200px (every pet screen, the same left edge as Today); false = 1024px. */
   wide?: boolean;
   /** The page draws its own header (e.g. a detail with a back link). */
   hideHeader?: boolean;
   children: React.ReactNode;
 }) {
-  const { loading, granted, entitlement } = useVertical();
+  const { loading, granted } = useVertical();
 
   return (
     // pb-28 below lg: the floating Meera / Setup buttons never cover the last card.
-    <div className={`mx-auto ${wide ? "max-w-[1200px]" : "max-w-5xl"} space-y-6 p-4 pb-28 animate-fade-up sm:p-6 sm:pb-28 lg:p-8`}>
+    <div className={`mx-auto ${wide ? PET_PAGE_WIDTH : "max-w-5xl"} space-y-6 p-4 pb-28 animate-fade-up sm:p-6 sm:pb-28 lg:p-8`}>
       {loading && !granted ? (
         <PetPageSkeleton />
       ) : !granted ? (
-        <EarlyAccess ended={entitlement === "canceled"} />
+        <EarlyAccess />
       ) : (
         <>
           {!hideHeader && (
-            <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
-              <div className="min-w-0">
-                {eyebrow && <p className="pet-mono" style={{ color: "var(--text-muted)" }}>{eyebrow}</p>}
-                <h1 className="mt-1 text-2xl font-bold sm:text-[28px] lg:text-[32px]" style={{ color: "var(--text-primary)" }}>{title}</h1>
-                {sub && <p className="mt-1 text-[15px]" style={{ color: "var(--text-secondary)" }}>{sub}</p>}
-              </div>
-              {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-            </header>
+            <PageHeader eyebrow={eyebrow} title={title} sub={sub} actions={actions} />
           )}
           {children}
         </>

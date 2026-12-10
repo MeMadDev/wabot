@@ -32,7 +32,7 @@ const petMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "SmartSeller — CRM Dashboard",
+  title: { default: "SmartSeller", template: "%s · SmartSeller" },
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
 

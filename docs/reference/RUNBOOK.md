@@ -16,7 +16,11 @@ orientation see [CLAUDE.md](../../CLAUDE.md).
 ```bash
 cp .env.example .env
 # edit .env: set GEMINI_API_KEY. WHATSAPP_* can stay placeholders until step 3.
+# Auth: set SUPABASE_URL, or AUTH_DISABLED=dev to run with the API open (local only).
 ```
+The server **fails closed**: with `SUPABASE_URL` blank it refuses to start (every `/api` and
+`/api/admin` route would be unauthenticated) unless `AUTH_DISABLED=dev` is set — the
+explicit local-dev opt-in, which logs a loud error at boot and is refused on Render.
 
 ### 1.3 Run the backend
 ```bash
@@ -119,7 +123,8 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
 - Set these env vars (Environment tab; the `sync:false` ones):
   `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_GRAPH_TOKEN`, `WHATSAPP_APP_SECRET`, `GEMINI_API_KEY`,
   `DATABASE_URL` (Supabase session-pooler, **no quotes**, alphanumeric password),
-  `SUPABASE_URL` (`https://<ref>.supabase.co` — enables API auth).
+  `SUPABASE_URL` (`https://<ref>.supabase.co` — API auth; **required**, the server won't
+  boot without it). Never set `AUTH_DISABLED` on Render (it is refused there anyway).
   Optional: `GOOGLE_PLACES_API_KEY` (Smart Reviews enrichment — see §4.4).
 - Push → Render rebuilds and runs the schema migration on start. Current URL:
   `https://wabot-2v0w.onrender.com`. Webhook = `<url>/webhook`.

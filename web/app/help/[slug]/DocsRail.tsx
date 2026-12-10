@@ -6,6 +6,8 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useVertical } from "@/components/VerticalProvider";
+import { orderForVertical } from "@/lib/help/verticals";
 
 export type RailCategory = {
   slug: string;
@@ -23,6 +25,9 @@ export function DocsRail({
   currentSlug: string;
 }) {
   const [open, setOpen] = useState<Record<string, boolean>>({ [currentCategory]: true });
+  // Another vertical's category stays out of the rail (unless you're reading it); your own comes first.
+  const { vertical } = useVertical();
+  const ordered = orderForVertical(categories, vertical, currentCategory);
 
   return (
     <nav>
@@ -32,7 +37,7 @@ export function DocsRail({
       >
         Documentation
       </div>
-      {categories.map((c) => {
+      {ordered.map((c) => {
         const isOpen = !!open[c.slug];
         const isCurrent = c.slug === currentCategory;
         return (

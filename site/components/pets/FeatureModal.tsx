@@ -2,8 +2,7 @@
 
 import { motion } from "framer-motion";
 import { useEffect, useRef } from "react";
-import { FEATURES_HEADING, PETS_PILOT, type SlideFeature } from "@/lib/pets";
-import { tryHref } from "@/lib/products";
+import { FEATURES_HEADING, PETS_PILOT, petsSignupHref, type SlideFeature } from "@/lib/pets";
 import { StatusPill } from "./BrandMark";
 import { FeatureGlyph, LOOKS } from "./FeatureCard";
 import { Icon } from "./Icons";
@@ -165,7 +164,7 @@ export default function FeatureModal({
             ))}
           </div>
           <a
-            href={live ? tryHref("whatsapp") : "#early-access"}
+            href={live ? petsSignupHref() : "#early-access"}
             onClick={onClose}
             className="inline-flex min-h-[44px] items-center gap-2 rounded-full bg-pet-coral-deep px-5 text-xs font-bold text-white transition-colors hover:bg-pet-coral-dark sm:text-sm"
           >

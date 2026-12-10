@@ -28,7 +28,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   const image = p.image_url || (p.images && p.images[0]);
   return {
     metadataBase: new URL(storeURL(slug)),
-    title,
+    title: { absolute: title },
     description,
     alternates: { canonical },
     robots: { index: true, follow: true },

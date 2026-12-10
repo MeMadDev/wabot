@@ -1,5 +1,6 @@
 // Typed client for the SmartSeller Go management API.
 import { supabase } from "./supabase";
+import type { PetFeatureState, TrialRequest } from "./petApi";
 import { API_BASE, ROOT_DOMAIN, storefrontUrl } from "./config";
 
 // Re-exported so existing imports of API_BASE from "@/lib/api" keep working.
@@ -1245,7 +1246,9 @@ export type CustomerSummary = {
   tags?: string[];
   channels: string[];
   orders: number;
-  total_spent: number; // paise, paid orders
+  total_spent: number; // paise: paid orders + every counter bill not cancelled (paid or due)
+  /** paise: the part of total_spent still owed (due counter bills not yet paid). */
+  total_due?: number;
   conversations: number;
   needs_attention: boolean;
   last_activity: string;
@@ -1272,6 +1275,8 @@ export type CustomerProfile = {
   channels: string[];
   orders: Order[];
   total_spent: number;
+  /** paise: the part of total_spent still owed (due counter bills not yet paid). */
+  total_due?: number;
   message_count: number; // persisted messages on this profile (replaces the dropped `messages` array)
   first_seen?: string; // RFC3339, first message exchanged (channel first-contact)
   last_message?: StoredMessage | null; // most-recent message preview (one row, not the thread)
@@ -1995,10 +2000,27 @@ export const api = {
     }),
   // Admin: switch a workspace's vertical ("pet_shop" = pet mode, "" = standard CRM).
   adminSetWorkspaceVertical: (wsID: string, vertical: string) =>
-    req<void>(`/api/admin/workspaces/${wsID}/vertical`, {
+    req<void>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/vertical`, {
       method: "PUT",
       body: JSON.stringify({ vertical }),
     }),
+  // Admin: a pet-shop pilot's receipt readiness + last 7 days.
+  adminWorkspacePet: (wsID: string) =>
+    req<AdminWorkspacePet>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/pet`),
+  // Admin: SmartSeller Pets free trial (PET_API "Free trial"). Start also moves the end of
+  // a running trial — `days` (1–90) always counts from today. 409 `paid_plan` /
+  // `vertical_conflict`.
+  adminTrialRequests: () =>
+    req<{ requests: AdminTrialRequest[]; open_count: number }>("/api/admin/trial-requests?status=open"),
+  adminStartPetTrial: (wsID: string, days: number) =>
+    req<AdminPetTrialResult>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/pet/trial`, {
+      method: "POST",
+      body: JSON.stringify({ days, pet_mode: true }),
+    }),
+  adminEndPetTrial: (wsID: string) =>
+    req<void>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/pet/trial`, { method: "DELETE" }),
+  adminDeclineTrialRequest: (id: string) =>
+    req<void>(`/api/admin/trial-requests/${encodeURIComponent(id)}/decline`, { method: "POST" }),
   adminWorkspaceBilling: (wsID: string) =>
     req<{ events: BillingRecord[] }>(`/api/admin/workspaces/${wsID}/billing`),
   // Wipe a workspace's content (bots/products/website/orders/…) — keeps the
@@ -2650,4 +2672,76 @@ export interface AdminUser {
   plan: string;
   notes: string;
   workspace_id?: string; // set after migration 0006
+  /** The workspace's vertical: "pet_shop" or "" (generic, or no workspace yet). */
+  vertical?: string;
+  /** The workspace's pet_shop entitlement state: "" | test | active | past_due | canceled. */
+  pet_tools?: string;
+  /** The vertical chosen at signup; set even before the first login creates a workspace. */
+  signup_vertical?: string;
+  /** End of the pet_shop free trial (running or ended), RFC 3339; "" when it isn't a trial. */
+  pet_trial_ends_at?: string;
+  /** When the workspace's open free-trial request was filed; "" when none is open. */
+  pet_request_at?: string;
+}
+
+/** One row of GET /api/admin/trial-requests. */
+export interface AdminTrialRequest extends TrialRequest {
+  sku: string;
+  workspace_id: string;
+  owner_id: string;
+  owner_email: string;
+}
+
+/** POST /api/admin/workspaces/{wsID}/pet/trial. `whatsapp`: the shop's own live plan, or
+ *  live only because of this trial. */
+export interface AdminPetTrialResult {
+  pet_tools: string;
+  period: string;
+  ends_at: string;
+  whatsapp: "own_plan" | "covered_by_trial";
+  vertical: string;
+}
+
+/** The receipt template on the admin pet payload: a PetFeatureState that is never "not_available". */
+export type AdminPetReceiptTemplate = Exclude<PetFeatureState, "not_available">;
+
+export interface AdminPetCounts {
+  customers: number;
+  pets: number;
+  consents_yes: number;
+  consents_stopped: number;
+}
+
+/** GET /api/admin/workspaces/{wsID}/pet — pilot shop health (PET_API "Admin"). */
+export interface AdminWorkspacePet {
+  workspace_id: string;
+  vertical: string;
+  pet_tools: string;
+  granted: boolean;
+  live: boolean;
+  /** "trial" for a free trial (running or ended), else "". */
+  period: string;
+  /** The trial's end (RFC 3339); "" unless `period` is "trial". */
+  ends_at: string;
+  open_request: TrialRequest | null;
+  whatsapp_plan_live: boolean;
+  whatsapp_connected: boolean;
+  receipt_template: AdminPetReceiptTemplate;
+  template_synced: boolean;
+  shop_name_set: boolean;
+  receipts_ready: boolean;
+  /** Receipt reason codes, in fix order. */
+  blockers: string[];
+  last_7_days: AdminPetCounts & {
+    since: string;
+    bills: number;
+    total_paise: number;
+    total: string;
+    receipts_sent: number;
+    receipts_on_the_way: number;
+    receipts_failed: number;
+    receipts_failed_by_reason: Record<string, number>;
+    receipts_not_needed: number;
+  };
+  totals: AdminPetCounts;
 }

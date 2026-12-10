@@ -4,6 +4,7 @@ import MetaBillingNote from "@/components/MetaBillingNote";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
+import { invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
 
 // One-click "Connect WhatsApp" via Meta Embedded Signup. Renders only when the
 // backend reports it's configured (META_APP_ID + META_CONFIG_ID + WHATSAPP_APP_SECRET).
@@ -126,6 +127,7 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
         if (!out.phone_number_id) throw new Error("Could not read the connected number — please try again.");
         setStatus("done");
         setMsg("WhatsApp connected! Your number is now live.");
+        invalidateConnectWhatsApp();
         onConnected?.();
       } catch (err) {
         setStatus("error");

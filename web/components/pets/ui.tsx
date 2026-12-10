@@ -5,6 +5,7 @@
 // chip and reason line, form fields and the action toast. Copy for receipts lives in
 // lib/pets/receipt.ts only.
 
+import { useConnectWhatsAppHref } from "@/lib/connectWhatsApp";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
@@ -113,11 +114,12 @@ export function ReceiptChip({ receipt, billStatus }: { receipt?: BillReceipt; bi
 /** The fix link for a reason (Settings, Billing, Setup), or a button when the action is local. */
 export function ReasonAction({ reason, onFocusPhone }: { reason: ReasonCopy; onFocusPhone?: () => void }) {
   const a = reason.action;
+  const connectHref = useConnectWhatsAppHref();
   if (!a) return null;
   const cls = "inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2";
-  if ("href" in a) {
+  if ("href" in a || "connectWhatsApp" in a) {
     return (
-      <Link href={a.href} className={cls} style={{ color: "var(--brand)" }}>
+      <Link href={"href" in a ? a.href : connectHref} className={cls} style={{ color: "var(--brand)" }}>
         {a.label}
       </Link>
     );

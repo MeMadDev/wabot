@@ -9,9 +9,13 @@ import {
   getArticle,
   getCategory,
   articlesInCategory,
-  visibleCategories,
+  categoriesFor,
+  categoryShownFor,
+  VERTICAL_POPULAR_SLUGS,
   type HelpArticle,
 } from "@/lib/help";
+import { useVertical } from "@/components/VerticalProvider";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
 import { ArticleRow, IconTile } from "./ui";
 
 function MagnifierIcon({ className }: { className: string }) {
@@ -44,6 +48,8 @@ export default function HelpPage() {
   const [query, setQuery] = useState("");
   const q = query.trim();
   const inputRef = useRef<HTMLInputElement>(null);
+  // Pet mode: the Pet shop category first; the standard hub never lists it.
+  const { vertical } = useVertical();
 
   // "/" focuses search from anywhere on the page (never steals from a field).
   useEffect(() => {
@@ -59,22 +65,22 @@ export default function HelpPage() {
   }, []);
 
   const results = useMemo(
-    () => (q ? ARTICLES.filter((a) => matches(a, q)) : []),
-    [q]
+    () => (q ? ARTICLES.filter((a) => categoryShownFor(a.category, vertical) && matches(a, q)) : []),
+    [q, vertical]
   );
   // Group results by category, in CATEGORIES order (spec §1.4).
   const grouped = useMemo(
     () =>
-      visibleCategories()
+      categoriesFor(vertical)
         .map((c) => ({ category: c, items: results.filter((a) => a.category === c.slug) }))
         .filter((g) => g.items.length > 0),
-    [results]
+    [results, vertical]
   );
-  const popular = POPULAR_SLUGS.map(getArticle).filter(Boolean) as HelpArticle[];
-  const categories = visibleCategories();
+  const popular = ((vertical && VERTICAL_POPULAR_SLUGS[vertical]) || POPULAR_SLUGS).map(getArticle).filter(Boolean) as HelpArticle[];
+  const categories = categoriesFor(vertical);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-8 animate-fade-up">
+    <div className={`p-4 sm:p-6 lg:p-8 ${vertical ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto space-y-8 animate-fade-up`}>
       {/* Hero + search */}
       <section
         className="rounded-2xl px-6 py-10 sm:py-12 text-center"

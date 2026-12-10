@@ -1,49 +1,78 @@
 "use client";
 
-// Shared rules for the CRM's floating buttons (Setup guide pill + Ask Meera), so they
-// never sit on top of page content. Chrome pads <main> by the stack height; the
-// buttons themselves get out of the way while the owner scrolls down.
+// Shared rules for the CRM's floating buttons (Setup guide pill + Ask Meera). They sit
+// bottom-right on every page: Chrome pads <main> by the stack height so the end of a page
+// is never under them, a page with a bottom-pinned bar lifts them above it (useFloatDock),
+// and they slide away while the owner scrolls down.
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useVertical } from "@/components/VerticalProvider";
 import { PET_BILL } from "./pets";
 
-/** Pages whose own composer owns the bottom edge on phones: chat inbox, test chat, and
- *  the pet counter bill's send bar — that one only when the bill actually renders
- *  (`petBill` = pet tools granted; otherwise the page is the Early access card). */
-export function isComposerPage(pathname: string | null | undefined, petBill = false): boolean {
-  const p = pathname ?? "";
-  return /^\/bots\/[^/]+\/(chats|test)/.test(p) || (petBill && p === PET_BILL);
+/** The pet counter bill owns the whole viewport height (its own scroll panes + a send bar
+ *  pinned to the bottom), so the shell adds no bottom padding there. Only when the bill
+ *  actually renders (`petBill` = pet tools granted; otherwise it is the Early access card). */
+export function isFullHeightPage(pathname: string | null | undefined, petBill = false): boolean {
+  return petBill && (pathname ?? "") === PET_BILL;
 }
 
-/** isComposerPage for the current route + vertical (use inside the CRM shell). */
-export function useComposerPage(): boolean {
+/** isFullHeightPage for the current route + vertical (use inside the CRM shell). */
+export function useFullHeightPage(): boolean {
   const pathname = usePathname();
   const { granted } = useVertical();
-  return isComposerPage(pathname, granted);
+  return isFullHeightPage(pathname, granted);
 }
 
-/** On composer pages both floating buttons dock at the TOP-right so they never cover
- *  the composer/send button (desktop) or the last list row (phones): the Setup pill in
- *  the corner beside the page title (desktop only), Meera to its left — or, on phones,
- *  in the empty right end of the sticky top bar. Not hidden on scroll there (nothing
- *  to uncover). */
-export const COMPOSER_SETUP_CLS = "hidden lg:inline-flex lg:top-4";
-export const COMPOSER_MEERA_CLS =
-  "top-2 right-3 lg:top-4 lg:right-4 lg:[body:has(#setup-guide-pill)_&]:right-[13rem]";
+/** CSS variable a page sets (via useFloatDock) to the height of a bar pinned to the bottom
+ *  of the viewport — e.g. the counter bill's Send bar. Both floating buttons sit this far
+ *  above the bottom-right corner, so they never cover it. 0 when unset. */
+export const FLOAT_DOCK_VAR = "--float-dock";
+
+/** Bottom offsets for the floating stack (bottom-right on every page, above any dock). */
+export const FLOAT_BOTTOM_CLS = "bottom-[calc(var(--float-dock,0px)_+_1rem)]";
+/** Meera sits above the Setup pill from sm up (both bottom-right). */
+export const FLOAT_ABOVE_PILL_CLS = "sm:[body:has(#setup-guide-pill)_&]:bottom-[calc(var(--float-dock,0px)_+_4.25rem)]";
+
+// Pet mode: below lg Ask Meera is an icon in the mobile top bar and the Setup pill shows
+// only on Today; from lg the two sit side by side as one 44px row in the corner.
+// (Full class literals: Tailwind only sees classes written out in the source.)
+/** Ask Meera in pet mode: lg+ only, the right end of the row, a fixed width. */
+export const PET_MEERA_CLS = "max-lg:hidden right-6 w-[8.5rem] justify-center bottom-[calc(var(--float-dock,0px)_+_1.5rem)]";
+/** The Setup pill in pet mode: left of Ask Meera from lg (1.5rem + 8.5rem + 0.5rem gap). */
+export const PET_PILL_LG_CLS = "lg:right-[10.5rem] lg:bottom-[calc(var(--float-dock,0px)_+_1.5rem)]";
+/** Fired by the pet mobile top bar's Meera button; MeeraAssistant opens on it. */
+export const OPEN_MEERA_EVENT = "meera:open";
+
+/** Publish the height of a bottom-pinned bar (`ref`) as --float-dock while mounted. */
+export function useFloatDock(ref: React.RefObject<HTMLElement | null>, enabled = true): void {
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !enabled) return;
+    const root = document.documentElement;
+    const set = () => root.style.setProperty(FLOAT_DOCK_VAR, `${el.offsetHeight}px`);
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(el);
+    return () => {
+      ro.disconnect();
+      root.style.removeProperty(FLOAT_DOCK_VAR);
+    };
+  }, [ref, enabled]);
+}
 
 /** DOM id of the Setup guide pill — Chrome/Meera read its presence via CSS :has(). */
 export const SETUP_PILL_ID = "setup-guide-pill";
 
 /** True while the user is scrolling DOWN (past the first screenful); false on scroll up
- *  or near the top. Listens in the capture phase so it sees window and <main> scrolls. */
+ *  or near the top. Only the page itself counts — the window and the shell's <main> —
+ *  never an inner pane, list or modal (capture phase, filtered by target). */
 export function useHideOnScrollDown(threshold = 8): boolean {
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     const last = new WeakMap<object, number>();
     const onScroll = (e: Event) => {
-      const el = e.target instanceof Element ? e.target : document.scrollingElement;
+      const el = e.target === document ? document.scrollingElement : e.target instanceof HTMLElement && e.target.tagName === "MAIN" ? e.target : null;
       if (!el) return;
       const y = el.scrollTop;
       const prev = last.get(el) ?? y;

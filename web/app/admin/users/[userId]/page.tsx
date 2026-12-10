@@ -4,9 +4,14 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
-import { PRODUCTS } from "@/lib/products";
+import { planDisplayName, PRODUCTS } from "@/lib/products";
+
+/** Billing history words for the admin (raw kinds and periods stay as a fallback). */
+const BILLING_KIND: Record<string, string> = { adjustment: "Admin change", purchase: "Payment", renewal: "Renewal" };
+const BILLING_PERIOD: Record<string, string> = { trial: "free trial", monthly: "monthly", quarterly: "3 months", yearly: "yearly" };
 import WhatsAppUsageCard from "@/components/admin/WhatsAppUsageCard";
 import PetShopAdminCard from "@/components/admin/PetShopAdminCard";
+import { isLiveState } from "@/lib/entitlements";
 
 // Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
 const ALL_PRODUCTS: { sku: string; name: string; icon: string }[] = [
@@ -431,6 +436,7 @@ export default function AdminUserDetail() {
           workspaceId={workspace.id}
           vertical={workspace.vertical}
           petState={ents.pet_shop}
+          ownWhatsApp={isLiveState(ents.whatsapp) || isLiveState(ents.all_access)}
           onVerticalChange={(v) => setWorkspace((w) => (w ? { ...w, vertical: v } : w))}
           onEntitlementsChange={() => loadEnts(workspace.id)}
         />
@@ -458,11 +464,11 @@ export default function AdminUserDetail() {
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
-                      {b.sku} <span style={{ color: "var(--text-muted)" }}>· {b.kind}{b.period ? ` · ${b.period}` : ""}</span>
+                      {b.sku === "message_pack" ? "Message pack" : planDisplayName(b.sku)} <span style={{ color: "var(--text-muted)" }}>· {BILLING_KIND[b.kind] ?? b.kind}{b.period ? ` · ${BILLING_PERIOD[b.period] ?? b.period}` : ""}</span>
                     </p>
                     <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>{fmtDate(b.created_at)}</p>
                   </div>
-                  <span className="text-sm font-semibold shrink-0" style={{ color: b.amount_paise > 0 ? "#10b981" : "var(--text-muted)" }}>
+                  <span className="text-sm font-semibold shrink-0" style={{ color: b.amount_paise > 0 ? "var(--success)" : "var(--text-muted)" }}>
                     {b.amount_paise > 0 ? `₹${Math.round(b.amount_paise / 100).toLocaleString("en-IN")}` : "—"}
                   </span>
                 </div>

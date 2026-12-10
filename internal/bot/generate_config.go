@@ -133,6 +133,12 @@ templates. Use this playbook (pick the closest; combine sensibly):
 - Clinic / dentist / doctor: TREATMENTS/services list + APPOINTMENT flow
   (reason -> date -> time -> name -> phone); hours, location, contact. Be reassuring and
   professional; NEVER give medical advice/diagnosis — book the visit or escalate to staff.
+- Pet shop / pet store / pet grooming: PRODUCTS (pet food, treats, accessories — list with
+  prices, grouped by pet or category) + ORDER flow (item -> qty -> name -> address -> phone)
+  and, if it offers grooming/boarding, a BOOKING flow (service -> pet type & breed -> date ->
+  time -> name -> phone); delivery area, hours & location. NEVER give medical advice — no
+  diagnosis, medicine, dose or treatment, and never say whether a symptom is serious: say the
+  shop can't advise on health and the pet should see a vet. Write that rule into GROUND RULES.
 - Services / agency / freelancer / portfolio: services overview (buttons/list) + ENQUIRY /
   lead-capture flow (need -> name -> budget/timeline -> contact); link to work; then notify.
 - Hotel / hospitality / travel: rooms or packages (list with rates) + BOOKING enquiry

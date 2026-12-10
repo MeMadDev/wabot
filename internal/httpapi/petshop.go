@@ -18,6 +18,7 @@ import (
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/subjects"
+	"github.com/memaddev/wabot/internal/trial"
 )
 
 // The pet shop API (PETSHOP_PLAN slice 2; contract: docs/reference/PET_API.md).
@@ -48,14 +49,22 @@ type petStore interface {
 	CreateCounterBill(ctx context.Context, wsID string, in bot.CounterBillInput) (bot.CounterBill, bool, error)
 	CounterBillByKey(ctx context.Context, wsID, key string) (bot.CounterBill, error)
 	CounterDaySummary(ctx context.Context, wsID string, since time.Time) (bot.CounterDay, error)
+	PetPilotSummary(ctx context.Context, wsID string, since time.Time) (bot.PetPilot, error)
 	SetMarketingTemplateFacts(wsID, id, category, body string) error
 	GetCounterBill(ctx context.Context, wsID, id string) (bot.CounterBill, error)
 	ListCounterBills(ctx context.Context, wsID string, f bot.CounterBillFilter) ([]bot.CounterBill, error)
 	VoidCounterBill(ctx context.Context, wsID, id string, window time.Duration) (bot.CounterBill, error)
+	SettleCounterBill(ctx context.Context, wsID, id string, method petshop.Payment, at time.Time) (bot.CounterBill, bool, error)
 	ListPetParents(ctx context.Context, wsID string, limit int) ([]bot.PetParent, error)
 	ListScheduledByCustomer(ctx context.Context, wsID, profileID string, limit int) ([]scheduler.Message, error)
 	GetSendWindow(ctx context.Context, wsID string) (scheduler.SendWindow, error)
 	SetSendWindow(ctx context.Context, wsID string, w scheduler.SendWindow) error
+	CreateTrialRequest(ctx context.Context, r trial.Request) (trial.Request, error)
+	LatestTrialRequest(ctx context.Context, wsID, sku string) (trial.Request, bool, error)
+	ListTrialRequests(ctx context.Context, status string, limit int) ([]trial.AdminRequest, int, error)
+	DeclineTrialRequest(ctx context.Context, id, by string) error
+	StartTrial(ctx context.Context, wsID string, sku products.SKU, endsAt time.Time, days int, vertical, by string) (trial.Grant, error)
+	EndTrial(ctx context.Context, wsID string, sku products.SKU) error
 }
 
 var _ petStore = (*bot.PostgresStore)(nil)
@@ -71,12 +80,18 @@ const (
 	petCodeOutsideWindow    = "outside_window"
 	petCodeConsentLocked    = "consent_locked"
 	petCodeUndoExpired      = "undo_expired"
+	petCodeBillCancelled    = "bill_cancelled"
+	petCodeBillNotDue       = "bill_not_due"
 	petCodeSendBlocked      = "send_blocked"
 	petCodePetNotFound      = "pet_not_found"
 	petCodeInternal         = "internal"
 	petCodeUnavailable      = "unavailable"
 	petCodeRateLimited      = "rate_limited"
 	petCodeTooLarge         = "request_too_large"
+	petCodeRequestOpen      = "request_open"
+	petCodeAlreadyOn        = "already_on"
+	petCodePaidPlan         = "paid_plan"
+	petCodeNotPetShop       = "not_pet_shop"
 )
 
 const petMaxBody = 64 << 10
@@ -91,7 +106,7 @@ func petNotFound(w http.ResponseWriter) { petErr(w, http.StatusNotFound, petCode
 // sentinel's "…: " prefix stripped).
 func petInvalid(w http.ResponseWriter, err error) {
 	msg := err.Error()
-	for _, sentinel := range []error{petshop.ErrInvalid, subjects.ErrInvalid} {
+	for _, sentinel := range []error{petshop.ErrInvalid, subjects.ErrInvalid, trial.ErrInvalid} {
 		if errors.Is(err, sentinel) {
 			msg = strings.TrimPrefix(msg, sentinel.Error()+": ")
 		}
@@ -115,6 +130,8 @@ func (s *Server) petStore() (petStore, bool) {
 func (s *Server) petRoutes(r chi.Router) {
 	r.Get("/status", s.petStatus)
 	r.Post("/activate", s.petActivate)
+	r.Get("/trial-request", s.petGetTrialRequest)
+	r.Post("/trial-request", s.petCreateTrialRequest)
 	r.Group(func(r chi.Router) {
 		r.Use(s.requirePetShop)
 		r.Get("/today", s.petToday)
@@ -132,6 +149,7 @@ func (s *Server) petRoutes(r chi.Router) {
 		r.Get("/bills", s.petListBills)
 		r.Get("/bills/{bid}", s.petGetBill)
 		r.Delete("/bills/{bid}", s.petVoidBill)
+		r.Post("/bills/{bid}/payment", s.petSettleBill)
 		r.Get("/settings/send-window", s.petGetSendWindow)
 		r.Put("/settings/send-window", s.petPutSendWindow)
 		r.Get("/templates", s.petListTemplates)
@@ -193,6 +211,8 @@ type petStatusJSON struct {
 	Granted     bool   `json:"granted"`     // the entitlement unlocks the pet tools
 	Live        bool   `json:"live"`
 	CanActivate bool   `json:"can_activate"` // pet mode can be turned on (no vertical yet)
+	Period      string `json:"period"`       // "trial" on a free-trial entitlement (running or ended), else ""
+	EndsAt      string `json:"ends_at"`      // the trial's end (RFC3339), "" unless Period is "trial"
 }
 
 // GET /api/pet/status — available to every workspace (the pets host uses it to
@@ -217,37 +237,59 @@ func (s *Server) petStatusOf(ps petStore, wsID string) (petStatusJSON, error) {
 	if err != nil {
 		return petStatusJSON{}, err
 	}
-	state, err := petEntitlementState(ps, wsID)
+	ent, err := petEntitlement(ps, wsID)
 	if err != nil {
 		return petStatusJSON{}, err
 	}
+	state := string(ent.State)
+	period, endsAt := trialPeriod(ent)
 	return petStatusJSON{
+		Period:      period,
+		EndsAt:      endsAt,
 		Vertical:    ws.Vertical,
 		Enabled:     ws.Vertical == bot.VerticalPetShop,
 		Entitlement: state,
 		Granted:     petGranted(state),
-		Live:        state == string(products.StateActive) || state == string(products.StatePastDue),
+		Live:        petStateLive(state),
 		CanActivate: ws.Vertical == bot.VerticalNone,
 	}, nil
 }
 
-// petEntitlementState is the workspace's pet_shop entitlement state ("" = none).
-func petEntitlementState(ps petStore, wsID string) (string, error) {
+// petEntitlement is the workspace's pet_shop entitlement (zero value = none).
+func petEntitlement(ps petStore, wsID string) (products.Entitlement, error) {
 	ents, err := ps.Entitlements(wsID)
 	if err != nil {
-		return "", err
+		return products.Entitlement{}, err
 	}
 	for _, e := range ents {
 		if e.SKU == products.PetShop {
-			return string(e.State), nil
+			return e, nil
 		}
 	}
-	return "", nil
+	return products.Entitlement{}, nil
+}
+
+// petEntitlementState is the workspace's pet_shop entitlement state ("" = none).
+func petEntitlementState(ps petStore, wsID string) (string, error) {
+	e, err := petEntitlement(ps, wsID)
+	return string(e.State), err
+}
+
+// trialPeriod is the (period, ends_at) pair the API shows for an entitlement:
+// set only for a free trial, running or ended.
+func trialPeriod(e products.Entitlement) (period, endsAt string) {
+	if e.Period != products.PeriodTrial {
+		return "", ""
+	}
+	return e.Period, e.CurrentPeriodEnd
 }
 
 // petGranted: an admin-granted pet_shop entitlement (products.VerticalGranted:
 // test, active, past_due) unlocks the pet tools; none / canceled does not.
 func petGranted(state string) bool { return products.VerticalGranted(products.State(state)) }
+
+// petStateLive: the entitlement state lets real WhatsApp sends out (as petLive).
+func petStateLive(state string) bool { return products.Live(products.State(state)) }
 
 // POST /api/pet/activate — turn on pet mode (the pets look) for the caller's
 // workspace. No entitlement needed: the tools stay dark until an admin grants

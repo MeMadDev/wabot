@@ -32,7 +32,7 @@ var (
 
 // Allowance is a workspace's WhatsApp sending position for the current month.
 type Allowance struct {
-	Live     bool   `json:"live"`     // whatsapp (or all_access) is active / in grace
+	Live     bool   `json:"live"`     // a products.Satisfies(whatsapp) row is active / in grace
 	Used     int    `json:"used"`     // real messages sent this month
 	Included int    `json:"included"` // the plan's monthly allowance
 	Extra    int    `json:"extra"`    // packs bought / comped this month

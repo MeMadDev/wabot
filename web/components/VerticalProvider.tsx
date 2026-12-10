@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { getPetStatus, type PetEntitlement } from "@/lib/petApi";
-import { applyVertical, isVertical, readCachedVertical, type Vertical } from "@/lib/vertical";
+import { applyVertical, isVertical, PET_VERTICAL, readCachedVertical, type Vertical } from "@/lib/vertical";
 
 // The workspace's vertical (pet mode = look + nav) and whether its pet tools are granted.
 // Mounted once in Chrome's Shell. The cached vertical (localStorage, also read by the
@@ -15,16 +15,21 @@ export type VerticalState = {
   isPet: boolean;
   /** The cached vertical has been read (before first paint). Until then `vertical` is unknown. */
   ready: boolean;
-  /** Pet tools usable (admin pilot grant). False until the status call answers. */
+  /** Pet tools usable (admin grant: free trial, Setup mode or active). False until the status call answers. */
   granted: boolean;
   live: boolean;
   entitlement: PetEntitlement;
+  /** "trial" when the pet tools are a free trial, running or ended. */
+  period: "" | "trial";
+  /** The trial's end (RFC 3339); "" unless `period` is "trial". */
+  endsAt: string;
   /** True until the first status call settles (success or failure). */
   loading: boolean;
   refresh: () => void;
 };
 
-type Grant = { granted: boolean; live: boolean; entitlement: PetEntitlement };
+type Grant = { granted: boolean; live: boolean; entitlement: PetEntitlement; period: "" | "trial"; endsAt: string };
+const NO_GRANT: Grant = { granted: false, live: false, entitlement: "", period: "", endsAt: "" };
 
 const Ctx = createContext<VerticalState | null>(null);
 
@@ -32,9 +37,7 @@ const STANDARD: VerticalState = {
   vertical: null,
   isPet: false,
   ready: true,
-  granted: false,
-  live: false,
-  entitlement: "",
+  ...NO_GRANT,
   loading: false,
   refresh: () => {},
 };
@@ -47,7 +50,7 @@ export function useVertical(): VerticalState {
 export function VerticalProvider({ children }: { children: React.ReactNode }) {
   const [vertical, setVertical] = useState<Vertical | null>(null);
   const [ready, setReady] = useState(false);
-  const [grant, setGrant] = useState<Grant>({ granted: false, live: false, entitlement: "" });
+  const [grant, setGrant] = useState<Grant>(NO_GRANT);
   const [loading, setLoading] = useState(true);
   const lastCall = useRef(0);
 
@@ -70,7 +73,13 @@ export function VerticalProvider({ children }: { children: React.ReactNode }) {
         const v = isVertical(s.vertical) ? s.vertical : null;
         applyVertical(v);
         setVertical(v);
-        setGrant({ granted: !!s.granted, live: !!s.live, entitlement: s.entitlement ?? "" });
+        setGrant({
+          granted: !!s.granted,
+          live: !!s.live,
+          entitlement: s.entitlement ?? "",
+          period: s.period === "trial" ? "trial" : "",
+          endsAt: s.ends_at ?? "",
+        });
       })
       .catch(() => {
         /* keep the cached vertical (or the standard CRM when there is none) */
@@ -91,7 +100,7 @@ export function VerticalProvider({ children }: { children: React.ReactNode }) {
   }, [refresh]);
 
   const value = useMemo<VerticalState>(
-    () => ({ vertical, isPet: vertical === "pet_shop", ready, ...grant, loading, refresh }),
+    () => ({ vertical, isPet: vertical === PET_VERTICAL, ready, ...grant, loading, refresh }),
     [vertical, ready, grant, loading, refresh],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

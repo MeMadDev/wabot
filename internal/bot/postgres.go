@@ -17,6 +17,8 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/products"
+	"github.com/memaddev/wabot/internal/trial"
 	"github.com/memaddev/wabot/migrations"
 )
 
@@ -1215,9 +1217,25 @@ type AuthUser struct {
 	Plan         string     `json:"plan"`
 	Notes        string     `json:"notes"`
 	WorkspaceID  string     `json:"workspace_id,omitempty"` // set once 0006 migration has run
+	// Vertical is the workspace's business system ("" = generic, or no workspace yet).
+	Vertical string `json:"vertical"`
+	// PetTools is the workspace's pet_shop entitlement state ("" = none).
+	PetTools string `json:"pet_tools"`
+	// SignupVertical is the vertical the user signed up for (the signup site's
+	// user metadata), "" unless it is a known vertical. It shows a pets-site
+	// signup before their first login creates the workspace.
+	SignupVertical string `json:"signup_vertical"`
+	// PetTrialEndsAt is the end (RFC3339) of the workspace's pet_shop free
+	// trial, running or ended; "" when its pet tools are not a trial.
+	PetTrialEndsAt string `json:"pet_trial_ends_at"`
+	// PetRequestAt is when the workspace's open pet_shop trial request was
+	// filed (RFC3339); "" when none is open.
+	PetRequestAt string `json:"pet_request_at"`
 }
 
-// ListAuthUsers returns all rows from auth.users joined with workspaces.
+// ListAuthUsers returns all rows from auth.users joined with workspaces, the
+// workspace's pet_shop entitlement and its open pet_shop trial request (one
+// query, no per-row lookups; each join matches at most one row).
 // Plan is read from workspaces.plan when available (source of truth after 0006),
 // falling back to raw_user_meta_data for users without a workspace yet.
 func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
@@ -1226,11 +1244,18 @@ func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
 		       u.created_at, u.last_sign_in_at,
 		       coalesce(w.plan, u.raw_user_meta_data->>'plan', '')  AS plan,
 		       coalesce(u.raw_user_meta_data->>'notes', '')          AS notes,
-		       coalesce(w.id::text, '')                              AS workspace_id
+		       coalesce(w.id::text, '')                              AS workspace_id,
+		       coalesce(w.vertical, '')                              AS vertical,
+		       coalesce(pt.state, '')                                AS pet_tools,
+		       coalesce(u.raw_user_meta_data->>'vertical', '')       AS signup_vertical,
+		       CASE WHEN pt.period = $2 THEN pt.current_period_end END AS pet_trial_ends_at,
+		       tr.created_at                                         AS pet_request_at
 		FROM auth.users u
 		LEFT JOIN public.workspaces w ON w.owner_id = u.id::uuid
+		LEFT JOIN public.workspace_products pt ON pt.workspace_id = w.id AND pt.sku = $1
+		LEFT JOIN public.trial_requests tr ON tr.workspace_id = w.id AND tr.sku = $1 AND tr.status = $3
 		ORDER BY u.created_at DESC
-	`)
+	`, string(products.PetShop), products.PeriodTrial, trial.StatusOpen)
 	if err != nil {
 		return nil, fmt.Errorf("list auth users: %w", err)
 	}
@@ -1239,15 +1264,35 @@ func (s *PostgresStore) ListAuthUsers(ctx context.Context) ([]AuthUser, error) {
 	var users []AuthUser
 	for rows.Next() {
 		var u AuthUser
-		if err := rows.Scan(&u.ID, &u.Email, &u.CreatedAt, &u.LastSignInAt, &u.Plan, &u.Notes, &u.WorkspaceID); err != nil {
+		var trialEnds, requestAt *time.Time
+		if err := rows.Scan(&u.ID, &u.Email, &u.CreatedAt, &u.LastSignInAt, &u.Plan, &u.Notes, &u.WorkspaceID,
+			&u.Vertical, &u.PetTools, &u.SignupVertical, &trialEnds, &requestAt); err != nil {
 			return nil, err
 		}
+		u.PetTrialEndsAt, u.PetRequestAt = rfc3339OrEmpty(trialEnds), rfc3339OrEmpty(requestAt)
 		if u.Plan == "" {
 			u.Plan = "Free Trial"
 		}
+		u.SignupVertical = signupVertical(u.SignupVertical)
 		users = append(users, u)
 	}
 	return users, rows.Err()
+}
+
+func rfc3339OrEmpty(t *time.Time) string {
+	if t == nil {
+		return ""
+	}
+	return t.UTC().Format(time.RFC3339)
+}
+
+// signupVertical allow-lists the user-written signup metadata value: only a
+// known, non-empty vertical is passed on.
+func signupVertical(raw string) string {
+	if raw != VerticalNone && IsKnownVertical(raw) {
+		return raw
+	}
+	return VerticalNone
 }
 
 // UpdateAuthUserPlan writes plan to workspaces.plan (source of truth after

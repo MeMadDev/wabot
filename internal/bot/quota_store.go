@@ -6,11 +6,13 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/memaddev/wabot/internal/products"
 )
 
 // WhatsAppAllowance returns the workspace's live state and this month's usage in
 // one round trip. Live mirrors EntitledTo(whatsapp): active or in-grace past_due,
-// on the whatsapp product or the all_access bundle.
+// on any product in products.Satisfies(whatsapp).
 func (s *PostgresStore) WhatsAppAllowance(wsID string) (Allowance, error) {
 	return s.whatsAppAllowanceAt(wsID, time.Now())
 }
@@ -21,10 +23,10 @@ func (s *PostgresStore) whatsAppAllowanceAt(wsID string, now time.Time) (Allowan
 	err := s.pool.QueryRow(context.Background(),
 		`select
 		   exists (select 1 from workspace_products
-		            where workspace_id=$1 and state in ('active','past_due') and sku in ('whatsapp','all_access')),
+		            where workspace_id=$1 and state in ('active','past_due') and sku = any($3)),
 		   coalesce((select sent from whatsapp_usage where workspace_id=$1 and month=$2), 0),
 		   coalesce((select sum(messages)::int from message_packs where workspace_id=$1 and month=$2), 0)`,
-		wsID, month).Scan(&a.Live, &a.Used, &a.Extra)
+		wsID, month, skuStrings(products.Satisfies(products.WhatsApp))).Scan(&a.Live, &a.Used, &a.Extra)
 	return a, err
 }
 
@@ -261,8 +263,8 @@ func (s *PostgresStore) UnlivenedConnectedBots() ([]string, error) {
 		  where b.phone_number_id is not null and not b.disabled
 		    and not exists (select 1 from workspace_products wp
 		                     where wp.workspace_id=b.workspace_id and wp.state in ('active','past_due')
-		                       and wp.sku in ('whatsapp','all_access'))
-		  order by b.id`)
+		                       and wp.sku = any($1))
+		  order by b.id`, skuStrings(products.Satisfies(products.WhatsApp)))
 	if err != nil {
 		return nil, err
 	}

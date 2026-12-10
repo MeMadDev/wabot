@@ -29,7 +29,7 @@ export async function generateMetadata({
 
   return {
     metadataBase: new URL(url),
-    title,
+    title: { absolute: title },
     description,
     keywords: seo.keywords,
     alternates: { canonical: url },

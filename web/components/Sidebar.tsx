@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, primaryBot, type BotConfig } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
-import { NAV, type NavItemEntry, type NavItemKey } from "@/lib/nav";
+import { BOT_SETTINGS_LABEL, NAV, type NavItemEntry, type NavItemKey } from "@/lib/nav";
 import { PET_BILL } from "@/lib/pets";
 import { clearVerticalCache, isLightOnly, readCachedVertical, savedTheme, THEME_KEY } from "@/lib/vertical";
 import { MENU_BUTTON_ID, useSidebar } from "@/components/SidebarContext";
@@ -163,7 +163,7 @@ export default function Sidebar() {
   const botId = bot?.id;
   // Lock a pillar only once entitlements have loaded (owned !== null) and it's absent.
   const locked = (sku: string) => owned !== null && !owned.has(sku);
-  // Pet tools lock until the pilot grant (the page itself shows Early access).
+  // Pet tools lock until SmartSeller switches them on (the page itself offers the free trial).
   const toolLocked = isPet && !verticalLoading && !granted;
   // Cap a sidebar count badge so a busy inbox never blows out the pill's width.
   const capBadge = (n: number) => (n > 99 ? "99+" : String(n));
@@ -181,7 +181,7 @@ export default function Sidebar() {
       exact={e.exact}
       locked={e.tool && toolLocked}
       lockedHref={e.href}
-      lockedNote="early access"
+      lockedNote="free trial not started"
     />
   );
   const renderers: Record<NavItemKey, (e: NavItemEntry) => React.ReactNode> = {
@@ -223,7 +223,6 @@ export default function Sidebar() {
     ),
 
     // WhatsApp — owns the bot-scoped tabs AND the workspace-scoped /broadcasts area.
-    // Pet mode puts the inbox first (App. B §2.3); the standard order is unchanged.
     whatsapp: (e) => {
       const conversations = botId && (
         <SubNavItem
@@ -242,6 +241,22 @@ export default function Sidebar() {
           badgeTone="danger"
         />
       );
+      // Pet mode: one item, no open group, so Products, Orders, Billing, Settings and Help
+      // stay above the fold at 1440×800. The bot's own pages sit in tabs under the page
+      // header (PetBotTabs); Broadcasts is a card on Overview.
+      if (isPet) {
+        return (
+          <NavItem
+            href={botId ? `/bots/${botId}/chats` : "/setup"}
+            icon={<IconWhatsApp />}
+            label={e.label}
+            badge={needsReply > 0 ? capBadge(needsReply) : undefined}
+            locked={locked("whatsapp")}
+            lockedHref="/billing"
+            activePrefix={["/bots", "/broadcasts"]}
+          />
+        );
+      }
       return (
         <NavSection
           icon={<IconWhatsApp />}
@@ -254,27 +269,15 @@ export default function Sidebar() {
           dotTone={hotLeads > 0 ? "danger" : "brand"}
         >
           {botId ? (
-            isPet ? (
-              <>
-                {conversations}
-                {leads}
-                <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
-                <SubNavItem href={`/bots/${botId}/teach`} label="Teach your bot" />
-                <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
-                <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
-                <SubNavItem href="/broadcasts" label="Broadcasts" />
-              </>
-            ) : (
-              <>
-                <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
-                {conversations}
-                {leads}
-                <SubNavItem href="/broadcasts" label="Broadcasts" />
-                <SubNavItem href={`/bots/${botId}/teach`} label="Teach your bot" />
-                <SubNavItem href={`/bots/${botId}/settings`} label="Configuration" />
-                <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
-              </>
-            )
+            <>
+              <SubNavItem href={`/bots/${botId}`} label="Overview" exact />
+              {conversations}
+              {leads}
+              <SubNavItem href="/broadcasts" label="Broadcasts" />
+              <SubNavItem href={`/bots/${botId}/teach`} label="Teach your bot" />
+              <SubNavItem href={`/bots/${botId}/settings`} label={BOT_SETTINGS_LABEL.standard} />
+              <SubNavItem href={`/bots/${botId}/test`} label="Test Chat" />
+            </>
           ) : (
             <SubNavItem href="/setup" label="Set up your bot" />
           )}

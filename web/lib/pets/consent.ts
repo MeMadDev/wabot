@@ -119,10 +119,14 @@ export const CONSENT_COPY = {
   turnedOff: (n: number) => (n > 0 ? `Reminders off. ${n} queued ${n === 1 ? "reminder" : "reminders"} cancelled.` : "Reminders off."),
   cancel: CANCEL,
   rateLimited: "You've already asked them today. You can ask again tomorrow.",
+  /** Reminder messages aren't built yet: what saying yes does today. */
+  comingSoon: "Reminder messages are coming soon. For now this records their yes, so they get reminders from the day they start.",
+  /** Ask on WhatsApp needs the shop's own number. */
+  askNeedsNumber: "Connect your WhatsApp number to ask on WhatsApp.",
   unavailable: "Not available right now.",
 } as const;
 
-export type ConsentResult = { tone: "success" | "info" | "error"; text: string; action?: { label: string; href: string } };
+export type ConsentResult = { tone: "success" | "info" | "error"; text: string; action?: { label: string; href: string } | typeof CONNECT_WHATSAPP };
 
 /** The one send_blocked line that changes the card: WhatsApp refused the question and the
  *  day's slot is kept, so Ask is done for today. Every other send_blocked line — including

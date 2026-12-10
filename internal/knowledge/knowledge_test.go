@@ -88,6 +88,14 @@ func TestDetectIndustry(t *testing.T) {
 		"Bright Minds Coaching — CBSE batches for class 10":    "tuition",
 		"Annapurna Tiffin & Cafe menu":                         "restaurant",
 		"Acme Plumbing services":                               IndustryGeneral,
+		"Happy Paws Pet Shop":                                  IndustryPetShop,
+		"Furry Friends — dog food, puppy treats and grooming":  IndustryPetShop,
+		"Lake View Hotel. Pets are not allowed in the rooms.":  "hotel",
+		"Sharma General Store":                                 "boutique",
+		"Carpets & Rugs Shop":                                  "boutique",
+		"Royal carpet store, carpet care and cleaning":         "boutique",
+		"Hotdog Cafe — burgers and pizza":                      "restaurant",
+		"Paws&Dogs grooming (puppies welcome)":                 IndustryPetShop,
 	}
 	for text, want := range cases {
 		if got := DetectIndustry(text); got != want {
@@ -160,5 +168,70 @@ func TestCatalogueIsWellFormed(t *testing.T) {
 	}
 	if FindIndustry("nope").ID != IndustryGeneral {
 		t.Error("unknown industry must fall back to general")
+	}
+}
+
+// A pet-shop workspace gets the pet checklist without the owner picking it,
+// even when the bot's name and instructions say nothing about pets; an owner
+// pick still wins.
+func TestBuildChecklistWithDefault(t *testing.T) {
+	cl := BuildChecklistWithDefault("", IndustryPetShop, "Sharma Store", "Friendly assistant.", nil)
+	if cl.Industry != IndustryPetShop || !cl.Detected || cl.Total != len(FindIndustry(IndustryPetShop).Items) {
+		t.Fatalf("default ignored: industry=%q detected=%v total=%d", cl.Industry, cl.Detected, cl.Total)
+	}
+	if cl := BuildChecklistWithDefault("salon", IndustryPetShop, "Sharma Store", "", nil); cl.Industry != "salon" || cl.Detected {
+		t.Errorf("owner pick must win over the default, got %q detected=%v", cl.Industry, cl.Detected)
+	}
+	for _, fallback := range []string{"", "spaceship"} {
+		got := BuildChecklistWithDefault("", fallback, "Lake View Hotel", "", nil)
+		want := BuildChecklist("", "Lake View Hotel", "", nil)
+		if got.Industry != want.Industry || got.Detected != want.Detected || got.Total != want.Total {
+			t.Errorf("fallback %q: got %q, want the detected %q", fallback, got.Industry, want.Industry)
+		}
+	}
+}
+
+func TestPetShopChecklist(t *testing.T) {
+	in := FindIndustry(IndustryPetShop)
+	if in.ID != IndustryPetShop || !ValidIndustry(IndustryPetShop) {
+		t.Fatal("pet shop industry missing from the catalogue")
+	}
+	keys := map[string]bool{}
+	for _, it := range in.Items {
+		keys[it.Key] = true
+	}
+	for _, want := range []string{"pet.brands", "pet.delivery", "pet.grooming", "pet.booking", "pet.returns", "pet.timings", "pet.payment", "pet.boarding", "pet.vet"} {
+		if !keys[want] {
+			t.Errorf("pet shop checklist missing %s", want)
+		}
+	}
+	facts := []Fact{
+		{Question: "Brands you stock", Answer: "Royal Canin and Drools", TopicKey: "pet.brands"},
+		{Question: "Do you deliver?", Answer: "Yes, free delivery within 5 km"},
+	}
+	cl := BuildChecklist(IndustryPetShop, "Happy Paws", "Open 10 AM to 9 PM; timings may vary on holidays.", facts)
+	got := map[string]string{}
+	for _, it := range cl.Items {
+		if it.Covered {
+			got[it.Key] = it.Source
+		}
+	}
+	if len(got) != 3 || got["pet.brands"] != "fact" || got["pet.delivery"] != "fact" || got["pet.timings"] != "instructions" {
+		t.Errorf("covered = %v, want brands+delivery by fact and timings by instructions", got)
+	}
+}
+
+func TestCarpetsDoNotCoverPetPolicy(t *testing.T) {
+	cl := BuildChecklist("hotel", "Lake View Hotel", "All rooms have wooden floors and carpets.", nil)
+	for _, it := range cl.Items {
+		if it.Key == "hotel.pets" && it.Covered {
+			t.Fatal(`"carpets" marked the pets policy as covered`)
+		}
+	}
+	cl = BuildChecklist("hotel", "Lake View Hotel", "Sorry, no pets.", nil)
+	for _, it := range cl.Items {
+		if it.Key == "hotel.pets" && !it.Covered {
+			t.Fatal(`"no pets" should cover the pets policy`)
+		}
 	}
 }

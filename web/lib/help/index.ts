@@ -11,6 +11,8 @@
 
 import type { HelpArticle, HelpCategory } from "./types";
 import { validateHelpContent } from "./validate";
+import type { Vertical } from "@/lib/vertical";
+import { VERTICAL_POPULAR_SLUGS, orderForVertical } from "./verticals";
 
 import * as gettingStarted from "./getting-started";
 import * as website from "./website";
@@ -22,21 +24,26 @@ import * as instagram from "./instagram";
 import * as marketing from "./marketing";
 import * as billing from "./billing";
 import * as troubleshooting from "./troubleshooting";
+import * as petShop from "./pet-shop";
 
 export type { HelpArticle, HelpCategory, HelpSection } from "./types";
+export { VERTICAL_CATEGORIES, VERTICAL_POPULAR_SLUGS, categoryShownFor, orderForVertical } from "./verticals";
 
 /** Category modules in display order (hub grid, docs rail, search groups). */
+// Launched products first; Website, Reviews, Instagram and Marketing are "Coming soon"
+// in Phase 1, so they come after everything an owner can use today.
 const MODULES = [
   gettingStarted,
-  website,
   whatsapp,
   productsOrders,
-  reviews,
   customers,
-  instagram,
-  marketing,
   billing,
   troubleshooting,
+  website,
+  reviews,
+  instagram,
+  marketing,
+  petShop,
 ];
 
 export const CATEGORIES: HelpCategory[] = MODULES.map((m) => m.category);
@@ -45,15 +52,18 @@ export const ARTICLES: HelpArticle[] = MODULES.flatMap((m) => m.articles);
 /** A few high-value starting points shown on the landing page. */
 export const POPULAR_SLUGS = [
   "create-your-whatsapp-bot",
-  "build-your-website",
   "connect-whatsapp",
   "manage-your-catalogue",
+  "the-smart-inbox",
   "bot-not-replying",
 ];
 
 // Import-time content validation (see validate.ts). Static content ⇒ if the
 // build passes once, runtime always passes; a bad edit fails `npm run build`.
-const contentErrors = validateHelpContent(CATEGORIES, ARTICLES, POPULAR_SLUGS);
+const contentErrors = validateHelpContent(CATEGORIES, ARTICLES, [
+  ...POPULAR_SLUGS,
+  ...Object.values(VERTICAL_POPULAR_SLUGS).flat(),
+]);
 if (contentErrors.length > 0) {
   throw new Error(
     `Help content validation failed (${contentErrors.length} error${contentErrors.length === 1 ? "" : "s"}):\n- ${contentErrors.join("\n- ")}`,
@@ -78,6 +88,13 @@ export function articlesInCategory(slug: string): HelpArticle[] {
  *  routable; an empty category's direct URL is a 404 (spec §6.2). */
 export function visibleCategories(): HelpCategory[] {
   return CATEGORIES.filter((c) => articlesInCategory(c.slug).length > 0);
+}
+
+/* ── Vertical categories (pet mode) ───────────────────────────────────────── */
+
+/** visibleCategories() for a vertical: its own categories first, other verticals' hidden. */
+export function categoriesFor(vertical: Vertical | null): HelpCategory[] {
+  return orderForVertical(visibleCategories(), vertical);
 }
 
 /** Previous/next article within the category's curated order (spec §3.6). */

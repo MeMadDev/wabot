@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, primaryBot, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
+import { api, isWhatsAppConnected, primaryBot, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
+import { botHref, connectHref, invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
 import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
 import ImproveWithAI, { OWNER_CHARS_MAX } from "@/components/ImproveWithAI";
 import ImportModal from "@/components/import/ImportModal";
 import { PromptTips, TemplateTips } from "@/components/Guidance";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import PageHeader from "@/components/PageHeader";
+import { useVertical } from "@/components/VerticalProvider";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
 
 const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
@@ -39,6 +43,9 @@ const STEPS = ["Your business", "Behaviour prompt", "Templates", "Review"];
 type StartMode = "link" | "describe";
 
 export default function SetupWizard() {
+  const { isPet } = useVertical();
+  // Pet mode: the pet page width and left edge; the wizard keeps a readable column.
+  const width = isPet ? `${PET_PAGE_WIDTH} *:max-w-3xl` : "max-w-3xl";
   const router = useRouter();
   const [step, setStep] = useState(0);
   const [error, setError] = useState<string | null>(null);
@@ -187,6 +194,7 @@ export default function SetupWizard() {
     setError(null);
     try {
       const saved = await api.createBot(draft);
+      invalidateConnectWhatsApp();
       // Tell the sidebar a bot now exists so the WhatsApp sub-nav fills in immediately
       // (no manual page refresh needed).
       try { window.dispatchEvent(new Event("bots:updated")); } catch {}
@@ -199,7 +207,7 @@ export default function SetupWizard() {
 
   if (existingBot === undefined) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
+      <div className={`p-4 sm:p-6 lg:p-8 mx-auto ${width}`}>
         <div className="h-40 rounded-2xl animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
       </div>
     );
@@ -207,26 +215,25 @@ export default function SetupWizard() {
 
   if (existingBot && !forceNew) {
     return (
-      <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Your bot is already set up</h1>
-        </div>
+      <div className={`p-4 sm:p-6 lg:p-8 mx-auto space-y-6 animate-fade-up ${width}`}>
+        <PageHeader eyebrow="WhatsApp AI" title="Your bot is already set up" />
         <div className="rounded-2xl p-5 sm:p-6 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-            <strong style={{ color: "var(--text-primary)" }}>{existingBot.name || "Your WhatsApp bot"}</strong> is ready. Teach it more about your
-            business in Configuration, or try it as a customer in Test chat.
+            <strong style={{ color: "var(--text-primary)" }}>{existingBot.name || "Your WhatsApp bot"}</strong> is ready.{" "}
+            {isWhatsAppConnected(existingBot)
+              ? "Teach it more about your business in Configuration, or try it as a customer in Test chat."
+              : "Connect your WhatsApp number so it can reply to customers, or try it as a customer in Test chat first."}
           </p>
           <div className="flex flex-col gap-2 sm:flex-row">
             <Link
-              href={`/bots/${existingBot.id}/settings`}
+              href={isWhatsAppConnected(existingBot) ? `${botHref(existingBot.id ?? "")}/settings` : connectHref(existingBot.id ?? "")}
               className="min-h-11 rounded-xl px-5 py-2.5 text-center text-sm font-semibold text-white transition-all hover:opacity-90"
               style={{ backgroundColor: "var(--brand)" }}
             >
-              Open Configuration
+              {isWhatsAppConnected(existingBot) ? "Open Configuration" : "Connect WhatsApp"}
             </Link>
             <Link
-              href={`/bots/${existingBot.id}/test`}
+              href={`${botHref(existingBot.id ?? "")}/test`}
               className="min-h-11 rounded-xl px-5 py-2.5 text-center text-sm font-medium transition-all"
               style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
             >
@@ -234,12 +241,15 @@ export default function SetupWizard() {
             </Link>
           </div>
         </div>
-        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-          One WhatsApp number runs one bot, so most businesses need only this one.{" "}
-          <button type="button" onClick={() => setForceNew(true)} className="underline" style={{ color: "var(--text-secondary)" }}>
-            Set up another bot anyway
-          </button>
-        </p>
+        {/* A pet shop runs one number, one bot: no second-bot path. */}
+        {!isPet && (
+          <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+            One WhatsApp number runs one bot, so most businesses need only this one.{" "}
+            <button type="button" onClick={() => setForceNew(true)} className="underline" style={{ color: "var(--text-secondary)" }}>
+              Set up another bot anyway
+            </button>
+          </p>
+        )}
       </div>
     );
   }
@@ -252,15 +262,9 @@ export default function SetupWizard() {
   });
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6 animate-fade-up">
+    <div className={`p-4 sm:p-6 lg:p-8 mx-auto space-y-6 animate-fade-up ${width}`}>
       {/* Header */}
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>WhatsApp AI</p>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Set up your bot</h1>
-        </div>
-        <WatchHowChip step="assistant" className="mt-1" />
-      </div>
+      <PageHeader eyebrow="WhatsApp AI" title="Set up your bot" actions={<WatchHowChip step="assistant" />} />
 
       {/* Step pills */}
       <ol className="flex flex-wrap gap-2 text-sm">

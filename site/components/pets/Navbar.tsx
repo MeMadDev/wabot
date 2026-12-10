@@ -2,9 +2,7 @@
 
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
-import { LOGIN_URL } from "@/lib/config";
-import { PETS_HERO, PETS_NAV } from "@/lib/pets";
-import { tryHref } from "@/lib/products";
+import { PETS_HERO, PETS_NAV, petsLoginHref, petsSignupHref } from "@/lib/pets";
 import { WaggingMascot } from "./BrandMark";
 import { Icon } from "./Icons";
 
@@ -55,13 +53,13 @@ export default function Navbar() {
 
           <div className="hidden items-center gap-2 lg:flex">
             <a
-              href={LOGIN_URL}
+              href={petsLoginHref()}
               className="inline-flex min-h-[44px] items-center whitespace-nowrap px-3 text-sm font-bold text-pet-ink hover:text-pet-coral-deep"
             >
               Log in
             </a>
             <a
-              href={tryHref("whatsapp")}
+              href={petsSignupHref()}
               className="inline-flex min-h-[44px] items-center gap-2 whitespace-nowrap rounded-full bg-pet-ink px-5 text-sm font-bold text-white shadow-sm transition-colors hover:bg-pet-coral-deep"
             >
               {PETS_HERO.primaryCta}
@@ -109,14 +107,14 @@ export default function Navbar() {
                   </a>
                 ))}
                 <a
-                  href={tryHref("whatsapp")}
+                  href={petsSignupHref()}
                   className="mt-1 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl bg-pet-coral-deep px-5 text-sm font-bold text-white shadow-md transition-colors hover:bg-pet-coral-dark"
                 >
                   {PETS_HERO.primaryCta}
                   <Icon name="arrow-right" />
                 </a>
                 <a
-                  href={LOGIN_URL}
+                  href={petsLoginHref()}
                   className="inline-flex min-h-[48px] w-full items-center justify-center rounded-2xl border-2 border-pet-line-warm bg-white px-5 text-sm font-bold text-pet-ink"
                 >
                   Log in

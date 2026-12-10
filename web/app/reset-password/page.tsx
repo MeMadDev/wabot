@@ -1,13 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { MIN_PASSWORD_LENGTH } from "@/lib/config";
+import { authHref, PET_VERTICAL, readResetVertical, rememberResetVertical, type Vertical } from "@/lib/vertical";
 import AuthShell, {
   AuthCard,
   AuthNotice,
+  authFgStyle,
   authInputClass,
   authInputStyle,
   authLabelClass,
@@ -99,6 +101,16 @@ export default function ResetPassword() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The emailed link carries no query; forgot-password left a short-lived look hint.
+  const [vertical, setVertical] = useState<Vertical | null>(null);
+  // Read before the first paint so neither look flashes into the other.
+  const [hintRead, setHintRead] = useState(false);
+  const pets = vertical === PET_VERTICAL;
+
+  useLayoutEffect(() => {
+    setVertical(readResetVertical());
+    setHintRead(true);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -137,14 +149,18 @@ export default function ResetPassword() {
       setError(`Your password was changed, but we couldn't sign you out everywhere (${signOutError.message}). Please try signing out from the menu.`);
       return;
     }
-    router.replace("/login?reset=1");
+    rememberResetVertical(null);
+    router.replace(authHref("/login?reset=1", vertical));
   };
+
+  if (!hintRead) return <div className="min-h-screen" />;
 
   return (
     <AuthShell
+      vertical={vertical}
       footer={
-        <Link href="/login" className={authLinkClass} style={brandStyle}>
-          Back to sign in →
+        <Link href={authHref("/login", vertical)} className={authLinkClass} style={brandStyle}>
+          {pets ? "Back to log in →" : "Back to sign in →"}
         </Link>
       }
     >
@@ -157,12 +173,12 @@ export default function ResetPassword() {
 
         {state === "invalid" && (
           <div className="space-y-4 text-center">
-            <h1 className="text-xl font-bold text-white">Link expired or invalid</h1>
+            <h1 className="text-xl font-bold" style={authFgStyle}>Link expired or invalid</h1>
             <p className="text-sm" style={authMutedStyle}>
               Password reset links work once and expire after about an hour. Request a new one and open it from
               the latest email.
             </p>
-            <Link href="/forgot-password" className={`block text-center ${authPrimaryButtonClass}`} style={brandFillStyle}>
+            <Link href={authHref("/forgot-password", vertical)} className={`block text-center ${authPrimaryButtonClass}`} style={brandFillStyle}>
               Request a new link
             </Link>
           </div>
@@ -171,7 +187,7 @@ export default function ResetPassword() {
         {state === "ready" && (
           <>
             <div className="text-center">
-              <h1 className="text-xl font-bold text-white">Set a new password</h1>
+              <h1 className="text-xl font-bold" style={authFgStyle}>Set a new password</h1>
               <p className="text-sm mt-1" style={authMutedStyle}>
                 Choose a password with at least {MIN_PASSWORD_LENGTH} characters.
               </p>

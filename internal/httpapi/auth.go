@@ -57,7 +57,9 @@ func workspaceFromCtx(ctx context.Context) string {
 // Admin status is read from app_metadata.role == "admin" — set this in the
 // Supabase dashboard (Auth → Users → select user → Edit app_metadata).
 //
-// If no keyFunc is configured the API is open (dev only, warns at startup).
+// A nil keyFunc leaves the API open. cmd/server only boots that way with the
+// explicit AUTH_DISABLED=dev opt-in (config.Load fails closed otherwise);
+// httptest servers in this package rely on it too.
 func (s *Server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodOptions {
@@ -65,7 +67,7 @@ func (s *Server) requireAuth(next http.Handler) http.Handler {
 			return
 		}
 		if s.keyFunc == nil {
-			next.ServeHTTP(w, r) // unauthenticated dev mode
+			next.ServeHTTP(w, r) // AUTH_DISABLED=dev only
 			return
 		}
 
@@ -127,7 +129,7 @@ func (s *Server) requirePlatformAdmin(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		// Dev mode (no keyFunc): allow access — consistent with requireAuth.
+		// No keyFunc (AUTH_DISABLED=dev only): consistent with requireAuth.
 		if s.keyFunc == nil {
 			next.ServeHTTP(w, r)
 			return

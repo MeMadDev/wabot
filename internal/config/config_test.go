@@ -15,10 +15,11 @@ func setValidEnv(t *testing.T) {
 	t.Setenv("WHATSAPP_APP_SECRET", "secret")
 	t.Setenv("LLM_PROVIDER", "gemini")
 	t.Setenv("GEMINI_API_KEY", "gkey")
+	t.Setenv("SUPABASE_URL", "https://ref.supabase.co")
 	for _, k := range []string{
 		"PORT", "GEMINI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY",
 		"WEBSITE_LLM_MODEL", "INTEL_SMART_MODEL",
-		"BOTS_DIR", "DATABASE_URL", "SUPABASE_URL", "ADMIN_CORS_ORIGIN",
+		"BOTS_DIR", "DATABASE_URL", "ADMIN_CORS_ORIGIN", "AUTH_DISABLED", "RENDER",
 		"META_APP_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
 		"INSTAGRAM_CONFIG_ID", "INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_REDIRECT_URI",
 		"INSTAGRAM_STATE_SECRET", "ENCRYPTION_KEY", "CUSTOMER_SESSION_SECRET",
@@ -198,6 +199,35 @@ func TestLoadSupabaseURLTrailingSlashTrimmed(t *testing.T) {
 	}
 	if c.SupabaseURL != "https://ref.supabase.co" {
 		t.Errorf("SupabaseURL = %q, want trailing slash trimmed", c.SupabaseURL)
+	}
+}
+
+func TestLoadAuthFailsClosed(t *testing.T) {
+	cases := []struct {
+		name, supabase, optIn, render string
+		wantErr, wantDisabled         bool
+	}{
+		{"supabase set", "https://ref.supabase.co", "", "", false, false},
+		{"supabase set ignores opt-in", "https://ref.supabase.co", "dev", "", false, false},
+		{"no supabase, no opt-in", "", "", "", true, false},
+		{"no supabase, wrong opt-in value", "", "true", "", true, false},
+		{"no supabase, dev opt-in", "", "dev", "", false, true},
+		{"no supabase, dev opt-in on render", "", "dev", "true", true, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidEnv(t)
+			t.Setenv("SUPABASE_URL", tc.supabase)
+			t.Setenv("AUTH_DISABLED", tc.optIn)
+			t.Setenv("RENDER", tc.render)
+			c, err := Load()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Load() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if c.AuthDisabled != tc.wantDisabled {
+				t.Errorf("AuthDisabled = %v, want %v", c.AuthDisabled, tc.wantDisabled)
+			}
+		})
 	}
 }
 

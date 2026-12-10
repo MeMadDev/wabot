@@ -1,7 +1,8 @@
 // Typed client for the pet shop API (/api/pet/*). Contract: docs/reference/PET_API.md.
 // Kept out of lib/api.ts on purpose (PET_MODE_PLAN S1); shares its authed req() helper.
 // Money: every *_paise field has a pre-formatted rupee string beside it — show those.
-import { req } from "./api";
+import { req, type ApiError } from "./api";
+import { isVertical, verticalActivatedKey, type Vertical } from "./vertical";
 
 /** The workspace's pet_shop entitlement state ("" = none). */
 export type PetEntitlement = "" | "test" | "active" | "past_due" | "canceled";
@@ -17,12 +18,101 @@ export interface PetStatus {
   live: boolean;
   /** POST /api/pet/activate would turn pet mode on (vertical is ""). */
   can_activate: boolean;
-  /** Admin pilot grant (test / active / past_due): the pet tools are usable. */
+  /** Admin grant (test / active / past_due): the pet tools are usable. */
   granted: boolean;
+  /** "trial" when the entitlement is a free trial, running (`active`) or ended (`canceled`). */
+  period: "" | "trial";
+  /** The trial's end (RFC 3339); "" unless `period` is "trial". */
+  ends_at: string;
 }
 
 export function getPetStatus(): Promise<PetStatus> {
   return req<PetStatus>("/api/pet/status");
+}
+
+/** POST /api/pet/activate — turns pet mode (the look) on: '' → pet_shop only, idempotent,
+ *  ungated. Never grants the tools. 409 `vertical_conflict` when another vertical is set. */
+export function activatePet(): Promise<PetStatus> {
+  return req<PetStatus>("/api/pet/activate", { method: "POST" });
+}
+
+/** GET /api/pet/trial-request — the workspace's latest free-trial request (any workspace). */
+/** A free-trial request as the owner filed it (GET/POST /api/pet/trial-request, and
+ *  `open_request` on the admin pet payload). */
+export interface TrialRequest {
+  id: string;
+  status: "open" | "approved" | "declined";
+  shop_name: string;
+  city: string;
+  whatsapp_phone: string; // normalised, 91XXXXXXXXXX
+  note: string;
+  created_at: string;
+}
+
+export async function getTrialRequest(): Promise<TrialRequest | null> {
+  return (await req<{ request: TrialRequest | null }>("/api/pet/trial-request")).request ?? null;
+}
+
+export type NewTrialRequest = { shop_name: string; city: string; whatsapp_phone: string; note?: string };
+
+/** POST /api/pet/trial-request — 400 `invalid`, 409 `request_open` / `already_on`,
+ *  429 `rate_limited`. Never changes the vertical or any entitlement. */
+export async function postTrialRequest(body: NewTrialRequest): Promise<TrialRequest> {
+  return (await req<{ request: TrialRequest }>("/api/pet/trial-request", { method: "POST", body: JSON.stringify(body) })).request;
+}
+
+/** "activated" = pet mode is on now; "settled" = nothing more to do (no hint, already done,
+ *  another vertical, or no pet API); "retry" = transient, try again on a later load. */
+export type SignupVerticalOutcome = { outcome: "activated" | "settled" | "retry"; vertical: Vertical | null };
+
+/** A signup from the pets landing stored `user_metadata.vertical`. Once per user, turn that
+ *  vertical's look on (POST /api/pet/activate — pet_shop is the only vertical today). The
+ *  server only ever sets an empty vertical, so a spoofed hint gets the look and nothing else.
+ *  `timeoutMs` caps the wait (login); the request itself is idempotent, so a late success
+ *  followed by a VerticalBootstrap retry is harmless. Never touches entitlements. */
+export async function activateSignupVertical(
+  user: { id: string; user_metadata?: Record<string, unknown> } | null | undefined,
+  timeoutMs?: number,
+): Promise<SignupVerticalOutcome> {
+  const v = user?.user_metadata?.vertical;
+  if (!user || !isVertical(v)) return { outcome: "settled", vertical: null };
+  const key = verticalActivatedKey(user.id);
+  try {
+    if (localStorage.getItem(key)) return { outcome: "settled", vertical: null };
+  } catch {
+    /* storage blocked: activating again is harmless */
+  }
+  const setFlag = () => {
+    try {
+      localStorage.setItem(key, "1");
+    } catch {
+      /* ignore */
+    }
+  };
+  try {
+    const call = activatePet();
+    if (timeoutMs) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        call,
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error("timeout")), timeoutMs);
+        }),
+      ]).finally(() => clearTimeout(timer));
+    } else {
+      await call;
+    }
+    setFlag();
+    return { outcome: "activated", vertical: v };
+  } catch (e) {
+    // 409 vertical_conflict: another vertical is set — leave it. 404: no pet API (file-store mode).
+    const status = (e as ApiError).status;
+    if (status === 409 || status === 404) {
+      setFlag();
+      return { outcome: "settled", vertical: null };
+    }
+    return { outcome: "retry", vertical: null };
+  }
 }
 
 // ── Pets + pet parents ──────────────────────────────────────────────────────
@@ -180,6 +270,14 @@ export interface Bill {
   total: string;
   payment: BillPayment;
   payment_status: "paid" | "unpaid" | string;
+  /** Still owed: the total of a standing unpaid due bill, else 0. `due` is its rupee string (absent at 0). */
+  due_paise: number;
+  due?: string;
+  /** When and how the money came in; null while unpaid and on a cancelled bill. */
+  paid_at: string | null;
+  paid_via: "cash" | "upi" | null;
+  /** A due bill settled afterwards. */
+  paid_later: boolean;
   /** "delivered" = a live bill; "cancelled" = undone or cancelled in Orders. */
   status: string;
   created_at: string;
@@ -228,6 +326,16 @@ export function getBill(id: string): Promise<Bill> {
   return req<Bill>(`/api/pet/bills/${encodeURIComponent(id)}`);
 }
 
+/** POST /bills/{id}/payment — record a due bill as paid. `paidAt` (RFC 3339) defaults to now;
+ *  not in the future, not before the bill (400 `invalid`). 409 `bill_cancelled` / `bill_not_due`,
+ *  404 `not_found`. Idempotent: an already-settled bill answers 200 `replayed`, unchanged. Sends nothing. */
+export function recordBillPayment(id: string, method: "cash" | "upi", paidAt?: string): Promise<Bill> {
+  return req<Bill>(`/api/pet/bills/${encodeURIComponent(id)}/payment`, {
+    method: "POST",
+    body: JSON.stringify(paidAt ? { method, paid_at: paidAt } : { method }),
+  });
+}
+
 /** DELETE /bills/{id} — Undo within the window; 409 `undo_expired` after. */
 export function undoBill(id: string): Promise<Bill> {
   return req<Bill>(`/api/pet/bills/${encodeURIComponent(id)}`, { method: "DELETE" });
@@ -256,8 +364,9 @@ export function getPetToday(): Promise<PetToday> {
 
 // ── Settings: template pack + send window ───────────────────────────────────
 
-export type PetTemplateStatus = "not_submitted" | "pending" | "approved" | "rejected";
-export type PetFeatureState = "ready" | "waiting_for_approval" | "rejected" | "not_submitted";
+/** "not_available" = a purpose that isn't shipped yet (never submitted to WhatsApp). */
+export type PetTemplateStatus = "not_available" | "not_submitted" | "pending" | "approved" | "rejected";
+export type PetFeatureState = "not_available" | "ready" | "waiting_for_approval" | "rejected" | "not_submitted";
 export type PetTemplatePurpose = "receipt" | "refill_due" | "grooming_confirmed" | "grooming_day_before" | "grooming_due" | "care_due";
 
 export interface PetTemplate {

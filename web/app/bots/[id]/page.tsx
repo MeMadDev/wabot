@@ -5,6 +5,11 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import Alert from "@/components/Alert";
 import { api, type BotConfig, type BotStats, type Product } from "@/lib/api";
+import { whatsappPlan } from "@/lib/entitlements";
+import { connectHref } from "@/lib/connectWhatsApp";
+import { useVertical } from "@/components/VerticalProvider";
+import { BOT_SETTINGS_LABEL } from "@/lib/nav";
+import { PET_SHOP_SKU, planDisplayName } from "@/lib/products";
 
 function StatCard({
   label,
@@ -23,8 +28,8 @@ function StatCard({
     <div
       className="rounded-2xl p-4 text-center transition-all"
       style={{
-        backgroundColor: accent ? "rgba(84, 72, 217,0.08)" : "var(--bg-card)",
-        border: `1px solid ${accent ? "rgba(84, 72, 217,0.3)" : "var(--border)"}`,
+        backgroundColor: accent ? "color-mix(in srgb, var(--brand) 8%, transparent)" : "var(--bg-card)",
+        border: `1px solid ${accent ? "color-mix(in srgb, var(--brand) 30%, transparent)" : "var(--border)"}`,
       }}
     >
       <div
@@ -69,11 +74,11 @@ function ActionCard({
       {/* accent wash that fades in on hover */}
       <span
         className="pointer-events-none absolute inset-0 opacity-0 transition-opacity group-hover:opacity-100"
-        style={{ background: `linear-gradient(135deg, ${accent}14, transparent 60%)` }}
+        style={{ background: `linear-gradient(135deg, color-mix(in srgb, ${accent} 8%, transparent), transparent 60%)` }}
       />
       <div
         className="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl transition-transform group-hover:scale-105"
-        style={{ backgroundColor: `${accent}1f`, color: accent }}
+        style={{ backgroundColor: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent }}
       >
         {icon}
       </div>
@@ -83,7 +88,7 @@ function ActionCard({
           {badge && (
             <span
               className="rounded-full text-[11px] font-medium px-2 py-0.5"
-              style={{ backgroundColor: `${accent}1f`, color: accent }}
+              style={{ backgroundColor: `color-mix(in srgb, ${accent} 12%, transparent)`, color: accent }}
             >
               {badge}
             </span>
@@ -103,10 +108,13 @@ function ActionCard({
 
 export default function Overview() {
   const { id } = useParams<{ id: string }>();
+  const { isPet } = useVertical();
+  const settingsLabel = BOT_SETTINGS_LABEL[isPet ? "pet_shop" : "standard"];
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [stats, setStats] = useState<BotStats | null>(null);
   const [products, setProducts] = useState<Product[] | null>(null);
-  const [waState, setWaState] = useState<string | null>(null); // whatsapp entitlement
+  const [waState, setWaState] = useState<string | null>(null); // effective WhatsApp plan state
+  const [waViaPets, setWaViaPets] = useState(false); // live through SmartSeller Pets (one price)
   const [error, setError] = useState<string | null>(null);
 
   const load = () =>
@@ -117,16 +125,18 @@ export default function Overview() {
     api.botStats(id).then(setStats).catch(() => {});
     api.listCatalogue().then(setProducts).catch(() => {});
     api.myProducts().then((r) => {
-      const all = r.entitlements.find((e) => e.sku === "all_access");
-      const wa = r.entitlements.find((e) => e.sku === "whatsapp");
-      if (all && (all.state === "active" || all.state === "past_due")) setWaState(all.state);
-      else setWaState(wa?.state ?? "none");
+      const plan = whatsappPlan(r.entitlements);
+      setWaState(plan.state);
+      setWaViaPets(plan.via === PET_SHOP_SKU);
     }).catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
+  // The plan, not the bot: "live" is said only once a number is connected (the callout
+  // below). An admin-granted plan is not "paid", so the label never claims it.
   const planBadge =
-    waState === "active" ? { label: "Live · paid", bg: "var(--success-soft)", text: "var(--success)" }
+    waViaPets ? { label: `${planDisplayName(PET_SHOP_SKU)} plan`, bg: "var(--success-soft)", text: "var(--success)" }
+    : waState === "active" ? { label: `${planDisplayName("whatsapp")} plan active`, bg: "var(--success-soft)", text: "var(--success)" }
     : waState === "past_due" ? { label: "Renewal due", bg: "var(--warn-soft)", text: "var(--warn)" }
     : waState === "test" ? { label: "Free trial", bg: "var(--info-soft)", text: "var(--info)" }
     : null;
@@ -162,15 +172,18 @@ export default function Overview() {
               )}
             </span>
           )}
-          <span
-            className="rounded-full px-2.5 py-1 text-xs font-semibold"
-            style={{
-              backgroundColor: bot.disabled ? "var(--bg-hover)" : "var(--success-soft)",
-              color: bot.disabled ? "var(--text-secondary)" : "var(--success)",
-            }}
-          >
-            {bot.disabled ? "Disabled" : "Active"}
-          </span>
+          {/* "Replying" only when it can: a bot without a number replies to no one. */}
+          {(bot.disabled || !notConnected) && (
+            <span
+              className="rounded-full px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: bot.disabled ? "var(--bg-hover)" : "var(--success-soft)",
+                color: bot.disabled ? "var(--text-secondary)" : "var(--success)",
+              }}
+            >
+              {bot.disabled ? "Disabled" : "Replying on WhatsApp"}
+            </span>
+          )}
           {notConnected && (
             <span
               className="rounded-full px-2.5 py-1 text-xs font-medium"
@@ -198,7 +211,7 @@ export default function Overview() {
             className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 font-medium text-white transition-all hover:opacity-90 sm:min-h-0"
             style={{ backgroundColor: "var(--brand)" }}
           >
-            Edit settings
+            {settingsLabel}
           </Link>
         </div>
       </div>
@@ -208,8 +221,8 @@ export default function Overview() {
         <Alert variant="warning" title="Try your bot, then connect WhatsApp">
           Your bot is ready to talk.{" "}
           <Link href={`/bots/${id}/test`} className="font-medium underline" style={{ color: "var(--brand)" }}>Try it in Test chat</Link>{" "}
-          first — then connect a WhatsApp number from{" "}
-          <Link href={`/bots/${id}/settings`} className="font-medium underline" style={{ color: "var(--brand)" }}>Settings</Link>{" "}
+          first — then connect your WhatsApp number in{" "}
+          <Link href={connectHref(id)} className="font-medium underline" style={{ color: "var(--brand)" }}>{settingsLabel}</Link>{" "}
           to go live.
         </Alert>
       ) : bot.disabled ? (
@@ -258,7 +271,7 @@ export default function Overview() {
             title="Conversations"
             desc="Read chats and reply to customers as the business."
             badge={stats?.needs_reply ? `${stats.needs_reply} need reply` : undefined}
-            accent="#3b82f6"
+            accent={isPet ? "var(--brand)" : "#3b82f6"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -268,9 +281,9 @@ export default function Overview() {
           <ActionCard
             href="/broadcasts"
             title="Broadcasts"
-            desc="Send template campaigns to your customers on WhatsApp."
+            desc={isPet ? "Send an offer to customers who said yes." : "Send template campaigns to your customers on WhatsApp."}
             badge={stats?.broadcasts_sent ? `${stats.broadcasts_sent} sent` : undefined}
-            accent="#10b981"
+            accent={isPet ? "var(--brand)" : "#10b981"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
@@ -280,9 +293,9 @@ export default function Overview() {
           <ActionCard
             href="/products"
             title="Products & Services"
-            desc="Your shared catalogue — exact prices & photos, used by every channel."
+            desc="Your catalogue — the exact prices & photos your assistant quotes."
             badge={productCount ? `${productCount} items` : "add some"}
-            accent="#8b5cf6"
+            accent={isPet ? "var(--brand)" : "#8b5cf6"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -291,9 +304,9 @@ export default function Overview() {
           />
           <ActionCard
             href={`/bots/${id}/settings`}
-            title="Configuration"
-            desc="Bot name, WhatsApp number, behaviour prompt & canned replies."
-            accent="#5448d9"
+            title={settingsLabel}
+            desc={isPet ? "Your WhatsApp number, the bot's name and how it greets customers." : "Bot name, WhatsApp number, behaviour prompt & canned replies."}
+            accent="var(--brand)"
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />
@@ -303,8 +316,9 @@ export default function Overview() {
         </div>
       </div>
 
-      {/* Details */}
-      <div
+      {/* Details — not in pet mode: WhatsApp settings hides templates and the prompt there
+          (Teach your bot is the plain-words place), so "Add some" would lead nowhere. */}
+      {!isPet && <div
         className="rounded-2xl p-5 space-y-4 text-sm"
         style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       >
@@ -352,7 +366,7 @@ export default function Overview() {
             {bot.system_prompt || "—"}
           </pre>
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

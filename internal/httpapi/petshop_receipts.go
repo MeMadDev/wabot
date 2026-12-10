@@ -65,15 +65,8 @@ func (s *Server) receiptBlocked(ctx context.Context, ps petStore, wsID, phone st
 	if live, err := petLive(ps, wsID); err != nil || !live {
 		return petshop.ReceiptSkipNotLive, err
 	}
-	if s.processor != nil {
-		switch err := s.processor.CheckWhatsAppSend(wsID, 1); {
-		case errors.Is(err, bot.ErrWhatsAppNotLive):
-			return petshop.ReceiptSkipWANotLive, nil
-		case errors.Is(err, bot.ErrMessageLimitReached):
-			return petshop.ReceiptSkipQuota, nil
-		case err != nil:
-			return "", err
-		}
+	if skip, err := s.whatsAppPlanSkip(wsID); skip != "" || err != nil {
+		return skip, err
 	}
 	if out, err := ps.WhatsAppOptedOut(ctx, wsID, phone); err != nil || out {
 		return petshop.ReceiptSkipOptedOut, err
@@ -82,6 +75,23 @@ func (s *Server) receiptBlocked(ctx context.Context, ps petStore, wsID, phone st
 		return petshop.ReceiptSkipNotConnected, nil
 	}
 	return "", nil
+}
+
+// whatsAppPlanSkip is the receipt skip reason from the workspace's WhatsApp plan
+// gate for one more real send ("" = allowed): not live, or this month's messages
+// used up.
+func (s *Server) whatsAppPlanSkip(wsID string) (string, error) {
+	if s.processor == nil {
+		return "", nil
+	}
+	switch err := s.processor.CheckWhatsAppSend(wsID, 1); {
+	case errors.Is(err, bot.ErrWhatsAppNotLive):
+		return petshop.ReceiptSkipWANotLive, nil
+	case errors.Is(err, bot.ErrMessageLimitReached):
+		return petshop.ReceiptSkipQuota, nil
+	default:
+		return "", err
+	}
 }
 
 // approvedReceiptKey picks the approved receipt template — only a sendable pack

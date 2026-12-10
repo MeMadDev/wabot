@@ -19,6 +19,7 @@ import {
   type VariableBinding,
   type VariableKind,
 } from "@/lib/api";
+import { connectOrSetupHref } from "@/lib/connectWhatsApp";
 
 // The 5 order-lifecycle stages, IN backend order. `when` = the one-line "when this sends"
 // caption; `note` = a stage-specific honesty note (shown in the free-form editor).
@@ -104,7 +105,7 @@ export default function Automations() {
     upsertTemplate(r.template);
   };
 
-  const connectHref = botId ? `/bots/${botId}/settings` : "/setup";
+  const connectHref = connectOrSetupHref(botId);
 
   return (
     <div className="space-y-6">

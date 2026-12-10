@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { QRCodeCanvas } from "qrcode.react";
 import { api, primaryBot, storeUrl, type ActivationEvent, type BotConfig, type DashboardStats, type EditableSite, type Order, type CustomerSummary } from "@/lib/api";
-import { deriveOwned } from "@/lib/entitlements";
+import { deriveOwned, whatsappLive } from "@/lib/entitlements";
 import { fetchLiveStatuses, PRODUCT_MAP, type ProductSku, type ProductStatus } from "@/lib/products";
 import { hasVisitedTestChat } from "@/lib/onboarding/useOnboarding";
 import { contactShortLabel } from "@/lib/customerDisplay";
@@ -16,6 +16,8 @@ import Celebrate, { shouldCelebrate, markCelebrated } from "@/components/Celebra
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import { useVertical } from "@/components/VerticalProvider";
 import { PET_HOME } from "@/lib/pets";
+import { botHref, connectOrSetupHref } from "@/lib/connectWhatsApp";
+import { SETUP_HREF } from "@/lib/config";
 
 /* ── Today's Pulse tile ─────────────────────────────────────────────────── */
 function PulseTile({
@@ -292,9 +294,7 @@ function Dashboard() {
     api.myProducts()
       .then((r) => {
         const derived = deriveOwned(r.entitlements);
-        setWaPaid(r.entitlements.some(
-          (e) => (e.sku === "whatsapp" || e.sku === "all_access") && (e.state === "active" || e.state === "past_due"),
-        ));
+        setWaPaid(whatsappLive(r.entitlements));
         // The no-journey fallback is applied at render time, filtered by live status.
         setOwned(derived);
         if (derived.has("reviews")) {
@@ -380,13 +380,13 @@ function Dashboard() {
   const todos: Todo[] = [];
   if (loaded) {
     if (ownsWhatsapp && !bot) {
-      todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: "/setup", cta: "Set up", tone: "setup" });
+      todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: SETUP_HREF, cta: "Set up", tone: "setup" });
     }
     if (bot) {
       if (needsReply > 0)
         todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: `/bots/${botId}/chats?needs=1`, cta: "Open", tone: "urgent" });
       if (ownsWhatsapp && notConnected)
-        todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: `/bots/${botId}/settings`, cta: "Connect", tone: "golive" });
+        todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: connectOrSetupHref(botId), cta: "Connect", tone: "golive" });
     }
     if (commerceOwned && (stats?.products ?? 0) === 0)
       todos.push({ key: "products", text: "Add your products so SmartSeller can sell them for you.", href: "/products", cta: "Add", tone: "setup" });
@@ -498,7 +498,7 @@ function Dashboard() {
   const sitePublished = !!site?.published;
   const terminalDone = commerceOwned ? hasOrders : repHasReview;
 
-  const connectHref = botId ? `/bots/${botId}/settings` : "/setup";
+  const connectHref = connectOrSetupHref(botId);
 
   const storeStep: ActStep = {
     key: "store",
@@ -510,7 +510,7 @@ function Dashboard() {
     key: "assistant",
     title: bot ? "Your AI assistant is ready" : "Set up your AI assistant",
     done: !!bot,
-    cta: !bot ? { label: "Set up", href: "/setup" } : undefined,
+    cta: !bot ? { label: "Set up", href: SETUP_HREF } : undefined,
   };
   const productsStep: ActStep = {
     key: "products",
@@ -530,7 +530,7 @@ function Dashboard() {
     key: "test_chat",
     title: testedDone ? "You tried your bot in Test chat" : "Try your bot in Test chat",
     done: testedDone,
-    cta: !testedDone ? { label: "Open Test chat", href: botId ? `/bots/${botId}/test` : "/setup" } : undefined,
+    cta: !testedDone ? { label: "Open Test chat", href: botId ? `${botHref(botId)}/test` : SETUP_HREF } : undefined,
   };
   const goLiveWaStep: ActStep = {
     key: "go_live",

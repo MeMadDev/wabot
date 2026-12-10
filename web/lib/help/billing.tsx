@@ -163,7 +163,7 @@ export const articles: HelpArticle[] = [
       <>
         <P>Open <strong>Settings</strong> to manage your account:</P>
         <UL>
-          <li><strong>Business name</strong> — shown across your dashboard and used as the default name for your website and bot. Changing it is safe: your website address and bot links stay the same. Tap <strong>Save name</strong>.</li>
+          <li><strong>Business name</strong> — shown across your dashboard and used as your WhatsApp assistant&apos;s business name. Changing it is safe: your bot links stay the same. Tap <strong>Save name</strong>.</li>
           <li><strong>Email</strong> — your login email is shown here. It can&apos;t be changed on this screen.</li>
           <li><strong>Password</strong> — tap <strong>Send password reset email</strong>. We email a secure link to your login email; open it and set a new password (at least 8 characters). The link works once and expires after about an hour, and changing your password signs you out on every device.</li>
           <li><strong>Forgot your password?</strong> — on the sign-in page, tap <strong>Forgot password?</strong>, enter your login email and follow the link we send you.</li>

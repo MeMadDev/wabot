@@ -11,7 +11,9 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
-import { COMPOSER_SETUP_CLS, floatHideCls, SETUP_PILL_ID, useComposerPage, useHideOnScrollDown } from "@/lib/floating";
+import { FLOAT_BOTTOM_CLS, floatHideCls, PET_PILL_LG_CLS, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
+import { usePathname } from "next/navigation";
+import { PET_HOME } from "@/lib/pets";
 import VideoModal from "@/components/onboarding/VideoModal";
 import { useOnboarding, type GuideStep } from "@/lib/onboarding/useOnboarding";
 import {
@@ -23,7 +25,7 @@ import {
 } from "@/lib/onboarding/videos";
 
 export default function SetupGuide() {
-  const { steps, doneCount, total, allDone, loaded, welcomeOpen, closeWelcome, refresh, hidden, hideGuide } =
+  const { steps, doneCount, total, allDone, loaded, welcomeOpen, closeWelcome, refresh, hidden, hideGuide, isPet } =
     useOnboarding();
   const [open, setOpen] = useState(false);
   const [video, setVideo] = useState<OnboardingStep | null>(null);
@@ -49,15 +51,15 @@ export default function SetupGuide() {
   }, [open]);
 
   const nextStep = steps.find((s) => !s.done);
-  // The chat/test composers own the bottom edge — there the pill is desktop-only and
-  // docks top-right (COMPOSER_SETUP_CLS).
-  const cramped = useComposerPage();
   const scrollHidden = useHideOnScrollDown();
+  // Pet mode: on phones and tablets only Today shows the pill; from lg it sits beside Ask Meera.
+  const pathname = usePathname();
+  const petCls = isPet ? `${pathname === PET_HOME ? "" : "max-lg:hidden"} ${PET_PILL_LG_CLS}` : "";
 
   return (
     <>
       {/* Floating pill — disappears for good once every step is complete (or hidden) */}
-      {loaded && !allDone && !hidden && (
+      {loaded && total > 0 && !allDone && !hidden && (
         <button
           type="button"
           id={SETUP_PILL_ID}
@@ -66,9 +68,7 @@ export default function SetupGuide() {
             refresh();
             setOpen(true);
           }}
-          className={`fixed right-4 z-[35] h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${
-            cramped ? COMPOSER_SETUP_CLS : `bottom-4 inline-flex ${floatHideCls(scrollHidden)}`
-          }`}
+          className={`fixed right-4 z-[35] inline-flex h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${FLOAT_BOTTOM_CLS} ${petCls} ${floatHideCls(scrollHidden)}`}
           style={{ backgroundColor: "var(--brand)" }}
         >
           <PlayIcon className="h-3.5 w-3.5" />
@@ -98,10 +98,12 @@ export default function SetupGuide() {
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
-                    Get started with SmartSeller
+                    {isPet ? "Get your shop started" : "Get started with SmartSeller"}
                   </h2>
                   <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>
-                    Watch a short video for each step — you&apos;ll be live in minutes.
+                    {isPet
+                      ? "A few steps and your counter bills go out on WhatsApp. Each one ticks itself when it's done."
+                      : "Watch a short video for each step — you'll be live in minutes."}
                   </p>
                 </div>
                 <button
@@ -149,7 +151,7 @@ export default function SetupGuide() {
                 className="text-xs font-medium transition-all hover:opacity-70"
                 style={{ color: "var(--text-muted)" }}
               >
-                Hide this guide — the videos stay available in Help
+                {isPet ? "Hide this guide — every step is explained in Help" : "Hide this guide — the videos stay available in Help"}
               </button>
             </div>
           </aside>
@@ -183,7 +185,7 @@ function StepRow({
       className="mb-2 flex gap-3 rounded-xl p-3"
       style={{
         backgroundColor: isNext ? "var(--brand-soft)" : "transparent",
-        border: `1px solid ${isNext ? "rgba(84, 72, 217,0.25)" : "transparent"}`,
+        border: `1px solid ${isNext ? "color-mix(in srgb, var(--brand) 25%, transparent)" : "transparent"}`,
       }}
     >
       {step.done ? (

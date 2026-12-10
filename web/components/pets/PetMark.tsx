@@ -29,11 +29,13 @@ export function PetMark({ className = "h-8 w-8" }: { className?: string }) {
   );
 }
 
-/** "SmartSeller Pets" wordmark for the ink sidebar / top bar. */
-export function PetWordmark({ className = "text-base" }: { className?: string }) {
+/** "SmartSeller Pets" wordmark: white + light coral on the ink sidebar / top bar (default),
+ *  ink + coral on a light surface (`tone="light"`, the pets auth pages). */
+export function PetWordmark({ className = "text-base", tone = "ink" }: { className?: string; tone?: "ink" | "light" }) {
+  const light = tone === "light";
   return (
-    <span className={`pet-display truncate font-bold text-white ${className}`}>
-      {BRAND} <span style={{ color: "var(--nav-coral-on-ink)" }}>{PETS_BRAND}</span>
+    <span className={`pet-display truncate font-bold ${light ? "" : "text-white"} ${className}`} style={light ? { color: "var(--text-primary)" } : undefined}>
+      {BRAND} <span style={{ color: light ? "var(--brand)" : "var(--nav-coral-on-ink)" }}>{PETS_BRAND}</span>
     </span>
   );
 }

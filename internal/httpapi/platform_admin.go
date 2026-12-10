@@ -45,6 +45,12 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/workspaces/{wsID}/products", s.adminGetWorkspaceProducts)
 		r.Put("/workspaces/{wsID}/products/{sku}", s.adminSetWorkspaceProduct)
 		r.Put("/workspaces/{wsID}/vertical", s.adminSetWorkspaceVertical)
+		r.Get("/workspaces/{wsID}/pet", s.adminWorkspacePet)
+		// Free trials (PET_TRIAL_PLAN): the request inbox + start/extend/end.
+		r.Get("/trial-requests", s.adminListTrialRequests)
+		r.Post("/trial-requests/{id}/decline", s.adminDeclineTrialRequest)
+		r.Post("/workspaces/{wsID}/pet/trial", s.adminStartPetTrial)
+		r.Delete("/workspaces/{wsID}/pet/trial", s.adminEndPetTrial)
 		r.Get("/workspaces/{wsID}/billing", s.adminWorkspaceBilling)
 		// Comp extra WhatsApp messages (friends & family / support) + view usage.
 		r.Get("/workspaces/{wsID}/usage", s.adminWorkspaceUsage)

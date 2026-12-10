@@ -89,10 +89,15 @@ type Config struct {
 	// file-backed storage under BotsDir.
 	DatabaseURL string
 
-	// SupabaseURL (e.g. https://<ref>.supabase.co), when set, requires a valid
-	// Supabase Auth JWT on the management API (/api/*), verified against the
-	// project's JWKS (asymmetric ES256). Empty => API is open (dev; warns).
+	// SupabaseURL (e.g. https://<ref>.supabase.co) requires a valid Supabase
+	// Auth JWT on the management API (/api/*), verified against the project's
+	// JWKS (asymmetric ES256). Load fails when it is empty unless AuthDisabled.
 	SupabaseURL string
+
+	// AuthDisabled (AUTH_DISABLED=dev) is the explicit local-dev opt-in to run
+	// with SUPABASE_URL unset, i.e. with /api and /api/admin OPEN. Refused on
+	// Render (RENDER is set there) so a production deploy can never boot open.
+	AuthDisabled bool
 
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
@@ -216,6 +221,9 @@ func Load() (Config, error) {
 	if c.InboundConcurrency <= 0 {
 		c.InboundConcurrency = DefaultInboundConcurrency
 	}
+	if err := c.resolveAuthMode(); err != nil {
+		return Config{}, err
+	}
 
 	var missing []string
 	if c.VerifyToken == "" {
@@ -242,6 +250,28 @@ func Load() (Config, error) {
 		return Config{}, fmt.Errorf("missing required env vars: %v", missing)
 	}
 	return c, nil
+}
+
+// AuthDisabledValue is the only AUTH_DISABLED value that opts out of API auth.
+const AuthDisabledValue = "dev"
+
+// resolveAuthMode fails closed: with no SUPABASE_URL the server would serve
+// every /api and /api/admin route unauthenticated, so that needs the explicit
+// AUTH_DISABLED=dev opt-in, which is itself refused on Render.
+func (c *Config) resolveAuthMode() error {
+	optIn := strings.TrimSpace(os.Getenv("AUTH_DISABLED"))
+	if c.SupabaseURL != "" {
+		return nil // auth on; AUTH_DISABLED is ignored
+	}
+	if optIn != AuthDisabledValue {
+		return fmt.Errorf("SUPABASE_URL is not set: refusing to start with the management API unauthenticated " +
+			"(set SUPABASE_URL, or AUTH_DISABLED=dev for local development only)")
+	}
+	if os.Getenv("RENDER") != "" {
+		return fmt.Errorf("AUTH_DISABLED=dev is not allowed on Render: set SUPABASE_URL")
+	}
+	c.AuthDisabled = true
+	return nil
 }
 
 func getenv(key, def string) string {

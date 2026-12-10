@@ -29,7 +29,9 @@ func (s *PostgresStore) ListCustomersByWorkspace(wsID string) ([]CustomerSummary
 		select cp.phone_normalized, cp.name, cp.channels, cp.last_activity_at,
 		       (select count(*)::int from orders o where o.customer_profile_id = cp.id) as orders,
 		       (select coalesce(sum(amount),0)::bigint from orders o
-		          where o.customer_profile_id = cp.id and o.payment_status = 'paid') as spent,
+		          where o.customer_profile_id = cp.id and `+spendSQL+`) as spent,
+		       (select coalesce(sum(amount),0)::bigint from orders o
+		          where o.customer_profile_id = cp.id and `+dueSQL+`) as due,
 		       (select count(*)::int from messages m where m.customer_profile_id = cp.id) as conversations,
 		       exists(select 1 from events e
 		                join messages m on m.bot_id = e.bot_id and m.wa_id = e.wa_id
@@ -47,7 +49,7 @@ func (s *PostgresStore) ListCustomersByWorkspace(wsID string) ([]CustomerSummary
 		var sum CustomerSummary
 		var last *time.Time
 		if err := rows.Scan(&sum.Phone, &sum.Name, &sum.Channels, &last,
-			&sum.Orders, &sum.TotalSpent, &sum.Conversations, &sum.NeedsAttention); err != nil {
+			&sum.Orders, &sum.TotalSpent, &sum.TotalDue, &sum.Conversations, &sum.NeedsAttention); err != nil {
 			return nil, err
 		}
 		if last != nil {
@@ -148,8 +150,11 @@ func (s *PostgresStore) appendProfileOrders(prof *CustomerProfile, pid string) e
 			return err
 		}
 		prof.Orders = append(prof.Orders, o)
-		if o.PaymentStatus == "paid" {
+		if countsAsSpend(o) {
 			prof.TotalSpent += o.Amount
+		}
+		if counterBillDue(o) {
+			prof.TotalDue += o.Amount
 		}
 		prof.Timeline = append(prof.Timeline, CustomerEvent{
 			At:   o.CreatedAt,

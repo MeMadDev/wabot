@@ -1,83 +1,113 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
-import { api, primaryBot } from "@/lib/api";
-import { PILOT_MAILTO, PET_STATUS_LABEL, type PetFeatureStatus } from "@/lib/pets";
+import { useVertical } from "@/components/VerticalProvider";
+import { botHref, usePrimaryBot } from "@/lib/connectWhatsApp";
+import { SETUP_HREF } from "@/lib/config";
+import { PILOT_MAILTO } from "@/lib/pets";
+import { dateIST } from "@/lib/pets/format";
+import { petTrialStage, TRIAL_COPY, TRIAL_STAGE } from "@/lib/pets/trial";
+import TrialRequestForm from "./TrialRequestForm";
+import { CARD_STYLE } from "./ui";
+import { useTrialRequest } from "./useTrialRequest";
 
-// Early access card (PET_MODE_PLAN App. B §3.6, non-activate variant per ruling 1): a pet
-// workspace without the admin pilot grant sees this on every pet tool screen. No dates,
-// no counts, no promises.
+// What a pet workspace sees on every pet tool screen until SmartSeller switches the tools
+// on (PET_TRIAL_PLAN §4 + §8): ask for the free trial, "request sent", or "trial ended"
+// with a way to ask for more time. The owner asks; an admin grants. No prices, no dates
+// promised.
 
-const DOT: Record<PetFeatureStatus, string> = {
-  live: "var(--live-green)",
-  early: "var(--warn)",
-  later: "var(--text-muted)",
-};
-const TEXT: Record<PetFeatureStatus, string> = {
-  live: "var(--success)",
-  early: "var(--warn)",
-  later: "var(--text-muted)",
-};
+const SECONDARY = "pet-btn-secondary inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold";
+const PRIMARY = "pet-btn-primary inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold";
 
-const ROWS: { status: PetFeatureStatus; what: string }[] = [
-  { status: "live", what: "WhatsApp replies" },
-  { status: "early", what: "Pet-shop tools" },
-  { status: "later", what: "Clinics" },
-];
-
-export default function EarlyAccess({ ended = false }: { ended?: boolean }) {
+export default function EarlyAccess() {
+  const { entitlement, period, endsAt, refresh } = useVertical();
+  const { request, loading, setRequest } = useTrialRequest();
+  const [asking, setAsking] = useState(false);
   // With a bot: "Open WhatsApp" (its overview). Without one: "Set up WhatsApp" (the wizard).
-  const [botId, setBotId] = useState<string | null>(null);
-  useEffect(() => {
-    api
-      .listBots()
-      .then((bots) => setBotId(primaryBot(bots)?.id ?? null))
-      .catch(() => {});
-  }, []);
+  const botId = usePrimaryBot()?.id ?? null;
+
+  const stage = petTrialStage(entitlement, period, request);
+  const C = TRIAL_COPY;
+  const requested = dateIST(request?.created_at);
+  const ends = dateIST(endsAt);
+  const line = TRIAL_STAGE[stage].line({ ends, requested });
+  const head =
+    stage === "requested"
+      ? { title: C.open.title, body: `${line} ${C.open.after}` }
+      : stage === "more_time"
+        ? { title: C.moreTime.title, body: line }
+        : stage === "trial_ended"
+          ? { title: C.ended.title(ends), body: C.ended.body }
+          : stage === "ended"
+            ? C.paused
+            : C.none;
+  const eyebrow = stage === "none" ? TRIAL_STAGE.trial.label : TRIAL_STAGE[stage].label;
+
+  const whatsappLink = (primary: boolean) => (
+    <Link href={botId ? botHref(botId) : SETUP_HREF} className={primary ? PRIMARY : SECONDARY}>
+      {botId ? "Open WhatsApp" : "Set up WhatsApp"}
+    </Link>
+  );
+  const talk = (
+    <a href={PILOT_MAILTO} className={SECONDARY}>
+      {C.talk}
+    </a>
+  );
+  const form = (
+    <div className="mt-6 max-w-xl">
+      <TrialRequestForm
+        previous={request}
+        onSent={(r) => {
+          setRequest(r);
+          setAsking(false);
+        }}
+        onAlreadyOn={refresh}
+        submitLabel={stage === "trial_ended" ? C.askMoreTime : C.request}
+        onCancel={stage === "trial_ended" ? () => setAsking(false) : undefined}
+      />
+    </div>
+  );
 
   return (
-    <section
-      className="p-6 sm:p-8"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", borderRadius: "var(--radius-card, 1rem)" }}
-    >
-      <p className="pet-mono" style={{ color: "var(--brand)" }}>{ended ? "Pilot ended" : "Early access"}</p>
-      <h1 className="mt-2 text-2xl font-bold sm:text-[28px] lg:text-[32px]" style={{ color: "var(--text-primary)" }}>
-        {ended ? "Your pilot has ended" : "Awaiting pilot approval"}
-      </h1>
-      <p className="mt-3 max-w-xl text-[15px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
-        {ended
-          ? "Pet profiles, counter bills on WhatsApp and reminders are switched off for your shop. Your WhatsApp replies keep working. Talk to us to turn the pet tools back on."
-          : "Pet profiles, counter bills on WhatsApp and reminders are in early access. We switch them on shop by shop."}
-      </p>
+    <section className="p-6 sm:p-8" style={CARD_STYLE} aria-busy={loading}>
+      {loading ? (
+        <div className="space-y-3" aria-label="Loading">
+          <div className="skeleton-line h-4 w-28" />
+          <div className="skeleton-line h-8 w-64 max-w-full" />
+          <div className="skeleton-line h-16 w-full max-w-xl" />
+        </div>
+      ) : (
+        <>
+          <p className="pet-mono" style={{ color: "var(--brand)" }}>{eyebrow}</p>
+          <h1 className="mt-2 text-2xl font-bold sm:text-[28px] lg:text-[32px]" style={{ color: "var(--text-primary)" }}>
+            {head.title}
+          </h1>
+          <p className="mt-3 max-w-xl text-[15px] leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            {head.body}
+          </p>
 
-      <ul className="mt-5 space-y-2.5">
-        {ROWS.map((r) => (
-          <li key={r.status} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm sm:grid sm:grid-cols-[10rem_1fr]">
-            <span className="inline-flex items-center gap-2 pet-mono" style={{ color: TEXT[r.status] }}>
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: DOT[r.status] }} aria-hidden="true" />
-              {PET_STATUS_LABEL[r.status]}
-            </span>
-            <span style={{ color: "var(--text-primary)" }}>{r.what}</span>
-          </li>
-        ))}
-      </ul>
-
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-        <Link
-          href={botId ? `/bots/${botId}` : "/setup"}
-          className="pet-btn-primary inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold"
-        >
-          {botId ? "Open WhatsApp" : "Set up WhatsApp"}
-        </Link>
-        <a
-          href={PILOT_MAILTO}
-          className="inline-flex h-11 items-center justify-center rounded-full px-6 text-sm font-semibold transition-colors hover:bg-(--bg-hover)"
-          style={{ color: "var(--text-primary)", border: "1px solid var(--border)" }}
-        >
-          {ended ? "Talk to us" : "Join the pilot"}
-        </a>
-      </div>
+          {stage === "none" && form}
+          {(stage === "requested" || stage === "more_time") && <div className="mt-6 flex flex-col gap-3 sm:flex-row">{whatsappLink(true)}</div>}
+          {stage === "trial_ended" &&
+            (asking ? (
+              form
+            ) : (
+              <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+                <button type="button" onClick={() => setAsking(true)} className={PRIMARY}>
+                  {C.askMoreTime}
+                </button>
+                {talk}
+              </div>
+            ))}
+          {stage === "ended" && (
+            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
+              {whatsappLink(true)}
+              {talk}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

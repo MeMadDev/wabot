@@ -14,24 +14,27 @@ import (
 	"testing"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/knowledge"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/products"
 )
 
 // assistantLLM returns canned outputs and records every user message it was sent.
 type assistantLLM struct {
-	mu    sync.Mutex
-	outs  []string
-	users []string
+	mu      sync.Mutex
+	outs    []string
+	users   []string
+	systems []string
 }
 
 func (s *assistantLLM) Generate(ctx context.Context, sys string, h []llm.Message, u string) (string, int, error) {
 	return s.GenerateJSON(ctx, sys, h, u)
 }
-func (s *assistantLLM) GenerateJSON(_ context.Context, _ string, _ []llm.Message, u string) (string, int, error) {
+func (s *assistantLLM) GenerateJSON(_ context.Context, sys string, _ []llm.Message, u string) (string, int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.users = append(s.users, u)
+	s.systems = append(s.systems, sys)
 	if len(s.outs) == 0 {
 		return `{"reply":"ok"}`, 1, nil
 	}
@@ -130,5 +133,81 @@ func TestMaskPhoneAndCleanPage(t *testing.T) {
 		if got := cleanPage(in); got != want {
 			t.Errorf("cleanPage(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// The pet knowledge and pet links reach Meera only for a pet-mode workspace.
+func TestAssistantPetShopFromWorkspace(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL (local test Postgres) to run")
+	}
+	ctx := context.Background()
+	pg, err := bot.NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	if err := pg.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	pet, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	plain, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	if err := pg.SetWorkspaceVertical(ctx, pet.ID, bot.VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	const reply = `{"reply":"ok","links":[{"label":"Counter bill","href":"/pet/bill"}]}`
+	for _, c := range []struct {
+		ws  string
+		pet bool
+	}{{pet.ID, true}, {plain.ID, false}} {
+		m := &assistantLLM{outs: []string{reply}}
+		s := &Server{store: pg, provider: m, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		w := assistantCall(t, s, c.ws, map[string]any{"message": "how do I make a bill?"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", w.Code, w.Body)
+		}
+		if got := strings.Contains(m.systems[0], "## Pet shop (SmartSeller Pets)"); got != c.pet {
+			t.Errorf("pet=%v: pet knowledge in prompt = %v", c.pet, got)
+		}
+		if got := strings.Contains(w.Body.String(), `"/pet/bill"`); got != c.pet {
+			t.Errorf("pet=%v: /pet/bill link kept = %v", c.pet, got)
+		}
+	}
+}
+
+// Meera's teach tool reads the same checklist as the Teach page: a pet-mode
+// workspace gets the pet-shop list even when the bot's name suggests another type.
+func TestAssistantTeachToolUsesVerticalChecklist(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL (local test Postgres) to run")
+	}
+	ctx := context.Background()
+	pg, err := bot.NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pg.Close()
+	if err := pg.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ws, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
+	if err := pg.SetWorkspaceVertical(ctx, ws.ID, bot.VerticalPetShop); err != nil {
+		t.Fatal(err)
+	}
+	b, err := pg.SaveInWorkspace(bot.BotConfig{ID: "itest-teach-" + ws.ID[:8], Name: "Sharma General Store", SystemPrompt: "x"}, ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{store: pg, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	out, err := s.toolUnanswered(ws.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := s.checklistFor(ws.ID, b.ID, b.Name, b.SystemPrompt, nil)
+	got := out.(map[string]any)["business_type"]
+	if want.Industry != knowledge.IndustryPetShop || got != want.Label {
+		t.Fatalf("teach tool business_type = %v, Teach page = %s (%s); want the pet shop checklist in both", got, want.Label, want.Industry)
 	}
 }

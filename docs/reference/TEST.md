@@ -87,7 +87,7 @@ returns prices · boot log shows `razorpay platform keys validated`.
 | Var | Required | Check |
 |---|---|---|
 | `DATABASE_URL` | yes | boot log `storage backend=postgres` |
-| `SUPABASE_URL` | yes (prod) | boot log `authenticated via supabase jwks` (NOT "UNAUTHENTICATED") |
+| `SUPABASE_URL` | yes | boot log `authenticated via supabase jwks`; without it the server refuses to boot (`AUTH_DISABLED` must be unset) |
 | `GEMINI_API_KEY` | yes | bot replies work |
 | `ENCRYPTION_KEY` | yes | per-bot WhatsApp token connect works |
 | `RAZORPAY_KEY_ID` | for go-live | boot log `razorpay platform keys validated` |

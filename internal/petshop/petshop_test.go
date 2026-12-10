@@ -363,3 +363,15 @@ func TestSendable(t *testing.T) {
 		t.Fatal("matching Meta body refused")
 	}
 }
+
+// Only shipped features reach the shop's WhatsApp account: the receipt today.
+func TestSubmittablePurposes(t *testing.T) {
+	for _, pt := range Pack() {
+		if got, want := Submittable(pt.Purpose), pt.Purpose == PurposeReceipt; got != want {
+			t.Errorf("Submittable(%s) = %v, want %v", pt.Purpose, got, want)
+		}
+	}
+	if Submittable("") || Submittable("offers") {
+		t.Error("an unknown purpose is submittable")
+	}
+}

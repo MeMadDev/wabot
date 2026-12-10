@@ -1,7 +1,6 @@
 import Image from "next/image";
-import { LOGIN_URL, SITE_URL } from "@/lib/config";
-import { HOW_IT_WORKS_STEPS, PET_MEDIA, PETS_FOOTER, PETS_PILOT, PILOT_MAILTO } from "@/lib/pets";
-import { tryHref } from "@/lib/products";
+import { SITE_URL } from "@/lib/config";
+import { HOW_IT_WORKS_STEPS, PET_MEDIA, PETS_FOOTER, PETS_PILOT, PILOT_MAILTO, petsLoginHref, petsSignupHref } from "@/lib/pets";
 import { StatusPill, WaggingMascot } from "./BrandMark";
 import { Icon } from "./Icons";
 
@@ -34,14 +33,14 @@ export function PilotSection() {
           </div>
           <div className="flex flex-col gap-3 lg:col-span-5">
             <a
-              href={tryHref("whatsapp")}
+              href={petsSignupHref()}
               className="inline-flex min-h-[52px] items-center justify-center gap-2 rounded-full bg-white px-6 text-sm font-bold text-pet-ink transition-colors hover:bg-pet-gold-soft sm:text-base"
             >
               {PETS_PILOT.startFree}
               <Icon name="arrow-right" />
             </a>
             <a
-              href={LOGIN_URL}
+              href={petsLoginHref()}
               className="inline-flex min-h-[52px] items-center justify-center rounded-full border-2 border-white/80 px-6 text-sm font-bold text-white transition-colors hover:bg-white/10 sm:text-base"
             >
               {PETS_PILOT.login}
@@ -82,7 +81,7 @@ export function PetsFooter() {
             <a href={`${SITE_URL}/terms`} className={link}>
               {PETS_FOOTER.terms}
             </a>
-            <a href={LOGIN_URL} className={link}>
+            <a href={petsLoginHref()} className={link}>
               {PETS_FOOTER.login}
             </a>
             <a href={SITE_URL} className={link}>

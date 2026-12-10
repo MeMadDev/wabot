@@ -197,12 +197,12 @@ func (s *PostgresStore) rollupProfiles(ctx context.Context, ws string) error {
 		  orders_count = sub.cnt,
 		  total_spent_paise = sub.paid
 		from (
-		  select customer_profile_id as pid,
+		  select o.customer_profile_id as pid,
 		         count(*) as cnt,
-		         coalesce(sum(case when payment_status='paid' then amount else 0 end),0) as paid
-		  from orders
-		  where workspace_id=$1 and customer_profile_id is not null
-		  group by customer_profile_id
+		         coalesce(sum(case when `+spendSQL+` then amount else 0 end),0) as paid
+		  from orders o
+		  where o.workspace_id=$1 and o.customer_profile_id is not null
+		  group by o.customer_profile_id
 		) sub
 		where cp.id = sub.pid and cp.workspace_id=$1`, ws); err != nil {
 		return err

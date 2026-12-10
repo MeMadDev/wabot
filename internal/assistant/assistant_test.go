@@ -2,6 +2,7 @@ package assistant
 
 import (
 	"context"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -108,14 +109,57 @@ func TestLinkAllowed(t *testing.T) {
 	ok := []string{"/", "/billing", "/broadcasts/templates", "/bots/b1/test", "/help/connect-whatsapp"}
 	bad := []string{"https://x.com", "//evil.com", "/bots/other/chats", "/admin", "/billing?x=1", "javascript:alert(1)", "/help/../admin"}
 	for _, h := range ok {
-		if !LinkAllowed(h, "b1") {
+		if !LinkAllowed(h, "b1", false) {
 			t.Errorf("%s should be allowed", h)
 		}
 	}
 	for _, h := range bad {
-		if LinkAllowed(h, "b1") {
+		if LinkAllowed(h, "b1", false) {
 			t.Errorf("%s must be blocked", h)
 		}
+	}
+}
+
+// Pet pages link only for a pet-mode workspace; a customer's own page never does
+// (Meera never sees customer ids).
+func TestPetLinksByVertical(t *testing.T) {
+	for _, h := range []string{"/pet", "/pet/bill", "/pet/customers", "/pet/reminders"} {
+		if !LinkAllowed(h, "b1", true) {
+			t.Errorf("pet shop: %s should be allowed", h)
+		}
+		if LinkAllowed(h, "b1", false) {
+			t.Errorf("standard workspace: %s must be blocked", h)
+		}
+	}
+	for _, h := range []string{"/pet/customers/abc", "/pet/", "/pets", "/pet/bill?phone=1", "https://pets.smartseller.in/pet", "https://x.com"} {
+		if LinkAllowed(h, "b1", true) {
+			t.Errorf("pet shop: %s must be blocked", h)
+		}
+	}
+	// finish applies the same gate from the request.
+	r := finish(Reply{Links: []Link{{Label: "Counter bill", Href: "/pet/bill"}}}, Request{BotID: "b1", PetShop: true})
+	if len(r.Links) != 1 {
+		t.Errorf("pet shop: finish dropped /pet/bill")
+	}
+	if r := finish(Reply{Links: []Link{{Label: "Counter bill", Href: "/pet/bill"}}}, Request{BotID: "b1"}); len(r.Links) != 0 {
+		t.Errorf("standard workspace: finish kept /pet/bill")
+	}
+}
+
+// Only pet-mode workspaces pay for the pet knowledge in the prompt.
+func TestPetKnowledgeOnlyForPetShops(t *testing.T) {
+	const marker = "## Pet shop (SmartSeller Pets)"
+	if p := systemPrompt(Request{}, nil, LangEnglish); strings.Contains(p, marker) || strings.Contains(p, "/pet/bill") {
+		t.Error("standard prompt must not include the pet section")
+	}
+	p := systemPrompt(Request{PetShop: true}, nil, LangEnglish)
+	for _, want := range []string{marker, "`/pet/bill`", "Not a GST invoice", "vet advice"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("pet prompt missing %q", want)
+		}
+	}
+	if regexp.MustCompile(`₹[1-9]`).MatchString(knowledgePets) {
+		t.Error("kb_pets.md must not hard-code ₹ prices")
 	}
 }
 

@@ -86,3 +86,18 @@ export const NAV: Record<NavConfig, NavEntry[]> = {
   standard: STANDARD,
   pet_shop: PET_SHOP,
 };
+
+/** A menu item's label by its href in a menu ("/billing" → "Billing" in pet mode,
+ *  "Subscriptions" in the standard CRM). Page headers and tab titles read it from here. */
+export function navLabel(config: NavConfig, href: string): string | undefined {
+  for (const e of NAV[config]) {
+    if ("href" in e && e.href === href) return e.label;
+  }
+  return undefined;
+}
+
+/** The bot's settings page (/bots/[id]/settings) by menu: pet mode drops the jargon. */
+export const BOT_SETTINGS_LABEL: Record<NavConfig, string> = {
+  standard: "Configuration",
+  pet_shop: "WhatsApp settings",
+};

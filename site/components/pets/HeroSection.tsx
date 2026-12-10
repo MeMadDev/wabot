@@ -1,6 +1,4 @@
-import { LOGIN_URL } from "@/lib/config";
-import { PET_MEDIA, PETS_HERO } from "@/lib/pets";
-import { tryHref } from "@/lib/products";
+import { PET_MEDIA, PETS_HERO, petsLoginHref, petsSignupHref } from "@/lib/pets";
 import { PawSticker, StatusPill } from "./BrandMark";
 import { HeroCompanionsSlot } from "./Deferred";
 import { Icon } from "./Icons";
@@ -47,7 +45,7 @@ export default function HeroSection() {
 
             <div className="flex flex-col items-stretch gap-2.5 pt-0.5 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
               <a
-                href={tryHref("whatsapp")}
+                href={petsSignupHref()}
                 className="inline-flex min-h-[48px] items-center justify-center gap-2.5 rounded-full bg-pet-coral-deep px-6 text-sm font-bold text-white shadow-lg shadow-pet-coral-deep/25 transition-all hover:-translate-y-0.5 hover:bg-pet-coral-dark sm:px-7 sm:text-base"
               >
                 {PETS_HERO.primaryCta}
@@ -63,7 +61,7 @@ export default function HeroSection() {
 
             <p className="text-[13px] text-pet-ink-muted">
               {PETS_HERO.underCtaLead}{" "}
-              <a href={LOGIN_URL} className="font-bold text-pet-ink underline-offset-2 hover:underline">
+              <a href={petsLoginHref()} className="font-bold text-pet-ink underline-offset-2 hover:underline">
                 {PETS_HERO.underCtaLogin}
               </a>
             </p>

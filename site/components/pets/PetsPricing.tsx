@@ -1,8 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { LOGIN_URL } from "@/lib/config";
-import { PETS_PRICING } from "@/lib/pets";
+import { PETS_PRICING, petsLoginHref, petsSignupHref } from "@/lib/pets";
 import {
   BILLED_MONTHLY_LINE,
   fetchPlanRows,
@@ -14,7 +13,6 @@ import {
   savingLabel,
   savingPct,
   termTotal,
-  tryHref,
   type Money,
 } from "@/lib/products";
 import { PawSticker } from "./BrandMark";
@@ -38,54 +36,69 @@ function CheckRow({ text, dark }: { text: string; dark: boolean }) {
   );
 }
 
+/** SmartSeller Pets — the lead card. No amount: the price isn't published yet. */
+function PetsCard() {
+  const P = PETS_PRICING.pets;
+  return (
+    <div className="relative mx-auto flex max-w-2xl flex-col rounded-[24px] border-2 border-pet-ink bg-pet-ink p-6 text-white sm:p-8">
+      <span
+        className="absolute -top-3 -right-3 flex h-11 w-11 rotate-6 items-center justify-center rounded-2xl border-4 border-white bg-pet-coral"
+        aria-hidden="true"
+      >
+        <PawSticker className="h-5 w-5 text-white" />
+      </span>
+      <div className="flex flex-wrap items-center gap-2">
+        <p className="font-pet-mono text-[11px] font-semibold text-white/70">{P.mono}</p>
+        <span className="inline-block rounded-full bg-pet-gold px-2.5 py-0.5 font-pet-mono text-[10px] font-bold text-pet-ink uppercase">{P.badge}</span>
+      </div>
+      <h3 className="mt-2 font-pet-display text-2xl font-extrabold sm:text-3xl">{P.name}</h3>
+      <p className="mt-2 text-base text-white/85">{P.line}</p>
+      <ul className="mt-5 grid gap-2 sm:grid-cols-2">
+        {P.bullets.map((b) => (
+          <CheckRow key={b} text={b} dark />
+        ))}
+      </ul>
+      <div className="mt-6">
+        <a
+          href={petsSignupHref()}
+          className="flex min-h-[48px] w-full items-center justify-center rounded-full bg-pet-coral-deep text-sm font-bold text-white transition-colors hover:bg-pet-coral-dark focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-pet-ink sm:w-auto sm:px-8"
+        >
+          {P.cta}
+        </a>
+        <p className="mt-2 text-xs text-white/70">{P.ctaNote}</p>
+      </div>
+    </div>
+  );
+}
+
+/** One WhatsApp-only term (live price book), kept quieter than the Pets card. */
 function PlanCard({ term, money }: { term: Term; money: Money | null }) {
-  const dark = term.billing === "yearly";
   const total = money ? termTotal(money, term.billing) : 0;
   const save = money ? saving(money, term.billing) : 0;
   const line = term.billing === "monthly" ? BILLED_MONTHLY_LINE : money ? paidOnceLine(total, term.billing) : "";
 
   return (
-    <div
-      className={`group relative flex h-full flex-col rounded-[24px] border-2 p-5 transition-all duration-200 focus-within:ring-2 focus-within:ring-pet-coral-deep motion-safe:hover:-translate-y-1 hover:pet-shadow-float sm:p-6 ${
-        dark ? "border-pet-ink bg-pet-ink text-white" : "border-pet-line-soft bg-white text-pet-ink"
-      }`}
-    >
-      {dark && (
-        <span
-          className="absolute -top-3 -right-3 flex h-11 w-11 rotate-6 items-center justify-center rounded-2xl border-4 border-white bg-pet-coral"
-          aria-hidden="true"
-        >
-          <PawSticker className="h-5 w-5 text-white" />
-        </span>
-      )}
-      <div className="mb-2 empty:hidden md:min-h-[26px] md:empty:block">
+    <div className="flex h-full flex-col rounded-[20px] border-2 border-pet-line-soft bg-white p-5 text-pet-ink transition-all duration-200 focus-within:ring-2 focus-within:ring-pet-coral-deep">
+      <div className="mb-2 empty:hidden md:min-h-[22px] md:empty:block">
         {term.badge && (
-          <span
-            className={`inline-block rounded-full px-2.5 py-0.5 font-pet-mono text-[10px] font-bold uppercase ${
-              dark ? "bg-pet-gold text-pet-ink" : "bg-pet-ink text-white"
-            }`}
-          >
-            {term.badge}
-          </span>
+          <span className="inline-block rounded-full bg-pet-ink px-2.5 py-0.5 font-pet-mono text-[10px] font-bold text-white uppercase">{term.badge}</span>
         )}
       </div>
-      <h3 className="font-pet-display text-xl font-extrabold">{term.name}</h3>
-      <p className={`font-pet-mono text-[11px] font-semibold ${dark ? "text-white/70" : "text-pet-ink-muted"}`}>{term.mono}</p>
+      <h4 className="font-pet-display text-lg font-extrabold">{term.name}</h4>
+      <p className="font-pet-mono text-[11px] font-semibold text-pet-ink-muted">{term.mono}</p>
 
-      <div className="mt-4 flex items-baseline gap-1">
+      <div className="mt-3 flex items-baseline gap-1">
         {money ? (
           <>
-            <span className="font-pet-display text-4xl font-extrabold md:text-4xl lg:text-[44px]">
-              {formatRupees(perMonth(money, term.billing))}
-            </span>
-            <span className={`text-sm font-semibold ${dark ? "text-white/70" : "text-pet-ink-muted"}`}>{PETS_PRICING.perMonth}</span>
+            <span className="font-pet-display text-3xl font-extrabold">{formatRupees(perMonth(money, term.billing))}</span>
+            <span className="text-sm font-semibold text-pet-ink-muted">{PETS_PRICING.perMonth}</span>
           </>
         ) : (
-          <span className="pet-shimmer motion-safe:animate-pet-shimmer inline-block h-10 w-36 rounded-xl" aria-hidden="true" />
+          <span className="pet-shimmer motion-safe:animate-pet-shimmer inline-block h-9 w-32 rounded-xl" aria-hidden="true" />
         )}
       </div>
-      <p className={`mt-1 text-sm md:min-h-[40px] ${dark ? "text-white/80" : "text-pet-ink-muted"}`}>
-        {money ? line : <span className="pet-shimmer motion-safe:animate-pet-shimmer inline-block h-4 w-44 rounded" aria-hidden="true" />}
+      <p className="mt-1 text-sm text-pet-ink-muted md:min-h-[40px]">
+        {money ? line : <span className="pet-shimmer motion-safe:animate-pet-shimmer inline-block h-4 w-40 rounded" aria-hidden="true" />}
       </p>
       <div className="mt-2 empty:hidden md:min-h-[28px] md:empty:block">
         {money && save > 0 && (
@@ -95,24 +108,14 @@ function PlanCard({ term, money }: { term: Term; money: Money | null }) {
         )}
       </div>
 
-      <ul className="mt-4 space-y-2 md:hidden lg:block">
-        {PETS_PRICING.bullets.map((b) => (
-          <CheckRow key={b} text={b} dark={dark} />
-        ))}
-      </ul>
-
-      <div className="mt-auto pt-6">
+      <div className="mt-auto pt-5">
         <a
-          href={tryHref("whatsapp")}
-          className={`flex min-h-[48px] w-full items-center justify-center rounded-full text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-pet-coral-deep focus-visible:ring-offset-2 ${
-            dark
-              ? "bg-pet-coral-deep text-white hover:bg-pet-coral-dark"
-              : "border-2 border-pet-line-warm bg-pet-soft text-pet-ink hover:border-pet-ink"
-          }`}
+          href={petsSignupHref()}
+          className="flex min-h-[48px] w-full items-center justify-center rounded-full border-2 border-pet-line-warm bg-pet-soft text-sm font-bold text-pet-ink transition-colors hover:border-pet-ink focus:outline-none focus-visible:ring-2 focus-visible:ring-pet-coral-deep focus-visible:ring-offset-2"
         >
           {PETS_PRICING.cta}
         </a>
-        <p className={`mt-2 text-center text-xs ${dark ? "text-white/70" : "text-pet-ink-muted"}`}>{PETS_PRICING.ctaNote}</p>
+        <p className="mt-2 text-center text-xs text-pet-ink-muted">{PETS_PRICING.ctaNote}</p>
       </div>
     </div>
   );
@@ -162,51 +165,60 @@ export default function PetsPricing() {
           <p className="mt-3 text-sm text-pet-ink-muted sm:text-base">{PETS_PRICING.sub}</p>
         </div>
 
-        {state.kind === "failed" ? (
-          <div className="mx-auto max-w-md rounded-[24px] border-2 border-pet-line-soft bg-white p-6 text-center">
-            <h3 className="font-pet-display text-xl font-extrabold text-pet-ink">{PETS_PRICING.failTitle}</h3>
-            <p className="mt-2 text-sm text-pet-ink-muted">{PETS_PRICING.failBody}</p>
-            <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
-              <a
-                href={tryHref("whatsapp")}
-                className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-pet-coral-deep px-6 text-sm font-bold text-white hover:bg-pet-coral-dark"
-              >
-                {PETS_PRICING.cta}
-              </a>
-              <button
-                type="button"
-                onClick={() => load(true)}
-                className="inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-full border-2 border-pet-line-warm bg-pet-soft px-6 text-sm font-bold text-pet-ink hover:border-pet-ink"
-              >
-                {PETS_PRICING.retry}
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div
-            className={`mx-auto grid grid-cols-1 gap-5 lg:gap-6 ${cols}`}
-            aria-busy={state.kind === "loading"}
-            aria-label={state.kind === "loading" ? PETS_PRICING.loadingLabel : undefined}
-          >
-            {terms.map((t) => (
-              <PlanCard key={t.billing} term={t} money={money} />
-            ))}
-          </div>
-        )}
+        <PetsCard />
+        <p className="mx-auto mt-5 max-w-2xl text-center text-sm text-pet-ink-muted">{PETS_PRICING.note}</p>
 
-        <div className="mt-10 rounded-[24px] border border-pet-line-soft bg-white p-5 sm:p-6">
-          <h3 className="font-pet-display text-lg font-extrabold text-pet-ink">{PETS_PRICING.includesTitle}</h3>
-          <ul className="mt-3 grid gap-2 md:grid-cols-2">
-            {PETS_PRICING.includes.map((b) => (
-              <CheckRow key={b} text={b} dark={false} />
-            ))}
-          </ul>
+        <div className="mt-12 sm:mt-14">
+          <div className="mx-auto mb-6 max-w-2xl text-center">
+            <h3 className="font-pet-display text-xl font-extrabold text-pet-ink sm:text-2xl">{PETS_PRICING.waOnlyTitle}</h3>
+            <p className="mt-1 text-sm text-pet-ink-muted">{PETS_PRICING.waOnlySub}</p>
+          </div>
+          {state.kind === "failed" ? (
+            <div className="mx-auto max-w-md rounded-[24px] border-2 border-pet-line-soft bg-white p-6 text-center">
+              <h3 className="font-pet-display text-xl font-extrabold text-pet-ink">{PETS_PRICING.failTitle}</h3>
+              <p className="mt-2 text-sm text-pet-ink-muted">{PETS_PRICING.failBody}</p>
+              <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
+                <a
+                  href={petsSignupHref()}
+                  className="inline-flex min-h-[48px] items-center justify-center rounded-full bg-pet-coral-deep px-6 text-sm font-bold text-white hover:bg-pet-coral-dark"
+                >
+                  {PETS_PRICING.cta}
+                </a>
+                <button
+                  type="button"
+                  onClick={() => load(true)}
+                  className="inline-flex min-h-[48px] cursor-pointer items-center justify-center rounded-full border-2 border-pet-line-warm bg-pet-soft px-6 text-sm font-bold text-pet-ink hover:border-pet-ink"
+                >
+                  {PETS_PRICING.retry}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div
+              className={`mx-auto grid grid-cols-1 gap-5 lg:gap-6 ${cols}`}
+              aria-busy={state.kind === "loading"}
+              aria-label={state.kind === "loading" ? PETS_PRICING.loadingLabel : undefined}
+            >
+              {terms.map((t) => (
+                <PlanCard key={t.billing} term={t} money={money} />
+              ))}
+            </div>
+          )}
+
+          <div className="mt-6 rounded-[24px] border border-pet-line-soft bg-white p-5 sm:p-6">
+            <h4 className="font-pet-display text-lg font-extrabold text-pet-ink">{PETS_PRICING.includesTitle}</h4>
+            <ul className="mt-3 grid gap-2 md:grid-cols-2">
+              {PETS_PRICING.includes.map((b) => (
+                <CheckRow key={b} text={b} dark={false} />
+              ))}
+            </ul>
+          </div>
         </div>
 
         <p className="mt-6 text-center text-xs text-pet-ink-muted">{PETS_PRICING.metaNote}</p>
         <p className="mt-1 text-center text-xs text-pet-ink-muted">
           {PETS_PRICING.loginLead}{" "}
-          <a href={LOGIN_URL} className="inline-flex min-h-[44px] items-center px-1 font-bold text-pet-ink underline-offset-2 hover:underline">
+          <a href={petsLoginHref()} className="inline-flex min-h-[44px] items-center px-1 font-bold text-pet-ink underline-offset-2 hover:underline">
             {PETS_PRICING.loginLabel}
           </a>
         </p>

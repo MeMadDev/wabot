@@ -43,9 +43,9 @@ export function Callout({
   tone?: "info" | "warn";
   children: React.ReactNode;
 }) {
-  const bg = tone === "warn" ? "rgba(84, 72, 217,0.08)" : "rgba(16,185,129,0.08)";
-  const border = tone === "warn" ? "rgba(84, 72, 217,0.2)" : "rgba(16,185,129,0.2)";
-  const titleColor = tone === "warn" ? "#5448d9" : "#10b981";
+  const bg = tone === "warn" ? "color-mix(in srgb, var(--brand) 8%, transparent)" : "rgba(16,185,129,0.08)";
+  const border = tone === "warn" ? "color-mix(in srgb, var(--brand) 20%, transparent)" : "rgba(16,185,129,0.2)";
+  const titleColor = tone === "warn" ? "var(--brand)" : "#10b981";
   return (
     <div
       className="rounded-2xl p-4 text-sm"
@@ -61,7 +61,7 @@ function Box({ title, children }: { title: string; children: React.ReactNode }) 
   return (
     <div
       className="rounded-xl p-4 text-sm"
-      style={{ backgroundColor: "rgba(84, 72, 217,0.06)", border: "1px solid rgba(84, 72, 217,0.15)" }}
+      style={{ backgroundColor: "color-mix(in srgb, var(--brand) 6%, transparent)", border: "1px solid color-mix(in srgb, var(--brand) 15%, transparent)" }}
     >
       <p className="mb-2 font-semibold" style={{ color: "var(--brand)" }}>{title}</p>
       <div style={{ color: "var(--text-secondary)" }}>{children}</div>

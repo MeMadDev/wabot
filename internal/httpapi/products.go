@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -289,7 +290,7 @@ func (s *Server) adminSetWorkspaceProduct(w http.ResponseWriter, r *http.Request
 	}
 	if body.State == "" || body.State == "none" {
 		if err := es.RemoveEntitlement(wsID, sku); err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
+			s.adminEntitlementErr(w, wsID, sku, err)
 			return
 		}
 		_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment"})
@@ -303,14 +304,29 @@ func (s *Server) adminSetWorkspaceProduct(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, errorString("invalid state"))
 		return
 	}
-	if err := es.SetEntitlement(wsID, products.Entitlement{
+	if !products.AdminGrantPeriod(body.Period) {
+		writeErr(w, http.StatusBadRequest, errorString("invalid period: use none, monthly, quarterly or yearly (trials have their own control)"))
+		return
+	}
+	if err := es.AdjustEntitlement(wsID, products.Entitlement{
 		SKU: sku, State: state, Period: body.Period, CurrentPeriodEnd: body.CurrentPeriodEnd,
 	}); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.adminEntitlementErr(w, wsID, sku, err)
 		return
 	}
 	_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment", Period: body.Period})
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// adminEntitlementErr answers a failed admin entitlement write: 404 for an
+// unknown workspace, otherwise a generic 500 (the DB error is logged, never echoed).
+func (s *Server) adminEntitlementErr(w http.ResponseWriter, wsID string, sku products.SKU, err error) {
+	if errors.Is(err, products.ErrWorkspaceNotFound) {
+		writeErr(w, http.StatusNotFound, errorString("workspace not found"))
+		return
+	}
+	s.log.Error("admin set workspace product", "ws", wsID, "sku", sku, "error", err)
+	writeErr(w, http.StatusInternalServerError, errorString("couldn't update the product"))
 }
 
 // validatePrice keeps the price book coherent: no negatives, whole rupees, and a

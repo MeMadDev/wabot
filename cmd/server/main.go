@@ -206,8 +206,9 @@ func main() {
 	bot.EnforceWhatsAppPlan = cfg.EnforceWhatsAppPlan
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		processor.SetSendQuota(pg)
-		processor.SetPriceSource(pg) // {{price.*}} tokens (Meera) follow /admin/pricing
+		processor.SetPriceSource(pg)    // {{price.*}} tokens (Meera) follow /admin/pricing
 		processor.SetKnowledgeStore(pg) // Teach your bot: owner facts in the prompt + unanswered questions
+		processor.SetVerticalSource(pg) // vertical reply rules (pet shop: no medical advice)
 		if !cfg.EnforceWhatsAppPlan {
 			log.Warn("WHATSAPP PLAN GATE DISABLED (WHATSAPP_ENFORCE_PLAN=off) — every connected bot replies; usage still counted")
 		} else if silent, err := pg.UnlivenedConnectedBots(); err != nil {
@@ -235,8 +236,8 @@ func main() {
 	log.Info("scheduled-message worker", "enabled", schedulerOn)
 
 	var keyFunc jwt.Keyfunc
-	if cfg.SupabaseURL == "" {
-		log.Warn("management API is UNAUTHENTICATED — set SUPABASE_URL to require login")
+	if cfg.AuthDisabled {
+		log.Error("AUTH_DISABLED=dev: /api and /api/admin are UNAUTHENTICATED — local development only, never deploy this")
 	} else {
 		jwksURL := cfg.SupabaseURL + "/auth/v1/.well-known/jwks.json"
 		kf, err := keyfunc.NewDefault([]string{jwksURL})

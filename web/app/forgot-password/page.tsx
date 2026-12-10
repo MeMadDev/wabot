@@ -1,23 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { use, useState } from "react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { SUPPORT_EMAIL } from "@/lib/config";
+import { authHref, PET_VERTICAL, rememberResetVertical, VERTICAL_QUERY, verticalFromQuery } from "@/lib/vertical";
 import AuthShell, {
   AuthCard,
+  AuthFooterLines,
   AuthNotice,
+  authFgStyle,
   authInputClass,
   authInputStyle,
   authLabelClass,
   authLinkClass,
+  authTapClass,
   authMutedStyle,
   authPrimaryButtonClass,
   brandFillStyle,
   brandStyle,
 } from "@/components/AuthShell";
 
-export default function ForgotPassword() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+export default function ForgotPassword({ searchParams }: { searchParams: SearchParams }) {
+  // ?vertical=pet_shop: the pets look here, and remembered for the reset page the email opens.
+  const vertical = verticalFromQuery(use(searchParams)[VERTICAL_QUERY]);
+  const pets = vertical === PET_VERTICAL;
   const [email, setEmail] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
@@ -28,6 +37,7 @@ export default function ForgotPassword() {
     setBusy(true);
     setError(null);
     const networkError = "Couldn't reach the server. Check your connection and try again.";
+    rememberResetVertical(vertical);
     try {
       const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
         redirectTo: `${window.location.origin}/reset-password`,
@@ -47,21 +57,23 @@ export default function ForgotPassword() {
 
   return (
     <AuthShell
-      footer={
+      vertical={vertical}
+      footer={<AuthFooterLines pets={pets} lines={[
         <>
           Remembered it?{" "}
-          <Link href="/login" className={authLinkClass} style={brandStyle}>
-            Back to sign in →
+          <Link href={authHref("/login", vertical)} className={authLinkClass} style={brandStyle}>
+            {pets ? "Back to log in →" : "Back to sign in →"}
           </Link>
-          <br />
+        </>,
+        <>
           Need help?{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="-my-3 inline-block py-3" style={brandStyle}>{SUPPORT_EMAIL}</a>
-        </>
-      }
+          <a href={`mailto:${SUPPORT_EMAIL}`} className={authTapClass} style={brandStyle}>{SUPPORT_EMAIL}</a>
+        </>,
+      ]} />}
     >
       <AuthCard>
         <div className="text-center">
-          <h1 className="text-xl font-bold text-white">Reset your password</h1>
+          <h1 className="text-xl font-bold" style={authFgStyle}>Reset your password</h1>
           <p className="text-sm mt-1" style={authMutedStyle}>
             Enter your login email and we&apos;ll send you a link to set a new password.
           </p>
@@ -69,7 +81,7 @@ export default function ForgotPassword() {
 
         {sent ? (
           <AuthNotice variant="success">
-            If an account exists for <strong className="text-white">{email.trim()}</strong>, we&apos;ve sent a link to
+            If an account exists for <strong style={authFgStyle}>{email.trim()}</strong>, we&apos;ve sent a link to
             reset the password. It expires in about an hour — check your spam folder if you don&apos;t see it.
             {" "}If you asked recently, you may need to wait a minute before requesting another.
           </AuthNotice>

@@ -1,68 +1,86 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { SUPPORT_EMAIL } from "@/lib/config";
+import { activateSignupVertical } from "@/lib/petApi";
+import { applyVertical, authHref, PET_VERTICAL, VERTICAL_QUERY, verticalFromQuery } from "@/lib/vertical";
 import AuthShell, {
   AuthCard,
+  AuthFooterLines,
   AuthNotice,
+  authFgStyle,
   authInputClass,
   authInputStyle,
   authLabelClass,
   authLinkClass,
+  authTapClass,
   authMutedStyle,
   authPrimaryButtonClass,
   brandFillStyle,
   brandStyle,
 } from "@/components/AuthShell";
 
-export default function Login() {
+type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/** How long login waits to turn on a pets signup's look before going in anyway
+ *  (VerticalBootstrap finishes the job on a slow API). */
+const LOGIN_ACTIVATE_MS = 4000;
+
+export default function Login({ searchParams }: { searchParams: SearchParams }) {
   const router = useRouter();
+  // ?vertical=pet_shop (pets landing): the SmartSeller Pets look only — nothing is written.
+  const sp = use(searchParams);
+  const vertical = verticalFromQuery(sp[VERTICAL_QUERY]);
+  const pets = vertical === PET_VERTICAL;
+  // /reset-password lands here with ?reset=1 after a successful password change.
+  const resetDone = sp.reset === "1";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  // /reset-password lands here with ?reset=1 after a successful password change.
-  const [resetDone, setResetDone] = useState(false);
-
-  useEffect(() => {
-    setResetDone(new URLSearchParams(window.location.search).get("reset") === "1");
-  }, []);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    setBusy(false);
-    if (error) { setError(error.message); return; }
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    if (error) { setBusy(false); setError(error.message); return; }
+    // A pets signup's first login: turn the look on before the CRM paints (capped; the
+    // button stays "Logging in…"). Standard users return at once.
+    const { outcome, vertical: activated } = await activateSignupVertical(data.user, LOGIN_ACTIVATE_MS);
+    if (outcome === "activated" && activated) applyVertical(activated);
     router.replace("/");
   };
 
   return (
     <AuthShell
-      footer={
+      vertical={vertical}
+      footer={<AuthFooterLines pets={pets} lines={[
         <>
           New here?{" "}
-          <Link href="/signup" className={authLinkClass} style={brandStyle}>
+          <Link href={authHref("/signup", vertical)} className={authLinkClass} style={brandStyle}>
             Create a free account →
           </Link>
-          <br />
+        </>,
+        <>
           Need help?{" "}
-          <a href={`mailto:${SUPPORT_EMAIL}`} className="-my-3 inline-block py-3" style={brandStyle}>{SUPPORT_EMAIL}</a>
-        </>
-      }
+          <a href={`mailto:${SUPPORT_EMAIL}`} className={authTapClass} style={brandStyle}>{SUPPORT_EMAIL}</a>
+        </>,
+      ]} />}
     >
       <AuthCard>
         <div className="text-center">
-          <h1 className="text-xl font-bold text-white">Welcome back</h1>
-          <p className="text-sm mt-1" style={authMutedStyle}>Sign in — SmartSeller&apos;s been minding the shop.</p>
+          <h1 className={`${pets ? "text-2xl" : "text-xl"} font-bold`} style={authFgStyle}>Welcome back</h1>
+          <p className="text-sm mt-1" style={authMutedStyle}>
+            {pets ? "Log in to SmartSeller Pets." : <>Sign in — SmartSeller&apos;s been minding the shop.</>}
+          </p>
         </div>
 
         {resetDone && !error && (
-          <AuthNotice variant="success">Password updated. Sign in with your new password.</AuthNotice>
+          <AuthNotice variant="success">Password updated. {pets ? "Log in" : "Sign in"} with your new password.</AuthNotice>
         )}
 
         {error && <AuthNotice variant="error">{error}</AuthNotice>}
@@ -88,7 +106,7 @@ export default function Login() {
               <label htmlFor="login-password" className={authLabelClass} style={authMutedStyle}>
                 Password
               </label>
-              <Link href="/forgot-password" className="-my-3 inline-block py-3 pl-3 text-xs font-semibold" style={brandStyle}>
+              <Link href={authHref("/forgot-password", vertical)} className={`${authTapClass} pl-3 text-xs font-semibold`} style={brandStyle}>
                 Forgot password?
               </Link>
             </div>
@@ -104,7 +122,7 @@ export default function Login() {
             />
           </div>
           <button type="submit" disabled={busy} className={authPrimaryButtonClass} style={brandFillStyle}>
-            {busy ? "Signing in…" : "Sign in →"}
+            {pets ? (busy ? "Logging in…" : "Log in") : busy ? "Signing in…" : "Sign in →"}
           </button>
         </form>
       </AuthCard>

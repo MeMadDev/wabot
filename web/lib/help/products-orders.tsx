@@ -17,15 +17,15 @@ export const articles: HelpArticle[] = [
     slug: "manage-your-catalogue",
     category: "products-orders",
     title: "Manage your product catalogue",
-    summary: "One catalogue powers both your website and your bot.",
+    summary: "Add your products once; your WhatsApp assistant quotes their exact prices.",
     keywords: "products catalogue add edit price image description shared services",
-    updated: "2026-07-04",
+    updated: "2026-12-10",
     body: (
       <>
         <P>Open <strong>Products</strong> in the sidebar. This is your single shared catalogue:</P>
         <UL>
-          <li>Your <strong>website storefront</strong> sells these exact items.</li>
           <li>Your <strong>WhatsApp bot</strong> quotes these exact prices and photos — it never invents prices or images.</li>
+          <li>When the <strong>website builder</strong> launches (coming soon), your storefront sells these same items.</li>
         </UL>
         <P>For each item add a name, price, category, image, an optional product link, and a short description (SmartSeller uses the description to recommend the best fit). <strong>Edit</strong> or <strong>Delete</strong> inline.</P>
         <Tip>Generating a bot or website from a link auto-fills this list, so you may not have to start from scratch.</Tip>

@@ -40,11 +40,10 @@ export const ALL_ACCESS = {
   name: "All-Access",
   tagline: "Your full SmartSeller — every channel, one plan, one renewal",
   included: [
-    "Every channel, unlocked — Website, WhatsApp and Reviews live today",
-    "Instagram and Marketing included the moment they launch",
+    "Every channel, unlocked — each one included the day it launches",
     "The Daily Business Brief in your dashboard every morning",
     "One customer view — every chat, order and review in one place",
-    "One simple renewal — nothing charged automatically",
+    "One renewal for every channel — cancel monthly autopay anytime",
   ],
 } as const;
 
@@ -241,7 +240,7 @@ export const PRODUCTS: SiteProduct[] = [
       "Every enquiry captured as a lead in your dashboard",
       "Order status updates sent to customers automatically",
       "Step into any conversation yourself, anytime",
-      "Marketing broadcasts to your customer list at ₹1 per template message",
+      "Broadcasts to your customer list — Meta bills template messages to your own WhatsApp account",
     ],
   },
   {

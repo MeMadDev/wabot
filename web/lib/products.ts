@@ -7,7 +7,9 @@
 // come from GET /api/products (product_pricing). Mirror of site/lib/products.ts
 // (separate Next app — keep in sync). See MANIFESTO_ALIGNMENT.md §4, PRODUCTS_PLAN.md, TEAM.md R1.
 
-import { API_BASE } from "./config";
+import { API_BASE, BRAND } from "./config";
+import { PETS_BRAND } from "./pets";
+import type { Vertical } from "./vertical";
 
 export type ProductSku =
   | "website"
@@ -51,17 +53,15 @@ export const ALL_ACCESS = {
   yearly: "₹19,999",
   features: [
     "Every channel SmartSeller can run, unlocked",
-    "Website + WhatsApp + Reviews live today",
-    "Instagram + Marketing the moment they launch",
+    "Each channel included the day it launches",
     "One simple renewal",
   ],
   /** "What you get" checklist for the Subscriptions cards (mirror of site/lib/products.ts). */
   included: [
-    "Every channel, unlocked — Website, WhatsApp and Reviews live today",
-    "Instagram and Marketing included the moment they launch",
+    "Every channel, unlocked — each one included the day it launches",
     "The Daily Business Brief in your dashboard every morning",
     "One customer view — every chat, order and review in one place",
-    "One simple renewal — nothing charged automatically",
+    "One renewal for every channel — cancel monthly autopay anytime",
   ],
 } as const;
 
@@ -105,7 +105,7 @@ export const PRODUCTS: Product[] = [
       "Every enquiry captured as a lead in your dashboard",
       "Order status updates sent to customers automatically",
       "Step into any conversation yourself, anytime",
-      "Marketing broadcasts to your customer list at ₹1 per template message",
+      "Broadcasts to your customer list — Meta bills template messages to your own WhatsApp account",
     ],
   },
   {
@@ -196,3 +196,28 @@ export async function fetchLiveStatuses(): Promise<Record<string, ProductStatus>
     return {};
   }
 }
+
+// ── Plans in a vertical (display only: the SKU, prices and checkout don't change) ──
+/** A line under a plan's name in a vertical, e.g. what the plan does NOT include there. */
+const VERTICAL_PLAN_NOTES: Partial<Record<Vertical, Partial<Record<string, string>>>> = {
+  pet_shop: { whatsapp: "WhatsApp replies only, without the pet-shop tools." },
+};
+
+export function verticalPlanNote(sku: string, vertical: Vertical | null): string | undefined {
+  return vertical ? VERTICAL_PLAN_NOTES[vertical]?.[sku] : undefined;
+}
+
+/** The pet shop vertical's SKU — its own product, never in PRODUCTS (not sold self-serve). */
+export const PET_SHOP_SKU = "pet_shop";
+
+/** A plan's display name (All-Access, SmartSeller Pets or the catalogue name) — never the raw sku. */
+export function planDisplayName(sku: string): string {
+  if (sku === "all_access") return ALL_ACCESS.name;
+  if (sku === PET_SHOP_SKU) return `${BRAND} ${PETS_BRAND}`;
+  return PRODUCT_MAP[sku as ProductSku]?.name ?? sku;
+}
+
+/** SKUs a vertical's Billing page shows (null = every plan, the standard page). */
+export const VERTICAL_PLAN_SKUS: Partial<Record<Vertical, readonly ProductSku[]>> = {
+  pet_shop: ["whatsapp"],
+};

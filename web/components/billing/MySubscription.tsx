@@ -3,7 +3,13 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { BillingOverview, BillingRecord, Entitlement, ProductPrice, SubscriptionDetail, WhatsAppUsage } from "@/lib/api";
-import { ALL_ACCESS, PRODUCT_MAP, type ProductSku } from "@/lib/products";
+import { PET_SHOP_SKU, PRODUCT_MAP, planDisplayName, type ProductSku } from "@/lib/products";
+import { isAdminGranted, isLiveState, isPetTrial } from "@/lib/entitlements";
+import { dateIST, daysLeftIST, NO_AMOUNT } from "@/lib/pets/format";
+import { TRIAL_COPY, TRIAL_STAGE, type PetTrialStage } from "@/lib/pets/trial";
+import { useVertical } from "@/components/VerticalProvider";
+import { useTrialRequest } from "@/components/pets/useTrialRequest";
+import StatusBadge, { GRANTED_STATE, type StatusTone } from "@/components/StatusBadge";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { TERM_LABEL, termTotal, type Term } from "@/lib/pricing";
 import { PACK_CHOICES, buyMessagePacks } from "@/lib/messagePacks";
@@ -16,37 +22,23 @@ import { PACK_CHOICES, buyMessagePacks } from "@/lib/messagePacks";
 const DAY_MS = 86_400_000;
 
 function rupees(paise?: number) {
-  return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+  return paise == null ? NO_AMOUNT : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 }
+/** "25 Dec 2026" in IST (the same dates as the pet screens), "—" when unknown. */
 function fmtDate(iso?: string) {
-  return iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "—";
+  return dateIST(iso) || NO_AMOUNT;
 }
 function productName(sku: string) {
-  if (sku === "all_access") return ALL_ACCESS.name;
   if (sku === "message_pack") return "WhatsApp messages";
-  return PRODUCT_MAP[sku as ProductSku]?.name ?? sku;
+  return planDisplayName(sku);
 }
 function productIcon(sku: string) {
   return sku === "all_access" ? "✨" : (PRODUCT_MAP[sku as ProductSku]?.icon ?? "📦");
 }
 const isTerm = (p?: string): p is Term => p === "monthly" || p === "quarterly" || p === "yearly";
 
-type Tone = "success" | "warn" | "danger" | "muted" | "info";
-const TONE: Record<Tone, { bg: string; fg: string }> = {
-  success: { bg: "var(--success-soft)", fg: "var(--success)" },
-  warn: { bg: "var(--warn-soft)", fg: "var(--warn)" },
-  danger: { bg: "var(--danger-soft)", fg: "var(--danger)" },
-  info: { bg: "var(--info-soft)", fg: "var(--info)" },
-  muted: { bg: "var(--bg-hover)", fg: "var(--text-muted)" },
-};
-
-function Badge({ tone, children }: { tone: Tone; children: React.ReactNode }) {
-  return (
-    <span className="inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: TONE[tone].bg, color: TONE[tone].fg }}>
-      {children}
-    </span>
-  );
-}
+type Tone = StatusTone;
+const Badge = StatusBadge;
 
 function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return (
@@ -95,7 +87,7 @@ function status(s: SubscriptionDetail, now: number): { tone: Tone; label: string
   const ended = s.current_period_end && new Date(s.current_period_end).getTime() < now;
   if (s.state === "canceled" || (s.state !== "past_due" && ended && !s.admin_granted)) return { tone: "muted", label: "Expired" };
   if (s.state === "past_due") return { tone: "danger", label: "Past due" };
-  if (s.admin_granted) return { tone: "info", label: "Free (admin-granted)" };
+  if (s.admin_granted) return GRANTED_STATE;
   if (s.cancel_at_period_end) return { tone: "warn", label: `Cancels on ${fmtDate(s.current_period_end)}` };
   return { tone: "success", label: "Active" };
 }
@@ -111,6 +103,9 @@ function PlanCard({
   onChangePlan: () => void;
   onCancel: () => void;
 }) {
+  const { isPet } = useVertical();
+  // Pet screens never show "₹0" (an admin-granted plan has no charge).
+  const money = (paise?: number) => (isPet && paise === 0 ? NO_AMOUNT : rupees(paise));
   const now = Date.now();
   const st = status(s, now);
   const live = s.state === "active" || s.state === "past_due";
@@ -125,7 +120,7 @@ function PlanCard({
   const planLine = s.admin_granted
     ? "Admin grant — no end date"
     : term
-      ? `${TERM_LABEL[term]} · ${rupees(termPaise)}${monthly ? (autoRenews ? " · auto-renews" : " · won't renew") : " · one-time"}`
+      ? `${TERM_LABEL[term]} · ${money(termPaise)}${monthly ? (autoRenews ? " · auto-renews" : " · won't renew") : " · one-time"}`
       : "Plan";
 
   const endLabel = s.admin_granted ? "Ends" : !live ? "Ended on" : autoRenews ? "Renews on" : s.state === "past_due" ? "Was due on" : "Ends on";
@@ -156,14 +151,14 @@ function PlanCard({
         {s.admin_granted ? (
           <Fact label="Amount" value="Free" hint="Granted by SmartSeller" />
         ) : autoRenews ? (
-          <Fact label="Next charge" value={rupees(price?.monthly_paise)} hint={`on ${fmtDate(end)}`} />
+          <Fact label="Next charge" value={money(price?.monthly_paise)} hint={`on ${fmtDate(end)}`} />
         ) : (
-          <Fact label="Last payment" value={s.last_paid_paise ? rupees(s.last_paid_paise) : "—"} hint={s.last_paid_at ? `on ${fmtDate(s.last_paid_at)}` : undefined} />
+          <Fact label="Last payment" value={s.last_paid_paise ? money(s.last_paid_paise) : "—"} hint={s.last_paid_at ? `on ${fmtDate(s.last_paid_at)}` : undefined} />
         )}
       </dl>
       {autoRenews && s.last_paid_paise ? (
         <p className="mt-3 text-xs" style={{ color: "var(--text-muted)" }}>
-          Last payment {rupees(s.last_paid_paise)} on {fmtDate(s.last_paid_at)}.
+          Last payment {money(s.last_paid_paise)} on {fmtDate(s.last_paid_at)}.
         </p>
       ) : null}
       {s.state === "past_due" && (
@@ -200,6 +195,56 @@ function PlanCard({
           Manage →
         </Link>
       </div>
+    </Card>
+  );
+}
+
+// ── SmartSeller Pets row ────────────────────────────────────────────────────────
+// Its own product, switched on by SmartSeller as a free trial (or for good). Never an
+// amount, never "Renew": the price isn't published and nothing is bought here.
+function PetsPlanCard({ s, manageHref }: { s: SubscriptionDetail; manageHref: string }) {
+  const trial = isPetTrial(s);
+  const live = isLiveState(s.state);
+  const end = dateIST(s.current_period_end);
+  const daysLeft = trial && live ? daysLeftIST(s.current_period_end) : null;
+  const stage: PetTrialStage = trial ? (live ? "trial" : "trial_ended") : live ? "active" : "ended";
+  const tone: Record<PetTrialStage, Tone> = { none: "muted", requested: "warn", more_time: "warn", trial: "info", active: "success", setup: "info", trial_ended: "muted", ended: "muted" };
+  const view = { tone: tone[stage], badge: TRIAL_STAGE[stage].label, line: TRIAL_STAGE[stage].line({ ends: end, requested: "" }) };
+
+  return (
+    <Card>
+      <div className="flex items-start gap-3">
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-2xl" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>
+          🐾
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <h3 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>{productName(s.sku)}</h3>
+            <Badge tone={view.tone}>{view.badge}</Badge>
+          </div>
+          <p className="mt-0.5 text-sm" style={{ color: "var(--text-secondary)" }}>{view.line}</p>
+        </div>
+      </div>
+
+      {trial && (
+        <dl className="mt-5 grid grid-cols-2 gap-x-4 gap-y-4 sm:grid-cols-4">
+          <Fact label="Started" value={dateIST(s.started_at) || "—"} />
+          <Fact label={live ? "Ends on" : "Ended on"} value={end || "—"} />
+          {daysLeft !== null && <Fact label="Days left" value={daysLeft === 0 ? "Last day today" : `${daysLeft} day${daysLeft === 1 ? "" : "s"}`} />}
+        </dl>
+      )}
+
+      {live && (
+        <div className="mt-5">
+          <Link
+            href={manageHref}
+            className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold transition-all hover:bg-[var(--bg-hover)]"
+            style={{ color: "var(--brand)" }}
+          >
+            Manage →
+          </Link>
+        </div>
+      )}
     </Card>
   );
 }
@@ -243,6 +288,9 @@ function DailyBars({ month, daily }: { month: string; daily: BillingOverview["da
           );
         })}
       </div>
+      {peak.sent === 0 && (
+        <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>No messages yet this month.</p>
+      )}
       <div className="mt-1 flex justify-between text-[10px]" style={{ color: "var(--text-muted)" }}>
         <span>1</span>
         <span>{Math.ceil(days / 2)}</span>
@@ -252,7 +300,7 @@ function DailyBars({ month, daily }: { month: string; daily: BillingOverview["da
   );
 }
 
-function UsageCard({ usage, daily }: { usage: WhatsAppUsage; daily: BillingOverview["daily"] }) {
+function UsageCard({ usage, daily, notLiveHint }: { usage: WhatsAppUsage; daily: BillingOverview["daily"]; notLiveHint?: string }) {
   const limit = Math.max(usage.limit, 1);
   const pct = Math.min(100, Math.round((usage.used / limit) * 100));
   const full = usage.remaining <= 0;
@@ -302,7 +350,7 @@ function UsageCard({ usage, daily }: { usage: WhatsAppUsage; daily: BillingOverv
       )}
       {!usage.live && (
         <p className="mt-4 text-sm" style={{ color: "var(--text-muted)" }}>
-          WhatsApp isn&apos;t live yet — Test chat is free and doesn&apos;t count. Go live below to message real customers.
+          {notLiveHint ?? "WhatsApp isn't live yet — Test chat is free and doesn't count. Go live below to message real customers."}
         </p>
       )}
 
@@ -478,7 +526,7 @@ export default function MySubscription({
   // entitlements, so a paying customer never sees "free test plan".
   const base: SubscriptionDetail[] =
     overview?.subscriptions ??
-    Object.values(ents).map((e) => ({ ...e, admin_granted: !e.period && !e.current_period_end && e.state === "active" }));
+    Object.values(ents).map((e) => ({ ...e, admin_granted: isAdminGranted(e) }));
   // Owned products only (bought, granted, lapsed) — test rows aren't subscriptions.
   // The page's entitlement map wins for state, so a cancel shows immediately.
   const subs = base
@@ -486,6 +534,11 @@ export default function MySubscription({
     .map((s) => ({ ...s, ...(ents[s.sku] ?? {}) }) as SubscriptionDetail);
   const owned = subs.length > 0;
   const showMessages = !!usage?.metered;
+  // Pet mode never sells the generic "free test plan": SmartSeller Pets starts with a trial.
+  const { isPet } = useVertical();
+  const { request } = useTrialRequest(isPet && !owned);
+  const petEmpty =
+    request?.status === "open" ? TRIAL_COPY.subscriptionRequested(dateIST(request.created_at)) : TRIAL_COPY.subscriptionNone;
 
   return (
     <div className="space-y-4">
@@ -496,7 +549,9 @@ export default function MySubscription({
 
       {owned ? (
         <div className="space-y-4">
-          {subs.map((s) => (
+          {subs.map((s) => s.sku === PET_SHOP_SKU ? (
+            <PetsPlanCard key={s.sku} s={s} manageHref={manageHref(s.sku)} />
+          ) : (
             <PlanCard
               key={s.sku}
               s={s}
@@ -509,6 +564,10 @@ export default function MySubscription({
             />
           ))}
         </div>
+      ) : isPet ? (
+        <Card>
+          <CardTitle title={petEmpty.title} sub={petEmpty.sub} />
+        </Card>
       ) : (
         <Card>
           <CardTitle title="You're on the free test plan" sub="Build and test your WhatsApp bot free. Go live to reply to real customers." />
@@ -523,10 +582,15 @@ export default function MySubscription({
       )}
 
       {showMessages && usage && (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
-          <UsageCard usage={usage} daily={overview?.daily ?? []} />
-          <AddMessages usage={usage} canBuy={canBuy} onBought={(u) => onUsage(u)} />
-        </div>
+        // Pet mode sells message packs only once WhatsApp replies are live.
+        isPet && !usage.live ? (
+          <UsageCard usage={usage} daily={overview?.daily ?? []} notLiveHint={TRIAL_COPY.messagesNotLive} />
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[3fr_2fr]">
+            <UsageCard usage={usage} daily={overview?.daily ?? []} notLiveHint={isPet ? TRIAL_COPY.messagesNotLive : undefined} />
+            <AddMessages usage={usage} canBuy={canBuy} onBought={(u) => onUsage(u)} />
+          </div>
+        )
       )}
 
       {overview && <History overview={overview} />}

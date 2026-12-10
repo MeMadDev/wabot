@@ -2,8 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { api, type ApiError, type ConversationSummary, type Product } from "@/lib/api";
+import { api, isWhatsAppConnected, type ApiError, type ConversationSummary, type Product } from "@/lib/api";
+import { connectHref } from "@/lib/connectWhatsApp";
 import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
@@ -193,6 +195,8 @@ export default function Conversations() {
   const [fullScreen, setFullScreen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const [quickReplies, setQuickReplies] = useState<{ name: string; text: string }[]>([]);
+  /** How customers can reach this bot (the empty inbox says the next step). */
+  const [botReach, setBotReach] = useState<{ connected: boolean; publicLink: boolean } | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [picker, setPicker] = useState<null | "replies" | "products" | "media">(null);
   const pickerRef = useRef<HTMLDivElement>(null);
@@ -269,13 +273,14 @@ export default function Conversations() {
 
   useEffect(() => {
     api.getBot(id)
-      .then((b) =>
+      .then((b) => {
+        setBotReach({ connected: isWhatsAppConnected(b), publicLink: !!b.public_enabled });
         setQuickReplies(
           (b.templates ?? [])
             .filter((t) => (t.type ?? "text") === "text" && (t.response ?? "").trim())
             .map((t) => ({ name: t.name, text: t.response as string })),
-        ),
-      )
+        );
+      })
       .catch(() => {});
     api.listCatalogue()
       .then((ps) => setProducts(ps.filter((p) => p.active !== false)))
@@ -626,9 +631,26 @@ export default function Conversations() {
           className="rounded-2xl p-10 text-center"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            No conversations yet. Share your bot link with customers to start chatting.
-          </p>
+          {botReach && !botReach.connected ? (
+            <>
+              <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                No conversations yet. Connect your WhatsApp number to start receiving chats.
+              </p>
+              <Link
+                href={connectHref(id)}
+                className="mt-4 inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white"
+                style={{ backgroundColor: "var(--brand)" }}
+              >
+                Connect WhatsApp
+              </Link>
+            </>
+          ) : (
+            <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+              {botReach?.publicLink
+                ? "No conversations yet. Share your bot link with customers to start chatting."
+                : "No conversations yet. When a customer messages your WhatsApp number, the chat shows up here."}
+            </p>
+          )}
         </div>
       )}
 
@@ -782,7 +804,7 @@ export default function Conversations() {
                   <span className="mt-0.5 flex items-center justify-between gap-2">
                     <span
                       className="truncate text-xs"
-                      style={{ color: c.needs_attention && c.note ? "#5448d9" : "var(--text-muted)" }}
+                      style={{ color: c.needs_attention && c.note ? "var(--brand)" : "var(--text-muted)" }}
                     >
                       {c.needs_attention && c.note
                         ? c.note

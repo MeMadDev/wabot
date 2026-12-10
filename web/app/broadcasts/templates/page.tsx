@@ -16,6 +16,7 @@ import {
   type ButtonType,
   type HeaderFormat,
 } from "@/lib/api";
+import { connectOrSetupHref } from "@/lib/connectWhatsApp";
 
 /* ── limits (mirror the Go validator / Meta) ──────────────────────────────── */
 const LIMITS = { header: 60, body: 1024, footer: 60, buttonText: 25, totalButtons: 10, url: 2, phone: 1, copy: 1, quick: 10 };
@@ -169,7 +170,7 @@ export default function Templates() {
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
       {conn && !conn.connected && (
-        <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: botId ? `/bots/${botId}/settings` : "/setup" }}>
+        <Alert variant="warning" action={{ label: "Connect WhatsApp →", href: connectOrSetupHref(botId) }}>
           Connect a WhatsApp number first (WhatsApp → Configuration) to submit templates for approval. You can still draft them here.
         </Alert>
       )}

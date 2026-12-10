@@ -278,7 +278,9 @@ export default function CustomerProfilePage() {
             <div className="mt-5 grid grid-cols-3 gap-3">
               <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
                 <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{rupees(p.total_spent)}</p>
-                <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Total spent</p>
+                <p className="text-[11px]" style={{ color: (p.total_due ?? 0) > 0 ? "var(--warn)" : "var(--text-muted)" }}>
+                  {(p.total_due ?? 0) > 0 ? `Spent · ${rupees(p.total_due ?? 0)} due` : "Total spent"}
+                </p>
               </div>
               <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
                 <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{p.orders.length}</p>

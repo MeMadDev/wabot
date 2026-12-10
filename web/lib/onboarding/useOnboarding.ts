@@ -8,10 +8,12 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
-import { api, type BotConfig, type Product } from "@/lib/api";
+import { api, isWhatsAppConnected, type BotConfig, type Product } from "@/lib/api";
+import { useVertical } from "@/components/VerticalProvider";
+import { getPetTemplates, getTrialRequest, listPetBills, listPetCustomers } from "@/lib/petApi";
 import { deriveOwned } from "@/lib/entitlements";
 import { supabase } from "@/lib/supabase";
-import { ONBOARDING_STEPS, stepById, type OnboardingStep, type OnboardingStepId } from "@/lib/onboarding/videos";
+import { ONBOARDING_STEPS, PET_ONBOARDING_STEPS, stepById, type OnboardingStep, type OnboardingStepId } from "@/lib/onboarding/videos";
 
 type Flag = "welcome-seen" | "visited-test" | "visited-inbox" | "pill-hidden";
 
@@ -42,8 +44,41 @@ export interface GuideStep extends OnboardingStep {
 // refetch per REFRESH_MS unless refresh() is called explicitly (panel open).
 const REFRESH_MS = 30_000;
 
+/** What the pet checklist reads (null = that call isn't available for this shop). */
+type PetFacts = {
+  trialRequested: boolean | null;
+  receiptSubmitted: boolean | null;
+  hasBill: boolean | null;
+  askedReminders: boolean | null;
+};
+const NO_PET_FACTS: PetFacts = { trialRequested: null, receiptSubmitted: null, hasBill: null, askedReminders: null };
+
+/** The pet-shop facts behind the checklist. Tool calls need the admin grant; receipts can
+ *  only be submitted once the tools are live. A failed call leaves its step out. The
+ *  customer list (up to 200 rows, no smaller page on the API) is read only until the
+ *  reminders step is done (`askedBefore`), not on every 30 s refresh after that. */
+async function loadPetFacts(granted: boolean, live: boolean, askedBefore: boolean): Promise<PetFacts> {
+  const ok = <T,>(p: Promise<T>) => p.catch(() => null);
+  const [req, tpl, bills, customers] = await Promise.all([
+    granted ? null : ok(getTrialRequest()),
+    granted && live ? ok(getPetTemplates()) : null,
+    granted ? ok(listPetBills({ limit: 1 })) : null,
+    granted && !askedBefore ? ok(listPetCustomers()) : null,
+  ]);
+  const receipt = tpl?.features.receipt;
+  return {
+    trialRequested: granted ? null : req?.status === "open",
+    receiptSubmitted: tpl ? receipt === "ready" || receipt === "waiting_for_approval" : null,
+    hasBill: bills ? bills.length > 0 : null,
+    askedReminders: askedBefore || (customers ? customers.some((c) => c.reminders?.status && c.reminders.status !== "not_asked") : null),
+  };
+}
+
 export function useOnboarding() {
   const pathname = usePathname();
+  const { isPet, granted, live, loading: verticalLoading } = useVertical();
+  const [pet, setPet] = useState<PetFacts>(NO_PET_FACTS);
+  const asked = useRef(false);
   const [uid, setUid] = useState("");
   const [bots, setBots] = useState<BotConfig[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -90,18 +125,22 @@ export function useOnboarding() {
   }, []);
 
   const refresh = useCallback(() => {
+    // Pet mode waits for the vertical's grant, which decides which steps exist.
+    if (isPet && verticalLoading) return;
     lastFetch.current = Date.now();
-    Promise.all([api.listBots(), api.listCatalogue(), api.myProducts()])
-      .then(([b, p, ent]) => {
+    Promise.all([api.listBots(), api.listCatalogue(), api.myProducts(), isPet ? loadPetFacts(granted, live, asked.current) : NO_PET_FACTS])
+      .then(([b, p, ent, facts]) => {
         setBots(b ?? []);
         setProducts(p ?? []);
         setWaOwned(deriveOwned(ent.entitlements).has("whatsapp"));
+        setPet(facts);
+        if (facts.askedReminders) asked.current = true;
         setLoaded(true);
       })
       .catch(() => {
         /* cold start / offline — keep the last known state */
       });
-  }, []);
+  }, [isPet, verticalLoading, granted, live]);
 
   useEffect(() => {
     if (uid) refresh();
@@ -121,7 +160,7 @@ export function useOnboarding() {
   // and only once the welcome video actually exists.
   useEffect(() => {
     if (!loaded || !uid) return;
-    if (!waOwned) return; // WhatsApp-only flow — don't greet website/reviews-only users
+    if (!waOwned || isPet) return; // WhatsApp-only flow — don't greet website/reviews-only users or pet shops
     if (flags["welcome-seen"]) return;
     if (bots.length > 0 || products.length > 0) {
       setFlag("welcome-seen"); // existing account — never nag later either
@@ -131,7 +170,7 @@ export function useOnboarding() {
     // stay permanently incomplete: count it as seen until the video exists.
     if (stepById("dashboard").youtubeId) setWelcomeOpen(true);
     else setFlag("welcome-seen");
-  }, [loaded, uid, waOwned, flags, bots.length, products.length, setFlag]);
+  }, [loaded, uid, waOwned, isPet, flags, bots.length, products.length, setFlag]);
 
   const closeWelcome = useCallback(() => {
     setWelcomeOpen(false);
@@ -139,7 +178,7 @@ export function useOnboarding() {
   }, [setFlag]);
 
   const firstBot = bots.find((b) => b.id)?.id ?? "";
-  const done: Record<OnboardingStepId, boolean> = {
+  const done: Partial<Record<OnboardingStepId, boolean>> = {
     dashboard: !!uid && flags["welcome-seen"],
     assistant: bots.length > 0,
     templates: bots.some((b) => (b.templates?.length ?? 0) > 0),
@@ -149,9 +188,23 @@ export function useOnboarding() {
     inbox: flags["visited-inbox"],
   };
 
-  const steps: GuideStep[] = ONBOARDING_STEPS.map((s) => ({
+  // Pet mode: the pet-shop checklist, every step from real data. Visiting a page never
+  // ticks anything here; a step whose fact can't be read is left out.
+  const petDone: Partial<Record<OnboardingStepId, boolean | null>> = {
+    pet_trial: pet.trialRequested,
+    pet_connect: bots.some((b) => isWhatsAppConnected(b)),
+    pet_products: products.length > 0,
+    pet_receipt: pet.receiptSubmitted,
+    pet_first_bill: pet.hasBill,
+    pet_reminders: pet.askedReminders,
+  };
+  const source = isPet
+    ? PET_ONBOARDING_STEPS.filter((s) => petDone[s.id] !== null && petDone[s.id] !== undefined)
+    : ONBOARDING_STEPS;
+
+  const steps: GuideStep[] = source.map((s) => ({
     ...s,
-    done: done[s.id],
+    done: !!(isPet ? petDone[s.id] : done[s.id]),
     href: s.deepLink.includes("{bot}")
       ? firstBot
         ? s.deepLink.replace("{bot}", firstBot)
@@ -173,7 +226,8 @@ export function useOnboarding() {
     // "Hide this guide" — an existing user who doesn't want the pill can turn
     // it off for good; the videos stay available in the Help center. Also hidden
     // for workspaces that don't own WhatsApp (the guide is a WhatsApp flow).
-    hidden: flags["pill-hidden"] || !waOwned,
+    hidden: flags["pill-hidden"] || (!waOwned && !isPet),
+    isPet,
     hideGuide: () => setFlag("pill-hidden"),
   };
 }

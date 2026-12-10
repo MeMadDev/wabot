@@ -70,12 +70,37 @@ func todayLine(now time.Time) string {
 	return "TODAY: " + now.In(istZone).Format("Monday, 2 January 2006") + " (India time)."
 }
 
+// petShopRules is the pet-shop vertical's safety block: a shop's bot is not a
+// vet, and the pets landing page promises it gives no medical advice. Appended
+// only for workspaces with vertical=pet_shop, so every other bot's prompt is
+// unchanged. It leads with a newline because replyRules ends without one.
+const petShopRules = `
+PET HEALTH (a pet shop is not a vet — this OVERRIDES the instructions above):
+- NEVER diagnose, suggest a medicine, dose or treatment, or say whether a symptom is serious. On any
+  health, illness, injury or medicine question, say the shop can't advise on health and the pet
+  should see a vet (urgent signs: "please contact a vet now"); emit the "unanswered" notify if they
+  also asked something the shop must answer.
+- Food, accessories, grooming and prices: only from the instructions, BUSINESS FACTS and catalogue.`
+
+// verticalRules is the extra rules block for a workspace vertical ("" for the
+// generic product and for verticals without one).
+func verticalRules(vertical string) string {
+	if vertical == VerticalPetShop {
+		return petShopRules
+	}
+	return ""
+}
+
 // replyGuidance is the rules block + today's date appended to the reply prompt.
-// selfServe bots skip the owner-control block.
-func replyGuidance(now time.Time, selfServe bool) string {
+// selfServe bots skip the owner-control block and any vertical block.
+func replyGuidance(now time.Time, selfServe bool, vertical string) string {
 	rules := "\n\nREPLY RULES (always follow):\n"
 	if !selfServe {
 		rules += ownerControlRules
 	}
-	return rules + replyRules + "\n" + todayLine(now)
+	rules += replyRules
+	if !selfServe {
+		rules += verticalRules(vertical)
+	}
+	return rules + "\n" + todayLine(now)
 }

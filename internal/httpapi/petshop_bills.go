@@ -33,20 +33,28 @@ type billLineJSON struct {
 }
 
 type billJSON struct {
-	ID            string          `json:"id"`
-	Number        string          `json:"number"`
-	CustomerID    string          `json:"customer_id"`
-	CustomerName  string          `json:"customer_name"`
-	CustomerPhone string          `json:"customer_phone"`
-	Items         []billLineJSON  `json:"items"`
-	TotalPaise    int64           `json:"total_paise"`
-	Total         string          `json:"total"`
-	Payment       string          `json:"payment"`
-	PaymentStatus string          `json:"payment_status"`
-	Status        string          `json:"status"` // delivered | cancelled (voided)
-	CreatedAt     string          `json:"created_at"`
-	UndoUntil     string          `json:"undo_until"`
-	Receipt       billReceiptJSON `json:"receipt"`
+	ID            string         `json:"id"`
+	Number        string         `json:"number"`
+	CustomerID    string         `json:"customer_id"`
+	CustomerName  string         `json:"customer_name"`
+	CustomerPhone string         `json:"customer_phone"`
+	Items         []billLineJSON `json:"items"`
+	TotalPaise    int64          `json:"total_paise"`
+	Total         string         `json:"total"`
+	Payment       string         `json:"payment"` // how the bill was made: cash | upi | due
+	PaymentStatus string         `json:"payment_status"`
+	// DuePaise is what is still owed: the total for a standing unpaid due bill, else 0.
+	DuePaise int64  `json:"due_paise"`
+	Due      string `json:"due,omitempty"`
+	// PaidAt / PaidVia: when and how the money came in (null while unpaid). A
+	// cash/UPI bill was paid when it was made; PaidLater = a due bill settled afterwards.
+	PaidAt    *string         `json:"paid_at"`
+	PaidVia   *string         `json:"paid_via"`
+	PaidLater bool            `json:"paid_later"`
+	Status    string          `json:"status"` // delivered | cancelled (voided)
+	CreatedAt string          `json:"created_at"`
+	UndoUntil string          `json:"undo_until"`
+	Receipt   billReceiptJSON `json:"receipt"`
 	// Set on create only.
 	Replayed         bool   `json:"replayed,omitempty"`
 	RemindersConsent string `json:"reminders_consent,omitempty"` // granted | locked_by_customer
@@ -64,6 +72,7 @@ func toBillJSON(b bot.CounterBill) billJSON {
 	if at, err := time.Parse(time.RFC3339, o.CreatedAt); err == nil {
 		out.UndoUntil = at.Add(petshop.UndoWindow).Format(time.RFC3339)
 	}
+	setBillPayment(&out, b)
 	for _, it := range o.Items {
 		total := it.AmountEach * int64(it.Qty)
 		out.Items = append(out.Items, billLineJSON{ProductID: it.ProductID, Name: it.Name, Qty: it.Qty,
@@ -128,6 +137,22 @@ func (s *Server) petCreateBill(w http.ResponseWriter, r *http.Request) {
 			out.RemindersConsent = s.recordCounterConsent(r, ps, wsID, bill.ProfileID)
 		}
 		writeJSON(w, http.StatusCreated, out)
+	}
+}
+
+// setBillPayment fills the due / paid fields from the bill's payment columns.
+func setBillPayment(out *billJSON, b bot.CounterBill) {
+	o := b.Order
+	switch {
+	case o.Status == petshop.OrderVoidStatus:
+	case o.PaymentStatus == "unpaid":
+		out.DuePaise, out.Due = o.Amount, petshop.FormatRupees(o.Amount)
+	case o.PaymentStatus == "paid" && b.PaidAt != nil:
+		at, via := b.PaidAt.UTC().Format(time.RFC3339), b.PaidVia
+		out.PaidAt, out.PaidVia, out.PaidLater = &at, &via, true
+	case o.PaymentStatus == "paid":
+		at, via := o.CreatedAt, o.PaymentProvider
+		out.PaidAt, out.PaidVia = &at, &via
 	}
 }
 
@@ -236,6 +261,40 @@ func (s *Server) petVoidBill(w http.ResponseWriter, r *http.Request) {
 		s.petInternal(w, err)
 	default:
 		writeJSON(w, http.StatusOK, toBillJSON(b))
+	}
+}
+
+// POST /api/pet/bills/{bid}/payment {"method":"cash"|"upi","paid_at":RFC3339?} —
+// record that a due bill was paid later. Idempotent: an already-settled bill
+// answers 200 with "replayed": true, unchanged. Never sends anything.
+func (s *Server) petSettleBill(w http.ResponseWriter, r *http.Request) {
+	ps, _ := s.petStore()
+	var req petshop.SettleRequest
+	if !decodePet(w, r, &req) {
+		return
+	}
+	at, err := req.Normalize(time.Now())
+	if err != nil {
+		petInvalid(w, err)
+		return
+	}
+	if req.PaidAt == nil {
+		at = time.Time{} // paid now: the store stamps the DB clock, the one the bill's time came from
+	}
+	b, replayed, err := ps.SettleCounterBill(r.Context(), workspaceFromCtx(r.Context()), chi.URLParam(r, "bid"), req.Method, at)
+	switch {
+	case errors.Is(err, petshop.ErrBillNotFound):
+		petNotFound(w)
+	case errors.Is(err, petshop.ErrBillCancelled):
+		petErr(w, http.StatusConflict, petCodeBillCancelled, err.Error())
+	case errors.Is(err, petshop.ErrBillNotDue):
+		petErr(w, http.StatusConflict, petCodeBillNotDue, "this bill was already paid at the counter")
+	case errors.Is(err, petshop.ErrInvalid):
+		petInvalid(w, err)
+	case err != nil:
+		s.petInternal(w, err)
+	default:
+		writeBill(w, http.StatusOK, b, replayed)
 	}
 }
 

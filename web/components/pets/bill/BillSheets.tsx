@@ -122,7 +122,7 @@ export function LineSheet({
               inputMode="decimal"
               autoFocus={current == null}
               className="h-full w-full bg-transparent text-base outline-none"
-              placeholder={line.catalogPaise == null && !line.quick ? "Set price" : "0"}
+              placeholder={line.catalogPaise == null && !line.quick ? "Set price" : "Price"}
               value={price}
               onChange={(e) => onPrice(e.target.value)}
             />
@@ -199,7 +199,7 @@ export function QuickItemSheet({ onAdd, onClose }: { onAdd: (l: DraftLine) => vo
         <Field label="Price" htmlFor={`${id}-p`} error={tried ? pErr : null} help={commaHelp ?? undefined}>
           <div className="pet-input flex h-12 items-center gap-1 px-3">
             <span aria-hidden style={{ color: "var(--text-muted)" }}>₹</span>
-            <input id={`${id}-p`} inputMode="decimal" className="h-full w-full bg-transparent text-base outline-none" placeholder="0" value={price} onChange={(e) => onPrice(e.target.value)} />
+            <input id={`${id}-p`} inputMode="decimal" className="h-full w-full bg-transparent text-base outline-none" placeholder="e.g. 450" value={price} onChange={(e) => onPrice(e.target.value)} />
           </div>
         </Field>
         <Field label="Quantity" htmlFor={`${id}-q`}>

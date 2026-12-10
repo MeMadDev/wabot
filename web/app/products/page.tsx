@@ -9,6 +9,9 @@ import ImportModal from "@/components/import/ImportModal";
 import ScanModal from "@/components/scan/ScanModal";
 import { CategoryField, inputCls, inputStyle } from "@/components/products/CategoryField";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import { useVertical } from "@/components/VerticalProvider";
+import PageHeader from "@/components/PageHeader";
+import { PET_PAGE_WIDTH } from "@/lib/pets";
 
 const UNCATEGORIZED = "Uncategorized";
 
@@ -26,7 +29,12 @@ function blank(): Product {
   return { name: "", price: "", image_url: "", buy_url: "", category: "", description: "", ai_notes: "", active: true, kind: "product", images: [] };
 }
 
+/** Price units a pet shop picks from (the bot quotes them after the price). */
+const PET_UNITS = ["per kg", "per bag", "per pack", "per piece", "per visit", "per session"];
+/** Pet mode pages share one width (Today, Customers & pets, Reminders). */
+
 export default function Products() {
+  const { isPet } = useVertical();
   const [products, setProducts] = useState<Product[] | null>(null);
   const [cats, setCats] = useState<Category[]>([]);
   const [editing, setEditing] = useState<Product | null>(null);
@@ -138,16 +146,13 @@ export default function Products() {
   }, [categories, products]);
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto animate-fade-up space-y-6">
+    <div className={`p-4 sm:p-6 lg:p-8 ${isPet ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto animate-fade-up space-y-6`}>
       {/* Header */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            Catalogue
-          </p>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Products</h1>
-        </div>
-        <div className="flex flex-wrap gap-2">
+      <PageHeader
+        eyebrow={isPet ? "Shop" : "Catalogue"}
+        title="Products"
+        actions={
+        <>
           <WatchHowChip step="products" className="self-center" />
           <button
             onClick={() => setImporting(true)}
@@ -177,8 +182,9 @@ export default function Products() {
           >
             + Add product
           </button>
-        </div>
-      </div>
+        </>
+        }
+      />
 
       {/* "Add once, sell everywhere" callout */}
       <div
@@ -188,9 +194,19 @@ export default function Products() {
         <span className="text-lg shrink-0">🛍️</span>
         <p className="text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
           <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Add once, sell everywhere.</span>{" "}
-          This is your shared catalogue. Every product here powers your{" "}
-          <span style={{ color: "var(--brand)" }}>WhatsApp AI</span> (as tappable cards with exact
-          prices), your Website, and Instagram — no retyping. The AI never invents prices.
+          {isPet ? (
+            <>
+              Every product here is on your counter bill and in your{" "}
+              <span style={{ color: "var(--brand)" }}>WhatsApp replies</span>, with its exact price. The AI never
+              invents prices.
+            </>
+          ) : (
+            <>
+              This is your catalogue. Every product here powers your{" "}
+              <span style={{ color: "var(--brand)" }}>WhatsApp AI</span> (as tappable cards with exact
+              prices) — no retyping. The AI never invents prices.
+            </>
+          )}
         </p>
       </div>
 
@@ -207,25 +223,27 @@ export default function Products() {
               Pick whichever is easiest — everything lands in this one catalogue.
             </p>
           </div>
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className={`mt-5 grid grid-cols-1 gap-3 ${isPet ? "sm:grid-cols-2" : "sm:grid-cols-3"}`}>
             <EmptyOptionCard
               icon="📷"
               title="Scan a price list"
-              desc="Snap a photo of your menu or rate card; we read the items and prices."
+              desc={isPet ? "Snap a photo of your price list or a supplier bill; we read the items and prices." : "Snap a photo of your menu or rate card; we read the items and prices."}
               onClick={() => setScanning(true)}
             />
             <EmptyOptionCard
               icon="📄"
-              title="Upload a CSV"
-              desc="A Shopify or any product export works."
+              title="Upload a spreadsheet"
+              desc={isPet ? "A CSV of your items and prices, e.g. exported from your billing software." : "A Shopify or any product export works."}
               onClick={() => setImporting(true)}
             />
-            <EmptyOptionCard
-              icon="🔗"
-              title="Import from a link"
-              desc="Paste your store URL; we read your public catalogue."
-              onClick={() => setImporting(true)}
-            />
+            {!isPet && (
+              <EmptyOptionCard
+                icon="🔗"
+                title="Import from a link"
+                desc="Paste your store URL; we read your public catalogue."
+                onClick={() => setImporting(true)}
+              />
+            )}
           </div>
           <p className="mt-4 text-center">
             <button
@@ -251,11 +269,11 @@ export default function Products() {
                 {g.items.length}
               </span>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {g.items.map((p) => (
           <div
             key={p.id}
-            className="flex gap-3 rounded-2xl p-3 transition-all"
+            className="flex min-w-0 gap-3 rounded-2xl p-3 transition-all"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
           >
             {p.image_url ? (
@@ -263,24 +281,33 @@ export default function Products() {
               <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded-xl object-cover shrink-0" />
             ) : (
               <div
-                className="grid h-16 w-16 place-items-center rounded-xl text-xs shrink-0"
+                className="grid h-16 w-16 place-items-center rounded-xl shrink-0"
                 style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+                aria-label="No photo"
+                role="img"
               >
-                no img
+                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6} aria-hidden>
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <circle cx="9" cy="10" r="1.75" />
+                  <path strokeLinecap="round" strokeLinejoin="round" d="m4 18 5-5 3.5 3.5L15 14l5 5" />
+                </svg>
               </div>
             )}
             <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
-                <span className="text-sm font-medium shrink-0" style={{ color: "var(--emerald)" }}>{formatPrice(p.price)}</span>
+              <div className="flex min-w-0 items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
+                <span className="text-sm font-medium shrink-0 whitespace-nowrap" style={{ color: isPet ? "var(--text-primary)" : "var(--emerald)" }}>{formatPrice(p.price)}</span>
               </div>
               <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
                 <span
                   className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                  style={{
-                    backgroundColor: p.kind === "service" ? "rgba(139,92,246,0.15)" : "var(--bg-hover)",
-                    color: p.kind === "service" ? "#a78bfa" : "var(--text-muted)",
-                  }}
+                  style={
+                    p.kind === "service"
+                      ? isPet
+                        ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
+                        : { backgroundColor: "rgba(139,92,246,0.15)", color: "#a78bfa" }
+                      : { backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }
+                  }
                 >
                   {p.kind === "service" ? "Service" : "Product"}
                 </span>
@@ -288,17 +315,21 @@ export default function Products() {
               {p.description && (
                 <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
               )}
-              <div className="mt-2 flex gap-3 text-xs">
+              {/* 44px tap targets at every width (the text keeps its compact look). */}
+              <div className="-ml-3 mt-1 flex text-xs sm:text-sm">
                 <button
                   onClick={() => openEdit(p)}
-                  className="inline-flex min-h-11 items-center px-2 -mx-2 font-medium transition-colors hover:underline sm:min-h-0 sm:px-0 sm:mx-0"
+                  aria-label={`Edit ${p.name}`}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
                   style={{ color: "var(--brand)" }}
                 >
                   Edit
                 </button>
                 <button
                   onClick={() => remove(p.id)}
-                  className="inline-flex min-h-11 items-center px-2 -mx-2 font-medium transition-colors hover:underline text-red-400 sm:min-h-0 sm:px-0 sm:mx-0"
+                  aria-label={`Delete ${p.name}`}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
+                  style={{ color: "var(--danger)" }}
                 >
                   Delete
                 </button>
@@ -345,8 +376,8 @@ export default function Products() {
               <input className={inputCls} style={inputStyle} placeholder="Price / sale price (e.g. ₹799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
               <input className={inputCls} style={inputStyle} placeholder="Original price / MRP (optional)" value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
               {/* Optional pricing unit the bot quotes after the price ("₹3,499 per night"). */}
-              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} list="product-units" maxLength={30} placeholder="Price unit (optional), e.g. per night, per kg, per hour" value={editing.unit ?? ""} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} />
-              <datalist id="product-units">{["per night", "per person", "per hour", "per session", "per kg", "per piece", "per month", "per plate"].map((u) => <option key={u} value={u} />)}</datalist>
+              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} list="product-units" maxLength={30} placeholder={isPet ? "Price unit (optional), e.g. per kg, per bag, per visit" : "Price unit (optional), e.g. per night, per kg, per hour"} value={editing.unit ?? ""} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} />
+              <datalist id="product-units">{(isPet ? PET_UNITS : ["per night", "per person", "per hour", "per session", "per kg", "per piece", "per month", "per plate"]).map((u) => <option key={u} value={u} />)}</datalist>
               <div>
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Category</label>
                 <CategoryField value={editing.category ?? ""} categories={categories} onChange={(v) => setEditing({ ...editing, category: v })} />
@@ -355,7 +386,9 @@ export default function Products() {
                 <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Stock</label>
                 <input className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Blank = don't track" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
               </div>
-              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+              {!isPet && (
+                <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+              )}
               <textarea
                 className={`${inputCls} sm:col-span-2`}
                 style={inputStyle}
@@ -386,7 +419,7 @@ export default function Products() {
                   </label>
                   <p className="mt-1 text-xs leading-relaxed" style={{ color: "var(--text-secondary)" }}>
                     Only your assistant reads this to answer customer questions.{" "}
-                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>Never shown to customers or on your website.</span>
+                    <span className="font-semibold" style={{ color: "var(--text-primary)" }}>{isPet ? "Never shown to customers." : "Never shown to customers or on your website."}</span>
                   </p>
                   <textarea
                     className={`${inputCls} mt-2.5`}
@@ -594,7 +627,7 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
         <button onClick={onClose} className="grid h-11 w-11 -m-2.5 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
       </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-        Optional. Group your products (e.g. Men&apos;s / Women&apos;s, Books / Pens). The order here is the order shown on your website. If you only sell one kind of thing, just skip this — no categories are shown.
+        Optional. Group your products (e.g. Men&apos;s / Women&apos;s, Books / Pens). The order here is the order they are listed in. If you only sell one kind of thing, just skip this — no categories are shown.
       </p>
 
       <div className="flex gap-2">
