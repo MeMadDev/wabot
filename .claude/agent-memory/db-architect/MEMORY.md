@@ -12,6 +12,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12 (week of 12-07) · A check that cannot run is reported `BLOCKED: <reason>`, never passed and never skipped silently · a live eval could not run because the local `GEMINI_API_KEY` was the rotated dead key · active
 - 2026-12-09 · Every feature needs its OPERATOR journey built and checked; never tell the founder to use a screen without opening the file that renders it · founder was told to "set the vertical in admin" and no admin control existed (backend only) · active
 
+- 2026-12-10 · An expand migration shipped before its code slice has a deploy gap of DAYS, not minutes: cover old-code inserts with the right default or a narrow trigger, and test a first-apply backfill in a scratch DB the test creates (the shared test DB has already run Migrate) · 0062 mode separation: old counter bills would have landed in Products · active
+
 ## My usual mistakes (max 5)
 - Taking a migration number without checking uncommitted files and `docs/kb/STATE.md`.
 - Editing an applied migration instead of adding a new file.

@@ -63,8 +63,8 @@ shows `cors_preflight_test.go` as deleted: staging those paths as they are would
 10. Team system Phase 2: `team-steward`, `code-reviewer` on the ticket roster, `scripts/kb-check.sh`, hook wiring.
 
 ## Migrations
-- Latest: **0061** (`migrations/0061_order_paid_at.sql`, uncommitted; `0060_trial_requests.sql` also uncommitted). **Next free: 0062**, claimed by mode separation.
-- Reserved: **0052** (product_reorder), **0055** (care_items) for later pet slices.
+- Latest: **0062** (`migrations/0062_mode_separation.sql`, uncommitted: mode-separation expand step, dev `mode-separation`). 0060/0061 are committed. **Next free: 0064.**
+- Reserved: **0063** (mode-separation contract step, after S2a/S2b ship; `docs/plans/MODE_SEPARATION_SCHEMA.md` §6), **0052** (product_reorder), **0055** (care_items) for later pet slices.
   `rank-on-google` (unmerged) owns **0040/0041**; its 0041 duplicates 0049 — drop it when merging.
 - 0021 is unused. Two files share 0006 (both apply; leave them). Never edit 0043 / 0044.
 

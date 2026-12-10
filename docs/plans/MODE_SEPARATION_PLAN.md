@@ -280,7 +280,7 @@ own mode toggle.
 - `docs/kb/decisions/LOG.md`: the founder decision line (hand-back).
 - `docs/kb/product/GLOSSARY.md`: "Mode (Products mode / Pets)".
 
-## 13. Founder answers (2026-12-10) — these win over §12 recommendations
+## 14. Founder answers (2026-12-10) — these win over §12 recommendations
 1. Inactive mode's live number **keeps replying** (as recommended).
 2. STOP on one number stops **only that number / that mode** (NOT both, overrides the recommendation): opt-out becomes per mode. S2b must make the STOP opt-out, broadcast audience and consent checks per (workspace, mode) — the schema spec's "STOP/opt-out workspace-wide" (MODE_SEPARATION_SCHEMA A3) is superseded for opt-out.
 3. One customer record per phone, **tagged by mode** (as recommended).

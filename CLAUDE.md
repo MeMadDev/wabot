@@ -29,7 +29,7 @@ API. Detail: [docs/kb/code/MAP.md](docs/kb/code/MAP.md).
 - **SmartSeller Pets** (pet-shop pilot): a separate product, one price that includes WhatsApp
   replies, price not published, free trial requested by the owner and granted by the admin. A
   workspace runs one mode at a time (products or pets); the admin sets it.
-- **Latest migration 0061** (`0061_order_paid_at`); **next free number is 0062** (claimed by mode separation); 0052 and 0055
+- **Latest migration 0062** (`0062_mode_separation`); **0063 reserved** (mode-separation contract); **next free is 0064**; 0052 and 0055
   are reserved; `rank-on-google` (unmerged) owns 0040/0041.
 - Prices, plan names and message limits are never typed: see
   [docs/kb/product/TRUTH_SOURCES.md](docs/kb/product/TRUTH_SOURCES.md).

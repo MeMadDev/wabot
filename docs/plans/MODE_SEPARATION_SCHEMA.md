@@ -1,16 +1,19 @@
 # Mode separation: schema spec (db-architect)
 
-Dev `mode-separation`, ticket `bfe84e8c`, scope stage, 2026-12-10. This is the schema half; the
-product and sequencing half is `docs/plans/MODE_SEPARATION_PLAN.md` (pm-tech-lead). Draft SQL
-is in §9. No migration file exists yet: **0062** is ours (0061 is `0061_order_paid_at.sql`: `orders.paid_at timestamptz`, `orders.paid_via text`, a counter bill settled later; existing orders columns, no interaction with this spec). Reserve 0062 (expand) and 0063 (contract) in `docs/kb/STATE.md` before the files are written.
+Dev `mode-separation`, ticket `bfe84e8c` (scope) and `59a3f77a` (build, S1), 2026-12-10. This is
+the schema half; the product and sequencing half is `docs/plans/MODE_SEPARATION_PLAN.md`
+(pm-tech-lead). **Built:** `migrations/0062_mode_separation.sql` (expand) and its DB-gated test
+`internal/bot/mode_migration_test.go`. **0063** is reserved for the contract step (§6) in
+`docs/kb/STATE.md`. The founder's answers (PLAN §14) changed two things against the scope draft:
+the backfill (§4, A2 rejected) and STOP / opt-out, now per mode (§11, A3 superseded for opt-out).
 
 ## 0. Assumptions (reconcile these with the PLAN)
 
 | # | Assumption | If the PLAN says otherwise |
 |---|---|---|
 | A1 | `workspaces.vertical` stays the **active mode**. Nothing in this migration stores "modes this owner owns". That set comes later, from entitlements (`workspace_products.sku`) or a small `workspace_verticals` table. | Add that table in its own migration. It does not change anything below. |
-| A2 | **Backfill = each row inherits its workspace's current vertical**, not a flat `''`. For the 7 general workspaces this is the same as "all general". For the 1 pet_shop test workspace, its bot, catalogue, counter bills and reminders stay visible in pet mode. A flat `''` would hide them in pet mode and show them in general. | Flat `''` is a one-line change (drop the `update` in §9 step 2). I recommend against it. |
-| A3 | **The customer is one person per workspace** (ADR 0001, phone-first spine). Modes get a membership row, not a second profile. STOP / opt-out and consent stay workspace-wide. | If the founder wants a pet customer and a general customer with the same phone to be two people, that is a new identity island and needs its own ADR. |
+| A2 | ~~Backfill = each row inherits its workspace's current vertical.~~ **Rejected by the founder (PLAN §14).** Built rule: every existing row is `''` (Products mode) except what is pet by nature: counter bills and `scheduled_messages` → `pet_shop`; membership per §4. The test workspace's hotel bot and hotel products land in `''`. | — |
+| A3 | **The customer is one person per workspace** (ADR 0001, phone-first spine). Modes get a membership row, not a second profile. Consent (`contact_consents`) stays per workspace. **STOP / opt-out is per mode** (founder, PLAN §14.2): §11. | If the founder wants a pet customer and a general customer with the same phone to be two people, that is a new identity island and needs its own ADR. |
 | A4 | A bot belongs to **one mode for life**. Switching mode never moves a bot, a number or a row. | — |
 | A5 | **Write paths take the mode from the owner of the write.** Webhook and inbound paths use the **bot's** `vertical`. CRM requests use the **workspace's active** `vertical`, read at request time. The webhook path never reads `workspaces.vertical`, because the owner may have toggled while customers keep messaging the other mode's number. | — |
 | A6 | Website / storefront, Reviews, Instagram and the WooCommerce/Shiprocket connectors are **general-mode only** for now. Their writes stamp `''`. | Each would need its own mode column (website_config is 1 per workspace today). |
@@ -78,8 +81,9 @@ would need a 3-way `exists`.
 `payment_accounts`, `delivery_accounts`, `platform_connections`, `website_config`,
 `website_versions`, `customers`, `customer_addresses` (storefront accounts, general), `reputation_*`,
 `instagram_connections`, `instagram_comment_funnels`, `activation_events`,
-`workspace_intel_agents`, `marketing_contacts` (holds opt-in and STOP, which must stop **every**
-mode: the legally safe side), `contact_consents` (consent is given to the business; when clinic
+`workspace_intel_agents`, `marketing_contacts` (one contact row per phone; its `opted_out` flag
+now means "every mode", and the per-mode STOP lives in the new `contact_opt_outs`, §11),
+`contact_consents` (consent is given to the business; when clinic
 lands, namespace the category, e.g. `clinic.reminders`, or add `vertical` to the PK then),
 `workspace_send_windows` (shop hours), `trial_requests` (already keyed by `sku`). Global or admin
 tables: `verticals` (new), `product_pricing`, `intel_agents`, `admin_tasks`, `developments`,
@@ -106,9 +110,29 @@ Check this in review.
 | `marketing_templates (workspace_id, name)` | **Leave.** Meta names are unique per WABA, and two modes may share one WABA, so workspace-wide is the safe superset. |
 | `customer_profiles (workspace_id, phone_normalized)` | **Leave** (A3). |
 | Allowed `vertical` values | **Lookup table `verticals(key)` + FK** on `workspaces.vertical` and every new column. It replaces `workspaces_vertical_check` from 0050. Why it beats copying the CHECK: there would be ~11 columns, and with CHECKs, adding `clinic` would mean dropping and re-adding 11 constraints. With the table it is one `insert into verticals`. A typo still fails at write time (§8: `petshop` refused on products and workspaces). The Go mirror `bot.IsKnownVertical` stays. Considered and rejected: a domain type, because I am not sure how pgx scans domain OIDs and it was not worth the risk. |
+| Indexes on the `vertical` FK columns | **Deliberately none** (beyond the composite mode indexes in §5). The parent is `verticals`, whose rows are never deleted or re-keyed, so no parent-side FK check ever scans the child tables. |
 | `bots.vertical` immutability (A4) | Code rule: no `update bots set vertical`. A trigger is possible but not proposed. Review it in code-review. |
 
 ## 4. Backfill and idempotency
+
+**Built backfill rule (founder ruling, PLAN §14):**
+
+| Table | Existing rows get |
+|---|---|
+| `bots`, `products`, `categories`, `marketing_*`, `import_jobs`, `business_briefs`, `recommendations` | `''` (the column default; no row rewrite) |
+| `orders` | `''`, except `source = 'counter'` → `pet_shop` |
+| `scheduled_messages` | `pet_shop` (the column default is `'pet_shop'` here: pet reminders are its only producer, so old-code inserts also land right) |
+| `customer_profile_verticals` | `pet_shop` if the profile has a counter bill, a subject (pet) or a scheduled message. `''` if it has any other activity: storefront account, a non-counter order, an **inbound** message to a `''` bot (by profile id or by `wa_id` = phone; a receipt we sent is not the customer's activity), or a marketing contact not created by a STOP (import / manual / storefront). A profile with no pet evidence also gets `''`, so no existing person is left in no mode. A profile may get both rows. |
+
+**Deploy gap (S1 ships before S2a, possibly days).** Old code inserts without `vertical`:
+- counter bills: a `before insert` trigger `orders_counter_vertical` stamps `source='counter'` rows
+  that arrive as `''` to `pet_shop`. Dropped in 0063.
+- scheduled_messages: the `'pet_shop'` default covers them.
+- bots / products created in a Pets workspace by old code land in `''` (we cannot tell a hotel bot
+  from a pet bot). 0063 step 1 lists them for a manual check.
+- profiles created by old code get **no membership row**. 0063 re-runs the §4 membership rule for
+  profiles with no row (`where not exists (select 1 from customer_profile_verticals ...)`), unless
+  S2a/S2b ship their own write-time upsert first and a catch-up is still run once.
 
 - **One-shot by construction.** For each table the `add column` and the backfill `update` sit in
   one `DO` block, and they run only if the column does not exist yet. `customer_profile_verticals`
@@ -117,16 +141,17 @@ Check this in review.
   start toggling. §8 checks this: the workspace was flipped, the file re-applied, and the bots did
   not move.
 - **Cost.** `add column ... default ''` is metadata-only (PG 11+ fast default), so there is no
-  table rewrite. The backfill updates only rows in workspaces whose vertical is not `''`: today
-  that is the one test workspace. The inline FK validates existing rows with one scan per table,
+  table rewrite. The only data update is `orders where source='counter'` (pet test data today);
+  the membership insert reads every profile once. The inline FK validates existing rows with one scan per table,
   which is small at current volume.
 - **`lock_timeout = '5s'`** (`SET LOCAL`, as in 0050). It fails fast instead of queueing live
-  traffic, and the next boot retries.
+  traffic, and the next boot retries. A boot that fails with a lock timeout on 0062 is safe
+  (the whole file rolled back, nothing recorded in `schema_migrations`): redeploy.
 - The file runs as one implicit transaction (`Migrate` sends it as a single simple-protocol
   `Exec`, `internal/bot/postgres.go:84`), so a failure leaves nothing half-applied.
 - Never edit 0043/0044/0050. This is a new file.
-- Side effect: the backfill `update` fires the `set_updated_at` triggers on `bots`, `products` and
-  `orders`, so the pet test workspace's rows get a fresh `updated_at`. That is harmless (test data).
+- Side effect: the counter-bill `update` fires the `set_updated_at` trigger on `orders`, so those
+  rows get a fresh `updated_at`. Harmless (pet test data only).
 
 ## 5. Query impact: what must add the mode filter
 
@@ -158,14 +183,19 @@ is not cheaper (§8 `explain`).
 
 ## 6. Contract step (0063, after the code ships and is verified)
 
-1. Verify: `select count(*) from products where vertical='' and workspace_id in (select id from workspaces where vertical<>'')`.
-   Do the same for `orders`, `bots` and `scheduled_messages`. These are rows written by old code
-   during the deploy window. Fix them by hand if any exist (pet test account only).
+1. Verify: `select id, created_at from bots where vertical='' and workspace_id in (select id from workspaces where vertical<>'') and created_at > <0062 applied_at>`;
+   the same for `products`. These are rows written by old code between S1 and S2a. Fix them by
+   hand if any exist (pet test account only). Orders and scheduled_messages are covered (trigger,
+   default). Then the membership catch-up from §4 "Deploy gap".
 2. Verify the one-bot-per-mode query (§3). Then add `bots_one_per_mode_uq`.
 3. `drop index if exists categories_ws_name_uniq;` (only after `categories.go` targets the new index).
 4. Drop the indexes the new ones supersede: `bots_workspace_idx`, `products_workspace_idx`,
    `categories_ws_pos`. **Keep** `orders_workspace_idx` (admin/customer cross-mode reads use it).
-5. `alter table {bots, products, categories, orders, scheduled_messages, marketing_campaigns} alter column vertical drop default;`
+5. `drop trigger if exists orders_counter_vertical on orders; drop function if exists orders_counter_vertical();`
+   (only after `counter_bill_store.go` stamps `pet_shop` itself). Until then a Products-mode
+   counter bill is impossible: the trigger turns any `source='counter'` row inserted as `''` into
+   `pet_shop`. Products-mode counter bills are blocked until 0063 drops the trigger.
+6. `alter table {bots, products, categories, orders, scheduled_messages, marketing_campaigns} alter column vertical drop default;`
    This must come only after a grep confirms every insert names the column, `FileStore` and
    `cmd/syncbots` included. Otherwise boots and seeds break.
 
@@ -176,7 +206,8 @@ is not cheaper (§8 `explain`).
   in place, so old `ON CONFLICT` targets work. Nothing needs to run on the database.
 - **Full schema reversal** (manual SQL, never a migration, only while no workspace uses two
   modes, because it loses the mode stamps):
-  `drop table customer_profile_verticals;`, then for each §2 table `alter table X drop column vertical;`
+  `drop table customer_profile_verticals; drop table contact_opt_outs;` (this loses per-mode STOPs: copy them into
+  `marketing_contacts` as `opted_out` first), `drop trigger orders_counter_vertical on orders; drop function orders_counter_vertical();`, then for each §2 table `alter table X drop column vertical;`
   (the column FKs go with it), then `alter table workspaces drop constraint workspaces_vertical_fk;
   alter table workspaces add constraint workspaces_vertical_check check (vertical in ('', 'pet_shop'));
   drop table verticals;`. Remove the `0062` row from `schema_migrations`.
@@ -211,124 +242,50 @@ pet reminder), then applied the §9 draft **twice**. Results:
 - `drop database ss_modesep_41600` → `DROP DATABASE`; `pg_database` count 0.
 - Re-run after 0061_order_paid_at.sql landed: a fresh DB with all 57 files (last = 0061), a pet counter order with `paid_via=upi`, the draft applied twice (exit 0 both times) → `counter|upi|pet_shop`; the DB was dropped.
 
-**Still to run when the build ticket writes `migrations/0062_mode_separation.sql`** (own fresh
-DB in `ss-testpg`, never `.env`, drop it after; `docs/kb/code/RUN.md`):
-1. `DATABASE_URL=postgres://postgres:testpw@127.0.0.1:55432/<own_db>?sslmode=disable go test -race -count=1 -p 1 ./...`:
-   the full DB-gated suite on a clean boot through `PostgresStore.Migrate`.
+(The dry run above used the superseded A2 draft. The build run below is the built file.)
+
+**Build run (ticket 59a3f77a, 2026-12-10, own DBs in `ss-testpg`, all dropped after):**
+1. psql: 0001-0061 applied to a fresh DB, seeded (Products workspace; Pets workspace "Paw Shop"
+   with a hotel bot, hotel product, counter bills, a pet + reminder, chat-only / both / bare
+   profiles), 0062 applied three times, exit 0 each. Backfill exactly per §4 (hotel bot and
+   products `''`, counter bills and the reminder `pet_shop`, memberships per profile). Old-code
+   inserts on all 10 altered tables succeed; old `ON CONFLICT` targets work; `petshop` refused by
+   `products_vertical_fk`, `workspaces_vertical_fk`, `contact_opt_outs_vertical_fkey`.
+2. `internal/bot/mode_migration_test.go` (`TestModeSeparationMigrationLive`): own scratch DB,
+   files before 0062 recorded in `schema_migrations`, then the real `PostgresStore.Migrate` applies
+   0062 and a second `Migrate` skips it; checks backfill, no re-stamp on a raw re-apply after
+   rows moved and the workspace flipped, old inserts, old `ON CONFLICT`, FK typo, opt-out upsert.
+   A mutation (counter backfill broken) makes it fail.
+3. `go test -count=1 -p 1 ./...` against a fresh DB (clean boot through `Migrate`): all packages ok.
+
+**Still to run:**
+1. `-race` on the full suite (the build run above was without `-race`).
 2. Boot the server twice against the same DB: the second boot skips 0062 by hash.
 3. New store tests (backend-engineer): for two bots in two modes of one workspace, the products,
    orders, conversations, leads, campaigns and customers lists each return only their mode;
    `MarketingCreds(ws, vertical)` returns that mode's number; `loadCatalogue` uses the bot's mode
    after the workspace toggles; the scheduler sends a pet reminder from the pet bot only.
-4. `TestMigrationsIdempotent`-style check: apply 0062 to a DB that already has it, and no rows change.
+4. After S2b, the per-mode STOP tests (backend-engineer):
+   - STOP on the Pets workspace's only number (a `''` bot, as backfilled) → a `pet_shop` reminder
+     to that phone is NOT sent (blocked by the row for the sending bot's mode).
+   - STOP on the Products number only → a Pets reminder from the Pets number IS sent; a Products
+     broadcast is not.
+   - Legacy `marketing_contacts` `opted_out` → blocked in every mode.
+   - A `pet_shop` reminder when the workspace has no bound `pet_shop` bot → skipped and logged,
+     nothing sent from the Products number (no fallback).
 
-## 9. Draft SQL: `migrations/0062_mode_separation.sql` (not yet created)
+## 9. The SQL
 
-```sql
--- 0062 — mode separation (dev mode-separation). Additive + idempotent.
--- Rows record the mode they belong to in `vertical` (same name/type/values as
--- workspaces.vertical). Allowed values move from 0050's CHECK to a lookup table:
--- a new vertical = one insert. Go mirror: bot.IsKnownVertical.
--- Backfill: rows inherit their workspace's CURRENT vertical, and only in the block
--- that creates the column/table, so a re-run never re-stamps rows.
-set local lock_timeout = '5s';
+The built file is `migrations/0062_mode_separation.sql` (the one home of the SQL; the scope draft
+that used to sit here is superseded). Differences from the draft: flat `''` backfill + counter /
+scheduled exceptions (§4); the membership rule (§4); `scheduled_messages` defaults to `pet_shop`;
+the `orders_counter_vertical` trigger; `workspaces_vertical_fk` is added in a guarded `DO` block
+(no re-validation on a re-run); the label of `''` is "Products"; `scheduled_messages_ws_vertical_idx`;
+and `contact_opt_outs` (§11).
 
--- 1. The allowed set
-create table if not exists verticals (
-    key        text        primary key,
-    label      text        not null default '',
-    created_at timestamptz not null default now()
-);
-insert into verticals (key, label) values
-    ('',         'General'),
-    ('pet_shop', 'Pet shop')
-on conflict (key) do nothing;
-
-alter table workspaces drop constraint if exists workspaces_vertical_check;
-alter table workspaces drop constraint if exists workspaces_vertical_fk;
-alter table workspaces add constraint workspaces_vertical_fk
-    foreign key (vertical) references verticals (key);
-
--- 2. Per-mode tables get `vertical` (+ one-shot backfill)
-do $$
-declare
-    t text;
-begin
-    foreach t in array array[
-        'bots', 'products', 'categories', 'orders',
-        'marketing_campaigns', 'marketing_templates',
-        'scheduled_messages', 'import_jobs',
-        'business_briefs', 'recommendations'
-    ] loop
-        if not exists (select 1 from pg_attribute
-                        where attrelid = to_regclass(t)
-                          and attname = 'vertical' and not attisdropped) then
-            execute format(
-                'alter table %I add column vertical text not null default '''' '
-                'constraint %I references verticals (key)', t, t || '_vertical_fk');
-            execute format(
-                'update %I x set vertical = w.vertical from workspaces w '
-                'where w.id = x.workspace_id and w.vertical <> ''''', t);
-        end if;
-    end loop;
-end $$;
-
--- 3. Mode membership on the customer spine (identity stays one row per person)
-do $$
-begin
-    if to_regclass('customer_profile_verticals') is null then
-        create table customer_profile_verticals (
-            workspace_id        uuid        not null references workspaces(id) on delete cascade,
-            customer_profile_id uuid        not null,
-            vertical            text        not null references verticals (key),
-            first_seen_at       timestamptz not null default now(),
-            last_activity_at    timestamptz,
-            primary key (customer_profile_id, vertical),
-            constraint customer_profile_verticals_profile_fk
-                foreign key (workspace_id, customer_profile_id)
-                references customer_profiles (workspace_id, id) on delete cascade
-        );
-        insert into customer_profile_verticals
-               (workspace_id, customer_profile_id, vertical, first_seen_at, last_activity_at)
-        select cp.workspace_id, cp.id, w.vertical, cp.first_seen_at, cp.last_activity_at
-          from customer_profiles cp
-          join workspaces w on w.id = cp.workspace_id
-        on conflict do nothing;
-    end if;
-end $$;
-create index if not exists customer_profile_verticals_list_idx
-    on customer_profile_verticals (workspace_id, vertical, last_activity_at desc nulls last);
-
--- 4. Indexes for the mode-filtered hot paths
-create index if not exists bots_ws_vertical_idx
-    on bots (workspace_id, vertical);
-create index if not exists products_ws_vertical_pos_idx
-    on products (workspace_id, vertical, position, id);
-create index if not exists categories_ws_vertical_pos_idx
-    on categories (workspace_id, vertical, position, name);
--- same category name allowed once PER MODE; the old (workspace_id, lower(name))
--- unique stays until code targets this one (contract step, 0063)
-create unique index if not exists categories_ws_vertical_name_uniq
-    on categories (workspace_id, vertical, lower(name));
-create index if not exists orders_ws_vertical_created_idx
-    on orders (workspace_id, vertical, created_at desc);
-create index if not exists orders_ws_vertical_status_idx
-    on orders (workspace_id, vertical, status);
-create index if not exists marketing_campaigns_ws_vertical_idx
-    on marketing_campaigns (workspace_id, vertical, created_at desc);
-create index if not exists marketing_templates_ws_vertical_idx
-    on marketing_templates (workspace_id, vertical, meta_status);
-create index if not exists import_jobs_ws_vertical_idx
-    on import_jobs (workspace_id, vertical, created_at desc);
-create index if not exists business_briefs_ws_vertical_idx
-    on business_briefs (workspace_id, vertical, generated_at desc);
-create index if not exists recommendations_ws_vertical_idx
-    on recommendations (workspace_id, vertical, status, created_at desc);
-```
-
-Steps: **apply** (boot) → **verify** (the §6.1 counts are 0, and
-`select vertical, count(*) from bots group by 1` matches 7 general / 1 pet) → **enforce** in 0063
-(one bot per mode, drop the expand-phase defaults and the old unique).
+Steps: **apply** (boot) → **verify** (`select vertical, count(*) from bots group by 1` = all `''`
+on prod; `select vertical, count(*) from orders where source='counter' group by 1` = all
+`pet_shop`; every profile has at least one membership row) → **enforce** in 0063 (§6).
 
 ## 10. Operator journey
 
@@ -338,3 +295,69 @@ writes it today: "pet mode on/off" (`web/components/admin/PetShopAdminCard.tsx` 
 (`:349`). The owner-facing **mode toggle** for a two-mode owner has no screen yet. It is in the
 PLAN's scope, not this schema's. `verticals` is seed data with no screen; it is edited only by
 migration.
+
+## 11. STOP / opt-out per mode (founder, PLAN §14.2)
+
+**Where opt-out lives today** (read 2026-12-10):
+- `marketing_contacts.opt_in_status = 'opted_out'`, unique `(workspace_id, phone)`. Written by
+  `SetMarketingOptOut` (`internal/bot/marketing_store.go:170`, called from `handleStopKeyword`,
+  `internal/bot/processor.go:607`), by staff edits and imports (all `ON CONFLICT (workspace_id, phone)`).
+- `contact_consents` category `whatsapp` status `revoked` (plus `reminders` revoked), written by
+  `RevokeOnWhatsAppOptOut` (`internal/bot/scheduler_worker_store.go:81`) for pet workspaces.
+- Read by `whatsAppOptedOutSQL` (`scheduler_worker_store.go:192`: either source blocks every
+  platform send), `MarketingOptInStatus` (STOP idempotency), and every broadcast audience /
+  count query (`opt_in_status = 'opted_in'`).
+- The 0027 bot pause (`conversation_state.bot_paused`) is a staff take-over switch, not an opt-out.
+
+**Built (0062):** a new table `contact_opt_outs (workspace_id, vertical, phone, source, bot_id,
+created_at)`, primary key `(workspace_id, vertical, phone)`, FK `vertical → verticals`,
+`bot_id → bots on delete set null` (which number got the STOP). Row present = this phone opted out
+of this mode. No staff write or delete path. `marketing_contacts` and `contact_consents` are **not
+altered**, so every old write and `ON CONFLICT` target works through the deploy window.
+
+**Chosen: keep the workspace-level flag meaning "all modes", no backfill copy.** Why:
+1. Existing opt-outs keep blocking exactly what they block today, in every mode, including modes
+   added later (clinic). A copy into each current mode would miss future modes.
+2. Old instances keep writing STOPs to `marketing_contacts` during the deploy window; those stay
+   all-mode (the safe side) and are never lost by a read that only looks at the new table.
+3. One fact, one home: no duplicated opt-out rows to keep in sync.
+
+**What S2b must change:**
+0. **Phone normalization:** `contact_opt_outs.phone` is written with the same normalizer as
+   `marketing_contacts.phone` and `customer_profiles.phone_normalized`
+   (`marketing.NormalizePhone`: E.164 digits, no `+`). Any other form never matches and the opt-out
+   is silently ignored.
+1. `handleStopKeyword`: idempotency check = `opted out in b.Vertical` (legacy flag OR a
+   `contact_opt_outs` row for `(ws, b.Vertical, phone)`); write =
+   `insert into contact_opt_outs (workspace_id, vertical, phone, source, bot_id) values ($1, b.Vertical, $phone, 'stop_keyword', b.ID) on conflict (workspace_id, vertical, phone) do nothing`.
+   It must **stop** calling `SetMarketingOptOut` (that would opt the person out of every mode).
+   Creating a plain `marketing_contacts` row (status unchanged) for the contact list is allowed.
+2. `RevokeOnWhatsAppOptOut`: run only when **`b.Vertical == pet_shop`** (not the workspace's
+   vertical); revoke `reminders` only; stop writing the `whatsapp` consent revoke (workspace-wide
+   by shape); cancel only `scheduled_messages` with `vertical = b.Vertical`.
+3. `WhatsAppOptedOut` / `whatsAppOptedOutSQL` take **two** verticals, the data's mode and the
+   sending bot's mode. A send is blocked when ANY of these holds:
+   - the legacy flag (`marketing_contacts` `opted_out`, or the `contact_consents` `whatsapp`
+     revoke) is set;
+   - a `contact_opt_outs` row exists for (ws, **the sending bot's** vertical, phone);
+   - a `contact_opt_outs` row exists for (ws, **the data's** vertical, phone).
+   Why both: the Pets workspace's only number today is the hotel bot, backfilled to `''`, while its
+   reminders are `pet_shop`. A STOP typed to that number is stored under `''`, and it must still
+   stop reminders sent from that number. ("STOP on one number stops that number.")
+   **Scheduler rule:** the sending number is the bound bot of the data's mode
+   (`MarketingCreds(ws, scheduled_messages.vertical)`, §5). When that mode has no bound bot, the
+   row is skipped and logged (`not_connected`); it never falls back to another mode's number.
+4. Every audience and count query (`marketing_campaign_store.go:125`, `intel_exec_store.go:91-199`,
+   `intel_store.go:310`, `intel_snapshot.go:124`, `marketing_segment_store.go`): `opt_in_status =
+   'opted_in'` AND membership in mode M (`customer_profile_verticals`) AND no `contact_opt_outs`
+   row for `(ws, M, phone)`. The PK serves that anti-join.
+5. The contacts / pet customer screens show "opted out" per mode: legacy flag or a row for the
+   active mode.
+6. Consent (`contact_consents`) stays per workspace: its categories (`receipt`, `reminders`) are
+   pet-only today. A clinic slice namespaces categories or adds `vertical` to the PK in its own
+   expand/contract pair.
+
+**Open question (pm-tech-lead):** per-mode opt-outs have no undo path yet. There is no START /
+re-subscribe handler, and no staff path may delete a customer's own STOP. A customer who STOPs
+one mode and later wants its messages back has no way to say so. Decide whether S2b (or a later
+slice) adds a customer-typed START per mode that deletes the row for (ws, bot's mode, phone).

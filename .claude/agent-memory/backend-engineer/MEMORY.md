@@ -17,6 +17,7 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - undated · Money is integer paise in code; never raw paise in an LLM prompt (format rupees in code first) · the Brain shipped a 100× "₹45,000 day" bug this way · active
 - 2026-12-10 · Never compare a DB `now()` timestamp with the app clock without skew (or stamp with the DB clock); and a lookup ERROR in a webhook returns 500 (Razorpay retries), only "not ours" acks 200 · flaky TestAdminPetTrial + TestSettleCounterBillConcurrent; halted/cancelled events were silently acked on DB errors · active
 - undated · One handler per path: two handlers on `GET /api/products` built green while `/billing` read the wrong data; boot the server and curl the real endpoint · `docs/reference/TEST.md` · active
+- 2026-12-10 · Before blaming the DB pool for slow requests, compare client time with server-side `request_logs.latency_ms` and Supavisor `pg_stat_activity.backend_start`: if the handler time is small and every app connection is new, the process cold-booted (Render free spin-down), not the pool · 12–17 s stalls had handler ≤271 ms; all conns started 12:20:07 with no deploy · active
 
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
