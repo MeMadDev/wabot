@@ -51,18 +51,26 @@ export function ConfirmRow({
   confirmLabel,
   onConfirm,
   onCancel,
+  tone = "danger",
 }: {
   text: string;
   confirmLabel: string;
   onConfirm: () => void;
   onCancel: () => void;
+  /** "brand" for a reversible switch (nothing is lost); "danger" otherwise. */
+  tone?: "danger" | "brand";
 }) {
+  const brand = tone === "brand";
   return (
     <div
       role="alertdialog"
       aria-label={confirmLabel}
       className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2 rounded-lg px-3 py-2.5"
-      style={{ backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)" }}
+      style={
+        brand
+          ? { backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }
+          : { backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)" }
+      }
     >
       <p className="text-xs flex-1" style={{ color: "var(--text-secondary)" }}>{text}</p>
       <div className="flex gap-2 shrink-0">
@@ -78,7 +86,7 @@ export function ConfirmRow({
           type="button"
           onClick={onConfirm}
           className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
-          style={{ backgroundColor: "var(--danger)" }}
+          style={{ backgroundColor: brand ? "var(--brand)" : "var(--danger)" }}
         >
           {confirmLabel}
         </button>

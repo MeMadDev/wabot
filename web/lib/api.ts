@@ -142,6 +142,7 @@ export interface BotConfig {
   whatsapp_connected?: boolean; // read-only: whether a per-bot token is stored
   public_enabled?: boolean; // expose the bot via the public link/widget
   whatsapp_number?: string; // dialable WhatsApp number (digits, country code first) for wa.me links
+  vertical?: string; // omitted/"" = Products, "pet_shop" = Pets (read-only)
   workspace_id?: string; // set on admin reads so bots can be grouped by workspace
   // Draft/publish (#7). getBot returns the LIVE (published) system_prompt/templates
   // above PLUS these draft fields. has_draft is true when an unpublished draft

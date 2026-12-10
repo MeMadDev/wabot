@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { api, type AdminWorkspacePet, type ApiError } from "@/lib/api";
+import { api, type AdminWorkspacePet, type ApiError, type BotConfig } from "@/lib/api";
 import { isLiveState } from "@/lib/entitlements";
 import { dateIST, daysLeftIST, daysLeftLabel } from "@/lib/pets/format";
 import { PET_SHOP_SKU, type ProductState } from "@/lib/products";
 import { PET_VERTICAL } from "@/lib/vertical";
+import { liveNumberLines, MODE_OFF_CONFIRM, MODE_ON_CONFIRM } from "@/lib/botMode";
 import StatusBadge, { type StatusTone } from "@/components/StatusBadge";
 import PetPilotHealth from "./PetPilotHealth";
 import { ActionButton, ConfirmRow, DaysForm, TRIAL_DAYS } from "./petAdminUi";
@@ -54,6 +55,7 @@ function Badge({ tone, label }: { tone: Tone; label: string }) {
 export default function PetShopAdminCard({
   workspaceId,
   vertical,
+  bots,
   petState,
   ownWhatsApp,
   onVerticalChange,
@@ -62,6 +64,8 @@ export default function PetShopAdminCard({
   workspaceId: string;
   /** The workspace's vertical ("" | "pet_shop"). */
   vertical: string;
+  /** The workspace's bots in every mode (for the live-number line on a mode switch). */
+  bots: BotConfig[];
   /** The pet_shop entitlement state; undefined = not granted. */
   petState: string | undefined;
   /** The workspace has its own live WhatsApp / All-Access plan. */
@@ -71,7 +75,8 @@ export default function PetShopAdminCard({
   onEntitlementsChange: () => Promise<void> | void;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
-  const [confirm, setConfirm] = useState<"mode_off" | "revoke" | "end_trial" | null>(null);
+  const [confirm, setConfirm] = useState<"mode_on" | "mode_on_hint" | "mode_off" | "trial" | "revoke" | "end_trial" | null>(null);
+  const [trialDays, setTrialDays] = useState(0);
   const [daysForm, setDaysForm] = useState(false);
   const [startingDays, setStartingDays] = useState<number | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -135,7 +140,7 @@ export default function PetShopAdminCard({
       const v = on ? PET_VERTICAL : "";
       await api.adminSetWorkspaceVertical(workspaceId, v);
       onVerticalChange(v);
-      return on ? "Pet mode is on. The owner sees the pet screens on their next page load." : "Pet mode is off. The owner is back on the standard CRM.";
+      return on ? "Pet mode is on. Products-mode data is kept. The owner sees the pet screens on their next page load." : "Pet mode is off. The owner is back on the standard CRM.";
     });
 
   const setTools = (action: "setup" | "active" | "revoke") =>
@@ -160,7 +165,8 @@ export default function PetShopAdminCard({
       setHealth((h) => (h ? { ...h, pet_tools: r.pet_tools, period: r.period, ends_at: r.ends_at, open_request: null } : h));
       onVerticalChange(r.vertical);
       await onEntitlementsChange();
-      return `Free trial on until ${dateIST(r.ends_at)}. Pet mode ${r.vertical === PET_VERTICAL ? "on" : "off"}. WhatsApp: ${
+      const petMode = r.vertical === PET_VERTICAL;
+      return `Free trial on until ${dateIST(r.ends_at)}. Pet mode ${petMode ? "on" : "off"}.${petMode ? " Products-mode data is kept." : ""} WhatsApp: ${
         r.whatsapp === "own_plan" ? "already live — not changed" : "included in the trial"
       }.`;
     });
@@ -181,11 +187,32 @@ export default function PetShopAdminCard({
     });
 
   const anyBusy = busy !== null;
+  const switchText = (base: string, leaving: string, nowOn: string) =>
+    [base, liveNumberLines(bots, leaving, nowOn)].filter(Boolean).join(" ");
+  const switchToPetsConfirm = (confirmLabel: string, onConfirm: () => void) => (
+    <ConfirmRow
+      text={switchText(MODE_ON_CONFIRM, "", "Pets")}
+      confirmLabel={confirmLabel}
+      tone="brand"
+      onConfirm={onConfirm}
+      onCancel={() => setConfirm(null)}
+    />
+  );
+  const modeOnConfirm = switchToPetsConfirm("Switch to Pets", () => setMode(true));
+  // A trial also turns pet mode on: from Products mode it asks first, like Turn on.
+  const askTrial = (days: number) => {
+    if (modeOn) return void startTrial(days);
+    setMsg(null);
+    setTrialDays(days);
+    setConfirm("trial");
+  };
+  const trialConfirm = confirm === "trial" && switchToPetsConfirm("Start trial and switch to Pets", () => startTrial(trialDays));
+  const requestHasStart = !!request && !onTrial && !onForGood;
 
   const startButtons = (
     <>
-      <ActionButton label={`Start ${TRIAL_DAYS.short}-day trial`} busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.short} disabled={anyBusy} onClick={() => startTrial(TRIAL_DAYS.short)} />
-      <ActionButton label="Start 1-month trial" busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.month} disabled={anyBusy} onClick={() => startTrial(TRIAL_DAYS.month)} />
+      <ActionButton label={`Start ${TRIAL_DAYS.short}-day trial`} busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.short} disabled={anyBusy} onClick={() => askTrial(TRIAL_DAYS.short)} />
+      <ActionButton label="Start 1-month trial" busyLabel="Starting…" tone="info" busy={busy === "trial" && !daysForm && startingDays === TRIAL_DAYS.month} disabled={anyBusy} onClick={() => askTrial(TRIAL_DAYS.month)} />
       <ActionButton label="Custom…" busyLabel="Custom…" tone="brand" busy={false} disabled={anyBusy || daysForm} onClick={() => { setMsg(null); setConfirm(null); setDaysForm(true); }} />
     </>
   );
@@ -208,13 +235,14 @@ export default function PetShopAdminCard({
       {request && (
         <TrialRequestBox
           request={request}
-          startButtons={!onTrial && !onForGood ? startButtons : null}
+          startButtons={requestHasStart ? startButtons : null}
           trialRunning={onTrial}
           declining={busy === "decline"}
           disabled={anyBusy}
           onDecline={() => decline(request.id)}
         />
       )}
+      {requestHasStart && trialConfirm}
 
       <div className="space-y-2">
         {/* Pet mode (workspace vertical) */}
@@ -232,7 +260,7 @@ export default function PetShopAdminCard({
                 <ActionButton
                   label="Turn off"
                   busyLabel="Turning off…"
-                  tone="danger"
+                  tone="brand"
                   busy={busy === "mode_off"}
                   disabled={anyBusy || confirm === "mode_off"}
                   onClick={() => { setMsg(null); setConfirm("mode_off"); }}
@@ -243,16 +271,18 @@ export default function PetShopAdminCard({
                   busyLabel="Turning on…"
                   tone="brand"
                   busy={busy === "mode_on"}
-                  disabled={anyBusy}
-                  onClick={() => setMode(true)}
+                  disabled={anyBusy || confirm === "mode_on"}
+                  onClick={() => { setMsg(null); setConfirm("mode_on"); }}
                 />
               )}
             </div>
           </div>
+          {confirm === "mode_on" && modeOnConfirm}
           {confirm === "mode_off" && (
             <ConfirmRow
-              text="Turn off pet mode? The owner goes back to the standard CRM and loses the pet menu. Their bills, customers and pets are kept."
-              confirmLabel="Turn off pet mode"
+              text={switchText(MODE_OFF_CONFIRM, PET_VERTICAL, "Products mode")}
+              confirmLabel="Switch to Products"
+              tone="brand"
               onConfirm={() => setMode(false)}
               onCancel={() => setConfirm(null)}
             />
@@ -286,10 +316,11 @@ export default function PetShopAdminCard({
               currentDays={onTrial ? daysLeft : null}
               submitLabel={onTrial ? "Move end date" : "Start trial"}
               busy={busy === "trial"}
-              onSubmit={startTrial}
+              onSubmit={askTrial}
               onCancel={() => setDaysForm(false)}
             />
           )}
+          {!requestHasStart && trialConfirm}
           {confirm === "end_trial" && (
             <ConfirmRow
               text="End the trial now? Pet tools lock and, if WhatsApp was part of the trial, the bot stops replying. Data is kept."
@@ -357,20 +388,23 @@ export default function PetShopAdminCard({
 
       {granted && !modeOn && (
         <div
-          className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl px-4 py-3"
+          className="rounded-xl px-4 py-3"
           style={{ backgroundColor: "var(--warn-soft)", border: "1px solid var(--warn-border)" }}
         >
-          <p className="text-xs flex-1" style={{ color: "var(--text-secondary)" }}>
-            Pet tools are granted, but pet mode is off — the owner won&apos;t see the pet screens until it&apos;s on.
-          </p>
-          <ActionButton
-            label="Turn on pet mode"
-            busyLabel="Turning on…"
-            tone="brand"
-            busy={busy === "mode_on"}
-            disabled={anyBusy}
-            onClick={() => setMode(true)}
-          />
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+            <p className="text-xs flex-1" style={{ color: "var(--text-secondary)" }}>
+              Pet tools are granted, but pet mode is off — the owner won&apos;t see the pet screens until it&apos;s on.
+            </p>
+            <ActionButton
+              label="Turn on pet mode"
+              busyLabel="Turning on…"
+              tone="brand"
+              busy={busy === "mode_on"}
+              disabled={anyBusy || confirm === "mode_on_hint"}
+              onClick={() => { setMsg(null); setConfirm("mode_on_hint"); }}
+            />
+          </div>
+          {confirm === "mode_on_hint" && modeOnConfirm}
         </div>
       )}
       {modeOn && !granted && !request && (

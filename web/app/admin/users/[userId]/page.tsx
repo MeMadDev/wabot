@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { api, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
+import { api, isWhatsAppConnected, type AdminUser, type AdminWorkspaceDetail, type BillingRecord } from "@/lib/api";
 import { planDisplayName, PRODUCTS } from "@/lib/products";
 
 /** Billing history words for the admin (raw kinds and periods stay as a fallback). */
@@ -11,6 +11,8 @@ const BILLING_KIND: Record<string, string> = { adjustment: "Admin change", purch
 const BILLING_PERIOD: Record<string, string> = { trial: "free trial", monthly: "monthly", quarterly: "3 months", yearly: "yearly" };
 import WhatsAppUsageCard from "@/components/admin/WhatsAppUsageCard";
 import PetShopAdminCard from "@/components/admin/PetShopAdminCard";
+import { botModeLabel, botNumber, isBotLive } from "@/lib/botMode";
+import StatusBadge from "@/components/StatusBadge";
 import { isLiveState } from "@/lib/entitlements";
 
 // Per-product packaging (PRODUCTS_PLAN P-D7): grant/revoke products per workspace.
@@ -435,6 +437,7 @@ export default function AdminUserDetail() {
         <PetShopAdminCard
           workspaceId={workspace.id}
           vertical={workspace.vertical}
+          bots={workspace.bots ?? []}
           petState={ents.pet_shop}
           ownWhatsApp={isLiveState(ents.whatsapp) || isLiveState(ents.all_access)}
           onVerticalChange={(v) => setWorkspace((w) => (w ? { ...w, vertical: v } : w))}
@@ -560,33 +563,31 @@ export default function AdminUserDetail() {
         <div className="space-y-2">
           {(workspace?.bots ?? []).length === 0 ? (
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>No bots yet.</p>
-          ) : (workspace?.bots ?? []).map((b) => (
+          ) : (workspace?.bots ?? []).map((b) => {
+            const mode = botModeLabel(b);
+            const number = isBotLive(b) ? botNumber(b) : "";
+            return (
             <div
               key={b.id}
-              className="flex items-center justify-between rounded-xl px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-xl px-4 py-3"
               style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}
             >
-              <div>
-                <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{b.name}</p>
-                <p className="text-xs mt-0.5 font-mono" style={{ color: "var(--text-muted)" }}>
-                  {b.phone_number_id || "No WhatsApp number"}
-                </p>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>{b.name}</p>
+                  <StatusBadge tone={mode === "Pets" ? "info" : "muted"}>{mode}</StatusBadge>
+                </div>
+                {number ? (
+                  <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>live on {number}</p>
+                ) : (
+                  <p className="text-xs mt-0.5 font-mono break-all" style={{ color: "var(--text-muted)" }}>
+                    {b.phone_number_id || "No WhatsApp number"}
+                  </p>
+                )}
               </div>
               <div className="flex items-center gap-3">
-                {b.phone_number_id && (
-                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full" style={{ backgroundColor: "rgba(16,185,129,0.12)", color: "#10b981" }}>
-                    WA connected
-                  </span>
-                )}
-                <span
-                  className="text-[11px] font-semibold px-2 py-0.5 rounded-full"
-                  style={{
-                    backgroundColor: b.disabled ? "rgba(100,116,139,0.12)" : "rgba(16,185,129,0.12)",
-                    color: b.disabled ? "#94a3b8" : "#10b981",
-                  }}
-                >
-                  {b.disabled ? "Disabled" : "Active"}
-                </span>
+                {isWhatsAppConnected(b) && <StatusBadge tone="success">WA connected</StatusBadge>}
+                <StatusBadge tone={b.disabled ? "muted" : "success"}>{b.disabled ? "Disabled" : "Active"}</StatusBadge>
                 <Link
                   href={`/bots/${b.id}`}
                   className="text-xs font-semibold"
@@ -596,7 +597,8 @@ export default function AdminUserDetail() {
                 </Link>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
