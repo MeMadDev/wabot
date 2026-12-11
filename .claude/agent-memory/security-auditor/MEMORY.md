@@ -18,6 +18,23 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-10 · When opt-out moves from a shared row to a per-scope table, probe three things: (a) staff edits from scope B on the shared row (they lift scope A's legacy opt-out), (b) "split to every other key in the lookup table" (it leaves keys added later uncovered), (c) profile merge (per-phone rows do not follow the merge the way per-profile consent did) · mode-separation S2b: all three proven with an overlay probe · active
 
+- 2026-12-11 · To test real JWT auth locally, run a stdlib-only ES256 JWKS server in the scratchpad (`SUPABASE_URL=http://127.0.0.1:<port>`) and mint owner/admin/tampered tokens; launch the server with `env -i` (zsh does not word-split `$extra`, pass each var literally) · admin audit: 43 routes x 10 identities matrix proved authz without any Supabase access · active
+- 2026-12-11 · A regex SQL allow-list is never a guard: test comma joins (`FROM log, other`), quoted identifiers (`"auth"."users"`), and SQL-in-a-string functions (`query_to_xml`); a READ ONLY tx stops writes, not reads · Ask-AI logs validator accepted reads of auth.users and delivery webhook tokens · active
+
+- 2026-12-11 · When code names a DB constraint/index to map an error (e.g. `bots_one_per_mode_uq`), grep migrations for it: a guard keyed on a constraint that was deferred is dead code and the invariant is unenforced · mode-sep contract audit: ErrBotModeTaken unreachable, POST /api/bots made a 2nd bot in one mode · active
+- 2026-12-11 · The shared tree can fail to build mid-audit (another agent's edit): wait-and-retry `go build` in a loop before the overlay probe, do not report FAIL for someone else's half-edit · workspace.go briefly missing AttentionItem · active
+
+- 2026-12-11 · Any "N failures disables the device/row" counter: check which errors count. Payload-side errors (too large, bad input) driven by attacker-controlled fields (public widget `session` is unbounded) must not count against the target · notify S2a: 3 public-chat requests with a 2000-char session disabled the owner's push device (overlay probe) · active
+
+- 2026-12-11 · Seed/import tools: `INSERT ... ON CONFLICT (id) DO NOTHING` on a GLOBAL key (bot ids are name slugs any user can pick) silently adopts another tenant's row, and every child row then lands in that tenant; demand an in-tx ownership assert after the upsert · seeddemo: a victim bot named `seeddemo-pets-<ws8>` received 132 demo messages + 28 events, and A's purge could not remove them (overlay probe) · active
+- 2026-12-11 · `SET LOCAL ROLE x` is no sandbox while session_user is the app owner: any string-executing function (`ts_rewrite(tsquery, text)`, `query_to_xml`, `ts_stat`) can run `set_config('role','none',true)` and read as the owner; real isolation = a separate LOGIN role/pool. Also test self-named and forward-referenced CTEs and `FROM (a JOIN b)` against tokenizing validators · Ask-AI 0066 audit: ts_rewrite read a secret through validator + role (psql probe) · active
+- 2026-12-11 · Number-change guards: check EVERY branch that skips the Meta proof (e.g. "bot already has a stored token"), the stored token proved the OLD number only · PUT /api/bots/{id} rebound to an arbitrary unbound phone_number_id with zero Graph calls (overlay probe) · active
+
+- 2026-12-11 · An operator flag stored on a row the owner can delete (admin_paused on bots) is bypassed by delete + recreate + reconnect; also check every reader returns the flag (GetBotWithDraft did not) and that unfiltered authed routes (/api/plans, {{price.*}} tokens) do not undo a public-route filter · admin-ux audit, overlay probe · active
+
+- 2026-12-11 · A SQL function allow-list keyed on `ident (` misses Postgres attribute notation: `(expr).fn` and `alias.fn` call fn(expr); `(('select ...')::text).ts_stat` ran SQL, reset the role and read a non-log table. Also test `cast(x as T)` / `T 'lit'` against a cast allow-list · Ask-AI re-check (overlay + e2e on SET ROLE fallback) · active
+- 2026-12-11 · An admin pause on a bot is also bypassed by clearing the number (PUT phone_number_id "") and connecting it to a fresh bot; a per-row flag must lock the number too · admin-ux re-check, overlay probe · active
+
 ## My usual mistakes (max 5)
 - Auditing the diff only and missing a route registered elsewhere.
 - Not trying an admin screen or endpoint as a normal user.

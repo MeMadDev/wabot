@@ -63,8 +63,8 @@ shows `cors_preflight_test.go` as deleted: staging those paths as they are would
 10. Team system Phase 2: `team-steward`, `code-reviewer` on the ticket roster, `scripts/kb-check.sh`, hook wiring.
 
 ## Migrations
-- Latest: **0064** (`migrations/0064_contact_optout_events.sql`, uncommitted: append-only opt-out / re-subscribe audit, dev `mode-separation` S2b). `0062_mode_separation.sql` (expand step) also uncommitted. 0060/0061 are committed. **Next free: 0065.**
-- Reserved: **0063** (mode-separation contract step, after S2a/S2b ship; `docs/plans/MODE_SEPARATION_SCHEMA.md` §6), **0052** (product_reorder), **0055** (care_items) for later pet slices.
+- Latest: **0064** (`migrations/0064_contact_optout_events.sql`: append-only opt-out / re-subscribe audit, dev `mode-separation` S2b). **0063** (`0063_mode_separation_contract.sql`, uncommitted: mode-separation contract step, `docs/plans/MODE_SEPARATION_SCHEMA.md` §6 steps 1, 3, 4, 5 + pet_pack re-stamp; step 2 (one bot per mode) deferred to a founder decision; step 6 (drop the `vertical` defaults) deferred, needs its own file) fills its reserved slot: on an existing DB it applies after 0064. Reserved and written (uncommitted, 2026-12-11): **0065** (`0065_notifications.sql`, mobile-app push: `push_subscriptions`, `notification_settings`, `notifications`), **0066** (`0066_logs_reader_role.sql`, read-only `logs_reader` role for admin Ask-AI), **0067** (`0067_bots_admin_paused.sql`, `bots.admin_paused` so an admin pause survives owner saves and reconnects). **Next free: 0068.**
+- Reserved: **0052** (product_reorder), **0055** (care_items) for later pet slices.
   `rank-on-google` (unmerged) owns **0040/0041**; its 0041 duplicates 0049 — drop it when merging.
 - 0021 is unused. Two files share 0006 (both apply; leave them). Never edit 0043 / 0044.
 

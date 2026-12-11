@@ -21,6 +21,10 @@ there ("undated" where the source has none).
 - 2026-12-10 · Pets free trial: the owner requests it in the CRM; the admin grants it and picks the length (15 days / 1 month / custom); every feature included · founder · supersedes the mailto pilot request · `docs/plans/PET_TRIAL_PLAN.md`
 - 2026-12-10 · A workspace runs exactly one mode at a time (products, pets, later clinic); the admin sets it; a per-user switch between two products is a later idea, not built · founder · — · `docs/kb/product/PRODUCT.md`
 
+- 2026-12-11 · Mobile app v1 = installable PWA of the CRM on app.smartseller.in with Web Push; no Play/App Store app in Phase 1 (Play first, organisation account, when 20+ live businesses ask; Apple only if iPhone owners are a real share) · founder ("go with your recommended defaults") · — · `docs/plans/MOBILE_APP_PLAN.md` §0 D1/D7
+- 2026-12-11 · Push defaults: ON = customer waiting (bot couldn't answer, photo/voice note, paused chat written to), new order from chat, hot lead, complaint, bot stopped (max once a day); OFF = every message (owner can turn on). Lock screen = customer name + first line (owner can switch to name only). Quiet hours 22:00–08:00 IST on by default with an 08:00 summary; orders wait for the summary too · founder · — · `docs/plans/MOBILE_APP_PLAN.md` §0 D2–D4
+- 2026-12-11 · Mobile app and notifications are included in every plan and the Pets trial; no new SKU or price. Home-screen name "SmartSeller", one icon for both modes. Not announced on smartseller.in until checked live on a real Android phone and a real iPhone · founder · — · `docs/plans/MOBILE_APP_PLAN.md` §0 D5/D6/D8
+
 ## How we build
 - 2026-07-05 · The CRM is light theme by default, with a dark toggle · founder · supersedes the dark-only shell · `.claude/rules/web.md`
 - 2026-07-15 · All development goes through the dev-flow ticket board and the agent team; the main session orchestrates and does the final commit · founder · — · `CLAUDE.md`

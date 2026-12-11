@@ -102,7 +102,7 @@ Check this in review.
 | Rule | Decision |
 |---|---|
 | `bots_phone_number_id_uniq` (global, partial) | **Unchanged.** One number = one bot = one mode. |
-| At most one bot per (workspace, mode) | **Recommended, enforced in 0063, not 0062.** Nothing in code limits bots per workspace today: `saveBot` (`internal/httpapi/admin.go:1132+`) has no count check, and the CRM picks one with `primaryBot()` = first non-disabled (`web/lib/api.ts:154`). Prod data is unverified (A7). A unique index that meets a duplicate fails the migration, and so the boot. Verify first: `select workspace_id, vertical, count(*) from bots where not self_serve group by 1,2 having count(*) > 1;` must return 0 rows, then 0063 adds `create unique index bots_one_per_mode_uq on bots (workspace_id, vertical) where not self_serve`. |
+| At most one bot per (workspace, mode) | **Deferred: pending a founder decision (2026-12-11); not in 0063.** Nothing in code or schema limits bots per mode today: `saveBot` has no count check, and the CRM picks one with `primaryBot()` (`web/lib/api.ts`). If the founder approves it, a later migration first checks `select workspace_id, vertical, count(*) from bots where not self_serve group by 1,2 having count(*) > 1;` returns 0 rows (a unique index that meets a duplicate fails the migration, and so the boot), then adds `create unique index bots_one_per_mode_uq on bots (workspace_id, vertical) where not self_serve`. |
 | `categories (workspace_id, lower(name))` | **Widen** to `(workspace_id, vertical, lower(name))`. Expand: 0062 adds the new unique and **keeps the old one**. `categories.go:68` targets the old one in `ON CONFLICT`, and old code during the deploy window still needs it. Contract (0063): drop `categories_ws_name_uniq` after the code targets the new index. Until 0063, the same name in two modes is still refused (§8 shows it). This is acceptable because no workspace has two modes yet. |
 | `products_ws_source_uniq` (0016), `products_external_uid_idx` (0038), `orders_external_uid_idx` (0039) | **Leave as is.** Importers and connectors are general-only (A6), and `ON CONFLICT` targets in `postgres.go:1158`, `import_store.go:200` and `external_orders.go:57` depend on them. Widen them only if a per-mode import is ever wanted, with the same expand/contract pattern. |
 | `orders_idempotency_uq (workspace_id, idempotency_key)` (0057) | **Leave.** Keys are client UUIDs, and workspace-wide is stricter, which is safe. |
@@ -183,6 +183,13 @@ is not cheaper (§8 `explain`).
 
 ## 6. Contract step (0063, after the code ships and is verified)
 
+**Built in `migrations/0063_mode_separation_contract.sql` (2026-12-11):** steps 1 (membership
+catch-up), 3, 4 and 5, plus the pet_pack template re-stamp (`source='pet_pack'` → `pet_shop`).
+**Step 2 deferred** (founder decision: one bot per mode is not a rule yet; the index would add a
+boot-blocking failure mode). **Step 6 deferred**: `internal/bot/external_orders.go:52` (orders) and
+`internal/bot/scheduler_store.go:87` (scheduled_messages) still omit `vertical`, as do many DB-gated
+tests; it needs its own numbered file once every insert names the column.
+
 1. Verify: `select id, created_at from bots where vertical='' and workspace_id in (select id from workspaces where vertical<>'') and created_at > <0062 applied_at>`;
    the same for `products`. These are rows written by old code between S1 and S2a. Fix them by
    hand if any exist (pet test account only). Orders and scheduled_messages are covered (trigger,
@@ -211,9 +218,13 @@ is not cheaper (§8 `explain`).
   (the column FKs go with it), then `alter table workspaces drop constraint workspaces_vertical_fk;
   alter table workspaces add constraint workspaces_vertical_check check (vertical in ('', 'pet_shop'));
   drop table verticals;`. Remove the `0062` row from `schema_migrations`.
-- **0063** drops the default and the old unique. Rolling back past it requires re-adding them
-  (`alter column vertical set default ''`; recreate `categories_ws_name_uniq`, which fails if two
-  modes now share a category name).
+- **0063** drops `categories_ws_name_uniq`, the three indexes superseded by 0062's
+  `(workspace_id, vertical, …)` ones (`bots_workspace_idx`, `products_workspace_idx`,
+  `categories_ws_pos`) and the counter-bill trigger and function (`orders_counter_vertical`). It
+  keeps the column defaults. Rolling back past it: recreate the three indexes from their original
+  definitions (all three: `migrations/0001_init.sql`), recreate
+  `categories_ws_name_uniq` (fails if two modes now share a category name), and recreate the trigger
+  and function from `migrations/0062_mode_separation.sql`.
 
 ## 8. Test plan and the dry run already done
 

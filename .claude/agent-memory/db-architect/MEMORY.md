@@ -13,6 +13,7 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-09 · Every feature needs its OPERATOR journey built and checked; never tell the founder to use a screen without opening the file that renders it · founder was told to "set the vertical in admin" and no admin control existed (backend only) · active
 
 - 2026-12-10 · An expand migration shipped before its code slice has a deploy gap of DAYS, not minutes: cover old-code inserts with the right default or a narrow trigger, and test a first-apply backfill in a scratch DB the test creates (the shared test DB has already run Migrate) · 0062 mode separation: old counter bills would have landed in Products · active
+- 2026-12-11 · Before adding a unique index, grep test fixtures AND in-flight code for inserts that seed 2+ rows of the new key, not just prod data · 0063 bots_one_per_mode_uq broke 4 DB tests + a parallel builder's "create 2nd bot in Pets" test · active
 
 ## My usual mistakes (max 5)
 - Taking a migration number without checking uncommitted files and `docs/kb/STATE.md`.

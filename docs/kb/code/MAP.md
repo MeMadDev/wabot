@@ -41,7 +41,7 @@ verified: 2026-12-10 (package list from `ls internal cmd`; one-liners from each 
 | `safego`, `safehttp`, `ids`, `obs`, `store`, `activation`, `devflow` | Panic-safe background work; SSRF-hardened client; id validation; request/AI/outbound logs; file-mode conversation log; onboarding milestones; the ticket board | backend |
 
 `cmd/server` (entrypoint) · `cmd/ticket` (ticket board write path) · `cmd/syncbots` (file bot
-configs → DB; never for `smartseller-assistant`) · `cmd/backfillprofiles` (spine backfill).
+prompt/templates → one workspace's unbound bot; `-workspace -bots` required; refuses Meera and bound bots) · `cmd/backfillprofiles` (spine backfill).
 `migrations/` (schema; `embed.go`) · `bots/<id>/` (seed configs: `bot.yaml`, `prompt.txt`, `templates.yaml`).
 
 ## Frontend
@@ -75,5 +75,5 @@ configs → DB; never for `smartseller-assistant`) · `cmd/backfillprofiles` (sp
 - **Price book:** `/admin/pricing` → `PUT /api/admin/pricing/{sku}`.
 - **Tickets:** `cmd/ticket` CLI; the HTTP board is read-only.
 - **Schema:** `migrations/*.sql` only.
-- **Bot config:** the API (then `Registry.Reload()`); `cmd/syncbots` only for file-seeded bots, never Meera.
+- **Bot config:** the API (then `Registry.Reload()`); `cmd/syncbots` only for an unbound test bot of a named workspace (refuses Meera and bound bots).
 - **Entitlements:** payment verify/webhook (`internal/httpapi/billing.go`) or the admin grant.

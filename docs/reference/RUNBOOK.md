@@ -74,8 +74,10 @@ templates → review → create. Edits hot-reload into the running server.
 
 **Via files:** create `bots/<id>/` with `bot.yaml` (`name`, `phone_number_id`, optional
 `model`), `prompt.txt`, `templates.yaml` (see `bots/barber/` or `bots/indianblocksprint/`
-for all template types incl. AI-judged `description`s). On Postgres, run `go run ./cmd/syncbots`
-to push file edits to the DB.
+for all template types incl. AI-judged `description`s). On Postgres, seed or refresh a TEST
+workspace's unbound bot with `DATABASE_URL=… go run ./cmd/syncbots -workspace <uuid> -bots <id>[,<id>] [-vertical pet_shop] [-dry-run]`. It copies only the prompt and templates of an existing bot,
+creates a new one in that workspace and mode, never binds a number, and refuses Meera, self-serve
+bots and any bot bound to a number.
 
 **Products (catalogue source):** a bot's **Products** page (`/bots/{id}/products`) holds the
 catalogue (name, price, image, buy-link, category). The AI sends these as a tappable
@@ -129,8 +131,9 @@ Vercel auto-deploy on push to `main` (GitHub: `MeMadDev/wabot`).
 - Push → Render rebuilds and runs the schema migration on start. Current URL:
   `https://wabot-2v0w.onrender.com`. Webhook = `<url>/webhook`.
 - **Deploying prompt/template edits:** the running bot reads config from Postgres, so
-  editing `bots/<id>/` files isn't enough — run `DATABASE_URL=… go run ./cmd/syncbots`
-  to push file configs into the DB, then redeploy (it reloads config at startup).
+  editing `bots/<id>/` files changes nothing. Live bots (bound to a number) are edited in the CRM
+  or by a targeted DB update; `cmd/syncbots` refuses them. For a test workspace's unbound bot:
+  `DATABASE_URL=… go run ./cmd/syncbots -workspace <uuid> -bots <id>[,<id>] [-vertical pet_shop] [-dry-run]`, then reload or redeploy (config loads at startup).
 - Note: free tier sleeps after ~15 min idle (first request cold-starts; Meta retries are
   deduped). A keep-alive ping or paid instance removes this.
 
@@ -147,6 +150,28 @@ to the AI suggestions. It's a no-op when unset.
 6. Render → service → **Environment** → add `GOOGLE_PLACES_API_KEY=<AIza…>` → Save (auto-redeploys).
    Boot log shows `google places enrichment enabled=true`. Usage is cached per merchant (~1 call/day),
    so it stays well within the free tier.
+
+### 4.5 Ask-AI logs login (`LOGS_DATABASE_URL`, optional)
+Admin "Ask AI about logs" runs LLM-written SQL. With `LOGS_DATABASE_URL` set it runs on its own
+small pool that logs in as `ask_logs`, a role that can read only the three log tables; nothing in
+the query can regain more rights. Unset, it falls back to `SET LOCAL ROLE logs_reader`, which a
+query can undo (security finding B-B1), so set this in production.
+1. Supabase → **SQL Editor**, as the project owner (pick your own strong password):
+   ```sql
+   create role ask_logs login noinherit nocreatedb nocreaterole password '<STRONG_PASSWORD>';
+   grant usage on schema public to ask_logs;
+   grant select on public.request_logs, public.outbound_logs, public.ai_call_logs to ask_logs;
+   alter role ask_logs set default_transaction_read_only = on;
+   alter role ask_logs set statement_timeout = '5s';
+   -- must return 0 rows: ask_logs is a member of no other role
+   select r.rolname from pg_auth_members m join pg_roles r on r.oid = m.roleid
+    where m.member = 'ask_logs'::regrole;
+   ```
+2. Render → service → **Environment** → add `LOGS_DATABASE_URL` = the same Supabase pooler string
+   as `DATABASE_URL` (same host, port and database), with user `ask_logs.<project-ref>` and the
+   password from step 1 (percent-encode any `@ : / ? #` in it). Save (auto-redeploys).
+3. Boot log shows `ask-ai logs pool dedicated=true`. A connection failure logs an ERROR (never the
+   URL) and Ask-AI keeps the `logs_reader` fallback.
 
 ### 4.2 Web console (CRM panel) → Vercel
 - Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.

@@ -10,6 +10,9 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12 (week of 12-07) · Edit only the files the ticket owns; the orchestrator stages explicit paths; never `git add -A`, `git stash`, `git reset --hard`, `git clean` · parallel agents in one working tree overlapped on files · active
 - 2026-12 (week of 12-07) · A check that cannot run is reported `BLOCKED: <reason>`, never passed and never skipped silently · a live eval could not run because the local `GEMINI_API_KEY` was the rotated dead key · active
 
+- 2026-12-11 · Admin "Open →" links to CRM routes (`/bots/{id}`, `/api/stats`) hit workspace-scoped handlers, so they show the ADMIN's own workspace or 404; check every admin link/number against the handler's scope · admin audit F1/F9 · active
+- 2026-12-11 · `next dev` refuses a 2nd server in the same `web/` dir; reuse the running one read-only and mock the API with Playwright `ctx.route` on `/api/*` · admin audit render · active
+
 ## My usual mistakes (max 5)
 - Specifying only the customer-visible screens and skipping the admin ones (request → grant → expiry).
 - Putting an example ₹ amount for a SmartSeller plan into a spec.
@@ -18,4 +21,7 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 ## Things I must check that are not in my checklist yet
 - 2026-12-10 · A colour leak in a vertical look is usually a TOKEN, not a call site: grep the `[data-vertical=…]` block in `globals.css` (pet `--info` was lavender) and hard-coded rgba pills · pet-ux-polish review · active
 - 2026-12-10 · Walk every shared card (Billing, Settings "Your products", Today) through the whole state matrix none → requested → trial → ending → ended → re-requested → active; copy written for one state leaks into the next · "We'll switch on your trial soon" showed after the trial ended; "Go live ₹999" showed to an Active Pets shop · active
+- 2026-12-11 · Phone overflow is usually a responsive `grid` with no base `grid-cols-1` plus a `truncate` child (implicit `auto` track); grep for it, and measure with a harness (scrollWidth, sub-44 controls, fixed elements, viewport cut to 450px for the keyboard), not by eye · mobile audit: /pet 430px wide, pet "More" button off-screen, FABs over chat composer · active
+- 2026-12-11 · Before placing a shell element ("in the header", "bottom bar"), open `Chrome.tsx`/`Sidebar.tsx` and check which widths even have that region, and list every other fixed-bottom thing (floating stack `lib/floating.ts`, pet bill dock); then check that the files a ticket owns cover every element you place · mobile-app spec: the CRM has no header at lg+, and the plan's S3/S4 file lists missed Sidebar.tsx, floating.ts, CounterLayout.tsx · active
+- 2026-12-11 · Pixel-check brand icon PNGs before specifying them for a home screen or manifest (corner pixel alpha); an opaque frame around a pre-rounded square breaks on iOS · `web/app/apple-icon.png` has an off-white frame · active
 - 2026-12-10 · Header type scale: compare the h1 class on vertical-owned pages vs shared pages side by side · pet pages 32px display + mono eyebrow, shared pages 24px · active

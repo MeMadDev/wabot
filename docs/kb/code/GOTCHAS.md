@@ -33,8 +33,9 @@ or hook covers it (skill `retro`). Standing rules are not repeated here: they li
   with `.env` sourced applies new migrations to the live DB early.
 
 ## Bots and live data
-- **Bot config lives in Postgres.** Editing `bots/<id>/` changes nothing live until `cmd/syncbots`
-  runs. Never run `cmd/syncbots` on `smartseller-assistant` (Meera).
+- **Bot config lives in Postgres.** Editing `bots/<id>/` changes nothing live. `cmd/syncbots`
+  (`-workspace <uuid> -bots <id>[,<id>] [-vertical] [-dry-run]`) only seeds or refreshes an UNBOUND
+  bot of one named workspace; it refuses `smartseller-assistant` (Meera), self-serve bots and bound bots.
 - **Meera's `phone_number_id` rotates**: read it from the DB. **Any bot with a number is live.**
 - **The Meta app must be in Live mode** or real inbound messages are not delivered.
 - **Render free tier sleeps** after ~15 min idle; first request takes 30–60 s. A cron pings

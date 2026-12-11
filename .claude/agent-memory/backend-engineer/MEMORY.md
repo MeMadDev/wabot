@@ -25,6 +25,22 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-10 · When an interface method's signature changes, add `var _ Iface = (*fake)(nil)` to every test fake reached through a runtime type assertion (`s.store.(marketing.OptOutStore)`): a stale fake compiles, the assertion quietly fails, and the guarded check (an opt-out) is skipped · S2b fix round: `lifecycleFake.ClearModeOptOut` kept 4 args, so the order-lifecycle opt-out test sent to an opted-out phone; vet stayed green · active
 
+- 2026-12-11 · Name your test DB distinctly (`t_<epoch>_be<pid>`) and re-check it exists before a re-run; run `./...` in package order, not a hand-picked order: `TestWorkerTickEndToEnd` (bot) picks up due receipts left by httpapi tests in the same DB · my DB vanished mid-run (another agent's cleanup); running httpapi before bot made the worker test fail · active
+
+- 2026-12-11 · A globally unique client-supplied key (push endpoint) re-registered by another account: move it only when the caller proves possession (same p256dh+auth) or is the same user, else a typed error; and RFC test vectors are fetchable (`curl rfc-editor.org/rfc/rfcNNNN.txt`), never typed from memory · S2a `internal/notify` SaveSubscription + RFC 8291 vector test · active
+
+- 2026-12-11 · The session scratchpad is SHARED by parallel agents: work in your own subfolder (`scratchpad/<ticket>/`), never reuse names like `dbname`/`server`, never `pkill -f scratchpad/...` (kills others' servers); stop only the PIDs you saved · seeddemo: my `dbname` file was overwritten by another agent and a broad pkill may have hit another agent's server · active
+
+- 2026-12-11 · Before refusing to boot on an unset env var, prove prod has it (a header or behaviour on the live URL); and in a shared tree run Go with a private `GOCACHE` in the scratchpad · prod CORS preflight answered `Access-Control-Allow-Origin: *` (ADMIN_CORS_ORIGIN unset), so a refusal would have bricked the deploy; another agent's `go clean -cache` broke two full-suite runs with "package math is not in std" · active
+
+- 2026-12-11 · A DB test's fixture must set the very values the check looks for: migrated `product_pricing` already has `website` hidden at ₹0, so a "hidden price not published" test passed with the filter removed. Mutation-check every new filter test · admin-qa D6 · active
+
+- 2026-12-11 · For LLM-generated SQL, allow-list functions and cast types (never deny-list), and a `SET LOCAL ROLE` is no backstop: `set_config('role','none',true)` inside `ts_rewrite`'s SQL string resets to the session user; only a separate LOGIN role is · security re-check B-B1 of Ask-AI; my deny-list validator accepted it · active
+
+- 2026-12-11 · To prove a SET ROLE escape is closed, assert on a ONE-statement escape (`select set_config('role','none',true), query_to_xml('select … from bots',…)`): a plain `select from bots` is denied under SET ROLE too, so it passes with the fix disabled · Ask-AI login pool: first test survived the mutation · active
+
+- 2026-12-11 · A mutation check must count build failures too: a mutant that leaves a var or import unused does not compile and shows "0 failing tests" like a survivor; mutate so it still compiles (`&& false`), and give overlapping guards a test only that guard catches · Ask-AI round 3: guards A/B/J first read as survivors (2 compile errors, 1 real overlap) · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

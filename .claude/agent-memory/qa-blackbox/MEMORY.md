@@ -17,6 +17,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · The CRM theme key is `localStorage["od-theme"]`, not `theme`: the old `qa/ui.mjs` never applied dark, so "dark" checks were light; check `data-theme` on `<html>` in every themed run · S4 admin QA · active
 - 2026-12-10 · Drive the real UI with a CDP script that logs every :8091 request (OPTIONS + POST status, ACAO header) and supports click/type/shell/nav steps: it gives the cross-origin proof and lets an admin mode switch happen mid-session (scratchpad `qa/ui.mjs` pattern) · S2b/S3 QA
 
+- 2026-12-11 · Run the CRM for QA from a scratch SNAPSHOT of `web/` (rsync without node_modules/.next + `cp -Rc` APFS clone of node_modules, own port), then `git show HEAD:<f> | diff` to state what you tested: another agent rewrote ~40 admin/web files mid-run, and a shared `next dev` would have mixed both · admin QA · active
+- 2026-12-11 · CDP driver hygiene: random debug ports in 9400–9800 collide with other agents' Chrome (connects to THEIR browser); use 23000+; delete each `--user-data-dir` on exit (old profiles took ~400 MB while the disk hit ENOSPC and ss-testpg crashed) · admin QA · active
+- 2026-12-11 · Admin "Open →" bot links and stat cards reuse OWNER endpoints (`/bots/{id}`, `/api/stats`), which resolve to the ADMIN's own workspace: always follow admin links/stats with another tenant's data seeded · admin QA (Conversations = 0, bot links 404) · active
+
 ## My usual mistakes (max 5)
 - Walking only the owner's path; the operator (admin) path is where the missing admin control hid.
 - Testing handlers in-process and calling it done: no real cross-origin browser request.
@@ -31,4 +35,7 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-10 · Floating-button overlap: judge with the buttons SETTLED (wait ~1s, opacity > 0.6) at page top, middle and bottom, and confirm by a viewport screenshot; they hide near the bottom and fade on scroll, so a mid-scroll scan gives false hits · final pre-push QA
 - 2026-12-10 · State-machine flows (trial request → start → end → ask again) need a clock: a once-per-day limit blocked "Ask for more time" on the same day as the first request; backdate the seed row in YOUR DB to walk the real path, and report the same-day case · final pre-push QA
 - 2026-12-11 · Every path that switches mode, not only the switch buttons: "Start trial" also switches a workspace to Pets, with no confirm and no live-number warning · S4 admin QA
+- 2026-12-11 · A guard fixed for ONE verb/state (admin revoke = state "none" cancels Razorpay first) must be probed with every other state that reaches the same row: PUT state canceled/test/active wiped `razorpay_subscription_id` with no cancel · admin re-test D3 · active
+- 2026-12-11 · A new flag layered on an old one (admin_paused over owner `disabled`): start from the OLD state (owner switched off) then run the new action and its undo; admin pause+resume turned an owner-disabled bot back ON · admin re-test · active
+- 2026-12-11 · Health counters named for one product ("WhatsApp sends failed") may count every provider: compare the number with `outbound_logs` grouped by provider; one-tap admin buttons hide among confirmed ones ("Setup only" had no confirm) — click EVERY button once with a DB check · admin re-test · active
 - 2026-12-10 · `AUTH_DISABLED=dev` skips workspace resolution, so tenant/mode checks are untestable with it: run a local fake JWKS (node, ES256) as `SUPABASE_URL`, mint per-user tokens, set `HTTPS_PROXY` to a dead port so no LLM/Graph call leaves; read the reply prompt (catalogue, rule blocks) from `outbound_logs.request_body` (first ~8 KB) · mode-separation S2a QA
