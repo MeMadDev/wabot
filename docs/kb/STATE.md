@@ -41,8 +41,8 @@ middleware (`answerPreflight`) plus `TestPreflightEveryRoute`.
   login + `LOGS_DATABASE_URL` (admin Ask-the-logs), the VAPID push keys (push stays off until set).
 - Mobile S6 live gate: a real push on a real Android phone and a real iPhone; not announced on
   smartseller.in until it passes (decisions LOG 2026-12-11).
-- Open product questions: START does not re-create reminders cancelled at STOP; staff can note a
-  counter "yes" while a never-asked customer is stopped (sends stay blocked).
+- Open product question: staff can note a counter "yes" while a never-asked customer is stopped
+  (sends stay blocked). (START not re-creating cancelled reminders: confirmed, LOG 2026-12-11.)
 - Local `GEMINI_API_KEY` is the rotated dead key: live evals are BLOCKED until a new key is in `.env`.
 - Pets price (not published). Instagram App Review · Vercel primary domain → `smartseller.in`.
 - Live gate never run: a real second WhatsApp number end to end (PHASE1_LAUNCH §5).
