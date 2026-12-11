@@ -69,7 +69,7 @@ Tool screens need an admin `pet_shop` grant; without it they show the Early acce
 
 ## 3. Admin panel (`/admin/*`, platform admins only)
 
-Gate: `admin/layout.tsx` (reads `GET /api/admin/me`; a non-admin sees only an "Admin access only" card with a link back, `AdminOnly` in `web/components/AdminShell.tsx`); server side `requirePlatformAdmin` in
+Gate: `AdminOnly` in `web/components/AdminShell.tsx` (reads `GET /api/admin/me`; "Checking admin access…" while it runs; a non-admin or a 401/403 sees only an "Admin access only" card with a link back; a failed or 15 s-stalled check shows "Couldn't open the admin panel" with Try again); server side `requirePlatformAdmin` in
 `internal/httpapi/platform_admin.go`. Menu: `web/components/AdminShell.tsx`.
 
 | Route | File | What the operator controls | Backing endpoints |

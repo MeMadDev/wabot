@@ -12,6 +12,7 @@ import { ShipmentCard, Stepper, STATUS_FLOW, courierName, statusColor, statusLab
 import { connectOrSetupHref } from "@/lib/connectWhatsApp";
 import { SETUP_HREF } from "@/lib/config";
 import { orderRowPayment } from "@/lib/pets/payment";
+import { PAYMENT_STATUS_LABEL, paymentStatusLabel } from "@/lib/paymentStatus";
 import { PET_PAGE_WIDTH } from "@/lib/pets";
 import PageHeader from "@/components/PageHeader";
 
@@ -404,10 +405,10 @@ export default function Orders() {
             label="Payment" value={payFilter} onChange={setPayFilter}
             options={[
               { value: "all", label: "All" },
-              { value: "paid", label: "Paid", count: count((o) => o.payment_status === "paid") },
-              { value: "unpaid", label: "Unpaid", count: count((o) => o.payment_status === "unpaid") },
-              { value: "failed", label: "Failed", count: count((o) => o.payment_status === "failed") },
-              { value: "refunded", label: "Refunded", count: count((o) => o.payment_status === "refunded") },
+              { value: "paid", label: PAYMENT_STATUS_LABEL.paid, count: count((o) => o.payment_status === "paid") },
+              { value: "unpaid", label: PAYMENT_STATUS_LABEL.unpaid, count: count((o) => o.payment_status === "unpaid") },
+              { value: "failed", label: PAYMENT_STATUS_LABEL.failed, count: count((o) => o.payment_status === "failed") },
+              { value: "refunded", label: PAYMENT_STATUS_LABEL.refunded, count: count((o) => o.payment_status === "refunded") },
             ]}
           />
           {sourcesPresent.length >= 2 && (
@@ -484,8 +485,8 @@ export default function Orders() {
               <div className={`text-sm font-bold ${o.status === "cancelled" ? "line-through" : ""}`} style={{ color: o.status === "cancelled" ? "var(--text-muted)" : "var(--text-primary)" }}>{orderMoney(o, o.amount)}</div>
               {pay && <div className="text-xs font-medium" style={{ color: payColor[o.payment_status] }}>{pay}</div>}
             </div>
-            <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: statusColor[o.status] }}>
-              {o.status}
+            <span className="shrink-0 rounded-full px-2.5 py-1 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: statusColor[o.status] }}>
+              {statusLabel[o.status] ?? o.status}
             </span>
           </button>
           );
@@ -537,8 +538,8 @@ export default function Orders() {
                 <span className="rounded-full px-3 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: `${statusColor[selected.status]}22`, color: statusColor[selected.status] }}>
                   {statusLabel[selected.status] ?? selected.status}
                 </span>
-                <span className="rounded-full px-3 py-1 text-xs font-semibold capitalize" style={{ backgroundColor: `${payColor[selected.payment_status]}22`, color: payColor[selected.payment_status] }}>
-                  {selected.payment_status === "paid" ? "Paid" : selected.payment_status}
+                <span className="rounded-full px-3 py-1 text-xs font-semibold" style={{ backgroundColor: `${payColor[selected.payment_status]}22`, color: payColor[selected.payment_status] }}>
+                  {paymentStatusLabel(selected.payment_status)}
                 </span>
                 </>
                 )}

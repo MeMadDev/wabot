@@ -4,6 +4,7 @@ import type { ApiError } from "@/lib/api";
 import type { Bill } from "@/lib/petApi";
 import { dateIST, PAYMENT_LABEL } from "./format";
 import { NETWORK_ERROR } from "../pets";
+import { paymentStatusLabel } from "../paymentStatus";
 
 export const PAID_VIA_LABEL: Record<string, string> = { cash: "cash", upi: "UPI" };
 
@@ -36,7 +37,7 @@ export function orderRowPayment(o: { status: string; source?: string; amount: nu
     if (o.amount === 0) return null;
     if (o.payment_status !== "paid") return "Due";
   }
-  return o.payment_status === "paid" ? "Paid" : o.payment_status;
+  return paymentStatusLabel(o.payment_status);
 }
 
 /** A due bill that can be settled now. */

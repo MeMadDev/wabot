@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
-import { api } from "@/lib/api";
+import { api, type ApiError } from "@/lib/api";
 import { BrandMark } from "@/components/Logo";
 import AdminSearch from "@/components/admin/AdminSearch";
 import { BUSINESSES_HREF } from "@/lib/adminSearch";
@@ -140,31 +140,85 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
   );
 }
 
+/** How long the is_admin check may take before the gate offers "Try again" (a cold API
+ *  or a Supabase session call stuck behind another tab's auth lock never settles). */
+const ADMIN_CHECK_TIMEOUT_MS = 15_000;
+
+type Gate = "checking" | "allowed" | "denied" | "error";
+
 /** The is_admin gate: a non-admin never sees the admin menu or a page, only this card.
- *  The server enforces admin on every call. */
+ *  The server enforces admin on every call. Every state renders something visible: a check
+ *  that fails or hangs is an error with "Try again", never a blank page or a false denial. */
 function AdminOnly({ children }: { children: React.ReactNode }) {
-  const [allowed, setAllowed] = useState<boolean | null>(null);
+  const [gate, setGate] = useState<Gate>("checking");
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    api.adminMe().then((me) => setAllowed(!!me.is_admin)).catch(() => setAllowed(false));
-  }, []);
-  if (allowed === null) return <div className="min-h-screen" style={{ backgroundColor: "var(--bg-app)" }} />;
-  if (!allowed) {
+    let live = true;
+    const timer = setTimeout(() => live && setGate((g) => (g === "checking" ? "error" : g)), ADMIN_CHECK_TIMEOUT_MS);
+    api
+      .adminMe()
+      .then((me) => live && setGate(me.is_admin ? "allowed" : "denied"))
+      .catch((e: ApiError) => live && setGate(e.status === 401 || e.status === 403 ? "denied" : "error"))
+      .finally(() => clearTimeout(timer));
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [attempt]);
+  const retry = () => {
+    setGate("checking");
+    setAttempt((n) => n + 1);
+  };
+
+  if (gate === "allowed") return <>{children}</>;
+  if (gate === "checking") {
     return (
-      <div className="min-h-screen px-4 py-16" style={{ backgroundColor: "var(--bg-app)" }}>
-        <div className="mx-auto max-w-md rounded-2xl p-8 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-          <div className="mb-4 text-4xl" aria-hidden>🔒</div>
-          <h1 className="mb-2 text-xl font-bold" style={{ color: "var(--text-primary)" }}>Admin access only</h1>
-          <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-            Your account does not have platform admin privileges.
-          </p>
-          <Link href="/" className="mt-6 inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>
+      <GateCard>
+        <div className="mx-auto mb-4 h-8 w-8 rounded-full border-2 animate-spin" style={{ borderColor: "var(--border)", borderTopColor: "var(--brand)" }} aria-hidden />
+        <p role="status" className="text-sm" style={{ color: "var(--text-muted)" }}>Checking admin access…</p>
+      </GateCard>
+    );
+  }
+  if (gate === "error") {
+    return (
+      <GateCard>
+        <h1 className="mb-2 text-xl font-bold" style={{ color: "var(--text-primary)" }}>Couldn&apos;t open the admin panel</h1>
+        <p role="alert" className="text-sm" style={{ color: "var(--text-muted)" }}>
+          We couldn&apos;t check your admin access. The server may be waking up: try again in a moment.
+        </p>
+        <div className="mt-6 flex flex-col gap-2 sm:flex-row sm:justify-center">
+          <button type="button" onClick={retry} className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>
+            Try again
+          </button>
+          <Link href="/" className="inline-flex min-h-11 items-center justify-center rounded-xl px-4 text-sm font-semibold" style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }}>
             Back to your dashboard
           </Link>
         </div>
-      </div>
+      </GateCard>
     );
   }
-  return <>{children}</>;
+  return (
+    <GateCard>
+      <div className="mb-4 text-4xl" aria-hidden>🔒</div>
+      <h1 className="mb-2 text-xl font-bold" style={{ color: "var(--text-primary)" }}>Admin access only</h1>
+      <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+        Your account does not have platform admin privileges.
+      </p>
+      <Link href="/" className="mt-6 inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>
+        Back to your dashboard
+      </Link>
+    </GateCard>
+  );
+}
+
+function GateCard({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen px-4 py-16" style={{ backgroundColor: "var(--bg-app)" }}>
+      <div className="mx-auto max-w-md rounded-2xl p-8 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+        {children}
+      </div>
+    </div>
+  );
 }
 
 function AdminFrame({ children }: { children: React.ReactNode }) {
