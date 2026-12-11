@@ -17,7 +17,8 @@ import (
 )
 
 const (
-	maxPublicInputLen = 1000 // cap a single public message
+	maxPublicInputLen = 1000     // cap a single public message
+	maxPublicChatBody = 16 << 10 // the JSON envelope: text (escaped, up to 6× its bytes) + session
 	publicCapReply    = "Sorry, this assistant is taking a break (daily limit reached). Please try again later. 🙏"
 )
 
@@ -115,7 +116,12 @@ func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
 		Text    string `json:"text"`
 		Session string `json:"session"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPublicChatBody)).Decode(&body); err != nil || strings.TrimSpace(body.Text) == "" {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeErr(w, http.StatusRequestEntityTooLarge, errors.New("message too long"))
+			return
+		}
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
@@ -124,7 +130,7 @@ func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	session := body.Session
-	if strings.TrimSpace(session) == "" {
+	if !validSessionID(session) {
 		session = newSessionID()
 	}
 
@@ -179,6 +185,24 @@ func clientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return host
+}
+
+// maxSessionIDLen caps a visitor-supplied session id: it becomes the chat id
+// ("web:<session>") in the inbox, notifications and deep links.
+const maxSessionIDLen = 64
+
+// validSessionID accepts 1-64 characters of [A-Za-z0-9_-]; anything else gets
+// a fresh server-made id.
+func validSessionID(s string) bool {
+	if s == "" || len(s) > maxSessionIDLen {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // newSessionID returns an opaque random session id for a web visitor.

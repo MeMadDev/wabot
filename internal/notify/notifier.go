@@ -5,12 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/memaddev/wabot/internal/notify/webpush"
 	"github.com/memaddev/wabot/internal/safego"
+	"github.com/memaddev/wabot/internal/scheduler"
 )
 
 // Tunables for the worker.
@@ -22,6 +22,10 @@ const (
 	ownerCacheTTL    = 10 * time.Minute // workspaces have one owner; it rarely changes
 	eventTimeout     = 30 * time.Second
 	retentionEvery   = time.Hour
+	// sendTimeout bounds one event's whole fan-out (every device together);
+	// sendParallel is how many devices are pushed at once.
+	sendTimeout  = 15 * time.Second
+	sendParallel = 4
 )
 
 // Config is the notifier's configuration. S2b fills it from internal/config
@@ -64,10 +68,12 @@ type Notifier struct {
 	queue     chan Event
 	now       func() time.Time
 	publicKey string
+	sendWait  time.Duration // sendTimeout; tests shorten it
 
 	mu            sync.Mutex
 	settings      map[string]cachedSettings
 	owners        map[string]cachedOwner
+	stoppedDay    map[string]string // workspace -> IST day its bot_stopped row exists
 	lastRetention time.Time
 }
 
@@ -102,11 +108,13 @@ func newNotifier(store Store, push Pusher, resolve Resolver, log *slog.Logger) *
 	}
 	return &Notifier{
 		store: store, push: push, resolve: resolve, log: log,
-		throttle: NewThrottle(),
-		queue:    make(chan Event, queueSize),
-		now:      time.Now,
-		settings: map[string]cachedSettings{},
-		owners:   map[string]cachedOwner{},
+		throttle:   NewThrottle(),
+		queue:      make(chan Event, queueSize),
+		now:        time.Now,
+		sendWait:   sendTimeout,
+		settings:   map[string]cachedSettings{},
+		owners:     map[string]cachedOwner{},
+		stoppedDay: map[string]string{},
 	}
 }
 
@@ -127,7 +135,8 @@ func (n *Notifier) Enqueue(e Event) bool {
 		return false
 	}
 	key := Classify(e)
-	if key == "" || (key == EventEveryMessage && n.cachedOff(e)) {
+	if key == "" || (key == EventEveryMessage && n.cachedOff(e)) ||
+		(key == EventBotStopped && n.stoppedToday(n.workspaceOf(e))) {
 		return false
 	}
 	select {
@@ -142,10 +151,7 @@ func (n *Notifier) Enqueue(e Event) bool {
 // cachedOff reports whether fresh cached settings say the owner turned this
 // event's key off. A cold cache answers false; the worker then fills it.
 func (n *Notifier) cachedOff(e Event) bool {
-	ws := e.WorkspaceID
-	if ws == "" && n.resolve != nil {
-		ws = n.resolve.BotWorkspace(e.BotID)
-	}
+	ws := n.workspaceOf(e)
 	now := n.now()
 	n.mu.Lock()
 	defer n.mu.Unlock()
@@ -155,6 +161,40 @@ func (n *Notifier) cachedOff(e Event) bool {
 	}
 	c, ok := n.settings[o.userID]
 	return ok && now.Sub(c.at) < settingsCacheTTL && !c.s.Wants(Classify(e))
+}
+
+// workspaceOf is the event's workspace: its own, else the bot's (in memory).
+func (n *Notifier) workspaceOf(e Event) string {
+	if e.WorkspaceID == "" && n.resolve != nil {
+		return n.resolve.BotWorkspace(e.BotID)
+	}
+	return e.WorkspaceID
+}
+
+// istDay is the shop-clock day bot_stopped is deduped on (as the table's index).
+func (n *Notifier) istDay() string {
+	return n.now().In(scheduler.IST).Format(time.DateOnly)
+}
+
+// stoppedToday reports whether this workspace's bot_stopped row for today is
+// already written, so a stopped bot does not cost one insert per customer message.
+func (n *Notifier) stoppedToday(ws string) bool {
+	day := n.istDay()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return ws != "" && n.stoppedDay[ws] == day
+}
+
+func (n *Notifier) markStopped(ws string) {
+	day := n.istDay()
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	for k, d := range n.stoppedDay {
+		if d != day {
+			delete(n.stoppedDay, k)
+		}
+	}
+	n.stoppedDay[ws] = day
 }
 
 // ownerOf is WorkspaceOwner behind a cache.
@@ -245,12 +285,12 @@ func (n *Notifier) Handle(ctx context.Context, e Event) {
 	if key == "" {
 		return
 	}
-	ws := e.WorkspaceID
-	if ws == "" && n.resolve != nil {
-		ws = n.resolve.BotWorkspace(e.BotID)
-	}
+	ws := n.workspaceOf(e)
 	if ws == "" {
 		n.log.Warn("notify: no workspace for bot", "event", key, "bot", e.BotID)
+		return
+	}
+	if key == EventBotStopped && n.stoppedToday(ws) {
 		return
 	}
 	user, err := n.ownerOf(ctx, ws)
@@ -274,6 +314,9 @@ func (n *Notifier) Handle(ctx context.Context, e Event) {
 	if err != nil {
 		n.log.Error("notify: write failed", "event", key, "workspace", ws, "error", err)
 		return
+	}
+	if key == EventBotStopped {
+		n.markStopped(ws)
 	}
 	if !inserted {
 		n.log.Info("notify: deduped", "event", key, "workspace", ws)
@@ -307,7 +350,7 @@ func (n *Notifier) holdReason(key, ws, user string, e Event, st Settings) string
 		return ReasonDisabled
 	case st.InQuiet(now):
 		return ReasonQuiet
-	case key != EventBotStopped && !n.throttle.Allow(now, ws, user, e.BotID+"\x00"+e.WaID):
+	case key != EventBotStopped && !n.throttle.Allow(now, ws, user, e.BotID+"\x00"+e.WaID, key != EventEveryMessage):
 		return ReasonThrottled
 	}
 	return ""
@@ -319,76 +362,4 @@ func urgencyFor(key string) string {
 		return webpush.UrgencyNormal
 	}
 	return webpush.UrgencyHigh
-}
-
-// deliver pushes msg to the owner's live devices and records the outcome on
-// the notifications row. It returns how many devices accepted it.
-func (n *Notifier) deliver(ctx context.Context, rowID, key, ws, user string, msg Message, urgency string) int {
-	subs, err := n.store.LiveSubscriptions(ctx, user)
-	if err != nil {
-		n.log.Error("notify: device lookup failed", "event", key, "workspace", ws, "error", err)
-		n.setDelivery(ctx, rowID, ReasonFailed)
-		return 0
-	}
-	if len(subs) == 0 {
-		n.setDelivery(ctx, rowID, ReasonNoDevice)
-		n.log.Info("notify: no device", "event", key, "workspace", ws)
-		return 0
-	}
-	payload, err := msg.Payload()
-	if err != nil {
-		// A payload problem is ours, never the device's: no device is charged.
-		n.log.Error("notify: payload rejected", "event", key, "workspace", ws, "error", err)
-		n.setDelivery(ctx, rowID, ReasonFailed)
-		return 0
-	}
-	ok := 0
-	for _, sub := range subs {
-		err := n.push.Send(ctx, webpush.Subscription{Endpoint: sub.Endpoint, P256dh: sub.P256dh, Auth: sub.Auth}, payload, urgency)
-		if err == nil {
-			ok++
-			if mErr := n.store.MarkSendSuccess(ctx, sub.ID); mErr != nil {
-				n.log.Warn("notify: mark success failed", "device", sub.ID, "error", mErr)
-			}
-			continue
-		}
-		gone, counts := deviceFault(err)
-		disabled := false
-		if counts {
-			var mErr error
-			if disabled, mErr = n.store.MarkSendFailure(ctx, sub.ID, gone); mErr != nil {
-				n.log.Warn("notify: mark failure failed", "device", sub.ID, "error", mErr)
-			}
-		}
-		n.log.Warn("notify: push failed", "event", key, "workspace", ws, "device", sub.ID, "error", err, "disabled", disabled)
-	}
-	if ok == 0 {
-		n.setDelivery(ctx, rowID, ReasonFailed)
-		return 0
-	}
-	n.setDelivery(ctx, rowID, "")
-	n.log.Info("notify: pushed", "event", key, "workspace", ws, "devices", ok)
-	return ok
-}
-
-// deviceFault classifies a send error. gone: the device is dead now (404/410,
-// or its stored endpoint / keys are unusable). counts: the failure is the
-// device's and goes toward MaxFailures (other 4xx). Rate limits (429), push
-// service outages (5xx), network errors and payload-side errors (too large,
-// signing) are not the device's fault and never disable it.
-func deviceFault(err error) (gone, counts bool) {
-	if errors.Is(err, webpush.ErrGone) || errors.Is(err, webpush.ErrEndpointNotAllowed) || errors.Is(err, webpush.ErrBadKeys) {
-		return true, true
-	}
-	var se *webpush.StatusError
-	if errors.As(err, &se) && se.Code >= 400 && se.Code < 500 && se.Code != http.StatusTooManyRequests {
-		return false, true
-	}
-	return false, false
-}
-
-func (n *Notifier) setDelivery(ctx context.Context, id, reason string) {
-	if err := n.store.SetDelivery(ctx, id, reason); err != nil {
-		n.log.Warn("notify: record delivery failed", "error", err)
-	}
 }

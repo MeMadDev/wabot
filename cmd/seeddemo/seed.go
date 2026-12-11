@@ -48,6 +48,11 @@ func run(ctx context.Context, db *pgxpool.Pool, o options, now time.Time, w io.W
 		fmt.Fprintf(w, "(existing products bot %q: demo catalogue and chats use the hotel theme)\n", t.ProductsBotName)
 	}
 	p1 := m.emitPhase1()
+	if n, err := legacyDemoRows(ctx, db, t.WorkspaceID); err != nil {
+		return err
+	} else if n > 0 {
+		fmt.Fprintf(w, "WARNING: %d demo rows use the old id marker; --apply will refuse until --purge --apply removes them\n", n)
+	}
 	if !o.Apply {
 		all := p1.planned()
 		all.addAll(m.emitPhase2(map[string]int64{}).planned())
@@ -79,6 +84,11 @@ func apply(ctx context.Context, db *pgxpool.Pool, m *model, p1 *plan) (tally, er
 	if _, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, "seeddemo:"+ws); err != nil {
 		return nil, err
 	}
+	if n, err := legacyDemoRows(ctx, tx, ws); err != nil {
+		return nil, err
+	} else if n > 0 {
+		return nil, refuse("%d demo rows use the old id marker (%s-…): run --purge --apply first, then seed", n, legacyUUIDPrefix)
+	}
 	ins, err := p1.send(ctx, tx)
 	if err != nil {
 		return nil, err
@@ -102,6 +112,25 @@ func apply(ctx context.Context, db *pgxpool.Pool, m *model, p1 *plan) (tally, er
 		return nil, err
 	}
 	return ins, tx.Commit(ctx)
+}
+
+// legacyDemoRows counts the workspace's rows seeded under the old id scheme.
+// Seeding beside them would give the same customers a second profile id, so
+// apply refuses until they are purged.
+func legacyDemoRows(ctx context.Context, q querier, ws string) (int, error) {
+	var n int
+	err := q.QueryRow(ctx, `select
+		  (select count(*) from customer_profiles where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from orders where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from scheduled_messages where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from subjects where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from categories where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from marketing_contacts where workspace_id = $1 and id::text like $2)
+		+ (select count(*) from marketing_campaigns where workspace_id = $1 and id::text like $2)`, ws, legacyUUIDLike).Scan(&n)
+	if err != nil {
+		return 0, fmt.Errorf("count old-marker demo rows: %w", err)
+	}
+	return n, nil
 }
 
 func demoProductIDs(ctx context.Context, tx pgx.Tx, ws string) (map[string]int64, error) {
@@ -133,7 +162,7 @@ func rollupProfiles(ctx context.Context, tx pgx.Tx, ws string) error {
 		     and (case when o.source = 'counter' then o.status <> 'cancelled' and o.payment_status in ('paid', 'unpaid')
 		               else o.payment_status = 'paid' end)),
 		  conversations_count = (select count(*) from messages x where x.customer_profile_id = cp.id)
-		 where cp.workspace_id = $1 and cp.id::text like $2`, ws, demoUUIDLike)
+		 where cp.workspace_id = $1 and cp.id::text ~ $2`, ws, demoUUIDRe)
 	return err
 }
 
@@ -146,8 +175,8 @@ func assertCannotSend(ctx context.Context, tx pgx.Tx, ws string) error {
 		return err
 	}
 	var open int
-	if err := tx.QueryRow(ctx, `select count(*) from scheduled_messages where workspace_id = $1 and id::text like $2
-		   and (status in ('pending', 'deferred', 'sending') or due_at > now() or sent_at > now())`, ws, demoUUIDLike).Scan(&open); err != nil {
+	if err := tx.QueryRow(ctx, `select count(*) from scheduled_messages where workspace_id = $1 and id::text ~ $2
+		   and (status in ('pending', 'deferred', 'sending') or due_at > now() or sent_at > now())`, ws, demoUUIDRe).Scan(&open); err != nil {
 		return err
 	}
 	if open > 0 {

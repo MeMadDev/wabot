@@ -35,6 +35,18 @@ func TestRedact(t *testing.T) {
 			kept: []string{`"country_code":"IN"`, `"keyword":"sale"`},
 		},
 		{
+			name: "push subscription (M2)",
+			in:   `{"endpoint":"https://fcm.googleapis.com/fcm/send/SECRET-EP","keys":{"p256dh":"BPUBKEY","auth":"AUTHSECRET"},"device_label":"Android"}`,
+			gone: []string{"SECRET-EP", "BPUBKEY", "AUTHSECRET", "fcm.googleapis.com"},
+			kept: []string{`"device_label":"Android"`},
+		},
+		{
+			name: "push subscription keys alone",
+			in:   `{"p256dh":"BPUBKEY","auth":"AUTHSECRET","author":"Asha"}`,
+			gone: []string{"BPUBKEY", "AUTHSECRET"},
+			kept: []string{`"author":"Asha"`},
+		},
+		{
 			name: "json nested inside a json string",
 			in:   `{"payload":"{\"api_key\":\"sk-live-9\",\"otp\":123456,\"ok\":\"yes\"}"}`,
 			gone: []string{"sk-live-9", "123456"},

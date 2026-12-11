@@ -173,6 +173,33 @@ query can undo (security finding B-B1), so set this in production.
 3. Boot log shows `ask-ai logs pool dedicated=true`. A connection failure logs an ERROR (never the
    URL) and Ask-AI keeps the `logs_reader` fallback.
 
+### 4.6 Push notifications (owner's phone, optional)
+Pings the owner when a customer needs them (`docs/plans/MOBILE_APP_PLAN.md` §3). On by default
+but **dormant until the three VAPID values are set**: with none set the server boots normally and
+logs `owner notifications enabled=false reason="VAPID keys not set"` (INFO). Values that are set
+but invalid (or only some set) log one ERROR `owner notifications OFF: …` (never the values).
+1. Generate a VAPID key pair once, on your laptop (not in the repo): `npx web-push generate-vapid-keys`.
+   Keep the private key secret; never put it in `.env.example`, docs or git.
+2. Render → service → **Environment**:
+   - `VAPID_PUBLIC_KEY` = `<PUBLIC_KEY>` (base64url, 87 characters)
+   - `VAPID_PRIVATE_KEY` = `<PRIVATE_KEY>` (base64url, 43 characters)
+   - `VAPID_SUBJECT` = `mailto:<SUPPORT_EMAIL>` (a contact push services can reach)
+   - `NOTIFY_ENABLED` = `off` is the **kill switch** (stops every push, no code deploy); leave it
+     unset (or `on`) otherwise.
+3. Vercel (CRM project) → `NEXT_PUBLIC_VAPID_PUBLIC_KEY` = the same public key, then redeploy
+   (bakes in at build). `GET /api/notifications/settings` also returns it as `vapid_public_key`.
+4. Boot log shows `owner notifications enabled=true`.
+5. "Send a test notification" (`POST /api/notifications/test`, admin:
+   `POST /api/admin/workspaces/{wsID}/notifications/test`) answers: `200 {"sent":N}` delivered;
+   `422 "no phone is set up for notifications yet"` no live device; `422 "your phone stopped
+   receiving notifications — turn them on again"` every device refused it (the owner re-enables
+   notifications on the phone); `429` past 3 a minute per workspace; `503` switched off / no
+   database. A test that reached no phone writes no bell row. Admin test pings are logged
+   (`admin sent test notification`, workspace, admin email).
+6. Limits: 10 devices per owner (an 11th evicts disabled devices first, then the oldest);
+   5 device registrations a minute per workspace; a device is disabled on 404/410 at once, or
+   after 3 failures in a row (any other push-service error except 429, unreachable host, timeout).
+
 ### 4.2 Web console (CRM panel) → Vercel
 - Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.
 - Env vars (Production): `NEXT_PUBLIC_API_BASE=https://wabot-2v0w.onrender.com`,

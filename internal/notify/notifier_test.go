@@ -25,14 +25,15 @@ type fakeStore struct {
 	failures   map[string]int
 	disabled   map[string]bool
 	success    map[string]int
-	owners     int // WorkspaceOwner calls
+	owners     int            // WorkspaceOwner calls
+	inserts    map[string]int // InsertNotification calls per event
 	summaryErr error
 }
 
 var _ Store = (*fakeStore)(nil)
 
 func newFakeStore() *fakeStore {
-	return &fakeStore{settings: DefaultSettings(), stopped: map[string]bool{},
+	return &fakeStore{settings: DefaultSettings(), stopped: map[string]bool{}, inserts: map[string]int{},
 		failures: map[string]int{}, disabled: map[string]bool{}, success: map[string]int{}}
 }
 
@@ -48,6 +49,7 @@ func (f *fakeStore) GetSettings(_ context.Context, _ string) (Settings, error) {
 func (f *fakeStore) InsertNotification(_ context.Context, n Notification) (string, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.inserts[n.Event]++
 	if n.Event == EventBotStopped {
 		k := n.WorkspaceID + "|" + time.Now().In(scheduler.IST).Format("2006-01-02")
 		if f.stopped[k] {
@@ -138,9 +140,14 @@ type fakePusher struct {
 	err   map[string]error // by endpoint
 	sent  []Message
 	delay time.Duration
+	hang  bool // wait for the context like an unresponsive push service
 }
 
-func (p *fakePusher) Send(_ context.Context, sub webpush.Subscription, payload []byte, _ string) error {
+func (p *fakePusher) Send(ctx context.Context, sub webpush.Subscription, payload []byte, _ string) error {
+	if p.hang {
+		<-ctx.Done()
+		return ctx.Err()
+	}
 	time.Sleep(p.delay)
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -230,22 +237,100 @@ func TestHandleGoneDisablesDevice(t *testing.T) {
 }
 
 func TestThreeFailuresDisable(t *testing.T) {
-	n, st, p, _ := setup(t, ist(11, 0))
 	ep := "https://fcm.googleapis.com/fcm/send/SECRET-ENDPOINT"
-	// Rate limits and outages are not the device's fault.
-	for i, code := range []int{429, 500, 503, 502} {
-		p.err[ep] = &webpush.StatusError{Code: code}
+	// A rate limit is never the device's fault.
+	n, st, p, _ := setup(t, ist(11, 0))
+	p.err[ep] = &webpush.StatusError{Code: 429}
+	for i := 0; i < MaxFailures+2; i++ {
 		n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000020%d", i)))
 	}
 	if st.failures["d1"] != 0 || st.disabled["d1"] {
-		t.Fatalf("429/5xx counted: failures=%v", st.failures)
+		t.Fatalf("429 counted: failures=%v", st.failures)
 	}
-	p.err[ep] = &webpush.StatusError{Code: 400}
-	for i := 0; i < MaxFailures; i++ {
-		n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000010%d", i)))
+	// M1: a 4xx, a dead host (DNS / connect / timeout) and a 5xx all count, so
+	// a device whose host never answers is disabled after MaxFailures events.
+	for name, err := range map[string]error{
+		"400":         &webpush.StatusError{Code: 400},
+		"unreachable": webpush.ErrRequestFailed,
+		"timeout":     context.DeadlineExceeded,
+		"503":         &webpush.StatusError{Code: 503},
+	} {
+		n, st, p, _ := setup(t, ist(11, 0))
+		p.err[ep] = err
+		for i := 0; i < MaxFailures; i++ {
+			n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000010%d", i)))
+		}
+		if !st.disabled["d1"] || st.failures["d1"] != MaxFailures {
+			t.Errorf("%s: failures=%v disabled=%v", name, st.failures, st.disabled)
+		}
 	}
-	if !st.disabled["d1"] || st.failures["d1"] != MaxFailures {
-		t.Fatalf("failures=%v disabled=%v", st.failures, st.disabled)
+}
+
+// M1: devices are pushed in parallel under one deadline, so a device that
+// hangs cannot hold the worker for devices × per-request timeout.
+func TestFanOutParallelUnderOneDeadline(t *testing.T) {
+	n, st, p, _ := setup(t, ist(11, 0))
+	st.subs = nil
+	for i := 0; i < MaxDevices; i++ {
+		st.subs = append(st.subs, Subscription{ID: fmt.Sprintf("d%d", i), Endpoint: fmt.Sprintf("https://fcm.googleapis.com/fcm/send/%d", i)})
+	}
+	p.delay = 100 * time.Millisecond
+	start := time.Now()
+	n.Handle(context.Background(), flag("order", "", "919800000501"))
+	if took := time.Since(start); took > 600*time.Millisecond || len(p.sent) != MaxDevices {
+		t.Fatalf("10 devices × 100 ms took %v (sent %d): not parallel", took, len(p.sent))
+	}
+	p.hang, n.sendWait = true, 200*time.Millisecond
+	start = time.Now()
+	got, err := n.SendTest(context.Background(), "ws1")
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("hung devices held SendTest for %v", took)
+	}
+	if got != 0 || !errors.Is(err, ErrDevicesFailed) {
+		t.Fatalf("hung SendTest = %d, %v", got, err)
+	}
+	if st.failures["d0"] != 1 {
+		t.Fatalf("timeout not counted: %v", st.failures)
+	}
+}
+
+// D1: with "every message" on, the every_message push for a chat never holds
+// back that chat's order / hot lead push a moment later.
+func TestEveryMessageNeverThrottlesUrgent(t *testing.T) {
+	n, st, p, _ := setup(t, ist(11, 0))
+	st.settings.EveryMessage = true
+	wa := "919800000601"
+	n.Handle(context.Background(), Event{Key: EventEveryMessage, BotID: "b1", WaID: wa, Text: "hi", Source: SourceWhatsApp})
+	n.Handle(context.Background(), flag("enquiry", "high", wa))
+	if len(p.sent) != 2 || st.rows[1].Event != EventHotLead || st.rows[1].PushedAt == nil {
+		t.Fatalf("hot lead after every_message: sent=%d rows=%+v", len(p.sent), st.rows)
+	}
+	// A later every_message for the same chat is still held by the urgent push.
+	n.Handle(context.Background(), Event{Key: EventEveryMessage, BotID: "b1", WaID: wa, Text: "ok", Source: SourceWhatsApp})
+	n.Handle(context.Background(), flag("order", "", wa))
+	if len(p.sent) != 2 || st.rows[2].SuppressedReason != ReasonThrottled || st.rows[3].SuppressedReason != ReasonThrottled {
+		t.Fatalf("after urgent: sent=%d rows=%+v", len(p.sent), st.rows)
+	}
+}
+
+// n1: a stopped bot costs one bot_stopped insert per IST day, not one per
+// customer message.
+func TestBotStoppedDedupedInMemory(t *testing.T) {
+	n, st, _, _ := setup(t, ist(11, 0))
+	stop := Event{Key: EventBotStopped, BotID: "b1", StopReason: StopNotLive}
+	n.Handle(context.Background(), stop)
+	for i := 0; i < 5; i++ {
+		if n.Enqueue(stop) {
+			t.Fatal("bot_stopped enqueued again the same day")
+		}
+		n.Handle(context.Background(), stop)
+	}
+	if st.inserts[EventBotStopped] != 1 {
+		t.Fatalf("bot_stopped inserts = %d, want 1", st.inserts[EventBotStopped])
+	}
+	n.now = func() time.Time { return ist(11, 0).Add(24 * time.Hour) }
+	if !n.Enqueue(stop) {
+		t.Fatal("next IST day must enqueue")
 	}
 }
 
@@ -366,12 +451,20 @@ func TestRunDrainsQueueAndSurvivesSlowPush(t *testing.T) {
 func TestSendTest(t *testing.T) {
 	n, st, p, _ := setup(t, ist(23, 0)) // quiet hours do not apply to a test
 	got, err := n.SendTest(context.Background(), "ws1")
-	if err != nil || got != 1 || len(p.sent) != 1 || st.rows[0].Event != EventTest {
-		t.Fatalf("SendTest = %d, %v", got, err)
+	if err != nil || got != 1 || len(p.sent) != 1 || len(st.rows) != 1 || st.rows[0].Event != EventTest || st.rows[0].PushedAt == nil {
+		t.Fatalf("SendTest = %d, %v, rows %+v", got, err, st.rows)
+	}
+	// D2 + D3: every device refuses it: an error, and no "Notifications are on" row.
+	p.err["https://fcm.googleapis.com/fcm/send/SECRET-ENDPOINT"] = &webpush.StatusError{Code: 400}
+	if got, err := n.SendTest(context.Background(), "ws1"); got != 0 || !errors.Is(err, ErrDevicesFailed) {
+		t.Fatalf("all failed = %d, %v", got, err)
 	}
 	st.subs = nil
 	if _, err := n.SendTest(context.Background(), "ws1"); !errors.Is(err, ErrNoDevice) {
 		t.Fatalf("no device err = %v", err)
+	}
+	if len(st.rows) != 1 {
+		t.Fatalf("a test that reached no device wrote a bell row: %+v", st.rows)
 	}
 }
 

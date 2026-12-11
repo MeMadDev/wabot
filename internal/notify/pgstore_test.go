@@ -2,7 +2,9 @@ package notify
 
 import (
 	"context"
+	"crypto/ecdh"
 	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"os"
@@ -50,6 +52,14 @@ func uuidv4() string {
 	b[6] = b[6]&0x0f | 0x40
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// testKeys returns a fresh, valid subscription key pair (base64url).
+func testKeys() (p256dh, auth string) {
+	k, _ := ecdh.P256().GenerateKey(rand.Reader)
+	a := make([]byte, 16)
+	_, _ = rand.Read(a)
+	return base64.RawURLEncoding.EncodeToString(k.PublicKey().Bytes()), base64.RawURLEncoding.EncodeToString(a)
 }
 
 // seedWorkspace creates a workspace (and one bot) owned by a fresh user.
@@ -125,14 +135,17 @@ func TestPGSubscriptions(t *testing.T) {
 	ws, owner, _ := seedWorkspace(t, pool)
 	ws2, owner2, _ := seedWorkspace(t, pool)
 	ep := "https://fcm.googleapis.com/fcm/send/" + uuidv4()
+	k1, a1 := testKeys()
+	k2, a2 := testKeys()
+	kx, ax := testKeys()
 
-	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: "https://evil.example/x", P256dh: "k", Auth: "a"}); !errors.Is(err, webpush.ErrEndpointNotAllowed) {
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: "https://evil.example/x", P256dh: k1, Auth: a1}); !errors.Is(err, webpush.ErrEndpointNotAllowed) {
 		t.Fatalf("off-list endpoint err = %v", err)
 	}
-	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner, Endpoint: ep, P256dh: "k1", Auth: "a1"}); !errors.Is(err, ErrWorkspaceMismatch) {
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner, Endpoint: ep, P256dh: k1, Auth: a1}); !errors.Is(err, ErrWorkspaceMismatch) {
 		t.Fatalf("subscription into a workspace the user does not own err = %v", err)
 	}
-	sub, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: "k1", Auth: "a1", DeviceLabel: "Android · Chrome"})
+	sub, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: k1, Auth: a1, DeviceLabel: "Android · Chrome"})
 	if err != nil || sub.ID == "" || sub.Channel != ChannelWebPush {
 		t.Fatalf("save = %+v %v", sub, err)
 	}
@@ -155,11 +168,11 @@ func TestPGSubscriptions(t *testing.T) {
 		t.Fatalf("bad user id err = %v", err)
 	}
 	// Re-subscribing the same endpoint re-enables it.
-	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: "k2", Auth: "a2"}); err != nil {
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: k2, Auth: a2}); err != nil {
 		t.Fatal(err)
 	}
 	live, _ := s.LiveSubscriptions(ctx, owner)
-	if len(live) != 1 || live[0].FailCount != 0 || live[0].P256dh != "k2" || live[0].LastSuccessAt == nil {
+	if len(live) != 1 || live[0].FailCount != 0 || live[0].P256dh != k2 || live[0].LastSuccessAt == nil {
 		t.Fatalf("re-subscribe = %+v", live)
 	}
 	// Three soft failures disable.
@@ -170,11 +183,11 @@ func TestPGSubscriptions(t *testing.T) {
 		t.Fatal("3 failures must disable")
 	}
 	// Another owner without the keys cannot take the endpoint.
-	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep, P256dh: "x", Auth: "y"}); !errors.Is(err, ErrEndpointTaken) {
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep, P256dh: kx, Auth: ax}); !errors.Is(err, ErrEndpointTaken) {
 		t.Fatalf("takeover without keys err = %v", err)
 	}
 	// Same browser, other account (same keys): the device moves.
-	moved, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep, P256dh: "k2", Auth: "a2"})
+	moved, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep, P256dh: k2, Auth: a2})
 	if err != nil || moved.ID != sub.ID {
 		t.Fatalf("move = %+v %v", moved, err)
 	}
@@ -191,7 +204,7 @@ func TestPGSubscriptions(t *testing.T) {
 	if err := s.DeleteSubscription(ctx, ws2, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("bad id err = %v", err)
 	}
-	_, _ = s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep + "b", P256dh: "k", Auth: "a"})
+	_, _ = s.SaveSubscription(ctx, Subscription{WorkspaceID: ws2, UserID: owner2, Endpoint: ep + "b", P256dh: kx, Auth: ax})
 	if n, err := s.DeleteAllSubscriptions(ctx, ws2); err != nil || n != 2 {
 		t.Fatalf("delete all = %d %v", n, err)
 	}
@@ -279,7 +292,8 @@ func TestPGNotifierGoneDisables(t *testing.T) {
 	ctx := context.Background()
 	ws, owner, bot := seedWorkspace(t, pool)
 	ep := "https://fcm.googleapis.com/fcm/send/" + uuidv4()
-	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: "k", Auth: "a"}); err != nil {
+	k, a := testKeys()
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: ep, P256dh: k, Auth: a}); err != nil {
 		t.Fatal(err)
 	}
 	p := &fakePusher{err: map[string]error{ep: webpush.ErrGone}}
@@ -292,5 +306,66 @@ func TestPGNotifierGoneDisables(t *testing.T) {
 	list, _ := s.ListNotifications(ctx, ws, owner, 5)
 	if len(list) != 1 || list[0].Event != EventOrder || list[0].SuppressedReason != ReasonFailed {
 		t.Fatalf("row = %+v", list)
+	}
+}
+
+// M1: malformed keys are refused at registration, and an owner keeps at most
+// MaxDevices devices: disabled ones are evicted first, then the oldest, never
+// the one just saved.
+func TestPGDeviceKeysAndCap(t *testing.T) {
+	s, pool := pgStore(t)
+	ctx := context.Background()
+	ws, owner, _ := seedWorkspace(t, pool)
+	base := "https://fcm.googleapis.com/fcm/send/cap-" + uuidv4() + "-"
+	k, a := testKeys()
+	for name, keys := range map[string][2]string{"bad point": {"a2V5QQ", a}, "bad auth": {k, "YXV0aA"}, "empty": {"", ""}} {
+		if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: base + "bad", P256dh: keys[0], Auth: keys[1]}); !errors.Is(err, webpush.ErrBadKeys) {
+			t.Fatalf("%s: err = %v, want ErrBadKeys", name, err)
+		}
+	}
+	var ids []string
+	for i := 0; i < MaxDevices; i++ {
+		k, a := testKeys()
+		sub, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: fmt.Sprintf("%s%d", base, i), P256dh: k, Auth: a})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sub.ID)
+		// Distinct created_at so "oldest" is well defined.
+		if _, err := pool.Exec(ctx, `update push_subscriptions set created_at = now() - make_interval(mins => $2) where id = $1::uuid`, sub.ID, 100-i); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Device 5 is disabled: it goes before the oldest live one.
+	if _, err := s.MarkSendFailure(ctx, ids[5], true); err != nil {
+		t.Fatal(err)
+	}
+	k, a = testKeys()
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: base + "11th", P256dh: k, Auth: a}); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := s.ListSubscriptions(ctx, ws)
+	has := func(id string) bool {
+		for _, x := range all {
+			if x.ID == id {
+				return true
+			}
+		}
+		return false
+	}
+	if len(all) != MaxDevices || has(ids[5]) || !has(ids[0]) {
+		t.Fatalf("after 11th: %d devices, disabled kept=%v oldest kept=%v", len(all), has(ids[5]), has(ids[0]))
+	}
+	k, a = testKeys()
+	if _, err := s.SaveSubscription(ctx, Subscription{WorkspaceID: ws, UserID: owner, Endpoint: base + "12th", P256dh: k, Auth: a}); err != nil {
+		t.Fatal(err)
+	}
+	all, _ = s.ListSubscriptions(ctx, ws)
+	if len(all) != MaxDevices || has(ids[0]) || !has(ids[1]) {
+		t.Fatalf("after 12th: %d devices, oldest kept=%v", len(all), has(ids[0]))
+	}
+	live, _ := s.LiveSubscriptions(ctx, owner)
+	if len(live) != MaxDevices {
+		t.Fatalf("live = %d", len(live))
 	}
 }

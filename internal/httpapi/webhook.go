@@ -24,6 +24,7 @@ import (
 	"github.com/memaddev/wabot/internal/intel"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/notify"
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/payment"
 	"github.com/memaddev/wabot/internal/reputation"
@@ -65,6 +66,8 @@ type Server struct {
 	appBaseURL           string              // public CRM origin for customer-facing links ("" => config.DefaultAppBaseURL)
 	publicBaseURL        string              // backend's own public origin for the courier webhook URL ("" => config.DefaultPublicBaseURL)
 	delivery             delivery.Provider   // courier (Shiprocket) adapter for "approve & ship" + webhook status map (nil => default)
+	notifier             *notify.Notifier    // owner push (internal/notify); nil => notifications switched off
+	notifyStore          *notify.PGStore     // owner notification settings/devices/list; nil => file mode, routes 503
 	log                  *slog.Logger
 
 	// Detached work (see background.go): inbound = webhook message processing

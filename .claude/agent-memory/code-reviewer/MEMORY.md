@@ -22,6 +22,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · When web was built "ahead of" its backend and both land in one batch, grep for the scaffolding left behind: `endpointMissing`/404-fallback branches, "optional until the backend ships" types, calls to routes that don't exist (B4 `/actions`), and a client-side copy of the server's rules merged with the server's list (thresholds already disagreed: 5 vs 3 days). Also check that an invariant claimed in a migration comment isn't implemented in another session's uncommitted file (admin_paused relied on bot_write.go ConnectBotNumber) · admin-panel batch review · active
 
+- 2026-12-11 · New env switch: compare its default with the plan and with sibling switches in config.go (house style = default on, `=off` kill switch) and check a helper inserted above another func didn't steal its doc comment; a rate limiter must not spend a token before the "feature off" check · S2b notify hook review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

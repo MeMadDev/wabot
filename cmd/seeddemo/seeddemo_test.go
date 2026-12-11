@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -33,7 +34,11 @@ func TestCheckOwnerEmail(t *testing.T) {
 }
 
 func TestDemoMarkers(t *testing.T) {
-	uuidRe := regexp.MustCompile(`^5eedde00-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$`)
+	uuidRe := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-5eedde005eed$`)
+	if re := regexp.MustCompile(demoUUIDRe); !re.MatchString(demoUUID("order", "x")) || !re.MatchString(legacyLayout(strings.Repeat("ab", 20))) ||
+		re.MatchString("5eedde01-0000-4000-8000-000000000000") || re.MatchString("00000000-0000-4000-8000-5eedde005eee") {
+		t.Fatal("demoUUIDRe does not match exactly the new and legacy markers")
+	}
 	if id := demoUUID("order", "x"); !uuidRe.MatchString(id) || id != demoUUID("order", "x") || id == demoUUID("order", "y") {
 		t.Fatalf("demoUUID not a stable demo uuid: %s", id)
 	}
@@ -320,9 +325,9 @@ func TestNoFutureSendable(t *testing.T) {
 		}
 	}
 	// No demo order can ever fire an order-lifecycle message: every stage is pre-claimed.
-	if n := scalar(t, db, `select count(*) from orders o where o.workspace_id = $1 and o.id::text like $2
+	if n := scalar(t, db, `select count(*) from orders o where o.workspace_id = $1 and o.id::text ~ $2
 		   and (select count(*) from order_notifications n where n.order_id = o.id) <> $3`,
-		fxWS, demoUUIDLike, len(marketing.AutomationEvents)); n != 0 {
+		fxWS, demoUUIDRe, len(marketing.AutomationEvents)); n != 0 {
 		t.Fatalf("%d demo orders without a full lifecycle ledger", n)
 	}
 	if n := scalar(t, db, `select count(*) from bots where workspace_id = $1 and coalesce(phone_number_id, '') <> ''`, fxWS); n != 0 {
@@ -477,5 +482,104 @@ func TestAssertCannotSendInTx(t *testing.T) {
 		if err := check(); !errors.Is(err, errRefused) || !strings.Contains(err.Error(), meeraBotID) {
 			t.Errorf("meera bot: want refused, got %v", err)
 		}
+	}
+}
+
+// legacyLayout is the id layout seeded before 2026-12-11: the marker in the
+// first group, which the CRM shows as the order number.
+func legacyLayout(h string) string {
+	return fmt.Sprintf("%s-%s-4%s-8%s-%s", legacyUUIDPrefix, h[0:4], h[4:7], h[7:10], h[10:22])
+}
+
+// TestLegacyMarkerPurgeThenReseed: data seeded under the old id layout is
+// counted and purged in full (including rows only the id marker identifies),
+// a new seed refuses while it remains, and the new layout gives distinct
+// visible order numbers that purge still finds.
+func TestLegacyMarkerPurgeThenReseed(t *testing.T) {
+	db := testDB(t)
+	fixture(t, db)
+	apply := options{OwnerEmail: allowedOwner, Apply: true}
+	purgeApply := options{OwnerEmail: allowedOwner, Purge: true, Apply: true}
+
+	newLayout := uuidLayout
+	uuidLayout = legacyLayout
+	out, err := runTool(t, db, apply)
+	uuidLayout = newLayout
+	if err != nil {
+		t.Fatalf("legacy apply: %v\n%s", err, out)
+	}
+	// A legacy order whose phone is not a demo phone: only the id marker finds it.
+	legacyOrder := legacyLayout(strings.Repeat("cd", 20))
+	exec(t, db, `insert into orders (id, workspace_id, customer_phone, customer_name, amount) values ($1, $2, '919800000001', 'Demo', 100)`, legacyOrder, fxWS)
+	legacy := scalar(t, db, `select count(*) from orders where workspace_id = $1 and id::text like $2`, fxWS, legacyUUIDLike)
+	if legacy < 150 || scalar(t, db, `select count(*) from orders where workspace_id = $1 and id::text !~ $2`, fxWS, "^"+legacyUUIDPrefix+"-") != 0 {
+		t.Fatalf("legacy seed: %d legacy orders, or some orders not in the legacy layout", legacy)
+	}
+	c := mustCount(t, db)
+	if c["categories|products"] == 0 || c["marketing_campaigns|products"]+c["marketing_campaigns|pets"] == 0 {
+		t.Fatalf("legacy id-only rows not counted: %v", c)
+	}
+
+	if out, err := runTool(t, db, apply); !errors.Is(err, errRefused) || !strings.Contains(err.Error(), "--purge --apply") {
+		t.Fatalf("new seed beside legacy rows: want refused, got %v\n%s", err, out)
+	}
+	if out, _ := runTool(t, db, options{OwnerEmail: allowedOwner}); !strings.Contains(out, "old id marker") {
+		t.Fatalf("dry run does not warn about legacy rows:\n%s", out)
+	}
+	if out, err := runTool(t, db, purgeApply); err != nil {
+		t.Fatalf("purge: %v\n%s", err, out)
+	}
+	if n := demoTotal(t, db); n != 0 {
+		t.Fatalf("purge left %d demo rows: %v", n, mustCount(t, db))
+	}
+	if n := scalar(t, db, `select count(*) from orders where id = $1`, legacyOrder); n != 0 {
+		t.Fatal("purge missed the legacy order identified only by its id")
+	}
+	if n := scalar(t, db, `select count(*) from customer_profiles where workspace_id = $1`, fxWS); n != 0 {
+		t.Fatalf("%d profiles left after purge", n)
+	}
+
+	out, err = runTool(t, db, apply)
+	if err != nil {
+		t.Fatalf("new apply: %v\n%s", err, out)
+	}
+	first8 := map[string]bool{}
+	total := 0
+	rows, err := db.Query(context.Background(), `select left(id::text, 8) from orders where workspace_id = $1`, fxWS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var p string
+		if err := rows.Scan(&p); err != nil {
+			t.Fatal(err)
+		}
+		first8[p] = true
+		total++
+	}
+	rows.Close()
+	t.Logf("visible order numbers: %d distinct of %d orders", len(first8), total)
+	if total < 150 || len(first8)*100 < total*95 || first8[legacyUUIDPrefix] {
+		t.Fatalf("visible order numbers: %d distinct of %d", len(first8), total)
+	}
+	seeded := mustCount(t, db)
+	out, err = runTool(t, db, apply)
+	if err != nil {
+		t.Fatalf("re-apply: %v", err)
+	}
+	if ins := out[strings.Index(out, "inserted"):strings.Index(out, "demo rows now")]; regexp.MustCompile(`\s[1-9][0-9]*\n`).MatchString(ins) {
+		t.Fatalf("re-apply inserted rows:\n%s", ins)
+	}
+	if !sameTally(seeded, mustCount(t, db)) {
+		t.Fatal("re-apply changed the demo counts")
+	}
+	if out, err := runTool(t, db, purgeApply); err != nil {
+		t.Fatalf("purge new: %v\n%s", err, out)
+	}
+	if n := demoTotal(t, db); n != 0 {
+		t.Fatalf("purge left %d new-layout demo rows: %v", n, mustCount(t, db))
+	}
+	if n := scalar(t, db, `select count(*) from orders where workspace_id = $1`, fxWS); n != 0 {
+		t.Fatalf("%d new-layout orders left after purge", n)
 	}
 }

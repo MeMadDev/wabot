@@ -84,6 +84,10 @@ type Store interface {
 	DeleteOlderThan(ctx context.Context, cutoff time.Time) (int64, error)
 }
 
+// MaxDevices is how many devices one owner keeps; registering one more evicts
+// the oldest (bounds a stolen session's fan-out and the table).
+const MaxDevices = 10
+
 // MaxFailures disables a device after this many failures in a row (plan §3.4).
 const MaxFailures = 3
 

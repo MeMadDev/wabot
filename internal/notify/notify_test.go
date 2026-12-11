@@ -109,37 +109,37 @@ func TestSettingsDefaultsAndValidate(t *testing.T) {
 func TestThrottle(t *testing.T) {
 	th := NewThrottle()
 	t0 := ist(10, 0)
-	if !th.Allow(t0, "ws", "u", "bot\x00chat1") {
+	if !th.Allow(t0, "ws", "u", "bot\x00chat1", true) {
 		t.Fatal("first push must go")
 	}
-	if th.Allow(t0.Add(90*time.Second), "ws", "u", "bot\x00chat1") {
+	if th.Allow(t0.Add(90*time.Second), "ws", "u", "bot\x00chat1", true) {
 		t.Fatal("same chat inside 2 min must be held")
 	}
-	if !th.Allow(t0.Add(90*time.Second), "ws", "u", "bot\x00chat2") {
+	if !th.Allow(t0.Add(90*time.Second), "ws", "u", "bot\x00chat2", true) {
 		t.Fatal("another chat must go")
 	}
-	if !th.Allow(t0.Add(2*time.Minute), "ws", "u", "bot\x00chat1") {
+	if !th.Allow(t0.Add(2*time.Minute), "ws", "u", "bot\x00chat1", true) {
 		t.Fatal("same chat after 2 min must go")
 	}
 	// Fill the workspace cap (3 used so far).
 	for i := 3; i < WorkspaceCap; i++ {
-		if !th.Allow(t0.Add(3*time.Minute), "ws", "u", "c"+string(rune('a'+i))) {
+		if !th.Allow(t0.Add(3*time.Minute), "ws", "u", "c"+string(rune('a'+i)), true) {
 			t.Fatalf("push %d under cap refused", i)
 		}
 	}
 	for i := 0; i < 12; i++ {
-		if th.Allow(t0.Add(4*time.Minute), "ws", "u", "x"+string(rune('a'+i))) {
+		if th.Allow(t0.Add(4*time.Minute), "ws", "u", "x"+string(rune('a'+i)), true) {
 			t.Fatal("over cap must be held")
 		}
 	}
-	if !th.Allow(t0.Add(4*time.Minute), "other", "u2", "z") {
+	if !th.Allow(t0.Add(4*time.Minute), "other", "u2", "z", true) {
 		t.Fatal("cap is per workspace")
 	}
 	due := th.DueOverflows(t0.Add(5 * time.Minute))
 	if len(due) != 1 || due[0].Count != 12 || due[0].WorkspaceID != "ws" || due[0].UserID != "u" {
 		t.Fatalf("overflow = %+v", due)
 	}
-	th.Allow(t0.Add(6*time.Minute), "ws", "u", "late")
+	th.Allow(t0.Add(6*time.Minute), "ws", "u", "late", true)
 	if got := th.DueOverflows(t0.Add(10 * time.Minute)); len(got) != 0 {
 		t.Fatalf("overflow inside 15 min = %+v", got)
 	}
@@ -147,7 +147,7 @@ func TestThrottle(t *testing.T) {
 		t.Fatalf("overflow after 15 min = %+v", got)
 	}
 	// Window slides: an hour later the cap is free again.
-	if !th.Allow(t0.Add(64*time.Minute), "ws", "u", "fresh") {
+	if !th.Allow(t0.Add(64*time.Minute), "ws", "u", "fresh", true) {
 		t.Fatal("cap must reset after the window")
 	}
 	th.Sweep(t0.Add(3 * time.Hour))
@@ -176,9 +176,23 @@ func TestRender(t *testing.T) {
 	if m.Title != "Complaint from +919812345678" {
 		t.Fatalf("unknown name, full = %q", m.Title)
 	}
-	m = Render(EventWaiting, Event{BotID: "b", WaID: "web:s1", Note: "Customer sent a photo"}, "", PreviewFull)
-	if m.Title != "A website visitor is waiting for a reply" || m.Body != "Customer sent a photo" || m.URL != "/bots/b/chats?wa=web%3As1" {
-		t.Fatalf("web + note fallback = %+v", m)
+	// D4: "every message" fires before the chat's profile exists; it never
+	// shows the raw number.
+	if m := Render(EventEveryMessage, e, "", PreviewFull); m.Title != "New message from A customer" {
+		t.Fatalf("every_message, unknown name = %q", m.Title)
+	}
+	if m := Render(EventEveryMessage, e, "Riya", PreviewFull); m.Title != "New message from Riya" {
+		t.Fatalf("every_message, named = %q", m.Title)
+	}
+	// m2: a website visitor is unauthenticated: never their raw text on the lock screen.
+	for _, ev := range []string{EventWaiting, EventEveryMessage, EventOrder} {
+		m = Render(ev, Event{BotID: "b", WaID: "web:s1", Text: "VISITOR-TEXT call me", Note: "VISITOR-NOTE"}, "", PreviewFull)
+		if m.Body != "Tap to open the chat" || m.URL != "/bots/b/chats?wa=web%3As1" {
+			t.Fatalf("web %s = %+v", ev, m)
+		}
+	}
+	if m.Title != "New order from A website visitor" {
+		t.Fatalf("web title = %q", m.Title)
 	}
 	if m := Render(EventWaiting, Event{BotID: "b", WaID: "ig:1784"}, "", PreviewFull); m.Title != "An Instagram customer is waiting for a reply" {
 		t.Fatalf("instagram = %q", m.Title)

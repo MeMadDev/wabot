@@ -50,6 +50,10 @@ func NewPostgresStore(ctx context.Context, url string) (*PostgresStore, error) {
 	return &PostgresStore{pool: pool}, nil
 }
 
+// Pool is the store's connection pool, for packages that keep their own tables
+// on the same database (internal/notify): one pool per process on the free tier.
+func (s *PostgresStore) Pool() *pgxpool.Pool { return s.pool }
+
 // Migrate applies the schema from the embedded migration files in order
 // (idempotent). The migrations package is the single source of truth for the
 // schema (ARCHITECTURE_AUDIT.md §1) — there is no hand-mirrored constant.

@@ -37,16 +37,34 @@ var ErrBadKeys = errors.New("webpush: invalid subscription keys")
 // ErrTooLarge is returned when the plaintext does not fit one push message.
 var ErrTooLarge = errors.New("webpush: payload too large")
 
+// CheckKeys reports whether a subscription's keys are usable: p256dh an
+// uncompressed point on P-256, auth a 16-byte secret (both base64url).
+func CheckKeys(p256dh, auth string) error {
+	_, _, err := decodeKeys(p256dh, auth)
+	return err
+}
+
+func decodeKeys(p256dh, auth string) (uaPublic, authSecret []byte, err error) {
+	uaPublic, err = decodeB64(p256dh)
+	if err != nil || len(uaPublic) != keyLen {
+		return nil, nil, ErrBadKeys
+	}
+	if _, err := ecdh.P256().NewPublicKey(uaPublic); err != nil {
+		return nil, nil, ErrBadKeys
+	}
+	authSecret, err = decodeB64(auth)
+	if err != nil || len(authSecret) != authLen {
+		return nil, nil, ErrBadKeys
+	}
+	return uaPublic, authSecret, nil
+}
+
 // Encrypt encrypts plaintext for one subscription (aes128gcm, RFC 8291). p256dh
 // and auth are the base64url values the browser's PushSubscription reports.
 func Encrypt(p256dh, auth string, plaintext []byte) ([]byte, error) {
-	uaPublic, err := decodeB64(p256dh)
-	if err != nil || len(uaPublic) != keyLen {
-		return nil, ErrBadKeys
-	}
-	authSecret, err := decodeB64(auth)
-	if err != nil || len(authSecret) != authLen {
-		return nil, ErrBadKeys
+	uaPublic, authSecret, err := decodeKeys(p256dh, auth)
+	if err != nil {
+		return nil, err
 	}
 	asPrivate, err := ecdh.P256().GenerateKey(rand.Reader)
 	if err != nil {

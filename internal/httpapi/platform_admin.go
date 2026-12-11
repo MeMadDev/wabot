@@ -57,6 +57,10 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		// Comp extra WhatsApp messages (friends & family / support) + view usage.
 		r.Get("/workspaces/{wsID}/usage", s.adminWorkspaceUsage)
 		r.Post("/workspaces/{wsID}/message-packs", s.adminAddMessages)
+		// Owner push notifications: devices, settings summary, recent outcomes (no text).
+		r.Get("/workspaces/{wsID}/notifications", s.adminGetNotifications)
+		r.Delete("/workspaces/{wsID}/notifications/devices", s.adminDeleteNotificationDevices)
+		r.Post("/workspaces/{wsID}/notifications/test", s.adminSendTestNotification)
 		// Reset a workspace's CONTENT (bots/products/website/orders/… ) to scratch.
 		// Keeps the workspace, subscription entitlements, and billing history.
 		r.Post("/workspaces/{wsID}/reset", s.adminResetWorkspace)

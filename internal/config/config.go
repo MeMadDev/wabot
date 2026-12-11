@@ -168,6 +168,15 @@ type Config struct {
 	// internal/scheduler). SCHEDULER_ENABLED=off is the kill switch. Default on —
 	// it only ever sends for workspaces with a vertical, so it is inert otherwise.
 	SchedulerEnabled bool
+
+	// Owner push notifications (docs/plans/MOBILE_APP_PLAN.md §3.5). On by
+	// default; dormant until the VAPID key pair + subject are set and parse
+	// (internal/notify validates them; never logged). NOTIFY_ENABLED=off is the
+	// kill switch.
+	NotifyEnabled   bool
+	VAPIDPublicKey  string
+	VAPIDPrivateKey string
+	VAPIDSubject    string
 }
 
 // DefaultInboundConcurrency is the inbound-message concurrency cap when
@@ -225,6 +234,10 @@ func Load() (Config, error) {
 		InboundConcurrency:    getenvInt("INBOUND_CONCURRENCY", DefaultInboundConcurrency),
 		EnforceWhatsAppPlan:   !strings.EqualFold(strings.TrimSpace(os.Getenv("WHATSAPP_ENFORCE_PLAN")), "off"),
 		SchedulerEnabled:      !strings.EqualFold(strings.TrimSpace(os.Getenv("SCHEDULER_ENABLED")), "off"),
+		NotifyEnabled:         !strings.EqualFold(strings.TrimSpace(os.Getenv("NOTIFY_ENABLED")), "off"),
+		VAPIDPublicKey:        strings.TrimSpace(os.Getenv("VAPID_PUBLIC_KEY")),
+		VAPIDPrivateKey:       strings.TrimSpace(os.Getenv("VAPID_PRIVATE_KEY")),
+		VAPIDSubject:          strings.TrimSpace(os.Getenv("VAPID_SUBJECT")),
 	}
 	if c.InboundConcurrency <= 0 {
 		c.InboundConcurrency = DefaultInboundConcurrency

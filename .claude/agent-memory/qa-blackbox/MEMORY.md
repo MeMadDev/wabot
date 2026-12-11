@@ -21,6 +21,9 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · CDP driver hygiene: random debug ports in 9400–9800 collide with other agents' Chrome (connects to THEIR browser); use 23000+; delete each `--user-data-dir` on exit (old profiles took ~400 MB while the disk hit ENOSPC and ss-testpg crashed) · admin QA · active
 - 2026-12-11 · Admin "Open →" bot links and stat cards reuse OWNER endpoints (`/bots/{id}`, `/api/stats`), which resolve to the ADMIN's own workspace: always follow admin links/stats with another tenant's data seeded · admin QA (Conversations = 0, bot links 404) · active
 
+- 2026-12-11 · To drive model-dependent paths (order/complaint/hot-lead flags) black-box without a key: `go build -overlay` with a copy of `internal/llm/gemini.go` whose `defaultGeminiBase` points at a local node fake returning scripted `{"messages":[...notify...]}`; no repo edit. A dead key only exercises the fallback path · S2b push QA · active
+- 2026-12-11 · Never change the settings under test while a timed check is pending (a `reset:true` and a quiet-off edit spoiled two quiet-hours summary runs); use a separate persona per timed check · S2b push QA · active
+
 ## My usual mistakes (max 5)
 - Walking only the owner's path; the operator (admin) path is where the missing admin control hid.
 - Testing handlers in-process and calling it done: no real cross-origin browser request.

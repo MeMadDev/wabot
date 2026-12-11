@@ -71,8 +71,10 @@ func (m Message) Payload() ([]byte, error) {
 }
 
 // who names the customer for a title. Unknown names fall back to the number in
-// full-preview mode and to a neutral word in name-only mode.
-func who(name, waID, preview string) string {
+// full-preview mode and to a neutral word in name-only mode. withNumber false
+// never shows the number ("every message" fires before the chat's profile
+// exists, so its title would otherwise differ from the same chat's order).
+func who(name, waID, preview string, withNumber bool) string {
 	if n := clip(firstLine(name), nameRunes); n != "" {
 		return n
 	}
@@ -82,16 +84,20 @@ func who(name, waID, preview string) string {
 	case SourceInstagram:
 		return "An Instagram customer"
 	}
-	if preview == PreviewFull && waID != "" && strings.IndexFunc(waID, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
+	if withNumber && preview == PreviewFull && waID != "" && strings.IndexFunc(waID, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
 		return "+" + waID
 	}
 	return "A customer"
 }
 
 // Render builds the title and body for a customer event. preview decides
-// whether the customer's first line appears on the lock screen.
+// whether the customer's first line appears on the lock screen; a website
+// visitor (unauthenticated, anyone can type anything) is always name-only.
 func Render(event string, e Event, customerName, preview string) Message {
-	name := who(customerName, e.WaID, preview)
+	if SourceFromPeer(e.WaID) == SourceWeb {
+		preview = PreviewNameOnly
+	}
+	name := who(customerName, e.WaID, preview, event != EventEveryMessage)
 	m := Message{URL: ChatURL(e.BotID, e.WaID), Tag: chatTag(e.BotID, e.WaID)}
 	switch event {
 	case EventOrder:

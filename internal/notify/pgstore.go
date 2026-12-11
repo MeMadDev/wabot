@@ -104,9 +104,11 @@ func (s *PGStore) ResetSettings(ctx context.Context, workspaceID, userID string)
 
 // SaveSubscription registers a device for the workspace's owner
 // (ErrWorkspaceMismatch otherwise). The endpoint must pass the push-service
-// allowlist. Re-subscribing the same endpoint updates it in place (moving it to
-// this owner, re-enabling it) when it is this owner's row or the caller holds
-// the same subscription keys; otherwise ErrEndpointTaken.
+// allowlist and the keys webpush.CheckKeys. Re-subscribing the same endpoint
+// updates it in place (moving it to this owner, re-enabling it) when it is this
+// owner's row or the caller holds the same subscription keys; otherwise
+// ErrEndpointTaken. An owner keeps at most MaxDevices rows: past it, disabled
+// devices go first, then the oldest; the device just saved is never evicted.
 func (s *PGStore) SaveSubscription(ctx context.Context, sub Subscription) (Subscription, error) {
 	if err := webpush.CheckEndpoint(sub.Endpoint); err != nil {
 		return sub, err
@@ -114,8 +116,8 @@ func (s *PGStore) SaveSubscription(ctx context.Context, sub Subscription) (Subsc
 	if !ids.ValidUUID(sub.WorkspaceID) || !ids.ValidUUID(sub.UserID) {
 		return sub, ErrNotFound
 	}
-	if sub.P256dh == "" || sub.Auth == "" {
-		return sub, webpush.ErrBadKeys
+	if err := webpush.CheckKeys(sub.P256dh, sub.Auth); err != nil {
+		return sub, err
 	}
 	owns, err := s.ownsWorkspace(ctx, sub.WorkspaceID, sub.UserID)
 	if err != nil {
@@ -124,7 +126,8 @@ func (s *PGStore) SaveSubscription(ctx context.Context, sub Subscription) (Subsc
 	if !owns {
 		return sub, ErrWorkspaceMismatch
 	}
-	err = s.pool.QueryRow(ctx, `
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
 		insert into push_subscriptions (workspace_id, user_id, channel, endpoint, p256dh, auth, device_label)
 		select $1::uuid, $2::uuid, 'webpush', $3, $4, $5, $6
 		where exists (select 1 from workspaces w where w.id = $1::uuid and w.owner_id = $2::uuid)
@@ -135,8 +138,18 @@ func (s *PGStore) SaveSubscription(ctx context.Context, sub Subscription) (Subsc
 		where push_subscriptions.user_id = excluded.user_id
 		   or (push_subscriptions.p256dh = excluded.p256dh and push_subscriptions.auth = excluded.auth)
 		returning id::text, channel, created_at`,
-		sub.WorkspaceID, sub.UserID, sub.Endpoint, sub.P256dh, sub.Auth, sub.DeviceLabel).
-		Scan(&sub.ID, &sub.Channel, &sub.CreatedAt)
+			sub.WorkspaceID, sub.UserID, sub.Endpoint, sub.P256dh, sub.Auth, sub.DeviceLabel).
+			Scan(&sub.ID, &sub.Channel, &sub.CreatedAt); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+		delete from push_subscriptions where id in (
+			select id from push_subscriptions
+			where user_id = $1::uuid and id <> $2::uuid
+			order by (disabled_at is null) desc, created_at desc, id desc
+			offset $3)`, sub.UserID, sub.ID, MaxDevices-1)
+		return err
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return sub, ErrEndpointTaken
 	}

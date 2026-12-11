@@ -220,6 +220,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 
 		// Pet shop vertical (petshop.go) — 404 unless the workspace runs it.
 		r.Route("/pet", s.petRoutes)
+
+		// Owner push notifications: settings, devices, the bell list (notifications.go).
+		r.Route("/notifications", s.notificationRoutes)
 	})
 }
 

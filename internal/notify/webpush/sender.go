@@ -32,6 +32,10 @@ const (
 // the caller must disable it and never retry.
 var ErrGone = errors.New("webpush: subscription gone")
 
+// ErrRequestFailed means the push service could not be reached (DNS, connect,
+// TLS, timeout). It carries no URL: a *url.Error would name the endpoint.
+var ErrRequestFailed = errors.New("webpush: request failed")
+
 // Subscription is what the browser's PushSubscription reports.
 type Subscription struct {
 	Endpoint string
@@ -56,7 +60,8 @@ func NewSender(v *VAPID) *Sender {
 
 // Send encrypts payload for sub and POSTs it. It returns nil on 2xx, ErrGone on
 // 404/410, ErrEndpointNotAllowed for an endpoint off the allowlist (nothing is
-// sent), and a StatusError for any other response. Errors never carry the
+// sent), ErrRequestFailed when the service cannot be reached, and a
+// StatusError for any other response. Errors never carry the
 // endpoint URL or the payload, so they are safe to log.
 func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, urgency string) error {
 	if err := s.checkEndpoint(sub.Endpoint); err != nil {
@@ -88,7 +93,7 @@ func (s *Sender) Send(ctx context.Context, sub Subscription, payload []byte, urg
 		if errors.Is(err, safehttp.ErrBlockedHost) {
 			return ErrEndpointNotAllowed
 		}
-		return errors.New("webpush: request failed") // *url.Error would carry the endpoint
+		return ErrRequestFailed
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))

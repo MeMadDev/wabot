@@ -172,7 +172,8 @@ func main() {
 	var tokens bot.TokenProvider
 	var optOut marketing.OptOutStore
 	var profiles bot.ProfileResolver
-	if pg, ok := botStore.(*bot.PostgresStore); ok {
+	pg, isPG := botStore.(*bot.PostgresStore)
+	if isPG {
 		convos = pg
 		products = pg
 		tokens = pg
@@ -193,6 +194,13 @@ func main() {
 		log.Info("conversation log", "backend", "memory")
 	}
 
+	// Owner push notifications: the conversation log gains the notify hook only
+	// when the notifier is on; dormant until the VAPID keys are set.
+	notifier, notifyStore := openNotifications(cfg, pg, reg, log)
+	if notifier != nil {
+		convos = notifyingConvos{PostgresStore: pg, n: notifier, log: log}
+	}
+
 	// Per-bot WhatsApp tokens are encrypted at rest with this key; without it,
 	// bots fall back to the global token (and connecting a per-bot token errors).
 	if err := bot.SetEncryptionKey(os.Getenv("ENCRYPTION_KEY")); err != nil {
@@ -202,6 +210,9 @@ func main() {
 	log.Info("per-bot token encryption", "enabled", bot.EncryptionEnabled())
 
 	processor := bot.NewProcessor(reg, provider, sender, convos, products, tokens, optOut, profiles, log)
+	if notifier != nil {
+		processor.SetAlerter(botStoppedAlerter{n: notifier, log: log})
+	}
 
 	// Go-live gate: real WhatsApp messages only for live (paid / admin-granted)
 	// workspaces with messages left this month. Test chat is never gated.
@@ -290,6 +301,8 @@ func main() {
 	// Inert until a workspace connects a delivery account with real credentials.
 	srv.SetDeliveryProvider(delivery.New(cfg.DeliveryProvider))
 	srv.SetInboundConcurrency(cfg.InboundConcurrency)
+	srv.SetNotifications(notifier, notifyStore)
+	startNotifier(ctx, notifier, log)
 	log.Info("inbound message concurrency", "limit", cfg.InboundConcurrency)
 	log.Info("delivery provider", "provider", cfg.DeliveryProvider)
 	// Instagram pillar (DEV-002): OAuth connect + DM webhook. Gated on config —

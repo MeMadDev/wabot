@@ -129,10 +129,24 @@ func sourceFromPath(path string) string {
 }
 
 // noBodyCapturePath lists routes whose bodies are not stored: the log viewer
-// (its responses are other rows' bodies) and the admin users list (PII).
+// (its responses are other rows' bodies), the admin users list (PII), and owner
+// notifications (push subscriptions are device credentials; the bell holds
+// customer names and messages), owner and admin side.
 func noBodyCapturePath(path string) bool {
 	return strings.HasPrefix(path, "/api/admin/logs/") || path == "/api/admin/users" ||
-		strings.HasPrefix(path, "/api/admin/users/")
+		strings.HasPrefix(path, "/api/admin/users/") ||
+		path == "/api/notifications" || strings.HasPrefix(path, "/api/notifications/") ||
+		adminNotificationsPath(path)
+}
+
+// adminNotificationsPath matches /api/admin/workspaces/{id}/notifications[/…].
+func adminNotificationsPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "/api/admin/workspaces/")
+	if !ok {
+		return false
+	}
+	_, tail, ok := strings.Cut(rest, "/")
+	return ok && (tail == "notifications" || strings.HasPrefix(tail, "notifications/"))
 }
 
 // captureBody returns a copy of the first obs.BodyCap bytes of the request body

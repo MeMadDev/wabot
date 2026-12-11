@@ -267,3 +267,47 @@ func TestSendRefusesOffListAndLoopback(t *testing.T) {
 		t.Fatalf("error leaks endpoint: %v", err)
 	}
 }
+
+// M1: registration accepts only an uncompressed on-curve P-256 point and a
+// 16-byte auth secret.
+func TestCheckKeys(t *testing.T) {
+	_, p256dh, _, auth := newUA(t)
+	if err := CheckKeys(p256dh, auth); err != nil {
+		t.Fatalf("valid keys: %v", err)
+	}
+	pt, _ := decodeB64(p256dh)
+	offCurve := append([]byte{}, pt...)
+	offCurve[64] ^= 1
+	compressed := append([]byte{0x02 | pt[64]&1}, pt[1:33]...)
+	enc := base64.RawURLEncoding.EncodeToString
+	for name, c := range map[string][2]string{
+		"empty":          {"", auth},
+		"not base64":     {"!!!", auth},
+		"short point":    {enc(pt[:64]), auth},
+		"off curve":      {enc(offCurve), auth},
+		"compressed":     {enc(compressed), auth},
+		"auth 15 bytes":  {p256dh, enc(make([]byte, 15))},
+		"auth 17 bytes":  {p256dh, enc(make([]byte, 17))},
+		"auth not b64":   {p256dh, "@@"},
+		"legacy fixture": {"a2V5QQ", "YXV0aHNlY3JldA"},
+	} {
+		if err := CheckKeys(c[0], c[1]); !errors.Is(err, ErrBadKeys) {
+			t.Errorf("%s: err = %v, want ErrBadKeys", name, err)
+		}
+	}
+}
+
+// An unreachable push service is ErrRequestFailed (counted against the device
+// by the notifier) and the error never names the endpoint.
+func TestSendUnreachableIsRequestFailed(t *testing.T) {
+	v, _ := testVAPID(t)
+	_, p256dh, _, auth := newUA(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	url := srv.URL
+	srv.Close()
+	s := &Sender{vapid: v, client: http.DefaultClient, now: time.Now, checkEndpoint: func(string) error { return nil }}
+	err := s.Send(context.Background(), Subscription{Endpoint: url + "/push/x", P256dh: p256dh, Auth: auth}, []byte(`{}`), "")
+	if !errors.Is(err, ErrRequestFailed) || strings.Contains(err.Error(), "127.0.0.1") {
+		t.Fatalf("err = %v", err)
+	}
+}

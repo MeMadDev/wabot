@@ -41,6 +41,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · A mutation check must count build failures too: a mutant that leaves a var or import unused does not compile and shows "0 failing tests" like a survivor; mutate so it still compiles (`&& false`), and give overlapping guards a test only that guard catches · Ask-AI round 3: guards A/B/J first read as survivors (2 compile errors, 1 real overlap) · active
 
+- 2026-12-11 · A ConvoLog decorator must embed the concrete store (`*bot.PostgresStore`), not wrap the interface: the processor type-asserts optional interfaces on its ConvoLog (`CampaignAttributor`), so an interface-only wrapper silently drops campaign attribution; pin with `var _ bot.CampaignAttributor = decorator{}` · S2b notify hook · active
+
+- 2026-12-11 · A test whose expectation calls the function under test (`want := !noBodyCapturePath(p)`) survives every mutation of that function: hard-code the expected paths/values; and when validation moves into the store, fixtures with dummy keys must be written by raw SQL, not weakened validation · S2b fix round: new key check broke 4 fixtures; old requestlog test could not catch a missing no-capture path · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

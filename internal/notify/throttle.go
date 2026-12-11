@@ -8,7 +8,8 @@ import (
 // Tunables (plan §3.4). These are engineering limits, not product promises.
 const (
 	// ChatGap: at most one push per chat in this window; later events for the
-	// same chat still land in the in-app list.
+	// same chat still land in the in-app list. An urgent event (anything but
+	// "every message") still pushes when the chat's last push was not urgent.
 	ChatGap = 2 * time.Minute
 	// WorkspaceCap pushes per WorkspaceWindow; past it, events are held and
 	// folded into one "N more customers are waiting" push per OverflowGap.
@@ -21,9 +22,14 @@ const (
 // instance today; a second instance would double the limits, not break them.
 type Throttle struct {
 	mu       sync.Mutex
-	lastChat map[string]time.Time      // chat key -> last push
+	lastChat map[string]chatPush       // chat key -> last push
 	sent     map[string][]time.Time    // workspace -> push times inside the window
 	overflow map[string]*overflowState // workspace -> held events
+}
+
+type chatPush struct {
+	at     time.Time
+	urgent bool
 }
 
 type overflowState struct {
@@ -42,20 +48,22 @@ type Overflow struct {
 // NewThrottle returns an empty limiter.
 func NewThrottle() *Throttle {
 	return &Throttle{
-		lastChat: map[string]time.Time{},
+		lastChat: map[string]chatPush{},
 		sent:     map[string][]time.Time{},
 		overflow: map[string]*overflowState{},
 	}
 }
 
 // Allow decides whether an event for (workspace, chat) may push now and, when
-// it may, records the push. chat == "" skips the per-chat check. A refusal from
-// the workspace cap is counted toward the next overflow push.
-func (t *Throttle) Allow(now time.Time, workspaceID, userID, chat string) bool {
+// it may, records the push. chat == "" skips the per-chat check. urgent marks
+// a needs-you event: a recent non-urgent push ("every message") never holds
+// it back. A refusal from the workspace cap is counted toward the next
+// overflow push.
+func (t *Throttle) Allow(now time.Time, workspaceID, userID, chat string, urgent bool) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if chat != "" {
-		if last, ok := t.lastChat[chat]; ok && now.Sub(last) < ChatGap {
+		if last, ok := t.lastChat[chat]; ok && now.Sub(last.at) < ChatGap && (last.urgent || !urgent) {
 			return false
 		}
 	}
@@ -72,7 +80,7 @@ func (t *Throttle) Allow(now time.Time, workspaceID, userID, chat string) bool {
 	}
 	t.sent[workspaceID] = append(window, now)
 	if chat != "" {
-		t.lastChat[chat] = now
+		t.lastChat[chat] = chatPush{at: now, urgent: urgent}
 	}
 	return true
 }
@@ -99,7 +107,7 @@ func (t *Throttle) Sweep(now time.Time) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	for k, last := range t.lastChat {
-		if now.Sub(last) >= ChatGap {
+		if now.Sub(last.at) >= ChatGap {
 			delete(t.lastChat, k)
 		}
 	}

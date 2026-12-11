@@ -126,6 +126,7 @@ type Processor struct {
 	prices     PriceSource           // nil => code defaults for {{price.*}} tokens
 	knowledge  knowledge.Store       // nil => no owner facts in the prompt, unanswered questions not recorded
 	priceCache priceCache
+	alerter    Alerter // nil => no "bot stopped" alert (file mode, notifications off)
 	log        *slog.Logger
 }
 
@@ -471,6 +472,9 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// doesn't depend on the plan.
 	if gateErr != nil {
 		p.convos.Flag(b.ID, in.SenderID, "enquiry", notAnsweredNote(gateErr)+" "+staffNote("", in.Body), "", campaignID)
+		if p.alerter != nil {
+			p.alerter.BotStopped(b.ID, b.WorkspaceID, gateErr)
+		}
 		p.log.Warn("not replying: whatsapp plan gate", "bot", b.Name, "from", phoneTail(in.SenderID), "reason", gateErr.Error())
 		return
 	}

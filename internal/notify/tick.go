@@ -10,6 +10,8 @@ import (
 var (
 	// ErrNoDevice is returned by SendTest when the owner has no live device.
 	ErrNoDevice = errors.New("notify: no device to send to")
+	// ErrDevicesFailed is returned by SendTest when no device accepted the push.
+	ErrDevicesFailed = errors.New("notify: no device accepted the push")
 	// ErrDisabled is returned by SendTest when notifications are switched off
 	// platform-wide (NOTIFY_ENABLED, a nil Notifier).
 	ErrDisabled = errors.New("notify: notifications are switched off")
@@ -97,7 +99,8 @@ func (n *Notifier) sendOverflows(ctx context.Context) {
 
 // SendTest sends the owner's "Send a test notification" right now (ignores
 // quiet hours and throttles; the owner asked for it). It returns how many
-// devices accepted it; ErrNoDevice when there is none.
+// devices accepted it: ErrNoDevice when there is none, ErrDevicesFailed when
+// every device refused it. The bell row is written only when a device got it.
 func (n *Notifier) SendTest(ctx context.Context, workspaceID string) (int, error) {
 	if n == nil {
 		return 0, ErrDisabled
@@ -106,19 +109,27 @@ func (n *Notifier) SendTest(ctx context.Context, workspaceID string) (int, error
 	if err != nil {
 		return 0, err
 	}
-	msg := RenderTest()
-	id, _, err := n.store.InsertNotification(ctx, Notification{WorkspaceID: workspaceID, UserID: user,
-		Event: EventTest, Title: msg.Title, Body: msg.Body, URL: msg.URL})
-	if err != nil {
-		return 0, err
-	}
 	subs, err := n.store.LiveSubscriptions(ctx, user)
 	if err != nil {
 		return 0, err
 	}
 	if len(subs) == 0 {
-		n.setDelivery(ctx, id, ReasonNoDevice)
 		return 0, ErrNoDevice
 	}
-	return n.deliver(ctx, id, EventTest, workspaceID, user, msg, webpush.UrgencyHigh), nil
+	msg := RenderTest()
+	sent, err := n.pushAll(ctx, EventTest, workspaceID, subs, msg, webpush.UrgencyHigh)
+	if err != nil {
+		return 0, err
+	}
+	if sent == 0 {
+		return 0, ErrDevicesFailed
+	}
+	id, _, err := n.store.InsertNotification(ctx, Notification{WorkspaceID: workspaceID, UserID: user,
+		Event: EventTest, Title: msg.Title, Body: msg.Body, URL: msg.URL})
+	if err != nil {
+		n.log.Warn("notify: test row write failed", "workspace", workspaceID, "error", err)
+		return sent, nil
+	}
+	n.setDelivery(ctx, id, "")
+	return sent, nil
 }

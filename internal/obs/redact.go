@@ -19,7 +19,10 @@ var sensitiveKeyParts = []string{
 
 // sensitiveKeysExact are secret only as the whole key: as substrings they would
 // hit harmless keys ("country_code", "keyword", "shipping").
-var sensitiveKeysExact = map[string]bool{"code": true, "key": true, "otp": true, "pin": true, "cvv": true}
+// endpoint / p256dh / auth / keys are a browser push subscription (a device
+// credential), redacted wherever a body carries one.
+var sensitiveKeysExact = map[string]bool{"code": true, "key": true, "otp": true, "pin": true, "cvv": true,
+	"endpoint": true, "p256dh": true, "auth": true, "keys": true}
 
 func sensitiveKey(k string) bool {
 	k = strings.ToLower(strings.TrimSpace(k))
