@@ -105,7 +105,7 @@ export default function CustomerDetail({ id, showBack }: { id: string; showBack:
         {back}
         <PetCard className="p-6">
           <p className="text-[15px] font-semibold" style={{ color: "var(--text-primary)" }}>This customer isn&apos;t in your shop.</p>
-          <Link href={PET_CUSTOMERS} className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2" style={{ color: "var(--brand)" }}>
+          <Link href={PET_CUSTOMERS} className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2" style={{ color: "var(--link)" }}>
             Back to Customers &amp; pets
           </Link>
         </PetCard>
@@ -228,7 +228,7 @@ function BillsSection({ customerId }: { customerId: string }) {
       ) : state.kind === "error" ? (
         <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
           Couldn&apos;t load their bills.{" "}
-          <button type="button" onClick={load} className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-2" style={{ color: "var(--brand)" }}>
+          <button type="button" onClick={load} className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-2" style={{ color: "var(--link)" }}>
             Try again
           </button>
         </p>

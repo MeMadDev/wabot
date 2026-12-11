@@ -117,21 +117,18 @@ export const TRIAL_STAGE: Record<PetTrialStage, { label: string; status: PetFeat
 };
 
 /** The banner on pet screens while a free trial runs. `ownWhatsApp` = the shop has its own
- *  live WhatsApp plan, so replies don't stop with the trial. */
-export function trialBanner(endsAt: string, daysLeft: number, ownWhatsApp: boolean): { warn: boolean; text: string } {
+ *  live WhatsApp plan, so replies don't stop with the trial. `short` = the same line without
+ *  the closing "Talk to us" sentence, for a header that puts a "Talk to us" link after it. */
+export function trialBanner(endsAt: string, daysLeft: number, ownWhatsApp: boolean): { warn: boolean; text: string; short: string } {
   const date = dateIST(endsAt);
   if (daysLeft > TRIAL_WARN_DAYS) {
-    return {
-      warn: false,
-      text: ownWhatsApp
-        ? `Free trial — everything is on until ${date}.`
-        : `Free trial — everything is on until ${date}, including WhatsApp replies.`,
-    };
+    const text = ownWhatsApp
+      ? `Free trial — everything is on until ${date}.`
+      : `Free trial — everything is on until ${date}, including WhatsApp replies.`;
+    return { warn: false, text, short: text };
   }
-  return {
-    warn: true,
-    text: `Your free trial ends on ${date} (${daysLeftLabel(daysLeft)}). After that, pet tools${ownWhatsApp ? "" : " and WhatsApp replies"} stop. Talk to us to keep going.`,
-  };
+  const short = `Your free trial ends on ${date} (${daysLeftLabel(daysLeft)}). After that, pet tools${ownWhatsApp ? "" : " and WhatsApp replies"} stop.`;
+  return { warn: true, text: `${short} Talk to us to keep going.`, short };
 }
 
 export type TrialForm = { shopName: string; city: string; phone: string; note: string };

@@ -70,7 +70,7 @@ export default function TicketLines({
             <button type="button" onClick={() => onOpen(l.key)} className="-mt-1 block min-h-8 max-w-full truncate text-left text-sm" style={{ color: u == null ? "var(--warn)" : "var(--text-secondary)" }}>
               {unitLabel(l)}
               {pet ? ` · ${pet}` : ""}
-              <span className="ml-1.5 font-semibold" style={{ color: "var(--brand)" }}>
+              <span className="ml-1.5 font-semibold" style={{ color: "var(--text-secondary)" }}>
                 {u == null ? "›" : "edit ›"}
               </span>
             </button>

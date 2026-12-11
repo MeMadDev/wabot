@@ -228,8 +228,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
                 type="button"
                 onClick={submit}
                 disabled={busy || !data.connected || !live}
-                className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-                style={{ backgroundColor: "var(--brand)" }}
+                className="pet-btn-primary min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold"
               >
                 {busy ? "Submitting…" : failures.some((f) => f.retryNow) ? "Try again" : receipt === "rejected" ? "Submit again for WhatsApp approval" : "Submit for WhatsApp approval"}
               </button>
@@ -239,7 +238,7 @@ function ReceiptsPack({ live }: { live: boolean }) {
                 !data.connected && (
                   <p className="text-xs" style={{ color: "var(--text-muted)" }}>
                     Connect WhatsApp first.{" "}
-                    <Link href={connectHref} className="inline-flex min-h-11 items-center font-semibold underline" style={{ color: "var(--brand)" }}>
+                    <Link href={connectHref} className="inline-flex min-h-11 items-center font-semibold underline" style={{ color: "var(--link)" }}>
                       {CONNECT_WHATSAPP.label}
                     </Link>
                   </p>
@@ -342,8 +341,7 @@ function SendWindowCard() {
             type="button"
             onClick={save}
             disabled={busy || !dirty || invalid}
-            className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className="pet-btn-secondary min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold"
           >
             {busy ? "Saving…" : "Save hours"}
           </button>

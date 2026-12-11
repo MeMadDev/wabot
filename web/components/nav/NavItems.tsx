@@ -69,7 +69,7 @@ export function NavItem({
         {badge && !locked && (
           <span
             className={`absolute -right-1 -top-1 hidden h-2 w-2 rounded-full ${collapsed ? "lg:block" : ""}`}
-            style={{ backgroundColor: "var(--brand)" }}
+            style={{ backgroundColor: "var(--nav-dot)" }}
           />
         )}
       </span>
@@ -86,7 +86,7 @@ export function NavItem({
       {badge && !locked && (
         <span
           className={`rounded-full text-white text-[10px] font-bold px-1.5 py-0.5 min-w-[18px] text-center ${collapsed ? "lg:hidden" : ""}`}
-          style={{ backgroundColor: "var(--brand)" }}
+          style={{ backgroundColor: "var(--nav-count-bg)" }}
         >
           {badge}
         </span>

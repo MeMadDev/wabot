@@ -97,14 +97,14 @@ export function ReasonAction({ reason, onFocusPhone }: { reason: ReasonCopy; onF
   const cls = "inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2";
   if ("href" in a || "connectWhatsApp" in a) {
     return (
-      <Link href={"href" in a ? a.href : connectHref} className={cls} style={{ color: "var(--brand)" }}>
+      <Link href={"href" in a ? a.href : connectHref} className={cls} style={{ color: "var(--link)" }}>
         {a.label}
       </Link>
     );
   }
   if (!onFocusPhone) return null;
   return (
-    <button type="button" onClick={onFocusPhone} className={cls} style={{ color: "var(--brand)" }}>
+    <button type="button" onClick={onFocusPhone} className={cls} style={{ color: "var(--link)" }}>
       {a.label}
     </button>
   );

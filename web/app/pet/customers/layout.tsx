@@ -46,7 +46,8 @@ function CustomersShell({ children }: { children: React.ReactNode }) {
       hideHeader={!showList}
       actions={
         <>
-          <button type="button" onClick={() => setAdding(true)} className="pet-btn-primary inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold">
+          {/* A customer open beside the list has its own primary action: this one steps back. */}
+          <button type="button" onClick={() => setAdding(true)} className={`${wide && id ? "pet-btn-secondary" : "pet-btn-primary"} inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold`}>
             <IconPlus className="h-4 w-4" />
             Add pet parent
           </button>

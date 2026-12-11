@@ -40,7 +40,7 @@ function PetCardView({ pet, onEdit, onMore }: { pet: Pet; onEdit: () => void; on
     >
       <span
         className="grid h-11 w-11 shrink-0 place-items-center rounded-xl"
-        style={{ backgroundColor: past ? "var(--bg-hover)" : "var(--brand-soft)", color: past ? "var(--text-secondary)" : "var(--brand)" }}
+        style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}
         aria-hidden
       >
         <SpeciesIcon species={pet.species} className="h-5 w-5" />
@@ -126,7 +126,7 @@ export default function PetsSection({
     <PetCard className="@container p-5" aria-labelledby="pets-h">
       <div className="flex items-center justify-between gap-3">
         <h2 id="pets-h" className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Pets</h2>
-        <button type="button" onClick={() => setSheet({ kind: "add" })} className="inline-flex min-h-[44px] items-center rounded-full px-3.5 text-sm font-semibold" style={{ color: "var(--brand)", border: "1px dashed var(--input-border)" }}>
+        <button type="button" onClick={() => setSheet({ kind: "add" })} className="inline-flex min-h-[44px] items-center rounded-full px-3.5 text-sm font-semibold" style={{ color: "var(--link)", border: "1px dashed var(--input-border)" }}>
           + Pet
         </button>
       </div>

@@ -146,7 +146,7 @@ function Overview() {
                     type="button"
                     onClick={() => setAllNotAsked((v) => !v)}
                     className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2"
-                    style={{ color: "var(--brand)" }}
+                    style={{ color: "var(--link)" }}
                   >
                     {allNotAsked ? "Show fewer" : `Show all ${notAsked.length}`}
                   </button>

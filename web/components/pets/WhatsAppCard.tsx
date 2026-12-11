@@ -60,7 +60,7 @@ export default function WhatsAppCard() {
       {state.kind === "error" && (
         <p className="mt-2 text-sm" style={{ color: "var(--text-secondary)" }}>
           Couldn&apos;t load chats.{" "}
-          <button onClick={load} className="font-semibold underline underline-offset-2" style={{ color: "var(--brand)" }}>
+          <button onClick={load} className="font-semibold underline underline-offset-2" style={{ color: "var(--link)" }}>
             Try again
           </button>
         </p>

@@ -181,7 +181,7 @@ function Row({ p, qty, pulse, onAdd, disabled }: { p: Product; qty: number; puls
         <span className="min-w-0 flex-1 truncate text-[15px] font-medium" style={{ color: "var(--text-primary)" }}>{p.name}</span>
         <span className="pet-tabular shrink-0 text-sm" style={{ color: priceColor(p) }}>{paiseLabel(catalogPaise(p))}</span>
         <QtyBadge qty={qty} pulse={pulse} />
-        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full" style={{ border: "1px solid var(--border)", color: "var(--brand)" }} aria-hidden>
+        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-full" style={{ border: "1px solid var(--border)", color: "var(--text-secondary)" }} aria-hidden>
           <IconPlus className="h-4 w-4" />
         </span>
         <span className="sr-only">Add {p.name}</span>

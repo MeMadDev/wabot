@@ -9,6 +9,7 @@ import { connectHref } from "@/lib/connectWhatsApp";
 import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
+import { useVertical } from "@/components/VerticalProvider";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import OverflowMenu from "@/components/OverflowMenu";
 import PhoneOverlay, { useAutoGrow, useBelowLg } from "../PhoneOverlay";
@@ -123,7 +124,7 @@ function PausePill({
       : "";
   const tint = paused
     ? { backgroundColor: "var(--warn-soft)", color: "var(--warn)" }
-    : { backgroundColor: "rgba(35,180,134,0.14)", color: "var(--live-green)" };
+    : { backgroundColor: "var(--live-soft)", color: "var(--live-green)" };
   const label = paused
     ? countdown
       ? `You're replying · ${countdown}`
@@ -184,6 +185,7 @@ function PausePill({
 
 export default function Conversations() {
   const { id } = useParams<{ id: string }>();
+  const { isPet } = useVertical();
   const [convos, setConvos] = useState<ConversationSummary[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
@@ -586,10 +588,14 @@ export default function Conversations() {
     </span>
   );
 
-  const ChannelChip = ({ waId }: { waId: string }) => (
+  // Pet mode: a WhatsApp-only shop needs no channel chip; otherwise it is neutral (calm palette).
+  const waOnly = !!convos && convos.every((c) => channelOf(c.wa_id) === "whatsapp");
+  const ChannelChip = ({ waId }: { waId: string }) => isPet && waOnly ? null : (
     <span
       className="shrink-0 rounded px-1 py-0.5 text-[9px] font-bold"
-      style={isInstagram(waId)
+      style={isPet
+        ? { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }
+        : isInstagram(waId)
         ? { backgroundColor: "rgba(236,72,153,0.15)", color: "#ec4899" }
         : isWeb(waId)
         ? { backgroundColor: "rgba(59,130,246,0.15)", color: "#3b82f6" }
@@ -776,7 +782,7 @@ export default function Conversations() {
                       onClick={() => setSource(key)}
                       className="min-h-11 flex-1 rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-all duration-150 sm:min-h-0"
                       style={on
-                        ? { backgroundColor: "var(--brand)", color: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.15)" }
+                        ? { backgroundColor: "var(--seg-on-bg)", color: "var(--seg-on-fg)", boxShadow: "var(--seg-on-shadow)" }
                         : { backgroundColor: "transparent", color: "var(--text-muted)" }}
                     >
                       {label}
@@ -815,6 +821,7 @@ export default function Conversations() {
                 className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all"
                 style={{
                   backgroundColor: active === c.wa_id ? "var(--brand-soft)" : "transparent",
+                  boxShadow: active === c.wa_id ? "var(--row-selected-bar)" : "none",
                 }}
               >
                 <Avatar size={42} />
@@ -822,11 +829,11 @@ export default function Conversations() {
                   <span className="flex items-baseline justify-between gap-2">
                     <span
                       className="truncate text-sm font-medium"
-                      style={{ color: active === c.wa_id ? "var(--brand)" : "var(--text-primary)" }}
+                      style={{ color: active === c.wa_id ? "var(--row-selected-fg)" : "var(--text-primary)" }}
                     >
                       {contactPrimaryLabel(c.wa_id, c.name)}
                     </span>
-                    <span className="shrink-0 text-[11px] tabular-nums" style={{ color: c.needs_attention ? "var(--wa-green)" : "var(--text-muted)" }}>
+                    <span className="shrink-0 text-[11px] tabular-nums" style={{ color: c.needs_attention ? "var(--needs-reply)" : "var(--text-muted)" }}>
                       {listTime(c.last_at)}
                     </span>
                   </span>
@@ -845,7 +852,7 @@ export default function Conversations() {
                       {c.needs_attention && (
                         <span
                           className="h-2.5 w-2.5 rounded-full"
-                          style={{ backgroundColor: "var(--wa-green)" }}
+                          style={{ backgroundColor: "var(--needs-reply)" }}
                           title="Needs reply"
                         />
                       )}
@@ -1048,7 +1055,7 @@ export default function Conversations() {
                                   <>
                                     {m.body}
                                     {failed && m.error_reason && (
-                                      <div className="mt-1 text-[10px] text-red-400">⚠ Not delivered: {m.error_reason}</div>
+                                      <div className="mt-1 text-[10px]" style={{ color: "var(--chat-failed-fg)" }}>⚠ Not delivered: {m.error_reason}</div>
                                     )}
                                     <div className="mt-0.5 flex items-center justify-end gap-1 text-[10px]" style={{ color: "var(--wa-chat-time)" }}>
                                       <span>{bubbleTime(m.created_at)}</span>
@@ -1182,7 +1189,7 @@ export default function Conversations() {
                               style={{ borderBottom: "1px solid var(--border-soft)" }}
                             >
                               <span className="truncate text-xs" style={{ color: "var(--text-primary)" }}>🛍 {p.name}</span>
-                              {p.price && <span className="shrink-0 text-xs text-emerald-500">{formatPrice(p.price)}</span>}
+                              {p.price && <span className="shrink-0 text-xs" style={{ color: "var(--chat-price-fg)" }}>{formatPrice(p.price)}</span>}
                             </button>
                           ))}
                       </div>

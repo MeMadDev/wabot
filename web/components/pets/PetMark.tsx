@@ -15,12 +15,12 @@ export function PawSticker({ className = "h-6 w-6" }: { className?: string }) {
   );
 }
 
-/** Coral paw tile with the gold corner dot. Wags on hover only (motion-safe). */
+/** Coral paw tile (`--pet-mark-bg`: the logo keeps the brand coral) with the gold corner dot. Wags on hover only (motion-safe). */
 export function PetMark({ className = "h-8 w-8" }: { className?: string }) {
   return (
     <span
       className={`${className} relative flex shrink-0 items-center justify-center overflow-hidden rounded-xl text-white transition-transform duration-200 motion-safe:hover:-rotate-6 motion-safe:hover:scale-105`}
-      style={{ backgroundColor: "var(--brand)" }}
+      style={{ backgroundColor: "var(--pet-mark-bg)" }}
       aria-hidden="true"
     >
       <span className="absolute -bottom-1 -right-1 h-3.5 w-3.5 rounded-full" style={{ backgroundColor: "var(--pet-gold)" }} />

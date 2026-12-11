@@ -170,7 +170,7 @@ function MobileTopBar() {
         aria-label="Ask Meera for help"
         className="-my-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-colors hover:bg-white/10"
       >
-        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-full text-sm font-semibold" style={{ backgroundColor: "var(--brand)" }}>
+        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-full text-sm font-semibold" style={{ backgroundColor: "var(--fab-ink-bg)" }}>
           M
         </span>
       </button>

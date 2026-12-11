@@ -72,12 +72,11 @@ export default function SetupGuide() {
           {...FLOATING_PROPS}
           aria-label="Setup guide"
           onClick={openGuide}
-          className={`fixed right-4 z-[35] max-lg:hidden inline-flex h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${FLOAT_BOTTOM_CLS} ${petCls} ${floatHideCls(scrollHidden)}`}
-          style={{ backgroundColor: "var(--brand)" }}
+          className={`fab fixed right-4 z-[35] max-lg:hidden inline-flex h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold shadow-lg transition-all duration-200 sm:pr-4 ${FLOAT_BOTTOM_CLS} ${petCls} ${floatHideCls(scrollHidden)}`}
         >
           <PlayIcon className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Setup guide</span>
-          <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs tabular-nums">
+          <span className="fab-chip rounded-full px-2 py-0.5 text-xs tabular-nums">
             {doneCount}/{total}
           </span>
         </button>

@@ -188,7 +188,7 @@ export default function BillToast({
             onClick={undo}
             disabled={phase === "undoing"}
             className={`relative grid h-11 shrink-0 place-items-center rounded-full text-sm font-semibold ${compact ? "px-2.5" : "min-w-[72px] px-3"}`}
-            style={{ color: "var(--brand)", border: "1px solid var(--border)" }}
+            style={{ color: "var(--text-primary)", border: "1px solid var(--border)" }}
           >
             <span className="flex items-center gap-1.5">
               <svg width="20" height="20" viewBox="0 0 40 40" aria-hidden className="-rotate-90">

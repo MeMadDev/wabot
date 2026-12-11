@@ -423,10 +423,10 @@ export default function Sidebar() {
             {e.key === "divider" ? (
               <div className="my-2" style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }} />
             ) : e.key === "heading" ? (
-              // Mono group label (pet mode). Hidden on the collapsed rail.
+              // Group label (pet mode, the 12px .pet-mono label). Hidden on the collapsed rail.
               <p
                 className={`pet-mono px-3 pb-1 pt-4 first:pt-1 ${collapsed ? "lg:hidden" : ""}`}
-                style={{ color: "var(--nav-sub-fg)", fontSize: "10.5px" }}
+                style={{ color: "var(--nav-sub-fg)" }}
               >
                 {e.label}
               </p>
@@ -445,7 +445,7 @@ export default function Sidebar() {
             <Link
               href={PET_BILL}
               title="New bill"
-              className={`pet-btn-primary flex h-11 items-center justify-center gap-2 w-full rounded-full text-sm font-semibold ${
+              className={`pet-btn-primary pet-btn-ink-lg flex h-11 items-center justify-center gap-2 w-full rounded-full text-sm font-semibold ${
                 collapsed ? "lg:px-0" : ""
               }`}
             >
@@ -497,7 +497,7 @@ export default function Sidebar() {
             <div className="flex items-center gap-2 min-w-0">
               <div
                 className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
-                style={{ backgroundColor: "var(--brand)" }}
+                style={{ backgroundColor: "var(--fab-ink-bg)" }}
                 title={email}
               >
                 {email[0].toUpperCase()}

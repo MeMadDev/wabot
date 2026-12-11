@@ -86,7 +86,7 @@ const CustomerZone = forwardRef<HTMLInputElement, Props>(function CustomerZone(
             onChange={(e) => onPhone(e.target.value)}
           />
           {lookup.kind === "loading" && (
-            <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2" style={{ borderColor: "var(--border)", borderTopColor: "var(--brand)" }} aria-label="Looking up" />
+            <span className="h-5 w-5 shrink-0 animate-spin rounded-full border-2" style={{ borderColor: "var(--border)", borderTopColor: "var(--text-muted)" }} aria-label="Looking up" />
           )}
           {phone && lookup.kind !== "loading" && (
             <button type="button" onClick={() => onPhone("")} aria-label="Clear number" className="-mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg hover:bg-(--bg-hover)" style={{ color: "var(--text-muted)" }}>
@@ -164,7 +164,7 @@ const CustomerZone = forwardRef<HTMLInputElement, Props>(function CustomerZone(
             onClick={onAddPet}
             disabled={!canAddPet}
             className="inline-flex min-h-[44px] items-center rounded-full px-3.5 text-sm font-semibold disabled:opacity-50"
-            style={{ color: "var(--brand)", border: "1px dashed var(--input-border)" }}
+            style={{ color: "var(--text-primary)", border: "1px dashed var(--input-border)" }}
           >
             + Pet
           </button>

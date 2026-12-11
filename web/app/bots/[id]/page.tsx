@@ -25,17 +25,20 @@ function StatCard({
   href?: string;
   sub?: string;
 }) {
+  // Pet mode (calm palette): every card is neutral with an ink number.
+  const { isPet } = useVertical();
+  const tinted = accent && !isPet;
   const card = (
     <div
       className="rounded-2xl p-4 text-center transition-all"
       style={{
-        backgroundColor: accent ? "color-mix(in srgb, var(--brand) 8%, transparent)" : "var(--bg-card)",
-        border: `1px solid ${accent ? "color-mix(in srgb, var(--brand) 30%, transparent)" : "var(--border)"}`,
+        backgroundColor: tinted ? "color-mix(in srgb, var(--brand) 8%, transparent)" : "var(--bg-card)",
+        border: `1px solid ${tinted ? "color-mix(in srgb, var(--brand) 30%, transparent)" : "var(--border)"}`,
       }}
     >
       <div
         className="text-2xl font-bold"
-        style={{ color: accent ? "var(--brand)" : "var(--text-primary)" }}
+        style={{ color: tinted ? "var(--brand)" : "var(--text-primary)" }}
       >
         {value ?? "—"}
       </div>
@@ -111,6 +114,8 @@ export default function Overview() {
   const { id } = useParams<{ id: string }>();
   const { isPet } = useVertical();
   const settingsLabel = BOT_SETTINGS_LABEL[isPet ? "pet_shop" : "standard"];
+  // Pet mode: the calm sentence-case label; the standard CRM keeps its uppercase eyebrow.
+  const sectionLabelCls = isPet ? "pet-mono mb-3" : "text-xs font-semibold uppercase tracking-wider mb-3";
   const [bot, setBot] = useState<BotConfig | null>(null);
   const [stats, setStats] = useState<BotStats | null>(null);
   const [products, setProducts] = useState<Product[] | null>(null);
@@ -248,7 +253,7 @@ export default function Overview() {
 
       {/* Stats */}
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>At a glance</p>
+        <p className={sectionLabelCls} style={{ color: "var(--text-muted)" }}>At a glance</p>
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <StatCard label="Chats" value={stats?.conversations} href={`/bots/${id}/chats`} />
           <StatCard label="Broadcasts sent" value={stats?.broadcasts_sent} href="/broadcasts" />
@@ -272,14 +277,14 @@ export default function Overview() {
 
       {/* Manage cards */}
       <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>Manage</p>
+        <p className={sectionLabelCls} style={{ color: "var(--text-muted)" }}>Manage</p>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ActionCard
             href={`/bots/${id}/chats`}
             title="Conversations"
             desc="Read chats and reply to customers as the business."
             badge={stats?.needs_reply ? `${stats.needs_reply} need reply` : undefined}
-            accent={isPet ? "var(--brand)" : "#3b82f6"}
+            accent={isPet ? "var(--text-secondary)" : "#3b82f6"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
@@ -291,7 +296,7 @@ export default function Overview() {
             title="Broadcasts"
             desc={isPet ? "Send an offer to customers who said yes." : "Send template campaigns to your customers on WhatsApp."}
             badge={stats?.broadcasts_sent ? `${stats.broadcasts_sent} sent` : undefined}
-            accent={isPet ? "var(--brand)" : "#10b981"}
+            accent={isPet ? "var(--text-secondary)" : "#10b981"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
@@ -303,7 +308,7 @@ export default function Overview() {
             title="Products & Services"
             desc="Your catalogue — the exact prices & photos your assistant quotes."
             badge={productCount ? `${productCount} items` : "add some"}
-            accent={isPet ? "var(--brand)" : "#8b5cf6"}
+            accent={isPet ? "var(--text-secondary)" : "#8b5cf6"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
@@ -314,7 +319,7 @@ export default function Overview() {
             href={`/bots/${id}/settings`}
             title={settingsLabel}
             desc={isPet ? "Your WhatsApp number, the bot's name and how it greets customers." : "Bot name, WhatsApp number, behaviour prompt & canned replies."}
-            accent="var(--brand)"
+            accent={isPet ? "var(--text-secondary)" : "var(--brand)"}
             icon={
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" />

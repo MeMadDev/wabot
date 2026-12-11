@@ -45,7 +45,7 @@ export function LanguageZone({ value, onChange }: { value: ReceiptLanguage; onCh
       <button
         type="button"
         className="inline-flex min-h-[44px] items-center font-semibold underline underline-offset-2"
-        style={{ color: "var(--brand)" }}
+        style={{ color: "var(--link)" }}
         onClick={() => onChange(other)}
       >
         Change to {LANGUAGE_LABEL[other]}

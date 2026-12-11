@@ -38,7 +38,7 @@ export default function BroadcastsLayout({ children }: { children: React.ReactNo
               className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-2 py-2 text-[13px] font-semibold transition-all duration-150 sm:min-h-0 sm:flex-none sm:px-4 sm:text-sm"
               style={
                 on
-                  ? { backgroundColor: "var(--brand)", color: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.15)" }
+                  ? { backgroundColor: "var(--seg-on-bg)", color: "var(--seg-on-fg)", boxShadow: "var(--seg-on-shadow)" }
                   : { backgroundColor: "transparent", color: "var(--text-muted)" }
               }
             >
@@ -59,8 +59,8 @@ export default function BroadcastsLayout({ children }: { children: React.ReactNo
           style={{ color: "var(--text-primary)" }}
         >
           <span className="min-w-0 truncate font-semibold">💳 Template fees are paid to Meta</span>
-          <span className="shrink-0 font-semibold group-open:hidden" style={{ color: "var(--brand)" }}>Details</span>
-          <span className="hidden shrink-0 font-semibold group-open:inline" style={{ color: "var(--brand)" }}>Hide</span>
+          <span className="shrink-0 font-semibold group-open:hidden" style={{ color: "var(--link)" }}>Details</span>
+          <span className="hidden shrink-0 font-semibold group-open:inline" style={{ color: "var(--link)" }}>Hide</span>
         </summary>
         {feeOpen && (
           <div className="px-1 pb-1">

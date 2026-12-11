@@ -79,7 +79,7 @@ export default function EarlyAccess() {
         </div>
       ) : (
         <>
-          <p className="pet-mono" style={{ color: "var(--brand)" }}>{eyebrow}</p>
+          <p className="pet-mono" style={{ color: "var(--text-muted)" }}>{eyebrow}</p>
           <h1 className="mt-2 text-2xl font-bold sm:text-[28px] lg:text-[32px]" style={{ color: "var(--text-primary)" }}>
             {head.title}
           </h1>

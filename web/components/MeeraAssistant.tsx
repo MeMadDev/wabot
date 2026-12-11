@@ -96,16 +96,15 @@ export default function MeeraAssistant() {
           {...FLOATING_PROPS}
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
-          className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
+          className={`fab fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold shadow-lg transition-all duration-200 sm:pl-3 sm:pr-4 ${
             isPet
               ? PET_MEERA_CLS
               : `max-lg:hidden right-4 ${FLOAT_BOTTOM_CLS} ${FLOAT_ABOVE_PILL_CLS}`
           } ${floatHideCls(scrollHidden)}`}
           // lg+ only (below lg it lives in the mobile top bar). Standard CRM: bottom-right,
           // above the Setup guide pill (#setup-guide-pill = SETUP_PILL_ID). Pet mode: beside it.
-          style={{ backgroundColor: "var(--brand)" }}
         >
-          <span aria-hidden className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-sm">M</span>
+          <span aria-hidden className="fab-chip grid h-6 w-6 place-items-center rounded-full text-sm">M</span>
           <span className="hidden sm:inline">Ask Meera</span>
         </button>
       )}

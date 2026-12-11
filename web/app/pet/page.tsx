@@ -6,7 +6,7 @@ import { useVertical } from "@/components/VerticalProvider";
 import EarlyAccess from "@/components/pets/EarlyAccess";
 import WhatsAppCard from "@/components/pets/WhatsAppCard";
 import { PetPageSkeleton } from "@/components/pets/PetToolPage";
-import PetSetupBanners from "@/components/pets/PetSetupBanners";
+import PetSetupBanners, { usePetTrialLine } from "@/components/pets/PetSetupBanners";
 import BillSheet from "@/components/pets/BillSheet";
 import { PetCard, ReasonAction, ReceiptChip, ToneChip } from "@/components/pets/ui";
 import { IconBell } from "@/components/pets/PetIcons";
@@ -17,7 +17,8 @@ import { getPetToday, type Bill, type PetToday as TodayData } from "@/lib/petApi
 import { billReceiptMissed, billsCount, freeBillsLine, reasonCopyShort } from "@/lib/pets/receipt";
 import { billHeaderPayment } from "@/lib/pets/payment";
 import { dayIST, displayPhone, itemsLabel, moneyOrFree, NO_AMOUNT, timeIST } from "@/lib/pets/format";
-import { PET_BILL, PET_PAGE_WIDTH, PET_REMINDERS } from "@/lib/pets";
+import { PET_BILL, PET_PAGE_WIDTH, PET_REMINDERS, PILOT_MAILTO } from "@/lib/pets";
+import { TRIAL_COPY } from "@/lib/pets/trial";
 import PageHeader from "@/components/PageHeader";
 
 // Today — pet mode's home (PET_MODE_PLAN App. B §3). GET /api/pet/today, refreshed on
@@ -58,6 +59,9 @@ function GrantedToday() {
   const [shopName, setShopName] = useState<string | null>(null);
   const [open, setOpen] = useState<Bill | null>(null);
   const inFlight = useRef(false);
+  const trial = usePetTrialLine();
+  // Whether a setup banner holds Today's one banner slot (then a trial warning moves up here).
+  const [setupBanner, setSetupBanner] = useState(false);
 
   const load = useCallback((quiet: boolean) => {
     if (inFlight.current) return;
@@ -94,13 +98,30 @@ function GrantedToday() {
   const data = state.kind === "ready" ? state.data : null;
   // Same rule as everywhere on the client: the workspace name is blank.
   const shopNameMissing = shopName === "";
+  // The trial line joins the header sub line, except a warning with the banner slot free.
+  const trialLine = !trial ? null : !trial.warn ? (
+    <span className="block">{trial.text}</span>
+  ) : setupBanner ? (
+    <span className="block" style={{ color: "var(--warn)" }}>
+      {trial.short}{" "}
+      <a href={PILOT_MAILTO} className="font-semibold underline underline-offset-2" style={{ color: "var(--link)" }}>
+        {TRIAL_COPY.talk}
+      </a>
+    </span>
+  ) : null;
+  const sub = shopName || trialLine ? (
+    <>
+      {shopName && <span className="block">{shopName}</span>}
+      {trialLine}
+    </>
+  ) : undefined;
 
   return (
     <>
       <PageHeader
         eyebrow={`Today · ${dayIST()}`}
         title="Today"
-        sub={shopName || undefined}
+        sub={sub}
         actions={
           <Link href={PET_BILL} className="pet-btn-primary hidden h-11 shrink-0 items-center gap-2 rounded-full px-5 text-sm font-semibold lg:inline-flex">
             <IconPlus className="w-4 h-4" />
@@ -109,7 +130,7 @@ function GrantedToday() {
         }
       />
 
-      <PetSetupBanners shopNameMissing={shopNameMissing} />
+      <PetSetupBanners shopNameMissing={shopNameMissing} today={{ trial, onSetupBanner: setSetupBanner }} />
 
       {state.kind === "error" ? (
         <Alert variant="error" action={{ label: "Try again", onClick: () => load(false) }}>
@@ -308,7 +329,7 @@ function RemindersCard() {
       <p className="mt-3 text-[15px]" style={{ color: "var(--text-primary)" }}>
         Refill, grooming and vaccination reminders will show here. They go only to customers who said yes.
       </p>
-      <Link href={PET_REMINDERS} className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2" style={{ color: "var(--brand)" }}>
+      <Link href={PET_REMINDERS} className="mt-2 inline-flex min-h-[44px] items-center text-sm font-semibold underline underline-offset-2" style={{ color: "var(--link)" }}>
         See who said yes
       </Link>
     </PetCard>

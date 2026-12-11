@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
-import { Bricolage_Grotesque, Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Bricolage_Grotesque, Inter, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import Chrome from "@/components/Chrome";
 import { isStorefrontHost } from "@/lib/host";
@@ -21,13 +21,6 @@ const petDisplay = Bricolage_Grotesque({
 const petBody = Plus_Jakarta_Sans({
   subsets: ["latin"],
   variable: "--font-pet-body-face",
-  display: "swap",
-  preload: false,
-});
-const petMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["500", "600"],
-  variable: "--font-pet-mono-face",
   display: "swap",
   preload: false,
 });
@@ -92,7 +85,7 @@ export default async function RootLayout({
   const storefront = isStorefrontHost(host);
   const fontVars = storefront
     ? inter.variable
-    : `${inter.variable} ${petDisplay.variable} ${petBody.variable} ${petMono.variable}`;
+    : `${inter.variable} ${petDisplay.variable} ${petBody.variable}`;
 
   return (
     <html lang="en" suppressHydrationWarning className={fontVars} data-theme="light">

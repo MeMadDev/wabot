@@ -10,37 +10,31 @@ import { getPetTemplates, type PetFeatureState } from "@/lib/petApi";
 import { PILOT_MAILTO } from "@/lib/pets";
 import { dateIST, daysLeftIST } from "@/lib/pets/format";
 import { SETUP_COPY } from "@/lib/pets/receipt";
-import { TRIAL_COPY, TRIAL_WARN_DAYS, trialBanner } from "@/lib/pets/trial";
+import { TRIAL_COPY, trialBanner } from "@/lib/pets/trial";
 import { TrialRequestSheet } from "./TrialRequestForm";
 import { useTrialRequest } from "./useTrialRequest";
 import { useConnectWhatsAppHref } from "@/lib/connectWhatsApp";
 
 // What stands between a saved bill and a WhatsApp receipt (App. B §3.5 + Appendix A (e)):
 // Setup mode, no number connected, the receipt template not approved, a blank shop name —
-// at most the first two at once, most blocking first. (Live pet tools are themselves a
-// live WhatsApp plan, so there is no "go live" step.) A running free trial adds its own
-// line on top: until when, and a warning in the last days.
+// most blocking first. (Live pet tools are themselves a live WhatsApp plan, so there is no
+// "go live" step.) A running free trial adds its own line: until when, and a warning in the
+// last days.
+// - Counter bill (`compact`): the trial warning, then up to two banners.
+// - Today (`today`, PET_CALM_UI_SPEC §1.8): one slot. The first setup banner wins it; with
+//   none, a trial warning takes it. Every other trial line sits in Today's header, which
+//   learns through `onSetupBanner` whether the slot is taken.
 
 type Setup = { connected: boolean | null; receipt: PetFeatureState | null };
 
-export default function PetSetupBanners({ shopNameMissing = false, compact = false }: { shopNameMissing?: boolean; compact?: boolean }) {
-  const { entitlement, live, period, endsAt, refresh } = useVertical();
-  const [setup, setSetup] = useState<Setup>({ connected: null, receipt: null });
+export type TrialLine = ReturnType<typeof trialBanner>;
+
+/** The free-trial line while a trial runs, or null (no trial, or not known yet). */
+export function usePetTrialLine(enabled = true): TrialLine | null {
+  const { live, period, endsAt } = useVertical();
   // The shop's own live WhatsApp plan keeps replying after the trial; null = not known yet.
   const [ownWhatsApp, setOwnWhatsApp] = useState<boolean | null>(null);
-  const [asking, setAsking] = useState(false);
-  const connectHref = useConnectWhatsAppHref();
-  const onTrial = live && period === "trial";
-  const inSetup = entitlement === "test";
-  // A Setup mode shop may still ask for the free trial (full banner only).
-  const { request, loading: requestLoading, setRequest } = useTrialRequest(inSetup && !compact);
-
-  useEffect(() => {
-    if (!live) return;
-    getPetTemplates()
-      .then((t) => setSetup({ connected: t.connected, receipt: t.features.receipt ?? "not_submitted" }))
-      .catch(() => {});
-  }, [live]);
+  const onTrial = enabled && live && period === "trial";
 
   useEffect(() => {
     if (!onTrial) return;
@@ -50,19 +44,47 @@ export default function PetSetupBanners({ shopNameMissing = false, compact = fal
       .catch(() => setOwnWhatsApp(false));
   }, [onTrial]);
 
+  const daysLeft = onTrial ? daysLeftIST(endsAt) : null;
+  if (daysLeft === null || ownWhatsApp === null) return null;
+  return trialBanner(endsAt, daysLeft, ownWhatsApp);
+}
+
+export default function PetSetupBanners({
+  shopNameMissing = false,
+  compact = false,
+  today,
+}: {
+  shopNameMissing?: boolean;
+  compact?: boolean;
+  /** Today only: the page's own trial line and a report of whether a setup banner holds the slot. */
+  today?: { trial: TrialLine | null; onSetupBanner: (shown: boolean) => void };
+}) {
+  const { entitlement, live, refresh } = useVertical();
+  const [setup, setSetup] = useState<Setup>({ connected: null, receipt: null });
+  const [asking, setAsking] = useState(false);
+  const connectHref = useConnectWhatsAppHref();
+  const inSetup = entitlement === "test";
+  // A Setup mode shop may still ask for the free trial (full banner only).
+  const { request, loading: requestLoading, setRequest } = useTrialRequest(inSetup && !compact);
+  const ownTrial = usePetTrialLine(!today);
+  const t = today ? today.trial : ownTrial;
+
+  useEffect(() => {
+    if (!live) return;
+    getPetTemplates()
+      .then((t) => setSetup({ connected: t.connected, receipt: t.features.receipt ?? "not_submitted" }))
+      .catch(() => {});
+  }, [live]);
+
   const C = SETUP_COPY;
   const banners: React.ReactNode[] = [];
 
-  const daysLeft = onTrial ? daysLeftIST(endsAt) : null;
-  let trial: React.ReactNode = null;
-  if (daysLeft !== null && ownWhatsApp !== null && !(compact && daysLeft > TRIAL_WARN_DAYS)) {
-    const t = trialBanner(endsAt, daysLeft, ownWhatsApp);
-    trial = (
-      <Alert variant={t.warn ? "warning" : "info"} action={t.warn && !compact ? { label: TRIAL_COPY.talk, href: PILOT_MAILTO } : undefined}>
-        {t.text}
-      </Alert>
-    );
-  }
+  // A trial line is a banner only in its last days; the calm line lives in Today's header.
+  const trialWarn = t?.warn ? (
+    <Alert key="trial" variant="warning" action={compact ? undefined : { label: TRIAL_COPY.talk, href: PILOT_MAILTO }}>
+      {t.text}
+    </Alert>
+  ) : null;
 
   if (inSetup) {
     const open = request?.status === "open";
@@ -110,11 +132,15 @@ export default function PetSetupBanners({ shopNameMissing = false, compact = fal
     );
   }
 
-  if (!banners.length && !trial) return null;
+  const hasSetup = banners.length > 0;
+  const onSetupBanner = today?.onSetupBanner;
+  useEffect(() => onSetupBanner?.(hasSetup), [onSetupBanner, hasSetup]);
+
+  const shown = compact ? [trialWarn, ...banners.slice(0, 2)] : [hasSetup ? banners[0] : trialWarn];
+  if (!shown.some(Boolean)) return null;
   return (
     <div className="space-y-3">
-      {trial}
-      {banners.slice(0, 2)}
+      {shown}
       {asking && (
         <TrialRequestSheet previous={request} onSent={setRequest} onAlreadyOn={refresh} onClose={() => setAsking(false)} />
       )}
