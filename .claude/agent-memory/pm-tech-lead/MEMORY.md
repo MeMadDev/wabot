@@ -20,3 +20,4 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 ## Things I must check that are not in my checklist yet
 - 2026-12-10 · When data is split inside a workspace (modes, verticals), grep the "pick a bot" selectors too, not only list reads: `connectedBot`, `MarketingCreds`, `primaryBot`, `resolveBotForConnect`, and the reply path's `verticalFor`/`loadCatalogue`. They decide WHICH NUMBER sends and which catalogue a bot quotes · mode-separation scope: the hotel bot got pet rules from the workspace vertical, and ES connect would have re-pointed the hotel bot's number · active
+- 2026-12-11 · When a ruling settles a spec-vs-plan conflict, fix the losing document in the same change · G8 phone tabs (plan line 35 vs spec §5.1) · applied

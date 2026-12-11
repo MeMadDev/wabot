@@ -45,6 +45,9 @@ or hook covers it (skill `retro`). Standing rules are not repeated here: they li
 - **2026-07-05 · Light theme is the default**; a screen checked only in dark is not checked.
 - **undated · Two Next apps, two copies:** `web/lib/products.ts` and `site/lib/products.ts`
   mirror each other by hand; change both.
+- **2026-12-11 · `sticky` inside `<main>` never pins.** The CRM `<main>` is `overflow-y-auto` while
+  the document scrolls, so a `sticky bottom-0` bar sits at the page end. Pin with `fixed` (bottom
+  `--tabbar-h`, lg sidebar offset) and pad the page by the bar's height (`bots/[id]/settings`).
 
 ## Secrets and git
 - **2026-12-07 · A Gemini key leaked** through `.env.example` history (commit 47e0ac5); rotated
