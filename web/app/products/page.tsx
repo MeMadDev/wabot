@@ -66,7 +66,9 @@ export default function Products() {
   };
 
   const load = () =>
-    api.listCatalogue().then(setProducts).catch((e) => setError(e.message));
+    api.listCatalogue()
+      .then((ps) => { setProducts(ps); setError(null); })
+      .catch(() => setError("Couldn't load your products."));
   const loadCats = () => api.listCategories().then(setCats).catch(() => {});
 
   useEffect(() => {
@@ -225,7 +227,7 @@ export default function Products() {
         </p>
       </div>
 
-      {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
+      {error && <Alert variant="error" title={error} action={{ label: "Try again", onClick: () => { setError(null); load(); loadCats(); } }}>Check your internet and try again.</Alert>}
 
       {products && products.length === 0 && !editing && (
         <div
@@ -272,74 +274,76 @@ export default function Products() {
         </div>
       )}
 
-      <div className="space-y-8">
-        {grouped.map((g) => (
-          <div key={g.category}>
-            {/* Category = the top organizing layer; products map under it. */}
-            <div className="mb-3 flex items-center gap-2">
-              <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: g.category === UNCATEGORIZED ? "var(--text-muted)" : "var(--text-primary)" }}>
-                {g.category}
-              </h2>
-              <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
-                {g.items.length}
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              {g.items.map((p) => (
-          <div
-            key={p.id}
-            className="flex min-w-0 gap-3 rounded-2xl p-3 transition-all"
-            style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-          >
-            <ProductThumb src={p.image_url} alt={p.name} />
-            <div className="min-w-0 flex-1">
-              <div className="flex min-w-0 items-center justify-between gap-2">
-                <span className="min-w-0 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
-                <span className="text-sm font-medium shrink-0 whitespace-nowrap" style={{ color: isPet ? "var(--text-primary)" : "var(--emerald)" }}>{formatPrice(p.price)}</span>
-              </div>
-              <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
-                <span
-                  className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
-                  style={
-                    p.kind === "service"
-                      ? isPet
-                        ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
-                        : { backgroundColor: "rgba(139,92,246,0.15)", color: "#a78bfa" }
-                      : { backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }
-                  }
-                >
-                  {p.kind === "service" ? "Service" : "Product"}
+      {products !== null && (
+        <div className="space-y-8">
+          {grouped.map((g) => (
+            <div key={g.category}>
+              {/* Category = the top organizing layer; products map under it. */}
+              <div className="mb-3 flex items-center gap-2">
+                <h2 className="text-sm font-bold uppercase tracking-wider" style={{ color: g.category === UNCATEGORIZED ? "var(--text-muted)" : "var(--text-primary)" }}>
+                  {g.category}
+                </h2>
+                <span className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
+                  {g.items.length}
                 </span>
               </div>
-              {p.description && (
-                <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
-              )}
-              {/* 44px tap targets at every width (the text keeps its compact look). */}
-              <div className="-ml-3 mt-1 flex text-xs sm:text-sm">
-                <button
-                  onClick={() => openEdit(p)}
-                  aria-label={`Edit ${p.name}`}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
-                  style={{ color: "var(--brand)" }}
-                >
-                  Edit
-                </button>
-                <button
-                  onClick={() => remove(p.id)}
-                  aria-label={`Delete ${p.name}`}
-                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
-                  style={{ color: "var(--danger)" }}
-                >
-                  Delete
-                </button>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {g.items.map((p) => (
+            <div
+              key={p.id}
+              className="flex min-w-0 gap-3 rounded-2xl p-3 transition-all"
+              style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+            >
+              <ProductThumb src={p.image_url} alt={p.name} />
+              <div className="min-w-0 flex-1">
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <span className="min-w-0 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
+                  <span className="text-sm font-medium shrink-0 whitespace-nowrap" style={{ color: isPet ? "var(--text-primary)" : "var(--emerald)" }}>{formatPrice(p.price)}</span>
+                </div>
+                <div className="mt-0.5 flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+                  <span
+                    className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold"
+                    style={
+                      p.kind === "service"
+                        ? isPet
+                          ? { backgroundColor: "var(--brand-soft)", color: "var(--brand)" }
+                          : { backgroundColor: "rgba(139,92,246,0.15)", color: "#a78bfa" }
+                        : { backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }
+                    }
+                  >
+                    {p.kind === "service" ? "Service" : "Product"}
+                  </span>
+                </div>
+                {p.description && (
+                  <div className="text-xs mt-1 line-clamp-2" style={{ color: "var(--text-secondary)" }}>{p.description}</div>
+                )}
+                {/* 44px tap targets at every width (the text keeps its compact look). */}
+                <div className="-ml-3 mt-1 flex text-xs sm:text-sm">
+                  <button
+                    onClick={() => openEdit(p)}
+                    aria-label={`Edit ${p.name}`}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
+                    style={{ color: "var(--brand)" }}
+                  >
+                    Edit
+                  </button>
+                  <button
+                    onClick={() => remove(p.id)}
+                    aria-label={`Delete ${p.name}`}
+                    className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg px-3 font-medium transition-colors hover:bg-(--bg-hover)"
+                    style={{ color: "var(--danger)" }}
+                  >
+                    Delete
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-              ))}
+                ))}
+              </div>
             </div>
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
 
       {/* Modal */}
       {editing && (

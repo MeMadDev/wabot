@@ -12,12 +12,9 @@ import { dateIST } from "@/lib/pets/format";
 /** The "save N%" pill (tokens, both themes). */
 export const SAVE_PILL = { backgroundColor: "var(--success-soft)", color: "var(--success)" } as const;
 
-type Tone = "default" | "light" | "muted";
-
-export function CheckIcon({ tone = "default" }: { tone?: Tone }) {
-  const stroke = tone === "light" ? "rgba(255,255,255,0.85)" : tone === "muted" ? "var(--text-muted)" : "var(--success)";
+export function CheckIcon() {
   return (
-    <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" style={{ stroke }} strokeWidth={2.5}>
+    <svg className="mt-0.5 h-4 w-4 shrink-0" fill="none" viewBox="0 0 24 24" style={{ stroke: "var(--success)" }} strokeWidth={2.5}>
       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
     </svg>
   );
@@ -29,7 +26,7 @@ export function CheckIcon({ tone = "default" }: { tone?: Tone }) {
 // stays one tap away. Desktop always shows the full list.
 const COLLAPSED_COUNT = 3;
 
-export function IncludedList({ items, tone = "default", collapsible = false }: { items: readonly string[]; tone?: Tone; collapsible?: boolean }) {
+export function IncludedList({ items, collapsible = false }: { items: readonly string[]; collapsible?: boolean }) {
   const [open, setOpen] = useState(false);
   // Only collapse when it hides ≥2 rows: a "+1 more" button is worse than the row.
   const canCollapse = collapsible && items.length > COLLAPSED_COUNT + 1;
@@ -38,12 +35,8 @@ export function IncludedList({ items, tone = "default", collapsible = false }: {
     <>
       <ul className="mt-3 space-y-2">
         {shown.map((f) => (
-          <li
-            key={f}
-            className={`flex items-start gap-2.5 text-sm leading-relaxed ${tone === "light" ? "text-white/90" : ""}`}
-            style={tone === "light" ? undefined : { color: tone === "muted" ? "var(--text-muted)" : "var(--text-secondary)" }}
-          >
-            <CheckIcon tone={tone} />
+          <li key={f} className="flex items-start gap-2.5 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
+            <CheckIcon />
             <span>{f}</span>
           </li>
         ))}
@@ -54,7 +47,7 @@ export function IncludedList({ items, tone = "default", collapsible = false }: {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           className="mt-1 min-h-11 self-start text-left text-sm font-semibold"
-          style={{ color: tone === "light" ? "#fff" : "var(--link)" }}
+          style={{ color: "var(--link)" }}
         >
           {open ? "Show less" : `See everything included (+${items.length - COLLAPSED_COUNT} more)`}
         </button>
@@ -64,6 +57,7 @@ export function IncludedList({ items, tone = "default", collapsible = false }: {
 }
 
 // ── Per-product card — site Pricing anatomy, CRM entitlement states ────────────
+// Live plans only: coming-soon products are listed by ComingSoonList on /billing.
 export type Cfg = { ok: boolean; text: string; href?: string; cta?: string } | null;
 
 export default function ProductCard({
@@ -71,7 +65,6 @@ export default function ProductCard({
   note,
   includedBy,
   termPicker,
-  soon,
   state,
   priceText,
   per,
@@ -98,8 +91,8 @@ export default function ProductCard({
   includedBy?: { text: string; trial: boolean };
   /** Billing-term picker shown inside the card (pet mode: it only changes this card). */
   termPicker?: React.ReactNode;
-  soon: boolean;
   state: string;
+  /** "" = no price to show (e.g. a plan the owner holds whose price row is gone). */
   priceText: string;
   per: string;
   sub: string;
@@ -121,13 +114,13 @@ export default function ProductCard({
   // Covered by SmartSeller Pets and not bought on its own.
   const covered = !!includedBy && state !== "active" && state !== "past_due";
   const badge = covered ? INCLUDED_STATE : granted ? GRANTED_STATE : (PLAN_STATE[state] ?? PLAN_STATE.none);
-  // Nothing to price: covered by Pets (outside a trial) or given free by an admin.
-  const hidePrice = (covered && !includedBy?.trial) || granted;
+  // Nothing to price: covered by Pets (outside a trial), given free by an admin, or no price.
+  const hidePrice = (covered && !includedBy?.trial) || granted || !priceText;
   return (
     <div
       className="flex h-full flex-col rounded-2xl p-5 transition-all duration-300 sm:p-6 lg:hover:-translate-y-1"
       style={{
-        backgroundColor: soon ? "var(--bg-card-alt)" : "var(--bg-card)",
+        backgroundColor: "var(--bg-card)",
         border: `1px solid ${state === "active" ? "var(--success-border)" : "var(--border)"}`,
       }}
     >
@@ -135,16 +128,10 @@ export default function ProductCard({
         <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-2xl" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>
           {p.icon}
         </span>
-        {soon ? (
-          <span className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
-            Coming soon
-          </span>
-        ) : (
-          <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
-        )}
+        <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>
       </div>
 
-      <h3 className="mt-4 text-lg font-bold" style={{ color: soon ? "var(--text-secondary)" : "var(--text-primary)" }}>
+      <h3 className="mt-4 text-lg font-bold" style={{ color: "var(--text-primary)" }}>
         {p.name}
       </h3>
       {note && (
@@ -156,9 +143,9 @@ export default function ProductCard({
       <p className="mt-0.5 min-h-10 text-sm" style={{ color: "var(--text-muted)" }}>
         {p.tagline}
       </p>
-      {termPicker && !soon && !hidePrice && <div className="mt-3">{termPicker}</div>}
+      {termPicker && !hidePrice && <div className="mt-3">{termPicker}</div>}
 
-      {!soon && !hidePrice && (
+      {!hidePrice && (
         <>
           <div className="mt-3 flex items-baseline gap-1.5">
             <span className="text-3xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>
@@ -183,9 +170,9 @@ export default function ProductCard({
           instead of pooling into one visible void above the CTA. */}
       <div aria-hidden className="grow" />
       <p className="mt-5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-        {soon ? "What's coming" : "What you get"}
+        What you get
       </p>
-      <IncludedList items={p.included} tone={soon ? "muted" : "default"} collapsible={collapsible} />
+      <IncludedList items={p.included} collapsible={collapsible} />
       <div aria-hidden className="grow" />
 
       {/* Tenure / renewal date for a paid product */}
@@ -243,10 +230,6 @@ export default function ProductCard({
               You don&apos;t need this during your free trial.
             </p>
           </>
-        ) : soon ? (
-          <p className="rounded-xl border border-dashed px-4 py-3 text-center text-xs font-medium" style={{ borderColor: "var(--border)", color: "var(--text-muted)" }}>
-            Included in All-Access the moment it launches
-          </p>
         ) : state === "active" ? (
           <>
             <div className="w-full rounded-xl py-3 text-center text-sm font-semibold" style={{ color: "var(--success)", backgroundColor: "var(--success-soft)" }}>

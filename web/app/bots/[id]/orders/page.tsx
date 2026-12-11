@@ -696,7 +696,7 @@ export default function Orders() {
                       <span className="font-semibold capitalize">{o.kind}</span>
                       {o.status === "new" ? " · open" : " · handled"}
                       {" · "}
-                      {new Date(o.created_at).toLocaleDateString()}
+                      {new Date(o.created_at).toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
                       {" — "}
                       {o.summary}
                     </li>

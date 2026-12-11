@@ -429,11 +429,12 @@ function AddMessages({ usage, canBuy, onBought }: { usage: WhatsAppUsage; canBuy
       </div>
       <div className="mt-4">
         {canBuy && usage.can_buy ? (
+          // Before WhatsApp is live, "Go live" is the page's one filled button: packs stay outlined.
           <button
             onClick={buy}
             disabled={busy}
-            className="min-h-11 w-full rounded-xl py-3 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
-            style={{ backgroundColor: "var(--brand)" }}
+            className={`min-h-11 w-full rounded-xl py-3 text-sm font-semibold transition-all disabled:opacity-60 ${usage.live ? "text-white hover:opacity-90" : "hover:bg-(--bg-hover)"}`}
+            style={usage.live ? { backgroundColor: "var(--brand)" } : { color: "var(--text-primary)", border: "1px solid var(--border)" }}
           >
             {busy ? "Opening payment…" : `Pay ${rupees(total)}`}
           </button>
@@ -583,8 +584,8 @@ export default function MySubscription({
           <CardTitle title="You're on the free test plan" sub="Build and test your WhatsApp bot free. Go live to reply to real customers." />
           <button
             onClick={onChangePlan}
-            className="mt-4 min-h-11 rounded-xl px-4 text-sm font-semibold text-white transition-all hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className="mt-4 min-h-11 rounded-xl px-4 text-sm font-semibold transition-all hover:bg-(--bg-hover)"
+            style={{ color: "var(--text-primary)", border: "1px solid var(--border)" }}
           >
             See plans
           </button>

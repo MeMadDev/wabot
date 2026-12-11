@@ -3,7 +3,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { api, formatINR, primaryBot, recLane, type Brief, type IntelAgent, type Recommendation } from "@/lib/api";
+import Alert from "./Alert";
 import BriefAction, { type SendState, tierOf, TIER, type Urgency } from "./BriefAction";
+
+// The Brain's "reply to waiting customers" recommendation: the dashboard draws the same
+// fact as its own row, so the brief drops it while that row shows.
+const REPLY_WAITING_CAPABILITY = "reply_enquiry";
 
 // ── selectBrief — pure, unit-testable ranking (spec §9) ────────────────────────
 // Rank by urgency tier, then by impact (stable tie-break). Splits the sorted list
@@ -95,7 +100,11 @@ function MoreBlock({
 // DailyBrief renders the Brain's output: a synthesized morning summary + the ranked,
 // approve-first recommended actions (one decisive hero, two quiet rows, the rest folded
 // away). It degrades silently when the engine is off.
-export default function DailyBrief() {
+// reassure: the dashboard has loaded today's numbers and nothing is waiting, so the brief
+// may say "on top of things" / "all caught up". quietHero: the dashboard already shows the
+// customers-waiting row with the screen's one filled button, so the Brain's own reply
+// recommendation is dropped (no duplicate) and the hero renders as a quiet row.
+export default function DailyBrief({ reassure = false, quietHero = false }: { reassure?: boolean; quietHero?: boolean } = {}) {
   const router = useRouter();
   const [brief, setBrief] = useState<Brief | null>(null);
   const [agents, setAgents] = useState<IntelAgent[] | null>(null);
@@ -265,12 +274,13 @@ export default function DailyBrief() {
   // Silent-degrade once we know the engine is off (never flash null before we know).
   if (!loading && (!brief || brief.enabled === false)) return null;
 
-  const recs = brief?.recommendations ?? [];
+  const recs = (brief?.recommendations ?? []).filter((r) => !(quietHero && r.capability_id === REPLY_WAITING_CAPABILITY));
   const { hero, secondary, more, healthy } = selectBrief(recs);
   const thinking = refreshing || (loading && slowLoad); // >1.5s stale-regen reads "team working"
   const showSkeleton = loading && !slowLoad;
   const proof = brief?.proof;
   const goal = goalSaved ?? brief?.snapshot?.growth_goals?.trim() ?? "";
+  const heroVariant = quietHero ? "row" : "hero";
 
   return (
     <div className="rounded-2xl p-4 space-y-4 sm:p-5" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
@@ -336,22 +346,25 @@ export default function DailyBrief() {
           <ThinkingChain steps={chainSteps(agents)} />
         </div>
       ) : recs.length === 0 ? (
-        // empty — warm, never a grey box
-        <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(35,180,134,0.08)", border: "1px solid rgba(35,180,134,0.18)" }}>
-          <span className="text-lg" aria-hidden>✅</span>
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>You&apos;re on top of things — SmartSeller is watching for new opportunities.</p>
-        </div>
+        // empty — warm, never a grey box; no reassurance unless the dashboard says nothing waits
+        reassure ? (
+          <Alert variant="success">You&apos;re on top of things — SmartSeller is watching for new opportunities.</Alert>
+        ) : null
       ) : healthy ? (
         // healthy — nothing urgent: calm lead-in + one idea, the rest folded away
         <>
-          <p className="text-sm" style={{ color: "var(--text-secondary)" }}>All caught up — here&apos;s one idea when you have a minute:</p>
-          {hero && renderAction(hero, "hero")}
+          {reassure && (
+            <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+              All caught up — here&apos;s one idea when you have a minute:
+            </p>
+          )}
+          {hero && renderAction(hero, heroVariant)}
           <MoreBlock overflow={[...secondary, ...more]} open={showMore} onToggle={() => setShowMore((v) => !v)} renderAction={renderAction} />
         </>
       ) : (
         // active — hero + two quiet rows + overflow + proof
         <>
-          {hero && renderAction(hero, "hero")}
+          {hero && renderAction(hero, heroVariant)}
           {secondary.length > 0 && <div className="space-y-2">{secondary.map((r) => renderAction(r, "row"))}</div>}
           <MoreBlock overflow={more} open={showMore} onToggle={() => setShowMore((v) => !v)} renderAction={renderAction} />
           {/* (4) Proof strip (S3) — only when real data exists; no zero placeholder */}

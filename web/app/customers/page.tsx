@@ -4,9 +4,20 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AddContactModal, ImportContactsModal } from "@/components/contacts/ContactModals";
 import { api, type CustomerSummary } from "@/lib/api";
+import Alert from "@/components/Alert";
+import { identifierLabel } from "@/lib/customerDisplay";
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", marketing: "Marketing" };
-const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", website: "#3b82f6", marketing: "#5448d9" };
+const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", web: "Website", instagram: "Instagram", marketing: "Marketing" };
+// Chip ink + wash per channel: theme tokens that pass AA on the card in both themes.
+const CHANNEL_TONE: Record<string, { fg: string; bg: string }> = {
+  whatsapp: { fg: "var(--success)", bg: "var(--success-soft)" },
+  website: { fg: "var(--info)", bg: "var(--info-soft)" },
+  web: { fg: "var(--info)", bg: "var(--info-soft)" },
+  marketing: { fg: "var(--brand-text)", bg: "var(--brand-soft)" },
+};
+const NEUTRAL_TONE = { fg: "var(--text-secondary)", bg: "var(--bg-hover)" };
+// Phones show this many channel chips, then "+N".
+const PHONE_CHANNEL_CHIPS = 2;
 
 function rupees(paise: number) {
   return `₹${Math.round((paise || 0) / 100).toLocaleString("en-IN")}`;
@@ -47,7 +58,10 @@ export default function Customers() {
   const [showAdd, setShowAdd] = useState(false);
   const [showImport, setShowImport] = useState(false);
 
-  const load = () => api.listCustomers().then(setRows).catch((e) => setErr((e as Error).message));
+  const load = () =>
+    api.listCustomers()
+      .then((cs) => { setRows(cs); setErr(null); })
+      .catch(() => setErr("Couldn't load your customers."));
   useEffect(() => {
     load();
     // Read the segment from the URL (client-side, no Suspense needed).
@@ -97,18 +111,16 @@ export default function Customers() {
         </div>
       )}
 
-      {err && (
-        <div className="rounded-xl px-4 py-3 text-sm" style={{ backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.2)", color: "#f87171" }}>
-          Couldn&apos;t load customers: {err}
-        </div>
-      )}
+      {err && <Alert variant="error" title={err} action={{ label: "Try again", onClick: () => { setErr(null); load(); } }}>Check your internet and try again.</Alert>}
 
       {rows === null ? (
-        <div className="space-y-2">
-          {[0, 1, 2, 3].map((i) => (
-            <div key={i} className="rounded-2xl h-16 animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
-          ))}
-        </div>
+        err ? null : (
+          <div className="space-y-2">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="rounded-2xl h-16 animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
+            ))}
+          </div>
+        )
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>
@@ -125,22 +137,43 @@ export default function Customers() {
               style={{ backgroundColor: "var(--bg-card)", border: `1px solid ${c.needs_attention ? "rgba(245,158,11,0.4)" : "var(--border)"}` }}
             >
               {/* avatar */}
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ backgroundColor: "var(--brand)" }}>
-                {(c.name || c.phone).charAt(c.name ? 0 : 2).toUpperCase()}
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold text-white" style={{ backgroundColor: "var(--brand)" }} aria-hidden>
+                {c.name ? c.name.charAt(0).toUpperCase() : (
+                  <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+                  </svg>
+                )}
               </div>
               {/* identity */}
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                  <p className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || c.phone}</p>
+                  <p className="truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{c.name || identifierLabel(c.phone)}</p>
                   {c.needs_attention && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-400" title="Needs reply" />}
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
-                  {c.name && <span className="text-xs" style={{ color: "var(--text-muted)" }}>{c.phone}</span>}
-                  {c.channels.map((ch) => (
-                    <span key={ch} className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: `${CHANNEL_COLOR[ch] ?? "#64748b"}18`, color: CHANNEL_COLOR[ch] ?? "#94a3b8" }}>
-                      {CHANNEL_LABEL[ch] ?? ch}
+                  {c.name && <span className="text-xs" style={{ color: "var(--text-muted)" }}>{identifierLabel(c.phone)}</span>}
+                  {c.opt_in_status === "opted_out" && (
+                    <span className="rounded-full px-1.5 py-px text-[10px] font-semibold" style={{ border: "1px solid var(--danger-border)", color: "var(--danger)" }}>
+                      Stopped messages
                     </span>
-                  ))}
+                  )}
+                  {c.channels.map((ch, i) => {
+                    const tone = CHANNEL_TONE[ch] ?? NEUTRAL_TONE;
+                    return (
+                      <span
+                        key={ch}
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${i >= PHONE_CHANNEL_CHIPS ? "hidden sm:inline" : ""}`}
+                        style={{ backgroundColor: tone.bg, color: tone.fg }}
+                      >
+                        {CHANNEL_LABEL[ch] ?? ch}
+                      </span>
+                    );
+                  })}
+                  {c.channels.length > PHONE_CHANNEL_CHIPS && (
+                    <span className="rounded-full px-1.5 py-0.5 text-[10px] font-semibold sm:hidden" style={{ backgroundColor: NEUTRAL_TONE.bg, color: NEUTRAL_TONE.fg }}>
+                      +{c.channels.length - PHONE_CHANNEL_CHIPS}
+                    </span>
+                  )}
                 </div>
               </div>
               {/* stats */}
@@ -153,8 +186,11 @@ export default function Customers() {
                 </p>
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>{c.orders} {c.orders === 1 ? "order" : "orders"}</p>
               </div>
-              <div className="text-right shrink-0 w-16">
+              <div className="text-right shrink-0 min-w-16">
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>{timeAgo(c.last_activity)}</p>
+                {(c.total_due ?? 0) > 0 && (
+                  <p className="sm:hidden mt-0.5 whitespace-nowrap text-xs font-medium" style={{ color: "var(--warn)" }}>{rupees(c.total_due ?? 0)} due</p>
+                )}
               </div>
             </Link>
           ))}

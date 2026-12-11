@@ -11,6 +11,7 @@ import { hasVisitedTestChat } from "@/lib/onboarding/useOnboarding";
 import { contactShortLabel } from "@/lib/customerDisplay";
 import { supabase } from "@/lib/supabase";
 import DailyBrief from "@/components/DailyBrief";
+import Alert from "@/components/Alert";
 import PublishModal from "@/components/website/editor/PublishModal";
 import Celebrate, { shouldCelebrate, markCelebrated } from "@/components/Celebrate";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
@@ -267,6 +268,9 @@ function Dashboard() {
   const [hasBroadcast, setHasBroadcast] = useState(false);
   const [testedChat, setTestedChat] = useState(false);
   const [wsLoaded, setWsLoaded] = useState(false);
+  // Today's numbers (bots, stats, orders) failed: an error card with Try again replaces
+  // the endless skeletons and the "—" tiles that looked like a slow load.
+  const [todayErr, setTodayErr] = useState(false);
 
   // Celebrations (§2.3). Once-only is SERVER-authoritative: the activation ladder's
   // `celebrate[]` drives the confetti, we ack each so it never replays. localStorage is
@@ -305,12 +309,18 @@ function Dashboard() {
       .catch(() => setOwned(new Set()));
   }, []);
 
-  useEffect(() => {
-    api.listBots().then(setBots).catch(() => {});
-    api.dashboardStats().then(setStats).catch(() => {});
-    api.getWebsite().then(setSite).catch(() => {});
-    api.listOrders().then(setOrders).catch(() => {});
+  const loadToday = useCallback(() => {
+    setTodayErr(false);
+    const failed = () => setTodayErr(true);
+    api.listBots().then(setBots).catch(failed);
+    api.dashboardStats().then(setStats).catch(failed);
+    api.listOrders().then(setOrders).catch(failed);
     api.listCustomers().then(setCustomers).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    loadToday();
+    api.getWebsite().then(setSite).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     loadOwned();
     fetchLiveStatuses().then(setLiveStatus);
@@ -341,7 +351,7 @@ function Dashboard() {
       .then((l) => { setCelebrate(l.celebrate); setActivationLoaded(true); })
       .catch(() => { setActivationErr(true); setActivationLoaded(true); });
     return () => window.removeEventListener("entitlements:updated", loadOwned);
-  }, [loadOwned]);
+  }, [loadOwned, loadToday]);
 
   const bot = bots
     ? primaryBot(bots)
@@ -382,12 +392,8 @@ function Dashboard() {
     if (ownsWhatsapp && !bot) {
       todos.push({ key: "bot", text: "Set up your AI assistant — it'll start answering customers for you.", href: SETUP_HREF, cta: "Set up", tone: "setup" });
     }
-    if (bot) {
-      if (needsReply > 0)
-        todos.push({ key: "reply", text: `${needsReply} ${needsReply === 1 ? "customer is" : "customers are"} waiting for a reply.`, href: `/bots/${botId}/chats?needs=1`, cta: "Open", tone: "urgent" });
-      if (ownsWhatsapp && notConnected)
-        todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: connectOrSetupHref(botId), cta: "Connect", tone: "golive" });
-    }
+    if (bot && ownsWhatsapp && notConnected)
+      todos.push({ key: "wa", text: "Connect your WhatsApp number so SmartSeller can answer customers live.", href: connectOrSetupHref(botId), cta: "Connect", tone: "golive" });
     if (commerceOwned && (stats?.products ?? 0) === 0)
       todos.push({ key: "products", text: "Add your products so SmartSeller can sell them for you.", href: "/products", cta: "Add", tone: "setup" });
     if (ownsWebsite && site && !site.published)
@@ -415,12 +421,9 @@ function Dashboard() {
   const toneOrder = { urgent: 0, golive: 1, setup: 2 } as const;
   todos.sort((a, b) => toneOrder[a.tone] - toneOrder[b.tone]);
 
-  // §11 (BRAIN_V2 S2): the Brain (DailyBrief) is now the single home for customer/
-  // revenue actions, so drop `reply` and `winback` here — they duplicated the Brain's
-  // do_now "Reply to N waiting customers" and this_week "Win back N quiet regulars" on
-  // the same screen. "Needs you now" keeps only the operational/setup nudges the Brain
-  // doesn't cover (set up assistant, connect WhatsApp, add products, publish site).
-  const actionTodos = todos.filter((t) => t.key !== "reply" && t.key !== "winback");
+  // Customers waiting for a reply get their own row (replyWaiting below) and `winback`
+  // belongs to the Brain; "Needs you now" lists the rest as nudges.
+  const actionTodos = todos.filter((t) => t.key !== "winback");
   const visibleTodos = showAllTodos ? actionTodos : actionTodos.slice(0, 5);
 
   const pendingOrders = orders.filter((o) => o.status === "pending").length;
@@ -428,6 +431,16 @@ function Dashboard() {
   // table — count them too so the card never says "all confirmed" while one waits.
   const waOpenOrders = stats?.open_whatsapp_orders ?? 0;
   const pendingTotal = pendingOrders + waOpenOrders;
+  const pendingHref = waOpenOrders && !pendingOrders && botId ? `/bots/${botId}/orders` : "/orders";
+  // The two live counts lead "Needs you now". The WhatsApp count comes from stats, so it
+  // shows even while the order list is loading or has failed. "All caught up" needs both
+  // counts at zero, no nudge left, AND the order list loaded: until then a pending order
+  // may be hiding.
+  const replyWaiting = loaded && !!botId && needsReply > 0;
+  const ordersWaiting = loaded && pendingTotal > 0;
+  const ordersKnown = !ordersLoading && !todayErr;
+  const caughtUp = !replyWaiting && !ordersWaiting && actionTodos.length === 0;
+  const briefMayReassure = ordersKnown && !replyWaiting && !ordersWaiting;
 
   // Process the once-only celebrations. PRIMARY = the server `celebrate[]` (fires only
   // for milestones the backend actually recorded, so a PRE-EXISTING order never triggers
@@ -487,7 +500,7 @@ function Dashboard() {
   }));
   activities.sort((a, b) => b.at - a.at);
   const feed = activities.slice(0, 6);
-  const feedLoading = ordersLoading && stats === null;
+  const feedLoading = ordersLoading && stats === null && !todayErr;
 
   // ── Activation checklist steps — composed from OWNED channels, aimed at the
   //    first order (or first review, when reviews is the only channel). ──────────
@@ -768,7 +781,7 @@ function Dashboard() {
         /* Brand-new workspace: the checklist IS the dashboard */
         <>
           <ActivationChecklist steps={actSteps} deferred={deferred} title={checklistTitle} subtitle={checklistSubtitle} />
-          <DailyBrief />
+          <DailyBrief reassure={briefMayReassure} />
         </>
       ) : (
         <>
@@ -801,9 +814,15 @@ function Dashboard() {
                   ? `${waOpenOrders} from WhatsApp to confirm`
                   : pendingOrders ? "awaiting confirmation" : "all confirmed"
               )}
-              href={waOpenOrders && !pendingOrders && botId ? `/bots/${botId}/orders` : "/orders"}
+              href={pendingHref}
             />
           </div>
+
+          {todayErr && (
+            <Alert variant="error" title="Couldn't load today's numbers." action={{ label: "Try again", onClick: loadToday }}>
+              Check your internet and try again.
+            </Alert>
+          )}
 
           {/* Needs you now + Recent activity (left) · DailyBrief + Get set up (right).
               Mobile: wrappers dissolve (contents) and order-* interleaves the four cards. */}
@@ -814,19 +833,57 @@ function Dashboard() {
               <div className="order-1 rounded-2xl p-4 sm:p-5 space-y-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
                 <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Needs you now</h2>
                 {!loaded ? (
-                  <div className="space-y-2">
-                    <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
-                    <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
-                  </div>
-                ) : actionTodos.length === 0 ? (
-                  <div className="flex items-center gap-3 rounded-xl px-4 py-3" style={{ backgroundColor: "rgba(16,185,129,0.08)", border: "1px solid rgba(16,185,129,0.18)" }}>
-                    <span className="text-lg">✅</span>
-                    <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                      You&apos;re all caught up. SmartSeller is handling things — check back tomorrow.
+                  todayErr ? (
+                    <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                      Your to-dos show here once today&apos;s numbers load.
                     </p>
-                  </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+                      <div className="h-12 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+                    </div>
+                  )
+                ) : caughtUp ? (
+                  ordersKnown ? (
+                    <Alert variant="success">
+                      You&apos;re all caught up. SmartSeller is handling things — check back tomorrow.
+                    </Alert>
+                  ) : (
+                    <p className="text-sm" style={{ color: "var(--text-muted)" }}>
+                      Your to-dos show here once today&apos;s numbers load.
+                    </p>
+                  )
                 ) : (
                   <div className="space-y-2">
+                    {replyWaiting && (
+                      <div
+                        className="flex flex-col gap-3 rounded-xl px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+                        style={{ backgroundColor: "var(--bg-hover)", borderLeft: "3px solid var(--warn)" }}
+                      >
+                        <p className="text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+                          {needsReply} {needsReply === 1 ? "customer is" : "customers are"} waiting for a reply
+                        </p>
+                        <Link
+                          href={`/bots/${botId}/chats?needs=1`}
+                          className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-4 text-sm font-semibold text-white transition-opacity hover:opacity-90"
+                          style={{ backgroundColor: "var(--brand)" }}
+                        >
+                          Open inbox
+                        </Link>
+                      </div>
+                    )}
+                    {ordersWaiting && (
+                      <Link
+                        href={pendingHref}
+                        className="flex min-h-11 items-center justify-between gap-3 rounded-xl px-4 py-3 transition-all hover:opacity-90"
+                        style={{ backgroundColor: "var(--bg-hover)", borderLeft: "3px solid var(--warn)" }}
+                      >
+                        <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
+                          {pendingTotal} {pendingTotal === 1 ? "order is" : "orders are"} waiting for you to confirm
+                        </p>
+                        <span className="shrink-0 text-xs font-semibold" style={{ color: "var(--brand)" }}>View orders →</span>
+                      </Link>
+                    )}
                     {visibleTodos.map((t) => {
                       const color = t.tone === "urgent" ? "#f59e0b" : "var(--brand)";
                       return (
@@ -865,7 +922,9 @@ function Dashboard() {
                   </div>
                 ) : feed.length === 0 ? (
                   <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-                    No activity yet today — new orders and chats will show here.
+                    {todayErr
+                      ? "Recent orders and chats show here once today's numbers load."
+                      : "No activity yet today — new orders and chats will show here."}
                   </p>
                 ) : (
                   <div className="space-y-2">
@@ -902,7 +961,7 @@ function Dashboard() {
             {/* Right column: hides itself when both cards are absent; the left column
                 detects that via :has() and expands to the full width (no dead gutter). */}
             <div className="contents lg:block lg:col-span-5 lg:space-y-6 lg:empty:hidden [&>*]:order-2">
-              <DailyBrief />
+              <DailyBrief reassure={briefMayReassure} quietHero={replyWaiting} />
               {showChecklist && <ActivationChecklist steps={actSteps} deferred={deferred} title={checklistTitle} subtitle={checklistSubtitle} className="order-4!" />}
             </div>
           </div>

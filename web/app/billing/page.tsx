@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { api, isWhatsAppConnected, primaryBot, type ApiError, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
 import { SETUP_HREF, SUPPORT_EMAIL } from "@/lib/config";
 import MySubscription from "@/components/billing/MySubscription";
-import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, PET_SHOP_SKU, VERTICAL_PLAN_SKUS, planDisplayName, verticalPlanNote, type Product, type ProductSku } from "@/lib/products";
+import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, PET_SHOP_SKU, VERTICAL_PLAN_SKUS, planDisplayName, verticalPlanNote, type Product } from "@/lib/products";
 import { useVertical } from "@/components/VerticalProvider";
 import MetaBillingNote from "@/components/MetaBillingNote";
 import PetToolsPlanRow from "@/components/pets/PetToolsPlanRow";
@@ -17,13 +17,17 @@ import { isAdminGranted, whatsappPlan } from "@/lib/entitlements";
 import { botHref, connectHref } from "@/lib/connectWhatsApp";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
-import { termTotal, perMonth, termLine, savingPct } from "@/lib/pricing";
+import { termTotal, perMonth, termLine, savingPct, TERM_MONTHS, type Term } from "@/lib/pricing";
 import PageHeader from "@/components/PageHeader";
 import ProductCard, { CheckIcon, IncludedList, SAVE_PILL, type Cfg } from "@/components/billing/ProductCard";
 import { navLabel } from "@/lib/nav";
 import "@/lib/razorpay"; // window.Razorpay type (Checkout.js loads via <Script> below)
 
-type Period = "monthly" | "quarterly" | "yearly";
+type Period = Term;
+const PERIODS = Object.keys(TERM_MONTHS) as Period[];
+// Desktop live-plan grid by plan count: one plan takes half the row, never a third
+// (full class literals so Tailwind generates them).
+const LIVE_GRID_COLS: Record<number, string> = { 1: "grid-cols-2", 2: "grid-cols-2", 3: "grid-cols-3" };
 
 /** The sticky line under the header. A refusal from the billing API (409 / 429) arrives with
  *  the server's own sentence in `error`; it is shown as a warning with a title naming what
@@ -65,8 +69,9 @@ const SHORT: Record<string, string> = {
   marketing: "Marketing",
 };
 
+/** A plan price for display. No price (missing row, or 0 for this term) reads "—", never ₹0. */
 function rupees(paise?: number) {
-  return paise == null ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
+  return paise == null || paise <= 0 ? "—" : `₹${Math.round(paise / 100).toLocaleString("en-IN")}`;
 }
 
 /** % saved on the annual plan vs the monthly plan. Both figures are per-month
@@ -79,17 +84,17 @@ function fmtDate(iso?: string) {
   return iso ? new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }) : "";
 }
 
-// ── The 5 channels as chips (on the All-Access gradient) ───────────────────────
+// ── The channels All-Access covers (display only, not a filter) ─────────────────
 type Chip = { sku: string; name: string; icon: string; soon: boolean };
 
-function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean }) {
+function ChannelChips({ chips }: { chips: Chip[] }) {
   return (
-    <div className={`flex flex-wrap ${small ? "mt-4 gap-1" : "mt-5 gap-2"}`}>
+    <div className="mt-4 flex flex-wrap gap-1.5">
       {chips.map((c) => (
         <span
           key={c.sku}
-          className={`inline-flex items-center shadow-sm ${small ? "gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-medium" : "gap-1.5 rounded-xl px-3 py-1.5 text-sm font-medium"}`}
-          style={{ backgroundColor: "#fff", color: "var(--slate)" }}
+          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-medium"
+          style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}
         >
           <span aria-hidden>{c.icon}</span>
           {c.name}
@@ -104,27 +109,25 @@ function ChannelChips({ chips, small = false }: { chips: Chip[]; small?: boolean
   );
 }
 
-// ── All-Access CTA — the SAME actions as before, per bundle state ──────────────
-// active → static "Active ✓"; past_due → Renew now (same confirm→Razorpay flow);
-// none → "Go live with everything" (openConfirm("all_access")).
-function AllAccessCta({ state, endDate, billed, busy, soon, canCancel, cancelScheduled, onCancel, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; soon?: boolean; canCancel?: boolean; cancelScheduled?: boolean; onCancel?: () => void; onGo: () => void }) {
+// ── All-Access CTA, per bundle state. Outlined: the page's filled button belongs to the
+// owner's own plan (Go live / Renew on its card), never to the bundle. ───────────
+const AA_BTN = "block min-h-11 w-full rounded-xl px-6 py-3 text-sm font-semibold transition-all hover:bg-(--bg-hover) disabled:opacity-60";
+
+function AllAccessCta({ state, endDate, billed, busy, canCancel, cancelScheduled, onCancel, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; canCancel?: boolean; cancelScheduled?: boolean; onCancel?: () => void; onGo: () => void }) {
+  const muted = { color: "var(--text-muted)" };
   if (state === "active") {
     return (
       <>
-        <span className="block w-full rounded-xl bg-white/20 px-6 py-3 text-center text-sm font-semibold text-white">Active ✓</span>
+        <div className="w-full rounded-xl py-3 text-center text-sm font-semibold" style={{ color: "var(--success)", backgroundColor: "var(--success-soft)" }}>
+          Plan active ✓
+        </div>
         {cancelScheduled ? (
-          <p className="mt-2 text-center text-xs text-white/80">
-            Cancels {fmtDate(endDate)} — you keep access until then
-          </p>
+          <p className="mt-2 text-center text-xs" style={muted}>Cancels {fmtDate(endDate)} — you keep access until then</p>
         ) : (
           <>
-            {endDate && (
-              <p className="mt-2 text-center text-xs text-white/80">
-                Renews {fmtDate(endDate)} · billed {billed || "monthly"}
-              </p>
-            )}
+            {endDate && <p className="mt-2 text-center text-xs" style={muted}>Renews {fmtDate(endDate)} · billed {billed || "monthly"}</p>}
             {canCancel && (
-              <button onClick={onCancel} disabled={busy} className="min-h-11 w-full text-center text-xs text-white/70 underline transition-opacity hover:opacity-80 disabled:opacity-50">
+              <button onClick={onCancel} disabled={busy} className="min-h-11 w-full text-center text-xs underline transition-opacity hover:opacity-80 disabled:opacity-50" style={muted}>
                 {busy ? "…" : "Cancel plan"}
               </button>
             )}
@@ -133,51 +136,23 @@ function AllAccessCta({ state, endDate, billed, busy, soon, canCancel, cancelSch
       </>
     );
   }
-  // Not live yet (price-book status) and not already owned → announce, don't sell.
-  if (soon) {
-    return (
-      <p className="rounded-xl border border-dashed border-white/40 px-6 py-3 text-center text-sm font-medium text-white/90">
-        Coming soon — every channel in one plan
-      </p>
-    );
-  }
   if (state === "past_due") {
     return (
       <>
-        <button
-          onClick={onGo}
-          disabled={busy}
-          className="block min-h-11 w-full rounded-xl bg-white px-6 py-3 text-sm font-semibold transition-all hover:bg-white/90 disabled:opacity-60"
-          style={{ color: "var(--brand)" }}
-        >
+        <button onClick={onGo} disabled={busy} className={AA_BTN} style={{ color: "var(--brand)", border: "1px solid var(--brand)" }}>
           {busy ? "…" : "Renew now →"}
         </button>
-        <p className="mt-2 text-center text-xs text-white">⚠ Renewal was due {fmtDate(endDate)} — renew to keep every channel live</p>
+        <p className="mt-2 text-center text-xs" style={{ color: "var(--warn)" }}>Renewal was due {fmtDate(endDate)} — renew to keep every channel live</p>
       </>
     );
   }
   return (
     <>
-      <button
-        onClick={onGo}
-        disabled={busy}
-        className="block min-h-11 w-full rounded-xl bg-white px-6 py-3 text-sm font-semibold transition-all hover:bg-white/90 disabled:opacity-60"
-        style={{ color: "var(--brand)" }}
-      >
+      <button onClick={onGo} disabled={busy} className={AA_BTN} style={{ color: "var(--brand)", border: "1px solid var(--brand)" }}>
         {busy ? "…" : "Go live with everything"}
       </button>
-      <p className="mt-2 text-center text-xs text-white/70">One payment · every channel unlocked</p>
+      <p className="mt-2 text-center text-xs" style={muted}>One payment · every channel unlocked</p>
     </>
-  );
-}
-
-/** Soft depth overlays shared by the All-Access banner + card (decorative only). */
-function GradientDepth() {
-  return (
-    <div aria-hidden className="pointer-events-none absolute inset-0">
-      <div className="absolute -inset-x-10 -top-32 h-64" style={{ background: "radial-gradient(60% 80% at 32% 0%, rgba(255,255,255,0.20), transparent 70%)" }} />
-      <div className="absolute inset-x-0 bottom-0 h-1/2" style={{ background: "linear-gradient(to top, rgba(18,10,54,0.35), transparent)" }} />
-    </div>
   );
 }
 
@@ -187,7 +162,6 @@ type AaProps = {
   per: string;
   hint: string;
   savePct: number;
-  soon: boolean;
   state: string;
   endDate?: string;
   billed?: string;
@@ -198,46 +172,9 @@ type AaProps = {
   onGo: () => void;
 };
 
-/** Desktop (lg+) All-Access banner — the headline offer, site-Pricing style. */
-function AllAccessBanner(a: AaProps) {
-  return (
-    <div className="on-dark relative overflow-hidden rounded-2xl p-6 sm:p-8" style={{ background: "var(--brand-gradient)", boxShadow: "0 25px 50px -12px var(--brand-glow)" }}>
-      <GradientDepth />
-      <div className="relative z-10 flex flex-col gap-8 lg:flex-row lg:items-center lg:justify-between">
-        <div className="max-w-2xl">
-          <div className="inline-block rounded-full bg-white/20 px-3 py-1 text-xs font-bold tracking-wide text-white">{a.soon ? "COMING SOON" : "EVERYTHING INCLUDED"}</div>
-          <h2 className="mt-3 text-2xl font-bold text-white">{ALL_ACCESS.name}</h2>
-          <p className="mt-1 text-sm text-white/80">{ALL_ACCESS.tagline}</p>
-          <ChannelChips chips={a.chips} />
-          <ul className="mt-6 grid grid-cols-1 gap-x-6 gap-y-2.5 sm:grid-cols-2">
-            {ALL_ACCESS.included.map((f) => (
-              <li key={f} className="flex items-start gap-2 text-sm leading-relaxed text-white/90">
-                <CheckIcon tone="light" />
-                <span>{f}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div className="shrink-0 text-center lg:min-w-55">
-          {a.savePct > 0 && <div className="mb-2 inline-block rounded-full bg-white/15 px-3 py-1 text-xs font-semibold text-white">Save {a.savePct}% vs channels bought separately</div>}
-          <div className="flex items-baseline justify-center gap-1">
-            <span className="text-5xl font-bold tracking-tight text-white">{a.priceText}</span>
-            <span className="text-white/70">/{a.per}</span>
-          </div>
-          {a.hint && <p className="mt-1 text-sm text-white/80">{a.hint}</p>}
-          <div className="mt-5">
-            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} canCancel={a.canCancel} cancelScheduled={a.cancelScheduled} onCancel={a.onCancel} onGo={a.onGo} />
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/** All-Access as a mobile card — the banner condensed to card format. */
-/** Phones: the coming-soon products as one compact card instead of a tall card each.
- *  Desktop keeps the full cards in the grid. */
-function ComingSoonList({ products }: { products: Product[] }) {
+/** The coming-soon products as one compact card instead of a tall card each. `wide`
+ *  (the card spans the page at lg) lays the list out in two columns. */
+function ComingSoonList({ products, wide = false }: { products: Product[]; wide?: boolean }) {
   return (
     <section
       aria-label="Coming soon"
@@ -246,13 +183,17 @@ function ComingSoonList({ products }: { products: Product[] }) {
     >
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-bold" style={{ color: "var(--text-secondary)" }}>Coming soon</h3>
-        <span className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
+        <span className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand-text)" }}>
           {products.length} more {products.length === 1 ? "product" : "products"}
         </span>
       </div>
-      <ul className="mt-3 divide-y" style={{ borderColor: "var(--border-soft)" }}>
+      <ul className={`mt-1 grid grid-cols-1 ${wide ? "lg:grid-cols-2 lg:gap-x-8" : ""}`}>
         {products.map((p) => (
-          <li key={p.sku} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0" style={{ borderColor: "var(--border-soft)" }}>
+          <li
+            key={p.sku}
+            className={`flex items-start gap-3 border-t py-3 first:border-t-0 ${wide ? "lg:nth-2:border-t-0" : ""}`}
+            style={{ borderColor: "var(--border-soft)" }}
+          >
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>
               {p.icon}
             </span>
@@ -267,38 +208,50 @@ function ComingSoonList({ products }: { products: Product[] }) {
   );
 }
 
+/** All-Access as an outlined card after the owner's own and live plans: stacked on
+ *  phones, details left and price right from lg. Not rendered while it is coming soon. */
 function AllAccessCard(a: AaProps) {
+  const owned = a.state === "active" || a.state === "past_due";
   return (
-    <div className="on-dark relative flex h-full flex-col overflow-hidden rounded-2xl p-6" style={{ background: "var(--brand-gradient)", boxShadow: "0 25px 50px -12px var(--brand-glow)" }}>
-      <GradientDepth />
-      <div className="relative z-10 flex h-full flex-col">
-        <div className="flex items-start justify-between gap-3">
-          <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white/15 text-xl" aria-hidden>
-            ✨
-          </span>
-          <span className="inline-flex shrink-0 items-center rounded-full bg-white/20 px-2.5 py-0.5 text-[11px] font-bold tracking-wide text-white">{a.soon ? "COMING SOON" : "EVERYTHING INCLUDED"}</span>
+    <section
+      aria-label={ALL_ACCESS.name}
+      className="rounded-2xl p-5 sm:p-6"
+      style={{ backgroundColor: "var(--bg-card)", border: `1px solid ${a.state === "active" ? "var(--success-border)" : "var(--border)"}` }}
+    >
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between">
+        <div className="min-w-0 lg:max-w-2xl">
+          <div className="flex items-center gap-3">
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl text-xl" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>✨</span>
+            <div className="min-w-0">
+              <h3 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{ALL_ACCESS.name}</h3>
+              <p className="text-sm" style={{ color: "var(--text-muted)" }}>{ALL_ACCESS.tagline}</p>
+            </div>
+          </div>
+          <ChannelChips chips={a.chips} />
+          <p className="mt-5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>What you get</p>
+          <IncludedList items={ALL_ACCESS.included} collapsible />
         </div>
-
-        <h3 className="mt-4 text-lg font-bold text-white">{ALL_ACCESS.name}</h3>
-        <p className="mt-0.5 min-h-10 text-sm text-white/80">{ALL_ACCESS.tagline}</p>
-
-        <div className="mt-4 flex items-baseline gap-1.5">
-          <span className="text-3xl font-bold tracking-tight text-white">{a.priceText}</span>
-          <span className="text-sm font-medium text-white/70">/{a.per}</span>
-        </div>
-        {a.hint && <p className="mt-1 text-xs text-white/70">{a.hint}</p>}
-        {a.savePct > 0 && <p className="mt-2 self-start rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold text-white">Save {a.savePct}% vs channels bought separately</p>}
-
-        <ChannelChips chips={a.chips} small />
-
-        <p className="mt-5 text-xs font-semibold uppercase tracking-wider text-white/70">What you get</p>
-        <IncludedList items={ALL_ACCESS.included} tone="light" collapsible />
-
-        <div className="mt-auto pt-6">
-          <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} soon={a.soon} canCancel={a.canCancel} cancelScheduled={a.cancelScheduled} onCancel={a.onCancel} onGo={a.onGo} />
+        <div className="shrink-0 lg:min-w-55">
+          {!owned && (
+            <>
+              <div className="flex items-baseline gap-1.5 lg:justify-center">
+                <span className="text-3xl font-bold tracking-tight" style={{ color: "var(--text-primary)" }}>{a.priceText}</span>
+                <span className="text-sm font-medium" style={{ color: "var(--text-muted)" }}>/{a.per}</span>
+              </div>
+              {a.hint && <p className="mt-1 text-xs lg:text-center" style={{ color: "var(--text-muted)" }}>{a.hint}</p>}
+              {a.savePct > 0 && (
+                <p className="mt-2 inline-block rounded-full px-2.5 py-0.5 text-[11px] font-bold" style={SAVE_PILL}>
+                  Save {a.savePct}% vs channels bought separately
+                </p>
+              )}
+            </>
+          )}
+          <div className={owned ? "" : "mt-4"}>
+            <AllAccessCta state={a.state} endDate={a.endDate} billed={a.billed} busy={a.busy} canCancel={a.canCancel} cancelScheduled={a.cancelScheduled} onCancel={a.onCancel} onGo={a.onGo} />
+          </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -314,6 +267,7 @@ export default function Billing() {
   const [busy, setBusy] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadErr, setLoadErr] = useState<string | null>(null);
+  const [pricesErr, setPricesErr] = useState(false); // GET /api/plans failed: every plan reads "Coming soon"
   const [notice, setNotice] = useState<Notice | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [autoGo, setAutoGo] = useState<string | null>(null);
@@ -346,7 +300,7 @@ export default function Billing() {
   const openConfirm = (sku: string) => {
     const paise = termTotal(prices[sku], period); // the exact total charged for this plan
     const isBundle = sku === "all_access";
-    if (paise <= 0) {
+    if (paise <= 0 || statusOf(sku) !== "live") {
       setNotice(info("This plan isn't available for this product — choose another billing option."));
       return;
     }
@@ -371,17 +325,18 @@ export default function Billing() {
     (async () => {
       try {
         const [p, e, bots, ov, u] = await Promise.all([
-          api.listProductPrices().catch(() => ({ products: [] as ProductPrice[] })),
+          api.listProductPrices().catch(() => null),
           api.myProducts().catch(() => ({ entitlements: [] as Entitlement[] })),
           api.listBots().catch(() => [] as BotConfig[]),
           api.billingOverview().catch(() => null),
           api.getWhatsAppUsage().catch(() => null),
         ]);
         if (!alive) return;
+        setPricesErr(p === null);
         setOverview(ov);
         setUsage(u);
         const pm: Record<string, ProductPrice> = {};
-        (p.products ?? []).forEach((x) => (pm[x.sku] = x));
+        (p?.products ?? []).forEach((x) => (pm[x.sku] = x));
         setPrices(pm);
         const em: Record<string, Entitlement> = {};
         (e.entitlements ?? []).forEach((x) => (em[x.sku] = x));
@@ -502,12 +457,13 @@ export default function Billing() {
   const subFor = (sku: string) => termLine(prices[sku], period);
   // Only offer a billing period some buyable product actually has a price for —
   // setting a period's price to 0 in /admin/pricing removes it from this toggle.
+  const priced = (sku: string, p: Period) => termTotal(prices[sku], p) > 0;
   const offered = (p: Period) =>
     p === "monthly" ||
     (onlySkus ?? [...PRODUCTS.map((x) => x.sku as string), "all_access"]).some(
-      (s) => (prices[s]?.status ?? "live") === "live" && termTotal(prices[s], p) > 0,
+      (s) => prices[s]?.status === "live" && priced(s, p),
     );
-  const periods = (["monthly", "quarterly", "yearly"] as Period[]).filter(offered);
+  const periods = PERIODS.filter(offered);
   const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
   /** WhatsApp live through SmartSeller Pets (trial or active): the WhatsApp AI card says so. */
   const waPlan = whatsappPlan(Object.values(ents));
@@ -520,6 +476,7 @@ export default function Billing() {
       : undefined;
   const aaState = ents["all_access"]?.state ?? "none";
   const aaPeriodPaise = priceFor("all_access");
+  const aaOwned = aaState === "active" || aaState === "past_due";
 
   // Config status for a live product (what the owner still needs to do to actually use it).
   const configStatus = (sku: string, state: string): Cfg => {
@@ -534,16 +491,30 @@ export default function Billing() {
     return null;
   };
 
+  // The owner's own plan (paid, granted or due for renewal) leads, then the other live plans.
+  const ownsPlan = (sku: string) => ents[sku]?.state === "active" || ents[sku]?.state === "past_due";
   // Live vs coming-soon partition — the price book's status wins over the code
-  // default; "hidden" products drop out of the page entirely.
-  const statusOf = (sku: string) => prices[sku]?.status ?? PRODUCT_MAP[sku as ProductSku]?.status ?? "live";
+  // default; "hidden" products drop out of the page entirely. A SKU with no price-book
+  // row, or no positive price on any term, is not for sale: coming soon. A plan the owner
+  // holds always stays live, so Renew and Cancel never disappear with a price row.
+  const statusOf = (sku: string) => {
+    if (ownsPlan(sku)) return "live";
+    const row = prices[sku];
+    if (!row) return "coming_soon";
+    return row.status === "live" && !PERIODS.some((p) => priced(sku, p)) ? "coming_soon" : row.status;
+  };
   const isSoon = (sku: string) => statusOf(sku) === "coming_soon";
   const visible = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden" && (!onlySkus || onlySkus.includes(p.sku)));
   const liveList = visible.filter((p) => !isSoon(p.sku));
   const soonList = visible.filter((p) => isSoon(p.sku));
-  // All-Access respects its own status too — shown "Coming soon", not buyable, when set so.
-  const aaStatus = prices["all_access"]?.status ?? "live";
-  const aaSoon = aaStatus === "coming_soon" || aaStatus === "hidden";
+  const ownFirst = (list: Product[]) => [...list.filter((p) => ownsPlan(p.sku)), ...list.filter((p) => !ownsPlan(p.sku))];
+  const orderedLive = ownFirst(liveList);
+  // All-Access respects its own status: while coming soon (or missing) it is not shown at
+  // all, unless the owner already holds it.
+  const aaSoon = statusOf("all_access") !== "live";
+  // All-Access as an offer (not yet held) sits between the live plans and coming soon.
+  const aaOffer = !aaOwned && !aaSoon;
+  const soloRow = orderedLive.length === 1 && !aaOffer && soonList.length > 0;
 
   // Everything computed from the LIVE price book — never hard-coded numbers.
   const maxSavePct = (p: Period) =>
@@ -569,7 +540,6 @@ export default function Billing() {
     per,
     hint: aaHint,
     savePct: aaSavePct,
-    soon: aaSoon,
     state: aaState,
     endDate: ents["all_access"]?.current_period_end,
     billed: ents["all_access"]?.period,
@@ -606,7 +576,6 @@ export default function Billing() {
   );
 
   const productCard = (p: Product, collapsible: boolean) => {
-    const soon = isSoon(p.sku);
     const state = allAccessActive ? "active" : (ents[p.sku]?.state ?? "none");
     // WhatsApp replies come with SmartSeller Pets: say so. During a trial buying WhatsApp
     // AI on its own stays possible but secondary; once Pets is active there is nothing to buy.
@@ -619,9 +588,8 @@ export default function Billing() {
         note={verticalPlanNote(p.sku, vertical)}
         includedBy={whatsapp ? waIncludedBy : undefined}
         termPicker={isPet && whatsapp ? periodToggle : undefined}
-        soon={soon}
         state={state}
-        priceText={rupees(bigPaise(p.sku))}
+        priceText={bigPaise(p.sku) > 0 ? rupees(bigPaise(p.sku)) : ""}
         per={per}
         sub={subFor(p.sku)}
         savePct={periodSavePct(prices[p.sku], period)}
@@ -702,6 +670,12 @@ export default function Billing() {
         </Alert>
       )}
 
+      {pricesErr && !loading && (
+        <Alert variant="error" title="Couldn't load plan prices." action={{ label: "Try again", onClick: refreshAll }}>
+          Check your internet and try again.
+        </Alert>
+      )}
+
       {loading ? (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {(onlySkus ? [0, 1] : [0, 1, 2, 3]).map((i) => (
@@ -713,34 +687,42 @@ export default function Billing() {
           {/* ── A vertical: its own plan(s) beside the pet-shop tools status; no All-Access. */}
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
             {isPet && <PetToolsPlanRow />}
-            {liveList.map((p) => productCard(p, true))}
+            {orderedLive.map((p) => productCard(p, true))}
           </div>
           <MetaBillingNote />
         </>
       ) : (
         <>
-          {/* ── Mobile / tablet (<lg): simple vertical stack — All-Access first
-              (featured), then live products, then coming-soon. Normal scroll. */}
+          {/* Order: the owner's own plan(s) (All-Access first when held), the other live
+              plans, All-Access as an outlined offer, then coming soon. */}
+          {aaOwned && <AllAccessCard {...aaProps} />}
+
+          {/* Mobile / tablet (<lg): one column; coming soon folds into one compact card. */}
           <div className="lg:hidden space-y-4">
-            <p className="text-center text-sm" style={{ color: "var(--text-muted)" }}>
-              <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>All-Access</span> unlocks every channel
-            </p>
-            <AllAccessCard {...aaProps} />
-            {liveList.map((p) => productCard(p, true))}
+            {orderedLive.map((p) => productCard(p, true))}
+            {aaOffer && <AllAccessCard {...aaProps} />}
             {soonList.length > 0 && <ComingSoonList products={soonList} />}
           </div>
 
-          {/* ── Desktop (lg+): All-Access banner + card grid (site Pricing layout). */}
+          {/* Desktop (lg+): live plans in the grid, All-Access full width, then coming soon
+              as one list. A single live plan with nothing between shares its row with the list. */}
           <div className="hidden lg:block space-y-6">
-            <AllAccessBanner {...aaProps} />
-
-            <p className="text-center text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
-              Or activate only the channels you need
-            </p>
-
-            <div className="grid grid-cols-3 gap-4 items-stretch">
-              {[...liveList, ...soonList].map((p) => productCard(p, false))}
-            </div>
+            {soloRow ? (
+              <div className="grid grid-cols-2 items-start gap-4">
+                {productCard(orderedLive[0], false)}
+                <ComingSoonList products={soonList} />
+              </div>
+            ) : (
+              <>
+                {orderedLive.length > 0 && (
+                  <div className={`grid ${LIVE_GRID_COLS[Math.min(orderedLive.length, 3)]} gap-4 items-stretch`}>
+                    {orderedLive.map((p) => productCard(p, false))}
+                  </div>
+                )}
+                {aaOffer && <AllAccessCard {...aaProps} />}
+                {soonList.length > 0 && <ComingSoonList products={soonList} wide />}
+              </>
+            )}
           </div>
 
           {/* Trust strip — matches the promises made on the marketing site. */}

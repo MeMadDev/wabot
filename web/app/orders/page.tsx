@@ -15,6 +15,7 @@ import { orderRowPayment } from "@/lib/pets/payment";
 import { PAYMENT_STATUS_LABEL, paymentStatusLabel } from "@/lib/paymentStatus";
 import { PET_PAGE_WIDTH } from "@/lib/pets";
 import PageHeader from "@/components/PageHeader";
+import Alert from "@/components/Alert";
 
 /* ── filters ──────────────────────────────────────────────────────────────── */
 type DatePreset = "all" | "today" | "7d" | "month" | "custom";
@@ -236,7 +237,11 @@ export default function Orders() {
   const [waConnected, setWaConnected] = useState<boolean | null>(null);
   const [connectHref, setConnectHref] = useState(SETUP_HREF);
 
-  const load = () => api.listOrders().then(setOrders).catch((e) => setError(e.message));
+  const load = () =>
+    api.listOrders()
+      .then((os) => { setOrders(os); setError(null); })
+      .catch(() => setError("Couldn't load your orders."));
+  const retry = () => { setError(null); load(); };
   useEffect(() => {
     load();
     api.listBots().then((bs) => {
@@ -367,7 +372,7 @@ export default function Orders() {
         }
       />
 
-      {error && <div className="rounded-xl px-4 py-3 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)", border: "1px solid rgba(248,113,113,0.2)" }}>{error}</div>}
+      {error && <Alert variant="error" title={error} action={{ label: "Try again", onClick: retry }}>Check your internet and try again.</Alert>}
 
       {orders && orders.length === 0 && (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
