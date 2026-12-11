@@ -117,7 +117,7 @@ func (s *Server) websiteTemplates(w http.ResponseWriter, _ *http.Request) {
 func (s *Server) getWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -148,7 +148,7 @@ type generateWebsiteReq struct {
 // NOT save (the wizard drops the draft into the editor; the user saves on edit).
 func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 	if s.provider == nil {
-		writeErr(w, http.StatusNotImplemented, errors.New("generation unavailable"))
+		writeErr(w, http.StatusNotImplemented, errorString("generation unavailable"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -250,7 +250,7 @@ type assistEnvelope struct {
 // config into its undo stack and persists via the existing draft/autosave path.
 func (s *Server) assistWebsite(w http.ResponseWriter, r *http.Request) {
 	if s.provider == nil {
-		writeErr(w, http.StatusNotImplemented, errors.New("assistant unavailable"))
+		writeErr(w, http.StatusNotImplemented, errorString("assistant unavailable"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -343,7 +343,7 @@ func (s *Server) decodeValidDraft(w http.ResponseWriter, r *http.Request, wsID s
 func (s *Server) saveWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -373,7 +373,7 @@ func (s *Server) saveWebsite(w http.ResponseWriter, r *http.Request) {
 func (s *Server) autosaveWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -424,7 +424,7 @@ func websiteErrStatus(err error) int {
 func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -458,7 +458,7 @@ func (s *Server) publishWebsite(w http.ResponseWriter, r *http.Request) {
 func (s *Server) listWebsiteVersions(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -486,7 +486,7 @@ type restoreWebsiteReq struct {
 func (s *Server) restoreWebsiteVersion(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -518,7 +518,7 @@ func (s *Server) restoreWebsiteVersion(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -537,7 +537,7 @@ func (s *Server) deleteWebsite(w http.ResponseWriter, r *http.Request) {
 func (s *Server) unpublishWebsite(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.websiteStore()
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("website requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("website requires postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())

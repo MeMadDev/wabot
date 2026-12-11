@@ -281,7 +281,7 @@ func (s *Server) creditMessagePack(q quotaStore, in bot.BillingIntent) error {
 	if added {
 		if es, ok := s.entitlementStore(); ok {
 			_ = es.LogBilling(in.WorkspaceID, products.BillingEvent{
-				SKU: skuMessagePack, Kind: "purchase", AmountPaise: in.AmountPaise, RazorpayRef: in.RazorpayID,
+				SKU: skuMessagePack, Kind: products.KindPurchase, AmountPaise: in.AmountPaise, RazorpayRef: in.RazorpayID,
 			})
 		}
 		s.log.Info("message pack credited", "workspace", in.WorkspaceID, "packs", in.Packs, "order", in.RazorpayID)

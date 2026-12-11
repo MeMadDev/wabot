@@ -19,7 +19,7 @@ func setValidEnv(t *testing.T) {
 	for _, k := range []string{
 		"PORT", "GEMINI_MODEL", "OPENAI_MODEL", "OPENAI_API_KEY",
 		"WEBSITE_LLM_MODEL", "INTEL_SMART_MODEL",
-		"BOTS_DIR", "DATABASE_URL", "ADMIN_CORS_ORIGIN", "AUTH_DISABLED", "RENDER",
+		"BOTS_DIR", "DATABASE_URL", "ADMIN_CORS_ORIGIN", "AUTH_DISABLED", "RENDER", "LOGS_ROLE_FALLBACK",
 		"META_APP_ID", "INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET",
 		"INSTAGRAM_CONFIG_ID", "INSTAGRAM_VERIFY_TOKEN", "INSTAGRAM_REDIRECT_URI",
 		"INSTAGRAM_STATE_SECRET", "ENCRYPTION_KEY", "CUSTOMER_SESSION_SECRET",
@@ -226,6 +226,36 @@ func TestLoadAuthFailsClosed(t *testing.T) {
 			}
 			if c.AuthDisabled != tc.wantDisabled {
 				t.Errorf("AuthDisabled = %v, want %v", c.AuthDisabled, tc.wantDisabled)
+			}
+		})
+	}
+}
+
+// The Ask-AI SET ROLE fallback needs LOGS_ROLE_FALLBACK=dev and is refused on Render.
+func TestLogsRoleFallbackOptIn(t *testing.T) {
+	for _, tc := range []struct {
+		name, value, render string
+		wantErr, wantOn     bool
+	}{
+		{"unset", "", "", false, false},
+		{"unset on render", "", "true", false, false},
+		{"dev", "dev", "", false, true},
+		{"other value", "true", "", true, false},
+		{"dev on render", "dev", "true", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setValidEnv(t)
+			if tc.render != "" {
+				t.Setenv("ADMIN_CORS_ORIGIN", "https://app.example")
+			}
+			t.Setenv("LOGS_ROLE_FALLBACK", tc.value)
+			t.Setenv("RENDER", tc.render)
+			c, err := Load()
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("Load() error = %v, wantErr %v", err, tc.wantErr)
+			}
+			if c.LogsRoleFallback != tc.wantOn {
+				t.Errorf("LogsRoleFallback = %v, want %v", c.LogsRoleFallback, tc.wantOn)
 			}
 		})
 	}

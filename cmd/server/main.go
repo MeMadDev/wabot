@@ -382,11 +382,12 @@ func main() {
 
 // openLogsPool gives Ask-AI its own pool that logs in as the log-only role when
 // LOGS_DATABASE_URL is set. On failure it logs (never the URL) and returns nil:
-// Ask-AI then answers 503 on Render and keeps the SET ROLE logs_reader path only in local dev.
+// Ask-AI then answers 503, unless LOGS_ROLE_FALLBACK=dev (local dev only) keeps
+// the SET ROLE logs_reader path.
 func openLogsPool(cfg config.Config, store bot.Store, log *slog.Logger) *pgxpool.Pool {
 	pg, ok := store.(*bot.PostgresStore)
 	if ok {
-		pg.AllowLogsRoleFallback(!cfg.OnRender)
+		pg.AllowLogsRoleFallback(cfg.LogsRoleFallback)
 	}
 	if cfg.LogsDatabaseURL == "" || !ok {
 		log.Info("ask-ai logs pool", "dedicated", false)
@@ -396,7 +397,7 @@ func openLogsPool(cfg config.Config, store bot.Store, log *slog.Logger) *pgxpool
 	defer cancel()
 	pool, err := bot.OpenLogsPool(ctx, cfg.LogsDatabaseURL)
 	if err != nil {
-		log.Error("ask-ai logs pool: LOGS_DATABASE_URL unusable; Ask-AI is off on Render (local dev falls back to SET ROLE)", "error", err)
+		log.Error("ask-ai logs pool: LOGS_DATABASE_URL unusable; Ask-AI is off unless LOGS_ROLE_FALLBACK=dev", "error", err)
 		return nil
 	}
 	pg.UseLogsPool(pool)

@@ -54,6 +54,12 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · A new index is proven only by EXPLAIN ANALYZE on seeded rows: a `(bot_id, created_at) where direction='in'` index was ignored by a join + `group by workspace max()`; a per-bot `cross join lateral (select max(...))` made it a backward index-only scan (57 ms -> 2 ms), checked equal with EXCEPT · ticket cd87d867 migration 0068 · active
 
+- 2026-12-11 · To sanitise errors in a free helper (writeErr), key on the error's TYPE (a fixed `errorString`), checked by direct assertion, not `errors.As`: a wrapped fixed message carries raw text in its outer wrapper; and a fake that embeds a nil `*bot.PostgresStore` gives every store interface offline, as long as each method the test reaches is overridden (an unseen one panics: `paymentFor` → `GetPaymentCredentials`) · ticket 6d772323, 124 5xx sites · active
+
+- 2026-12-11 · A backstop guard behind an exactly-once mark is unreachable for new rows, so its mutant survives every new-flow test: test it on the state it exists for (rows written before the mark column, e.g. `applied_at` null) · billing fix round: `PlanSuperseded`'s ledger-cancel check survived until a pre-0069 fixture · active
+
+- 2026-12-11 · A transaction that calls a helper store method must bind that method to the tx (`s.inTx(tx)` store with a NIL pool, so a missed method panics instead of taking a 2nd connection); prove it with N workspaces > pool size in parallel, not N calls of one workspace (a per-workspace gate hides the wedge). And `if err := f(); err != nil && false` still RUNS f: a mutant must remove the call · billing round 5: M1 wedged 30 s as intended; my first advisory-lock mutant survived for that reason · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

@@ -70,8 +70,16 @@ func (m Message) Payload() ([]byte, error) {
 	return nil, webpush.ErrTooLarge
 }
 
+// Neutral names for a customer with no name, written for mid-sentence; a title
+// that starts with one goes through sentenceStart.
+const (
+	whoWebVisitor = "a website visitor"
+	whoInstagram  = "an Instagram customer"
+	whoCustomer   = "a customer"
+)
+
 // who names the customer for a title. Unknown names fall back to the number in
-// full-preview mode and to a neutral word in name-only mode. withNumber false
+// full-preview mode and to a neutral phrase in name-only mode. withNumber false
 // never shows the number ("every message" fires before the chat's profile
 // exists, so its title would otherwise differ from the same chat's order).
 func who(name, waID, preview string, withNumber bool) string {
@@ -80,14 +88,24 @@ func who(name, waID, preview string, withNumber bool) string {
 	}
 	switch SourceFromPeer(waID) {
 	case SourceWeb:
-		return "A website visitor"
+		return whoWebVisitor
 	case SourceInstagram:
-		return "An Instagram customer"
+		return whoInstagram
 	}
 	if withNumber && preview == PreviewFull && waID != "" && strings.IndexFunc(waID, func(r rune) bool { return !unicode.IsDigit(r) }) < 0 {
 		return "+" + waID
 	}
-	return "A customer"
+	return whoCustomer
+}
+
+// sentenceStart capitalises a neutral name opening a title; a customer's own
+// name is shown as they wrote it.
+func sentenceStart(name string) string {
+	switch name {
+	case whoWebVisitor, whoInstagram, whoCustomer:
+		return strings.ToUpper(name[:1]) + name[1:]
+	}
+	return name
 }
 
 // Render builds the title and body for a customer event. preview decides
@@ -109,7 +127,7 @@ func Render(event string, e Event, customerName, preview string) Message {
 	case EventEveryMessage:
 		m.Title = "New message from " + name
 	default:
-		m.Title = name + " is waiting for a reply"
+		m.Title = sentenceStart(name) + " is waiting for a reply"
 	}
 	if preview == PreviewFull {
 		line := e.Text

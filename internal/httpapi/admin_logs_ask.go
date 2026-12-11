@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/obs"
 )
@@ -226,8 +228,12 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 
 	sql, err := validateLogSQL(gen.SQL)
 	if err != nil {
+		reason := "it isn't a plain read of the log tables"
+		if fixed, ok := err.(errorString); ok { // the validator's own wording
+			reason = string(fixed)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"answer": "That question produced a query I can't run safely (" + err.Error() + "). Please rephrase.",
+			"answer": "That question produced a query I can't run safely (" + reason + "). Please rephrase.",
 			"sql":    gen.SQL,
 		})
 		return
@@ -241,8 +247,13 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if code := sqlState(err); code != "" {
+			s.log.Warn("ask-ai logs: query failed", "sqlstate", code) // its message can quote log rows
+		} else {
+			s.log.Warn("ask-ai logs: query failed", "error", err)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
-			"answer": "The query failed: " + err.Error() + ". Try rephrasing your question.",
+			"answer": "The query failed: " + logQueryFailure(err) + ". Try rephrasing your question.",
 			"sql":    sql,
 		})
 		return
@@ -282,4 +293,38 @@ func askLogsKey(r *http.Request) string {
 		return e
 	}
 	return "anonymous"
+}
+
+// SQLSTATEs logQueryFailure names (statement_timeout; a refused relation).
+const (
+	sqlstateQueryCanceled         = "57014"
+	sqlstateInsufficientPrivilege = "42501"
+)
+
+// sqlState is err's SQLSTATE, or "" when it is not a Postgres error.
+func sqlState(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		return pgErr.Code
+	}
+	return ""
+}
+
+// logQueryFailure is the admin-facing reason a validated log query failed in
+// Postgres: the server's own message for a mistake in the query (bad syntax,
+// unknown column, bad value), without the SQLSTATE; a fixed line for a
+// timeout, a refused table or anything else. The caller logs only the SQLSTATE.
+func logQueryFailure(err error) string {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch {
+		case pgErr.Code == sqlstateQueryCanceled:
+			return "it took too long"
+		case pgErr.Code == sqlstateInsufficientPrivilege:
+			return "it reads data outside the log tables"
+		case strings.HasPrefix(pgErr.Code, "42"), strings.HasPrefix(pgErr.Code, "22"):
+			return pgErr.Message
+		}
+	}
+	return "the database could not run it"
 }

@@ -35,7 +35,7 @@ import (
 func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok || s.intel == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("the intelligence engine is not configured"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -68,12 +68,12 @@ func (s *Server) draftRecommendationTemplate(w http.ResponseWriter, r *http.Requ
 	}
 	ms, ok := s.marketingStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("marketing requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires the database backend"))
 		return
 	}
 	cs, ok := s.marketingCampaignStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("marketing requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires the database backend"))
 		return
 	}
 

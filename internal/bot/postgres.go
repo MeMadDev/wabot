@@ -27,6 +27,13 @@ import (
 // column, so the round-trip matches BotConfig exactly.
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// tx, when set, is the transaction the methods that read through db()
+	// run on (inTx); pool is then nil.
+	tx pgx.Tx
+	// applySlots caps plan applies holding a connection at once (one
+	// transaction each, possibly across slow gateway calls), so they never
+	// take the whole pool: planApplySlots(MaxConns).
+	applySlots chan struct{}
 	// logsPool is the dedicated Ask-AI logs pool (UseLogsPool); nil = none.
 	logsPool atomic.Pointer[pgxpool.Pool]
 	// logsRoleFallback: Ask-AI may run on the main pool as SET ROLE (local dev).
@@ -52,7 +59,7 @@ func NewPostgresStore(ctx context.Context, url string) (*PostgresStore, error) {
 		pool.Close()
 		return nil, fmt.Errorf("ping postgres: %w", err)
 	}
-	return &PostgresStore{pool: pool}, nil
+	return &PostgresStore{pool: pool, applySlots: make(chan struct{}, planApplySlots(cfg.MaxConns))}, nil
 }
 
 // Pool is the store's connection pool, for packages that keep their own tables

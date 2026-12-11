@@ -108,7 +108,7 @@ func (s *Server) getBrief(w http.ResponseWriter, r *http.Request) {
 // returns the latest persisted brief instead of burning tokens.
 func (s *Server) refreshBrief(w http.ResponseWriter, r *http.Request) {
 	if s.intel == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("the intelligence engine is not configured"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -166,7 +166,7 @@ func (s *Server) getIntelAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateIntelAgent(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -197,7 +197,7 @@ func (s *Server) updateIntelAgent(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateIntelGoals(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -223,7 +223,7 @@ func (s *Server) updateIntelGoals(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateRecommendation(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -305,7 +305,7 @@ func (s *Server) adminWorkspaceAgents(w http.ResponseWriter, r *http.Request) {
 func (s *Server) adminSetWorkspaceAgent(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	wsID := chi.URLParam(r, "wsID")
@@ -332,7 +332,7 @@ func (s *Server) adminSetWorkspaceAgent(w http.ResponseWriter, r *http.Request) 
 func (s *Server) adminSetWorkspaceGoals(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	wsID := chi.URLParam(r, "wsID")
@@ -354,7 +354,7 @@ func (s *Server) adminSetWorkspaceGoals(w http.ResponseWriter, r *http.Request) 
 func (s *Server) adminUpdateAgent(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("intelligence requires the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("intelligence requires the database backend"))
 		return
 	}
 	var a intel.Agent

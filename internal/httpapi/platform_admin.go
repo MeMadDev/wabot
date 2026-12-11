@@ -264,8 +264,3 @@ func (s *Server) adminSetWorkspaceVertical(w http.ResponseWriter, r *http.Reques
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
-
-// errorString is a convenience so we can return plain errors inline.
-type errorString string
-
-func (e errorString) Error() string { return string(e) }

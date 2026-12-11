@@ -34,7 +34,7 @@ type improvePromptResp struct {
 // present → config edit (templates forced empty). Mirrors generateBot's shape.
 func (s *Server) improvePrompt(w http.ResponseWriter, r *http.Request) {
 	if s.provider == nil {
-		writeErr(w, http.StatusNotImplemented, errors.New("prompt improvement unavailable"))
+		writeErr(w, http.StatusNotImplemented, errorString("prompt improvement unavailable"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -97,7 +97,7 @@ func (s *Server) improvePrompt(w http.ResponseWriter, r *http.Request) {
 		// Don't echo the raw upstream LLM error (vendor/model/status) to the client;
 		// the detail is captured server-side by the logging provider.
 		s.log.Warn("improve prompt failed", "workspace", wsID, "error", err)
-		writeErr(w, http.StatusBadGateway, errors.New("couldn't improve the prompt, please try again"))
+		writeErr(w, http.StatusBadGateway, errorString("couldn't improve the prompt, please try again"))
 		return
 	}
 	// Always emit well-formed arrays (never JSON null) for the frozen contract.

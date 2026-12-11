@@ -293,3 +293,40 @@ func TestDraftSubmitError(t *testing.T) {
 		t.Errorf("DB error leaked internals to the user: %q", dbErr.Error())
 	}
 }
+
+// A template Meta refused (Graph 4xx) answers 422 with Meta's own explanation,
+// which writeErr keeps; a refusal with no owner text gets a fixed line; a Meta
+// outage or a transport failure stays a generic 502.
+func TestDraftSubmitErrorMetaRejection(t *testing.T) {
+	refused := whatsapp.NotSent(&whatsapp.APIError{Op: "submit template", Status: 400, Message: "(#100) Invalid parameter",
+		UserTitle: "Variables can't be at the start or end", UserMsg: "Move {{1}} away from the start."})
+	long := &whatsapp.APIError{Op: "submit template", Status: 400, UserMsg: strings.Repeat("x", 400)}
+	for _, c := range []struct {
+		name   string
+		err    error
+		status int
+		body   string
+	}{
+		{"meta refusal with text", refused, http.StatusUnprocessableEntity,
+			msgMetaRejectedPrefix + "Variables can't be at the start or end: Move {{1}} away from the start."},
+		{"meta refusal without text", &whatsapp.APIError{Op: "submit template", Status: 400, Message: "(#100) Invalid parameter"},
+			http.StatusUnprocessableEntity, msgMetaRejected},
+		{"long meta text is clipped", long, http.StatusUnprocessableEntity,
+			msgMetaRejectedPrefix + strings.Repeat("x", metaReasonRunes-1) + "…"},
+		{"meta outage", &whatsapp.APIError{Op: "submit template", Status: 503, UserMsg: "Service temporarily unavailable"},
+			http.StatusBadGateway, msgUpstreamError},
+		{"our own save failed", fmt.Errorf("%w: duplicate key marketing_templates_ws_name_uniq", errDraftStore),
+			http.StatusInternalServerError, msgDraftSaveFailed},
+		{"transport failure", errors.New(`Post "https://graph.facebook.com/v21.0/waba/message_templates": dial tcp: i/o timeout`),
+			http.StatusBadGateway, msgUpstreamError},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			status, err := draftSubmitError(c.err)
+			rec := httptest.NewRecorder()
+			writeErr(rec, status, err)
+			if rec.Code != c.status || decode(t, rec)["error"] != c.body {
+				t.Fatalf("got %d %s, want %d %q", rec.Code, rec.Body, c.status, c.body)
+			}
+		})
+	}
+}

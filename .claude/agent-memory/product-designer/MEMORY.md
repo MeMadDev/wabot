@@ -13,6 +13,9 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · Admin "Open →" links to CRM routes (`/bots/{id}`, `/api/stats`) hit workspace-scoped handlers, so they show the ADMIN's own workspace or 404; check every admin link/number against the handler's scope · admin audit F1/F9 · active
 - 2026-12-11 · `next dev` refuses a 2nd server in the same `web/` dir; reuse the running one read-only and mock the API with Playwright `ctx.route` on `/api/*` · admin audit render · active
 
+- 2026-12-11 · When an accent token is recoloured to a neutral, check every place it sits ON INK or as a dot (rail unread dot #3A3741 on ink = 1.6:1, invisible) and every shared card that passes `var(--brand)` as a per-card accent prop (bot Overview ManageCard) · pet-calm review · active
+- 2026-12-11 · Hover readings from a Playwright `isMobile` context miss Tailwind v4 `hover:` (wrapped in `@media (hover:hover)`); use a desktop context for hover checks · pet-calm review · active
+
 ## My usual mistakes (max 5)
 - Specifying only the customer-visible screens and skipping the admin ones (request → grant → expiry).
 - Putting an example ₹ amount for a SmartSeller plan into a spec.
@@ -24,4 +27,5 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · Phone overflow is usually a responsive `grid` with no base `grid-cols-1` plus a `truncate` child (implicit `auto` track); grep for it, and measure with a harness (scrollWidth, sub-44 controls, fixed elements, viewport cut to 450px for the keyboard), not by eye · mobile audit: /pet 430px wide, pet "More" button off-screen, FABs over chat composer · active
 - 2026-12-11 · Before placing a shell element ("in the header", "bottom bar"), open `Chrome.tsx`/`Sidebar.tsx` and check which widths even have that region, and list every other fixed-bottom thing (floating stack `lib/floating.ts`, pet bill dock); then check that the files a ticket owns cover every element you place · mobile-app spec: the CRM has no header at lg+, and the plan's S3/S4 file lists missed Sidebar.tsx, floating.ts, CounterLayout.tsx · active
 - 2026-12-11 · Pixel-check brand icon PNGs before specifying them for a home screen or manifest (corner pixel alpha); an opaque frame around a pre-rounded square breaks on iOS · `web/app/apple-icon.png` has an off-white frame · active
+- 2026-12-11 · "Too bright" is mostly a token ROLE problem, not a hex problem: count accent uses per screen at 1280 (pet /pet had 9 coral items: links, badges, FAB, duplicate CTA); to re-skin a shared screen for one vertical without touching products, add a new `:root` token whose default equals today's products value and override it only in the vertical block · pet calm spec · active
 - 2026-12-10 · Header type scale: compare the h1 class on vertical-owned pages vs shared pages side by side · pet pages 32px display + mono eyebrow, shared pages 24px · active

@@ -199,11 +199,6 @@ const (
 	lockQuickItems = "petshop:quick-items:"
 )
 
-func xactLock(ctx context.Context, tx pgx.Tx, key string) error {
-	_, err := tx.Exec(ctx, `select pg_advisory_xact_lock(hashtextextended($1, 0))`, key)
-	return err
-}
-
 // saveQuickItems points each quick item (ProductID 0) at the Pets catalogue's
 // product of that name, adding it there when there is none — under the quick-item
 // lock, so parallel bills add one product, not one each — and returns the items

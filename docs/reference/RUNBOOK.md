@@ -154,8 +154,9 @@ to the AI suggestions. It's a no-op when unset.
 ### 4.5 Ask-AI logs login (`LOGS_DATABASE_URL`, optional)
 Admin "Ask AI about logs" runs LLM-written SQL. With `LOGS_DATABASE_URL` set it runs on its own
 small pool that logs in as `ask_logs`, a role that can read only the three log tables; nothing in
-the query can regain more rights. Unset, it falls back to `SET LOCAL ROLE logs_reader`, which a
-query can undo (security finding B-B1), so set this in production.
+the query can regain more rights. Unset, Ask-AI answers 503. The old `SET LOCAL ROLE logs_reader`
+path, which a query can undo (security finding B-B1), runs only with the local-dev opt-in
+`LOGS_ROLE_FALLBACK=dev`; the server refuses to boot with it on Render. Never set it there.
 1. Supabase → **SQL Editor**, as the project owner (pick your own strong password):
    ```sql
    create role ask_logs login noinherit nocreatedb nocreaterole password '<STRONG_PASSWORD>';
@@ -171,7 +172,7 @@ query can undo (security finding B-B1), so set this in production.
    as `DATABASE_URL` (same host, port and database), with user `ask_logs.<project-ref>` and the
    password from step 1 (percent-encode any `@ : / ? #` in it). Save (auto-redeploys).
 3. Boot log shows `ask-ai logs pool dedicated=true`. A connection failure logs an ERROR (never the
-   URL) and Ask-AI keeps the `logs_reader` fallback.
+   URL) and Ask-AI answers 503 until the URL works.
 
 ### 4.6 Push notifications (owner's phone, optional)
 Pings the owner when a customer needs them (`docs/plans/MOBILE_APP_PLAN.md` §3). On by default

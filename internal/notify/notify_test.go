@@ -169,7 +169,7 @@ func TestRender(t *testing.T) {
 		t.Fatalf("name only leaked text: %+v", m)
 	}
 	m = Render(EventHotLead, e, "", PreviewNameOnly)
-	if m.Title != "Hot lead: A customer" {
+	if m.Title != "Hot lead: a customer" {
 		t.Fatalf("unknown name, name-only = %q", m.Title)
 	}
 	m = Render(EventComplaint, e, "", PreviewFull)
@@ -178,7 +178,7 @@ func TestRender(t *testing.T) {
 	}
 	// D4: "every message" fires before the chat's profile exists; it never
 	// shows the raw number.
-	if m := Render(EventEveryMessage, e, "", PreviewFull); m.Title != "New message from A customer" {
+	if m := Render(EventEveryMessage, e, "", PreviewFull); m.Title != "New message from a customer" {
 		t.Fatalf("every_message, unknown name = %q", m.Title)
 	}
 	if m := Render(EventEveryMessage, e, "Riya", PreviewFull); m.Title != "New message from Riya" {
@@ -191,11 +191,33 @@ func TestRender(t *testing.T) {
 			t.Fatalf("web %s = %+v", ev, m)
 		}
 	}
-	if m.Title != "New order from A website visitor" {
+	if m.Title != "New order from a website visitor" {
 		t.Fatalf("web title = %q", m.Title)
 	}
 	if m := Render(EventWaiting, Event{BotID: "b", WaID: "ig:1784"}, "", PreviewFull); m.Title != "An Instagram customer is waiting for a reply" {
 		t.Fatalf("instagram = %q", m.Title)
+	}
+	// Every event's title, for a named customer and for a website visitor: a
+	// neutral name is lowercase mid-sentence and capitalised at the start.
+	for _, c := range []struct{ event, named, visitor string }{
+		{EventOrder, "New order from Riya", "New order from a website visitor"},
+		{EventHotLead, "Hot lead: Riya", "Hot lead: a website visitor"},
+		{EventComplaint, "Complaint from Riya", "Complaint from a website visitor"},
+		{EventEveryMessage, "New message from Riya", "New message from a website visitor"},
+		{EventWaiting, "Riya is waiting for a reply", "A website visitor is waiting for a reply"},
+	} {
+		if got := Render(c.event, Event{BotID: "b", WaID: "web:s1"}, "Riya", PreviewFull).Title; got != c.named {
+			t.Errorf("%s named = %q, want %q", c.event, got, c.named)
+		}
+		if got := Render(c.event, Event{BotID: "b", WaID: "web:s1"}, "", PreviewFull).Title; got != c.visitor {
+			t.Errorf("%s visitor = %q, want %q", c.event, got, c.visitor)
+		}
+	}
+	if m := Render(EventWaiting, e, "", PreviewNameOnly); m.Title != "A customer is waiting for a reply" {
+		t.Fatalf("waiting, unknown name = %q", m.Title)
+	}
+	if m := Render(EventWaiting, e, "riya", PreviewNameOnly); m.Title != "riya is waiting for a reply" {
+		t.Fatalf("a customer's own name must stay as written: %q", m.Title)
 	}
 	long := Render(EventWaiting, Event{Text: strings.Repeat("क", 500)}, strings.Repeat("N", 100), PreviewFull)
 	if len([]rune(long.Body)) > previewRunes || len([]rune(long.Title)) > 200 {

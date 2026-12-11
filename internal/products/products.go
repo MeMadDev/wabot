@@ -121,14 +121,11 @@ var Defaults = []Product{
 // bundle). An active AllAccess entitlement grants every pillar; see EntitledTo.
 var Pillars = []SKU{Website, WhatsApp, Reviews, Instagram, Marketing}
 
+// All is every known SKU: the pillars, the bundle and the vertical service.
+var All = []SKU{Website, WhatsApp, Reviews, Instagram, Marketing, AllAccess, PetShop}
+
 // Valid reports whether s is a known SKU (pillar, bundle or vertical service).
-func Valid(s SKU) bool {
-	switch s {
-	case Website, WhatsApp, Reviews, Instagram, Marketing, AllAccess, PetShop:
-		return true
-	}
-	return false
-}
+func Valid(s SKU) bool { return slices.Contains(All, s) }
 
 // IsPillar reports whether s is one of the five pillars (not the bundle).
 func IsPillar(s SKU) bool {
@@ -152,6 +149,18 @@ func Satisfies(sku SKU) []SKU {
 	}
 	if sku == WhatsApp {
 		out = append(out, PetShop)
+	}
+	return out
+}
+
+// Covers lists the other SKUs a live sku entitlement makes live: the pillars
+// for All-Access, WhatsApp AI for SmartSeller Pets (the inverse of Satisfies).
+func Covers(sku SKU) []SKU {
+	var out []SKU
+	for _, s := range All {
+		if s != sku && slices.Contains(Satisfies(s), sku) {
+			out = append(out, s)
+		}
 	}
 	return out
 }
@@ -282,6 +291,11 @@ type Store interface {
 	// is "" or expectSub (compare-and-set after a read and a gateway cancel).
 	// Otherwise ErrAutopayRunning and nothing is written.
 	SetEntitlementIf(workspaceID string, e Entitlement, expectSub string) error
+	// SetEntitlementLinked is SetEntitlement only while the row is linked to
+	// subID (a non-empty id, compared strictly; never a row with no
+	// subscription): a renewal or a repeated charge of an applied purchase.
+	// ErrAutopayRunning when no row is linked to subID (nothing written).
+	SetEntitlementLinked(workspaceID string, e Entitlement, subID string) error
 	// RemoveEntitlementIf is RemoveEntitlement with the same compare-and-set.
 	RemoveEntitlementIf(workspaceID string, sku SKU, expectSub string) error
 	// SetSubscriptionState updates only the row still linked to subID (a

@@ -106,11 +106,11 @@ func (c *Client) CreateTemplate(ctx context.Context, token, wabaID string, req C
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		err := fmt.Errorf("submit template: %s", metaErrorMessage(body, resp.StatusCode))
+		apiErr := newAPIError("submit template", body, resp.StatusCode)
 		if resp.StatusCode/100 == 4 {
-			err = NotSent(err)
+			return CreateTemplateResult{}, NotSent(apiErr)
 		}
-		return CreateTemplateResult{}, err
+		return CreateTemplateResult{}, apiErr
 	}
 	var out CreateTemplateResult
 	_ = json.Unmarshal(body, &out)
@@ -144,7 +144,7 @@ func (c *Client) ListTemplates(ctx context.Context, token, wabaID string, limit 
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("list templates: %s", metaErrorMessage(body, resp.StatusCode))
+		return nil, newAPIError("list templates", body, resp.StatusCode)
 	}
 	var out struct {
 		Data []TemplateInfo `json:"data"`
@@ -237,7 +237,7 @@ func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to stri
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(resp.Body)
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("%s", metaErrorMessage(body, resp.StatusCode))
+		return "", newAPIError("", body, resp.StatusCode)
 	}
 	var out struct {
 		Messages []struct {
@@ -298,7 +298,7 @@ func (c *Client) UploadResumableFromURL(ctx context.Context, token, mediaURL str
 	defer sresp.Body.Close()
 	sbody, _ := io.ReadAll(sresp.Body)
 	if sresp.StatusCode >= 300 {
-		return "", fmt.Errorf("start upload: %s", metaErrorMessage(sbody, sresp.StatusCode))
+		return "", newAPIError("start upload", sbody, sresp.StatusCode)
 	}
 	var session struct {
 		ID string `json:"id"`
@@ -322,7 +322,7 @@ func (c *Client) UploadResumableFromURL(ctx context.Context, token, mediaURL str
 	defer uresp.Body.Close()
 	ubody, _ := io.ReadAll(uresp.Body)
 	if uresp.StatusCode >= 300 {
-		return "", fmt.Errorf("upload media: %s", metaErrorMessage(ubody, uresp.StatusCode))
+		return "", newAPIError("upload media", ubody, uresp.StatusCode)
 	}
 	var out struct {
 		H string `json:"h"`
@@ -333,22 +333,58 @@ func (c *Client) UploadResumableFromURL(ctx context.Context, token, mediaURL str
 	return out.H, nil
 }
 
-// metaErrorMessage extracts a human-friendly reason from a Graph API error body,
-// preferring Meta's user-facing message and falling back to the status code.
-func metaErrorMessage(body []byte, status int) string {
+// APIError is a Graph API error answer (an HTTP status >= 300), with Meta's
+// owner-facing text (error_user_title / error_user_msg) kept apart from its
+// developer message. Error() is "<op>: <reason>" (just the reason with no op),
+// the reason preferring Meta's user message, then its message, then the status.
+type APIError struct {
+	Op        string
+	Status    int
+	Message   string // error.message: developer text
+	UserTitle string // error.error_user_title
+	UserMsg   string // error.error_user_msg
+}
+
+func (e *APIError) Error() string {
+	reason := e.UserMsg
+	if reason == "" {
+		reason = e.Message
+	}
+	if reason == "" {
+		reason = fmt.Sprintf("WhatsApp API returned status %d", e.Status)
+	}
+	if e.Op == "" {
+		return reason
+	}
+	return e.Op + ": " + reason
+}
+
+// Refused reports whether Meta refused the request itself (a 4xx), which the
+// owner can fix, as opposed to an outage on Meta's side.
+func (e *APIError) Refused() bool { return e.Status/100 == 4 }
+
+// OwnerText is Meta's owner-facing explanation ("<title>: <message>", or
+// either alone), "" when Meta sent none.
+func (e *APIError) OwnerText() string {
+	title, msg := strings.TrimSpace(e.UserTitle), strings.TrimSpace(e.UserMsg)
+	switch {
+	case title != "" && msg != "":
+		return title + ": " + msg
+	case msg != "":
+		return msg
+	}
+	return title
+}
+
+func newAPIError(op string, body []byte, status int) *APIError {
 	var e struct {
 		Error struct {
-			Message      string `json:"message"`
-			ErrorUserMsg string `json:"error_user_msg"`
+			Message        string `json:"message"`
+			ErrorUserTitle string `json:"error_user_title"`
+			ErrorUserMsg   string `json:"error_user_msg"`
 		} `json:"error"`
 	}
-	if json.Unmarshal(body, &e) == nil {
-		if e.Error.ErrorUserMsg != "" {
-			return e.Error.ErrorUserMsg
-		}
-		if e.Error.Message != "" {
-			return e.Error.Message
-		}
-	}
-	return fmt.Sprintf("WhatsApp API returned status %d", status)
+	_ = json.Unmarshal(body, &e)
+	return &APIError{Op: op, Status: status, Message: e.Error.Message,
+		UserTitle: e.Error.ErrorUserTitle, UserMsg: e.Error.ErrorUserMsg}
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
 	"github.com/memaddev/wabot/internal/products"
 )
 
@@ -19,7 +17,7 @@ var _ products.Store = (*PostgresStore)(nil)
 func (s *PostgresStore) SeedPricing(defaults []products.Product) error {
 	ctx := context.Background()
 	for _, p := range defaults {
-		if _, err := s.pool.Exec(ctx,
+		if _, err := s.db().Exec(ctx,
 			`insert into product_pricing (sku, name, monthly_paise, quarterly_paise, annual_paise, status)
 			 values ($1,$2,$3,$4,$5,$6) on conflict (sku) do nothing`,
 			string(p.SKU), p.Name, p.MonthlyPaise, p.QuarterlyPaise, p.AnnualPaise, string(p.Status)); err != nil {
@@ -31,7 +29,7 @@ func (s *PostgresStore) SeedPricing(defaults []products.Product) error {
 
 // Pricing returns the live, admin-editable price book ordered by sku.
 func (s *PostgresStore) Pricing() ([]products.Product, error) {
-	rows, err := s.pool.Query(context.Background(),
+	rows, err := s.db().Query(context.Background(),
 		`select sku, name, monthly_paise, quarterly_paise, annual_paise, status from product_pricing order by sku`)
 	if err != nil {
 		return nil, err
@@ -53,7 +51,7 @@ func (s *PostgresStore) Pricing() ([]products.Product, error) {
 
 // SetPrice upserts one product's price/status (admin).
 func (s *PostgresStore) SetPrice(p products.Product) error {
-	_, err := s.pool.Exec(context.Background(),
+	_, err := s.db().Exec(context.Background(),
 		`insert into product_pricing (sku, name, monthly_paise, quarterly_paise, annual_paise, status, updated_at)
 		 values ($1,$2,$3,$4,$5,$6,now())
 		 on conflict (sku) do update set
@@ -68,7 +66,7 @@ func (s *PostgresStore) SetPrice(p products.Product) error {
 func (s *PostgresStore) SeedTestEntitlements(workspaceID string, skus []products.SKU) error {
 	ctx := context.Background()
 	for _, sku := range skus {
-		if _, err := s.pool.Exec(ctx,
+		if _, err := s.db().Exec(ctx,
 			`insert into workspace_products (workspace_id, sku, state)
 			 values ($1,$2,'test') on conflict (workspace_id, sku) do nothing`,
 			workspaceID, string(sku)); err != nil {
@@ -80,7 +78,7 @@ func (s *PostgresStore) SeedTestEntitlements(workspaceID string, skus []products
 
 // Entitlements returns every entitlement row for a workspace.
 func (s *PostgresStore) Entitlements(workspaceID string) ([]products.Entitlement, error) {
-	rows, err := s.pool.Query(context.Background(),
+	rows, err := s.db().Query(context.Background(),
 		`select sku, state, period, current_period_end, razorpay_subscription_id, razorpay_order_id, cancel_at_period_end
 		   from workspace_products where workspace_id=$1 order by sku`, workspaceID)
 	if err != nil {
@@ -136,16 +134,37 @@ func setEntitlementArgs(workspaceID string, e products.Entitlement) []any {
 
 // SetEntitlement upserts one (workspace, sku) entitlement, every column.
 func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlement) error {
-	_, err := s.pool.Exec(context.Background(), setEntitlementSQL, setEntitlementArgs(workspaceID, e)...)
+	_, err := s.db().Exec(context.Background(), setEntitlementSQL, setEntitlementArgs(workspaceID, e)...)
 	return err
 }
 
 // SetEntitlementIf is SetEntitlement only while the row's subscription id is empty
 // or expectSub; otherwise products.ErrAutopayRunning, nothing written.
 func (s *PostgresStore) SetEntitlementIf(workspaceID string, e products.Entitlement, expectSub string) error {
-	tag, err := s.pool.Exec(context.Background(),
+	tag, err := s.db().Exec(context.Background(),
 		setEntitlementSQL+` where workspace_products.razorpay_subscription_id in ('', $9)`,
 		append(setEntitlementArgs(workspaceID, e), expectSub)...)
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return products.ErrAutopayRunning
+	}
+	return nil
+}
+
+// SetEntitlementLinked writes every column of the row still linked to subID
+// (strict: never a row with no subscription); products.ErrAutopayRunning, with
+// nothing written, when no row is. It never clears cancel_at_period_end: a late
+// or retried event of a subscription the owner already cancelled at the cycle
+// end must not make the row look like it still renews.
+func (s *PostgresStore) SetEntitlementLinked(workspaceID string, e products.Entitlement, subID string) error {
+	tag, err := s.db().Exec(context.Background(),
+		`update workspace_products set
+		   state=$3, period=$4, current_period_end=$5, razorpay_subscription_id=$6,
+		   razorpay_order_id=$7, cancel_at_period_end = cancel_at_period_end or $8, updated_at=now()
+		 where workspace_id=$1 and sku=$2 and razorpay_subscription_id=$9 and $9 <> ''`,
+		append(setEntitlementArgs(workspaceID, e), subID)...)
 	if err != nil {
 		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
 	}
@@ -164,15 +183,10 @@ func (s *PostgresStore) SetEntitlementIf(workspaceID string, e products.Entitlem
 // products.ErrAutopayRunning and writes nothing: the subscription must be
 // cancelled at Razorpay first (products.Entitlements), or it keeps charging.
 func (s *PostgresStore) AdjustEntitlement(workspaceID string, e products.Entitlement) error {
-	return adjustEntitlement(context.Background(), s.pool, workspaceID, e)
+	return adjustEntitlement(context.Background(), s.db(), workspaceID, e)
 }
 
-// pgExecer is the Exec surface shared by the pool and a transaction.
-type pgExecer interface {
-	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
-}
-
-func adjustEntitlement(ctx context.Context, q pgExecer, workspaceID string, e products.Entitlement) error {
+func adjustEntitlement(ctx context.Context, q dbtx, workspaceID string, e products.Entitlement) error {
 	tag, err := q.Exec(ctx,
 		`insert into workspace_products (workspace_id, sku, state, period, current_period_end, updated_at)
 		 values ($1,$2,$3,$4,$5,now())
@@ -203,7 +217,7 @@ func adjustEntitlement(ctx context.Context, q pgExecer, workspaceID string, e pr
 // ErrWorkspaceNotFound.
 func (s *PostgresStore) RemoveEntitlement(workspaceID string, sku products.SKU) error {
 	var found bool
-	err := s.pool.QueryRow(context.Background(),
+	err := s.db().QueryRow(context.Background(),
 		`with ws as (select id from workspaces where id=$1),
 		      gone as (delete from workspace_products
 		                where workspace_id in (select id from ws) and sku=$2)
@@ -222,7 +236,7 @@ func (s *PostgresStore) RemoveEntitlement(workspaceID string, sku products.SKU) 
 // compare): state when non-empty; unlink clears the subscription id and
 // cancel_at_period_end. products.ErrAutopayRunning when no row matches.
 func (s *PostgresStore) SetSubscriptionState(workspaceID string, sku products.SKU, subID string, state products.State, unlink bool) error {
-	tag, err := s.pool.Exec(context.Background(),
+	tag, err := s.db().Exec(context.Background(),
 		`update workspace_products set
 		   state = coalesce(nullif($4, ''), state),
 		   razorpay_subscription_id = case when $5 then '' else razorpay_subscription_id end,
@@ -239,12 +253,30 @@ func (s *PostgresStore) SetSubscriptionState(workspaceID string, sku products.SK
 	return nil
 }
 
+// MarkCancelAtPeriodEnd sets cancel_at_period_end on the row still linked to
+// subID (strict compare, nothing else written): the owner's cancel at the
+// cycle end. products.ErrAutopayRunning when the row moved off subID (a newer
+// purchase linked meanwhile), with nothing written.
+func (s *PostgresStore) MarkCancelAtPeriodEnd(workspaceID string, sku products.SKU, subID string) error {
+	tag, err := s.db().Exec(context.Background(),
+		`update workspace_products set cancel_at_period_end = true, updated_at = now()
+		 where workspace_id = $1 and sku = $2 and razorpay_subscription_id = $3 and $3 <> ''`,
+		workspaceID, string(sku), subID)
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return products.ErrAutopayRunning
+	}
+	return nil
+}
+
 // RemoveEntitlementIf is RemoveEntitlement only while the row's subscription
 // id is empty or expectSub; otherwise products.ErrAutopayRunning, nothing deleted.
 // A missing row is a no-op.
 func (s *PostgresStore) RemoveEntitlementIf(workspaceID string, sku products.SKU, expectSub string) error {
 	var found, existed, deleted bool
-	err := s.pool.QueryRow(context.Background(),
+	err := s.db().QueryRow(context.Background(),
 		`with ws as (select id from workspaces where id=$1),
 		      gone as (delete from workspace_products
 		                where workspace_id in (select id from ws) and sku=$2
@@ -275,7 +307,7 @@ func (s *PostgresStore) EntitledTo(workspaceID string, sku products.SKU) (bool, 
 
 func (s *PostgresStore) entitledTo(ctx context.Context, workspaceID string, sku products.SKU) (bool, error) {
 	var ok bool
-	err := s.pool.QueryRow(ctx,
+	err := s.db().QueryRow(ctx,
 		`select exists (
 		   select 1 from workspace_products
 		    where workspace_id=$1 and state in ('active','past_due') and sku = any($2))`,
@@ -299,19 +331,19 @@ func skuStrings(skus []products.SKU) []string {
 // grants (NULL current_period_end — e.g. the grandfathered workspaces) never lapse.
 func (s *PostgresStore) ProcessLapses(graceDays int) error {
 	ctx := context.Background()
-	if _, err := s.pool.Exec(ctx,
+	if _, err := s.db().Exec(ctx,
 		`update workspace_products set state='canceled', updated_at=now()
 		   where state='active' and period=$1
 		     and current_period_end is not null and current_period_end < now()`, products.PeriodTrial); err != nil {
 		return err
 	}
-	if _, err := s.pool.Exec(ctx,
+	if _, err := s.db().Exec(ctx,
 		`update workspace_products set state='past_due', updated_at=now()
 		   where state='active' and period<>$1
 		     and current_period_end is not null and current_period_end < now()`, products.PeriodTrial); err != nil {
 		return err
 	}
-	_, err := s.pool.Exec(ctx,
+	_, err := s.db().Exec(ctx,
 		`update workspace_products set state='canceled', updated_at=now()
 		   where state='past_due' and current_period_end is not null
 		     and current_period_end < now() - make_interval(days => $1)`, graceDays)
@@ -320,7 +352,7 @@ func (s *PostgresStore) ProcessLapses(graceDays int) error {
 
 // LogBilling appends a ledger entry.
 func (s *PostgresStore) LogBilling(workspaceID string, ev products.BillingEvent) error {
-	_, err := s.pool.Exec(context.Background(),
+	_, err := s.db().Exec(context.Background(),
 		`insert into billing_events (workspace_id, sku, kind, amount_paise, period, razorpay_ref)
 		 values ($1,$2,$3,$4,$5,$6)`,
 		workspaceID, string(ev.SKU), ev.Kind, ev.AmountPaise, ev.Period, ev.RazorpayRef)
@@ -329,7 +361,7 @@ func (s *PostgresStore) LogBilling(workspaceID string, ev products.BillingEvent)
 
 // BillingHistory returns a workspace's ledger newest-first (admin view).
 func (s *PostgresStore) BillingHistory(workspaceID string) ([]products.BillingRecord, error) {
-	rows, err := s.pool.Query(context.Background(),
+	rows, err := s.db().Query(context.Background(),
 		`select sku, kind, amount_paise, period, created_at
 		   from billing_events where workspace_id=$1 order by created_at desc limit 100`, workspaceID)
 	if err != nil {

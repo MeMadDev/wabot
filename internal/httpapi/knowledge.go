@@ -89,7 +89,7 @@ func (s *Server) knowledgeRoutes(r chi.Router) {
 func (s *Server) knowledgeCtx(w http.ResponseWriter, r *http.Request) (knowledge.Store, string, bot.BotConfig, bool) {
 	ks, ok := s.store.(knowledge.Store)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("teach your bot requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("teach your bot requires postgres"))
 		return nil, "", bot.BotConfig{}, false
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -279,7 +279,7 @@ func (s *Server) setKnowledgeBusinessType(w http.ResponseWriter, r *http.Request
 	}
 	bt, ok := s.store.(businessTypeStore)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("requires postgres"))
 		return
 	}
 	if verticalIndustry(cfg.Vertical) != "" {

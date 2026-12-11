@@ -22,9 +22,10 @@ import (
 // webhookEntStore is an in-memory products.Store for the billing webhook.
 type webhookEntStore struct {
 	bot.Store
-	ents   map[products.SKU]products.Entitlement
-	ledger []products.BillingEvent
-	entErr error // when set, Entitlements fails (a DB outage)
+	ents     map[products.SKU]products.Entitlement
+	ledger   []products.BillingEvent
+	entErr   error // when set, Entitlements fails (a DB outage)
+	stateErr error // when set, SetSubscriptionState fails (a DB outage)
 }
 
 func (f *webhookEntStore) SeedPricing([]products.Product) error                   { return nil }
@@ -34,7 +35,18 @@ func (f *webhookEntStore) SeedTestEntitlements(string, []products.SKU) error    
 func (f *webhookEntStore) AdjustEntitlement(string, products.Entitlement) error   { return nil }
 func (f *webhookEntStore) RemoveEntitlement(string, products.SKU) error           { return nil }
 func (f *webhookEntStore) RemoveEntitlementIf(string, products.SKU, string) error { return nil }
-func (f *webhookEntStore) SetEntitlementIf(string, products.Entitlement, string) error {
+func (f *webhookEntStore) SetEntitlementIf(_ string, e products.Entitlement, expectSub string) error {
+	if cur, ok := f.ents[e.SKU]; ok && cur.RazorpaySubscriptionID != "" && cur.RazorpaySubscriptionID != expectSub {
+		return products.ErrAutopayRunning
+	}
+	f.ents[e.SKU] = e
+	return nil
+}
+func (f *webhookEntStore) SetEntitlementLinked(_ string, e products.Entitlement, subID string) error {
+	if subID == "" || f.ents[e.SKU].RazorpaySubscriptionID != subID {
+		return products.ErrAutopayRunning
+	}
+	f.ents[e.SKU] = e
 	return nil
 }
 func (f *webhookEntStore) EntitledTo(string, products.SKU) (bool, error)           { return false, nil }
@@ -54,6 +66,9 @@ func (f *webhookEntStore) SetEntitlement(_ string, e products.Entitlement) error
 	return nil
 }
 func (f *webhookEntStore) SetSubscriptionState(_ string, sku products.SKU, subID string, state products.State, unlink bool) error {
+	if f.stateErr != nil {
+		return f.stateErr
+	}
 	e, ok := f.ents[sku]
 	if !ok || subID == "" || e.RazorpaySubscriptionID != subID {
 		return products.ErrAutopayRunning
@@ -81,8 +96,14 @@ const webhookTestWS = "00000000-0000-4000-8000-0000000000aa"
 // postSubscriptionEvent sends a signed Razorpay subscription event for the
 // workspace's whatsapp row to the billing webhook.
 func postSubscriptionEvent(store bot.Store, ws, event, subID string, paidCount int) *httptest.ResponseRecorder {
+	return postSubscriptionEventVia(&Server{store: store, log: slog.New(slog.NewTextHandler(io.Discard, nil))}, ws, event, subID, paidCount)
+}
+
+// postSubscriptionEventVia is postSubscriptionEvent through s (its billing
+// client and logger); it sets the test webhook secret on s.
+func postSubscriptionEventVia(s *Server, ws, event, subID string, paidCount int) *httptest.ResponseRecorder {
 	const secret = "whsec_test"
-	s := &Server{store: store, billingWebhookSecret: secret, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	s.billingWebhookSecret = secret
 	body := fmt.Sprintf(`{"event":%q,"payload":{"payment":{"entity":{"id":"pay_1","amount":99900}},
 		"subscription":{"entity":{"id":%q,"notes":{"workspace_id":%q,"sku":"whatsapp"},"current_end":4102444800,"paid_count":%d}}}}`,
 		event, subID, ws, paidCount)
@@ -188,6 +209,17 @@ func TestBillingWebhookIgnoresOtherSubscriptions(t *testing.T) {
 	t.Run("a first charge is a purchase and links the row", func(t *testing.T) {
 		for name, row := range rows {
 			store := &webhookEntStore{ents: map[products.SKU]products.Entitlement{products.WhatsApp: row}}
+			if name == "newer subscription" {
+				// Another subscription still runs and no billing client can cancel
+				// it: nothing is written and Razorpay retries (TestFirstChargeCancelsOtherRunningSubscription).
+				if rec := postSubscriptionEvent(store, webhookTestWS, "subscription.charged", "sub_bought", 1); rec.Code != http.StatusInternalServerError {
+					t.Errorf("first charge over a running subscription with no billing client = %d, want 500", rec.Code)
+				}
+				if got := store.ents[products.WhatsApp]; got != row {
+					t.Errorf("first charge with no billing client changed the row: %+v", got)
+				}
+				continue
+			}
 			send(t, store, "subscription.charged", "sub_bought", 1)
 			got := store.ents[products.WhatsApp]
 			if name == "admin lifetime" {
@@ -215,7 +247,7 @@ func TestBillingWebhookIgnoresOtherSubscriptions(t *testing.T) {
 }
 
 // An admin comp over a cancelled autopay survives the old subscription's later
-// events (security audit M1): AdjustEntitlement unlinks the subscription.
+// events: AdjustEntitlement unlinks the subscription.
 func TestBillingWebhookAdminCompSurvivesOldSubscription(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -285,5 +317,22 @@ func TestBillingWebhookAdminCompSurvivesOldSubscription(t *testing.T) {
 	}
 	if rec := postSubscriptionEvent(pg, ws.ID, "subscription.cancelled", "sub_live", 2); rec.Code != http.StatusOK || read(ws.ID).State != products.StateCanceled {
 		t.Fatalf("the linked subscription's cancel did not apply: %d %+v", rec.Code, read(ws.ID))
+	}
+}
+
+// A failed state write on a halt, a pending mandate or an end answers 500 so
+// Razorpay retries; a row that moved off the subscription is still acked.
+func TestBillingWebhookRetriesWhenStateWriteFails(t *testing.T) {
+	linked := products.Entitlement{SKU: products.WhatsApp, State: products.StateActive, Period: "monthly",
+		CurrentPeriodEnd: "2027-01-01T00:00:00Z", RazorpaySubscriptionID: "sub_new"}
+	for _, event := range []string{"subscription.halted", "subscription.pending", "subscription.cancelled", "subscription.completed"} {
+		store := &webhookEntStore{ents: map[products.SKU]products.Entitlement{products.WhatsApp: linked}, stateErr: errors.New("db down")}
+		if rec := postSubscriptionEvent(store, webhookTestWS, event, "sub_new", 2); rec.Code != http.StatusInternalServerError {
+			t.Errorf("%s with a failed write = %d, want 500 so Razorpay retries", event, rec.Code)
+		}
+		store = &webhookEntStore{ents: map[products.SKU]products.Entitlement{products.WhatsApp: linked}, stateErr: products.ErrAutopayRunning}
+		if rec := postSubscriptionEvent(store, webhookTestWS, event, "sub_new", 2); rec.Code != http.StatusOK {
+			t.Errorf("%s on a row that moved = %d, want 200", event, rec.Code)
+		}
 	}
 }

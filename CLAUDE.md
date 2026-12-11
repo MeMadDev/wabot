@@ -29,7 +29,7 @@ API. Detail: [docs/kb/code/MAP.md](docs/kb/code/MAP.md).
 - **SmartSeller Pets** (pet-shop pilot): a separate product, one price that includes WhatsApp
   replies, price not published, free trial requested by the owner and granted by the admin. A
   workspace runs one mode at a time (products or pets); the admin sets it.
-- **Latest migration 0068** (`0068_messages_admin_indexes`); 0063 (`0063_mode_separation_contract`) fills its slot; 0065–0067 on main (notifications, logs_reader role, bots.admin_paused); **next free is 0069**; 0052 and 0055
+- **Latest migration 0069** (`0069_billing_intent_applied`, `billing_intents.applied_at` + `outcome`); 0068 (`0068_messages_admin_indexes`); 0063 (`0063_mode_separation_contract`) fills its slot; 0065–0067 on main (notifications, logs_reader role, bots.admin_paused); **next free is 0070**; 0052 and 0055
   are reserved; `rank-on-google` (unmerged) owns 0040/0041.
 - Prices, plan names and message limits are never typed: see
   [docs/kb/product/TRUTH_SOURCES.md](docs/kb/product/TRUTH_SOURCES.md).

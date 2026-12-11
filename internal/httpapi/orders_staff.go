@@ -177,7 +177,8 @@ func (s *Server) createStaffOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	order, err := os.UpdateOrderStatus(wsID, saved.ID, "confirmed")
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, fmt.Errorf("order %s created but not confirmed: %w", saved.ID, err))
+		s.log.Error("staff order: confirm after create failed", "ws", wsID, "order", saved.ID, "error", err)
+		writeErr(w, http.StatusInternalServerError, errorString(fmt.Sprintf("order %s was created but not confirmed — open it in Orders and confirm it", saved.ID)))
 		return
 	}
 	// Best-effort after the order exists: a link failure is logged, never a 500

@@ -22,3 +22,16 @@ func TestSatisfies(t *testing.T) {
 		}
 	}
 }
+
+func TestCovers(t *testing.T) {
+	for sku, want := range map[SKU][]SKU{
+		AllAccess: {Website, WhatsApp, Reviews, Instagram, Marketing},
+		PetShop:   {WhatsApp},
+		WhatsApp:  nil,
+		Website:   nil,
+	} {
+		if got := Covers(sku); !slices.Equal(got, want) {
+			t.Errorf("Covers(%s) = %v, want %v", sku, got, want)
+		}
+	}
+}

@@ -35,7 +35,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 		model = s.provider
 	}
 	if model == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("Meera isn't available right now"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("Meera isn't available right now"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -92,7 +92,7 @@ func (s *Server) assistantChat(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.log.Error("assistant failed", "workspace", wsID, "error", err)
-		writeErr(w, http.StatusBadGateway, errors.New("Meera couldn't answer just now — please try again"))
+		writeErr(w, http.StatusBadGateway, errorString("Meera couldn't answer just now — please try again"))
 		return
 	}
 	s.log.Info("assistant answered", "workspace", wsID, "tools", reply.Tools, "tokens", reply.Tokens,

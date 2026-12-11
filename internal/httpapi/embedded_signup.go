@@ -51,7 +51,7 @@ type embeddedSignupReq struct {
 // POST /api/whatsapp/embedded-signup — finish onboarding + store the token.
 func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	if !s.embeddedSignupEnabled() {
-		writeErr(w, http.StatusNotImplemented, errors.New("embedded signup not configured (set META_APP_ID, META_CONFIG_ID, WHATSAPP_APP_SECRET)"))
+		writeErr(w, http.StatusNotImplemented, errorString("embedded signup not configured (set META_APP_ID, META_CONFIG_ID, WHATSAPP_APP_SECRET)"))
 		return
 	}
 	if !bot.EncryptionEnabled() {
@@ -84,7 +84,7 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	mode := modeFromCtx(r.Context())
 	other, inOther, err := s.numberInOtherMode(wsID, mode, body.PhoneNumberID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not check the number"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not check the number"))
 		return
 	}
 	if inOther {
@@ -117,7 +117,7 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	//    at the source (never carries the secret-bearing URL).
 	token, err := whatsapp.ExchangeEmbeddedSignupCode(ctx, s.metaAppID, s.appSecret, body.Code)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, errors.New("token exchange failed"))
+		writeErr(w, http.StatusBadGateway, errorString("token exchange failed"))
 		return
 	}
 
@@ -127,7 +127,7 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 	//     This — not RegisterPhone success — is the authoritative ownership check.
 	owns, err := whatsapp.PhoneNumberBelongsToWABA(ctx, body.WabaID, body.PhoneNumberID, token)
 	if err != nil {
-		writeErr(w, http.StatusBadGateway, errors.New("could not verify number ownership"))
+		writeErr(w, http.StatusBadGateway, errorString("could not verify number ownership"))
 		return
 	}
 	if !owns {
@@ -164,7 +164,7 @@ func (s *Server) embeddedSignup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, errors.New("save failed"))
+		writeErr(w, http.StatusInternalServerError, errorString("save failed"))
 		s.log.Error("embedded signup: save failed", "err", err)
 		return
 	}

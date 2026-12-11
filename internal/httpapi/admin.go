@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -336,7 +337,7 @@ type productJSON struct {
 func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.store.(bot.ProductStore)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("products require postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -401,7 +402,7 @@ func (s *Server) saveProduct(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.store.(bot.ProductStore)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("products require postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -517,7 +518,7 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	}
 	reader, ok := s.store.(bot.ConversationReader)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("events require postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("events require postgres"))
 		return
 	}
 	eid, err := strconv.ParseInt(chi.URLParam(r, "eventId"), 10, 64)
@@ -853,7 +854,7 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if s.uploads == nil || !s.uploads.Enabled() {
-		writeErr(w, http.StatusNotImplemented, errors.New("media sending is not configured"))
+		writeErr(w, http.StatusNotImplemented, errorString("media sending is not configured"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -1318,7 +1319,7 @@ func (s *Server) getWorkspace(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 	ws, ok := s.store.(bot.WorkspaceStore)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("workspace requires postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("workspace requires postgres"))
 		return
 	}
 	workspaceID := workspaceFromCtx(r.Context())
@@ -1365,6 +1366,35 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+// errorString is a fixed message written for the client. Contract: build one
+// only from text this code chose (a literal, a constant, or a format of our own
+// with values we control), never from err.Error(). The one exception is outside
+// text meant for the owner, cleaned and clipped first (metaRejection: Meta's
+// error_user_msg). It is the only error type writeErr shows in a 5xx body.
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
+
+// Generic 5xx bodies: what the client sees when the cause is not a deliberate
+// message (errorString).
+const (
+	msgServerError   = "Something went wrong on our side. Please try again."
+	msgUpstreamError = "We couldn't reach a service we depend on. Please try again in a moment."
+)
+
+// writeErr writes {"error": …}. A 5xx body carries err's text only when err is
+// an errorString (a fixed message written for the client); any other error
+// (driver, gateway, LLM, wrapped) is logged and replaced by a generic message,
+// so SQLSTATEs, table names and provider bodies never reach a client.
 func writeErr(w http.ResponseWriter, status int, err error) {
+	if status >= http.StatusInternalServerError {
+		if _, fixed := err.(errorString); !fixed {
+			slog.Error("http: error response", "status", status, "error", err)
+			err = errorString(msgServerError)
+			if status == http.StatusBadGateway || status == http.StatusGatewayTimeout {
+				err = errorString(msgUpstreamError)
+			}
+		}
+	}
 	writeJSON(w, status, map[string]string{"error": err.Error()})
 }

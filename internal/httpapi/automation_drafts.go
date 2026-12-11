@@ -57,7 +57,7 @@ func (s *Server) createAutomationTemplate(w http.ResponseWriter, r *http.Request
 	conn, ok3 := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || !ok3 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	event := chi.URLParam(r, "event")
@@ -94,7 +94,7 @@ func (s *Server) createAutomationTemplate(w http.ResponseWriter, r *http.Request
 	}
 	client := s.waClient()
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("WhatsApp is not configured on the server"))
 		return
 	}
 
@@ -109,17 +109,47 @@ func (s *Server) createAutomationTemplate(w http.ResponseWriter, r *http.Request
 
 // draftSubmitError maps a create→submit failure to a status + user-facing error. A local
 // persistence failure (errDraftStore) is our fault → 500. Otherwise it's Meta's create
-// call: a duplicate name is the owner's to fix (400, friendly), any other Meta failure is
-// an upstream 502 carrying Meta's own message.
+// call: a duplicate name is the owner's to fix (400, friendly), a Meta refusal is a 422
+// carrying Meta's own explanation (metaRejection), anything else a generic 502.
 func draftSubmitError(err error) (int, error) {
 	if errors.Is(err, errDraftStore) {
-		return http.StatusInternalServerError, errors.New("Couldn't save — please try again.")
+		return http.StatusInternalServerError, errorString(msgDraftSaveFailed)
 	}
 	msg := strings.ToLower(err.Error())
 	if strings.Contains(msg, "already exists") || strings.Contains(msg, "duplicate") {
 		return http.StatusBadRequest, errors.New("A template with this name already exists — edit the name and try again.")
 	}
+	if text, ok := metaRejection(err); ok {
+		return http.StatusUnprocessableEntity, text
+	}
 	return http.StatusBadGateway, err
+}
+
+// Owner copy for a template Meta refused (a Graph 4xx), and for our own save failing.
+const (
+	msgDraftSaveFailed    = "Couldn't save — please try again."
+	msgMetaRejectedPrefix = "WhatsApp didn't accept this template: "
+	msgMetaRejected       = "WhatsApp didn't accept this template. Check its wording and variables, then try again."
+	metaReasonRunes       = 300
+)
+
+// metaRejection is the owner-facing 422 text when Meta itself refused the
+// request (a whatsapp.APIError with a 4xx): Meta's own explanation when it
+// sent one, a fixed line otherwise. ok is false for anything else (transport
+// failure, Meta outage), which stays a generic 502.
+func metaRejection(err error) (errorString, bool) {
+	var apiErr *whatsapp.APIError
+	if !errors.As(err, &apiErr) || !apiErr.Refused() {
+		return "", false
+	}
+	reason := []rune(strings.Join(strings.Fields(apiErr.OwnerText()), " "))
+	if len(reason) == 0 {
+		return msgMetaRejected, true
+	}
+	if len(reason) > metaReasonRunes {
+		reason = append(reason[:metaReasonRunes-1], '…')
+	}
+	return errorString(msgMetaRejectedPrefix + string(reason)), true
 }
 
 // submitAndLinkDraftTemplate is the testable core: persist the draft template, submit it

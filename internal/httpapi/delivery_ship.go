@@ -94,7 +94,7 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 		shipment, err := prov.CreateShipment(r.Context(), dcreds, buildShipmentRequest(order, creds))
 		if err != nil {
 			s.log.Error("delivery: create shipment failed", "order", order.ID, "workspace", wsID, "error", err)
-			writeErr(w, http.StatusBadGateway, errors.New("could not create the shipment with the courier — please check your delivery account and try again"))
+			writeErr(w, http.StatusBadGateway, errorString("could not create the shipment with the courier — please check your delivery account and try again"))
 			return
 		}
 		shipmentID = shipment.ShipmentID
@@ -106,12 +106,12 @@ func (s *Server) shipOrder(w http.ResponseWriter, r *http.Request) {
 	awb, err := prov.AssignAWB(r.Context(), dcreds, shipmentID)
 	if err != nil {
 		s.log.Error("delivery: assign AWB failed", "order", order.ID, "workspace", wsID, "error", err)
-		writeErr(w, http.StatusBadGateway, errors.New("the shipment was created but no courier could be assigned yet — please try again shortly"))
+		writeErr(w, http.StatusBadGateway, errorString("the shipment was created but no courier could be assigned yet — please try again shortly"))
 		return
 	}
 	trackingURL := deliveryTrackingURL(awb.AWB)
 	if err := ss.SetOrderShipment(order.ID, prov.Name(), shipmentID, awb.AWB, trackingURL); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not save the shipment"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not save the shipment"))
 		return
 	}
 	// Advance to shipped + fire the customer's shipped message (detached, exactly-

@@ -44,7 +44,7 @@ const maxConfirmBody = 256 << 10
 // export CSV (multipart). Returns 202 with the job for polling.
 func (s *Server) createImport(w http.ResponseWriter, r *http.Request) {
 	if s.importsvc == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("imports require Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("imports require Postgres — set DATABASE_URL"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -112,7 +112,7 @@ func (s *Server) createImportFromCSV(w http.ResponseWriter, r *http.Request, wsI
 // are exempted from obs body capture.
 func (s *Server) createImportScan(w http.ResponseWriter, r *http.Request) {
 	if s.importsvc == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("imports require Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("imports require Postgres — set DATABASE_URL"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -121,7 +121,7 @@ func (s *Server) createImportScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.importsvc.VisionSupported() {
-		writeErr(w, http.StatusNotImplemented, importer.ErrScanUnsupported)
+		writeErr(w, http.StatusNotImplemented, errorString(importer.ErrScanUnsupported.Error()))
 		return
 	}
 	if !importScanRL.allow(wsID) {
@@ -201,7 +201,7 @@ func (s *Server) createImportScan(w http.ResponseWriter, r *http.Request) {
 // getImport returns job status/progress (+ the preview while awaiting confirm).
 func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 	if s.importsvc == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("imports require Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("imports require Postgres — set DATABASE_URL"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -220,7 +220,7 @@ func (s *Server) getImport(w http.ResponseWriter, r *http.Request) {
 // confirmImport applies the preview decision and starts the import phase.
 func (s *Server) confirmImport(w http.ResponseWriter, r *http.Request) {
 	if s.importsvc == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("imports require Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("imports require Postgres — set DATABASE_URL"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -248,9 +248,9 @@ func writeImportErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, importer.ErrJobNotFound):
 		writeErr(w, http.StatusNotFound, err)
 	case errors.Is(err, importer.ErrScanUnsupported):
-		writeErr(w, http.StatusNotImplemented, err)
+		writeErr(w, http.StatusNotImplemented, errorString(importer.ErrScanUnsupported.Error()))
 	case errors.Is(err, importer.ErrScanBusy):
-		writeErr(w, http.StatusServiceUnavailable, err)
+		writeErr(w, http.StatusServiceUnavailable, errorString(importer.ErrScanBusy.Error()))
 	case errors.Is(err, importer.ErrInvalidURL), errors.Is(err, importer.ErrInvalidCSV),
 		errors.Is(err, importer.ErrInvalidScan), errors.Is(err, importer.ErrNothingSelected):
 		writeErr(w, http.StatusBadRequest, err)

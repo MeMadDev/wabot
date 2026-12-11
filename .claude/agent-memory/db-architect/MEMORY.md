@@ -14,6 +14,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-10 · An expand migration shipped before its code slice has a deploy gap of DAYS, not minutes: cover old-code inserts with the right default or a narrow trigger, and test a first-apply backfill in a scratch DB the test creates (the shared test DB has already run Migrate) · 0062 mode separation: old counter bills would have landed in Products · active
 - 2026-12-11 · Before adding a unique index, grep test fixtures AND in-flight code for inserts that seed 2+ rows of the new key, not just prod data · 0063 bots_one_per_mode_uq broke 4 DB tests + a parallel builder's "create 2nd bot in Pets" test · active
+- 2026-12-11 · A new "done/applied" marker column on a live table needs a backfill from existing proof (a row still linking the id, a ledger row), else null reads "never happened" and old retries re-run · 0069 billing_intents.applied_at review · active
+
+- 2026-12-11 · A partial index (`where col = 'x'`) is invisible to a query that binds the value as `$n`: pgx caches statements, and the generic plan can't prove the predicate, so it seq-scans. Inline the literal; EXPLAIN with `plan_cache_mode=force_generic_plan` · 0069 PlanSuperseded `b.outcome = $4` · active
+- 2026-12-11 · A backfill that sets a semantic label (applied vs discarded) must tell the proofs apart: "we cancelled its subscription" is true for both an applied-then-replaced and a discarded duplicate · 0069 adjustment-only matches stamped 'applied' · active
 
 ## My usual mistakes (max 5)
 - Taking a migration number without checking uncommitted files and `docs/kb/STATE.md`.

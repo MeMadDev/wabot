@@ -123,7 +123,7 @@ func (s *Server) regenerateDeliveryWebhook(w http.ResponseWriter, r *http.Reques
 	}
 	token, err := newWebhookToken()
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not generate a webhook token"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not generate a webhook token"))
 		return
 	}
 	if err := ss.SetDeliveryWebhookToken(wsID, token); err != nil {

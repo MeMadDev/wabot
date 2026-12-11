@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 )
 
 // memStore is a one-workspace Store that records the write path taken. Its
@@ -78,6 +79,14 @@ func (m *memStore) SetSubscriptionState(_ string, sku SKU, subID string, state S
 		e.RazorpaySubscriptionID, e.CancelAtPeriodEnd = "", false
 	}
 	m.rows[sku] = e
+	return nil
+}
+func (m *memStore) SetEntitlementLinked(_ string, e Entitlement, subID string) error {
+	m.writes = append(m.writes, "linked")
+	if subID == "" || m.rows[e.SKU].RazorpaySubscriptionID != subID {
+		return ErrAutopayRunning
+	}
+	m.rows[e.SKU] = e
 	return nil
 }
 func (m *memStore) RemoveEntitlementIf(_ string, sku SKU, expect string) error {
@@ -181,7 +190,7 @@ func TestAdminSetAutopayGuard(t *testing.T) {
 	}
 }
 
-// R1: a subscription linked between the read and the write (a checkout that
+// A subscription linked between the read and the write (a checkout that
 // landed meanwhile) is never overwritten or deleted.
 func TestAdminSetIsCompareAndSet(t *testing.T) {
 	for _, next := range []*Entitlement{nil, {SKU: WhatsApp, State: StateActive}} {
@@ -237,3 +246,128 @@ func TestCancelRunningUnlinksAndKeepsState(t *testing.T) {
 }
 
 func ptr(e Entitlement) *Entitlement { return &e }
+
+// casFlaky refuses the first fails compare-and-set writes, as if the row moved.
+type casFlaky struct {
+	*memStore
+	fails, tries int
+}
+
+func (c *casFlaky) SetEntitlementIf(ws string, e Entitlement, expect string) error {
+	c.tries++
+	if c.tries <= c.fails {
+		return ErrAutopayRunning
+	}
+	return c.memStore.SetEntitlementIf(ws, e, expect)
+}
+
+func paidMonthly(sku SKU, sub string) Entitlement {
+	return Entitlement{SKU: sku, State: StateActive, Period: PeriodMonthly, CurrentPeriodEnd: "2030-01-01T00:00:00Z", RazorpaySubscriptionID: sub}
+}
+
+// PaidSet re-reads and retries when the compare-and-set loses, and gives up
+// with ErrAutopayRunning after paidSetAttempts.
+func TestPaidSetRetriesThenGivesUp(t *testing.T) {
+	retry := &casFlaky{memStore: &memStore{rows: map[SKU]Entitlement{}}, fails: paidSetAttempts - 1}
+	if _, err := (AutopayGuard{Store: retry, Billing: &canceller{}}).PaidSet(context.Background(), "ws", paidMonthly(WhatsApp, "sub_new")); err != nil {
+		t.Fatalf("retry path: %v", err)
+	}
+	if retry.tries != paidSetAttempts || retry.rows[WhatsApp].RazorpaySubscriptionID != "sub_new" {
+		t.Fatalf("tries=%d row=%+v, want %d tries and the row written", retry.tries, retry.rows[WhatsApp], paidSetAttempts)
+	}
+	never := &casFlaky{memStore: &memStore{rows: map[SKU]Entitlement{}}, fails: 1 << 30}
+	_, err := (AutopayGuard{Store: never, Billing: &canceller{}}).PaidSet(context.Background(), "ws", paidMonthly(WhatsApp, "sub_new"))
+	if !errors.Is(err, ErrAutopayRunning) || never.tries != paidSetAttempts {
+		t.Fatalf("exhaustion: err=%v tries=%d, want ErrAutopayRunning after %d", err, never.tries, paidSetAttempts)
+	}
+	if _, ok := never.rows[WhatsApp]; ok {
+		t.Fatal("exhaustion wrote a row")
+	}
+}
+
+// Across a bundle: a pillar bought while All-Access still bills is refused
+// (nothing cancelled or written); All-Access bought while a pillar bills
+// cancels the pillar's autopay and unlinks its row.
+func TestPaidSetAcrossBundle(t *testing.T) {
+	st := &memStore{rows: map[SKU]Entitlement{AllAccess: paidMonthly(AllAccess, "sub_bundle")}}
+	c := &canceller{}
+	if _, err := (AutopayGuard{Store: st, Billing: c}).PaidSet(context.Background(), "ws", paidMonthly(WhatsApp, "sub_pillar")); !errors.Is(err, ErrCoveredByRunning) {
+		t.Fatalf("pillar under a billing bundle: err=%v, want ErrCoveredByRunning", err)
+	}
+	if len(c.calls) != 0 || len(st.writes) != 0 {
+		t.Fatalf("a refused purchase cancelled %v or wrote %v", c.calls, st.writes)
+	}
+
+	st = &memStore{rows: map[SKU]Entitlement{WhatsApp: paidMonthly(WhatsApp, "sub_pillar")}}
+	c = &canceller{}
+	cancelled, err := (AutopayGuard{Store: st, Billing: c}).PaidSet(context.Background(), "ws", paidMonthly(AllAccess, "sub_bundle"))
+	if err != nil || len(cancelled) != 1 || cancelled[0] != "sub_pillar" || len(c.calls) != 1 {
+		t.Fatalf("bundle over a billing pillar: cancelled=%v calls=%v err=%v", cancelled, c.calls, err)
+	}
+	if st.rows[WhatsApp].RazorpaySubscriptionID != "" || st.rows[AllAccess].RazorpaySubscriptionID != "sub_bundle" {
+		t.Fatalf("rows = %+v", st.rows)
+	}
+	if len(st.ledger) != 1 || st.ledger[0].RazorpayRef != "sub_pillar" || st.ledger[0].Kind != KindAdjustment {
+		t.Fatalf("ledger = %+v, want one adjustment for sub_pillar", st.ledger)
+	}
+}
+
+// a purchase over a live one-time plan paid beyond it (a monthly
+// plan, or a term ending sooner) is refused with nothing written; a longer
+// term, or one over a plan that has ended, is written.
+func TestPaidSetKeepsALongerPaidTerm(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
+	year := Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: at(300 * 24 * time.Hour)}
+	quarter := func(end string) Entitlement {
+		return Entitlement{SKU: WhatsApp, State: StateActive, Period: "quarterly", CurrentPeriodEnd: end}
+	}
+	for _, c := range []struct {
+		name    string
+		cur     Entitlement
+		next    Entitlement
+		refused bool
+	}{
+		{"monthly over a paid year", year, paidMonthly(WhatsApp, "sub_m"), true},
+		{"quarter over a paid year", year, quarter(at(90 * 24 * time.Hour)), true},
+		{"longer term over a year", year, quarter(at(400 * 24 * time.Hour)), false},
+		{"monthly over an ended year", Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: at(-time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
+		{"monthly over a lapsed year", Entitlement{SKU: WhatsApp, State: StateCanceled, Period: "yearly", CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
+		{"monthly over a trial", Entitlement{SKU: WhatsApp, State: StateActive, Period: PeriodTrial, CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			st := &memStore{rows: map[SKU]Entitlement{WhatsApp: c.cur}}
+			_, err := (AutopayGuard{Store: st, Billing: &canceller{}}).PaidSet(context.Background(), "ws", c.next)
+			if c.refused {
+				if !errors.Is(err, ErrPaidTermHeld) || len(st.writes) != 0 {
+					t.Fatalf("err=%v writes=%v, want ErrPaidTermHeld and nothing written", err, st.writes)
+				}
+				return
+			}
+			if err != nil || st.rows[WhatsApp] != c.next {
+				t.Fatalf("err=%v row=%+v, want %+v", err, st.rows[WhatsApp], c.next)
+			}
+		})
+	}
+}
+
+// A purchase of the subscription the row already carries keeps the owner's
+// cancel-at-cycle-end flag.
+func TestPaidSetKeepsTheCancelFlagOfItsOwnSubscription(t *testing.T) {
+	cur := paidMonthly(WhatsApp, "sub_same")
+	cur.CancelAtPeriodEnd = true
+	st := &memStore{rows: map[SKU]Entitlement{WhatsApp: cur}}
+	if _, err := (AutopayGuard{Store: st, Billing: &canceller{}}).PaidSet(context.Background(), "ws", paidMonthly(WhatsApp, "sub_same")); err != nil {
+		t.Fatal(err)
+	}
+	if !st.rows[WhatsApp].CancelAtPeriodEnd {
+		t.Fatalf("row = %+v, want the cancel flag kept", st.rows[WhatsApp])
+	}
+	st = &memStore{rows: map[SKU]Entitlement{WhatsApp: cur}}
+	if _, err := (AutopayGuard{Store: st, Billing: &canceller{}}).PaidSet(context.Background(), "ws", paidMonthly(WhatsApp, "sub_other")); err != nil {
+		t.Fatal(err)
+	}
+	if st.rows[WhatsApp].CancelAtPeriodEnd {
+		t.Fatalf("a new subscription inherited the old one's cancel flag: %+v", st.rows[WhatsApp])
+	}
+}

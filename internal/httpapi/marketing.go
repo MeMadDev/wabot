@@ -150,7 +150,7 @@ func (s *Server) saveContact(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	var body contactReq
@@ -183,7 +183,7 @@ func (s *Server) deleteContact(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	err := ms.DeleteMarketingContact(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -206,7 +206,7 @@ func (s *Server) importContacts(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxContactsCSV+(1<<16))
@@ -265,7 +265,7 @@ func (s *Server) setMarketingConnection(w http.ResponseWriter, r *http.Request) 
 	conn, ok := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	var body struct {
@@ -330,7 +330,7 @@ func (s *Server) getTemplate(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	t, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -348,7 +348,7 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	var body templateReq
@@ -384,7 +384,7 @@ func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	if err := ms.DeleteMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id")); err != nil {
@@ -402,7 +402,7 @@ func (s *Server) registerExistingTemplate(w http.ResponseWriter, r *http.Request
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	var body templateReq
@@ -434,12 +434,12 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 	conn, ok2 := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	client := s.waClient()
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("WhatsApp is not configured on the server"))
 		return
 	}
 	t, err := ms.GetMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -467,6 +467,10 @@ func (s *Server) submitTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := client.CreateTemplate(r.Context(), token, wabaID, toMetaTemplate(t, headerHandle))
 	if err != nil {
+		if text, ok := metaRejection(err); ok {
+			writeErr(w, http.StatusUnprocessableEntity, text)
+			return
+		}
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
@@ -485,12 +489,12 @@ func (s *Server) syncTemplates(w http.ResponseWriter, r *http.Request) {
 	conn, ok2 := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	client := s.waClient()
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("WhatsApp is not configured on the server"))
 		return
 	}
 	_, token, wabaID, connected := conn.MarketingCreds(wsID, modeFromCtx(r.Context()))
@@ -661,7 +665,7 @@ func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -704,7 +708,7 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -759,7 +763,7 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	ms, ok2 := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -837,7 +841,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 	ms, ok2 := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	var body campaignReq
@@ -888,7 +892,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 	conn, ok2 := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	// Entitlement gate — sending real messages is the paid action (rides WhatsApp).
@@ -897,7 +901,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	client := s.waClient()
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("WhatsApp is not configured on the server"))
 		return
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -952,7 +956,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	conn, ok2 := s.marketingConn()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	// Entitlement gate — same paid action as an initial send (rides WhatsApp).
@@ -961,7 +965,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	client := s.waClient()
 	if client == nil {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("WhatsApp is not configured on the server"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("WhatsApp is not configured on the server"))
 		return
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
@@ -1305,7 +1309,7 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 	ms, ok2 := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
 	if !ok || !ok2 || wsID == "" {
-		writeErr(w, http.StatusServiceUnavailable, errors.New("marketing requires Postgres — set DATABASE_URL"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
 	event := chi.URLParam(r, "event")

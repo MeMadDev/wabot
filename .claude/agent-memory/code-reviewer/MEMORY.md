@@ -34,6 +34,12 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · A handler that reuses an existing error CODE for a new failure (pet `paid_plan` for "autopay couldn't be cancelled"): grep web/ for that code; a CONFLICTS map keyed by code shows its fixed copy and ignores the server message (PetShopAdminCard told the operator "Use Revoke"). A Go rule mirrored in a SQL WHERE (KeepsAutopay vs adjustEntitlement guard) needs one test that binds both · cd87d867 review · active
 
+- 2026-12-11 · When writeErr's 5xx contract changes (only `errorString` text survives), grepping `writeErr(w, http.Status5xx, …)` misses helpers that return `(status, error)` (draftSubmitError's 500 `errors.New` copy was silently genericised while its test still claimed "save-retry message"): grep `return http.Status(Internal|BadGateway|ServiceUnavailable|NotImplemented), errors.New` and every `writeErr(w, status, …)` with a variable status · demo-data-mobile-qa review · active
+
+- 2026-12-11 · Palette/token reskins: when a class changes meaning (`.pet-mono` lost its mono font), grep the font/token it used (`--font-pet-mono`, JetBrains_Mono in layout.tsx) for dead leftovers; check that a new `:root` default block sits BEFORE the vertical block (same specificity), and look for `isPet ? "" : "tw-class"` + inline-style pairs that a token with a `:root` default would replace · pet calm palette review · active
+
+- 2026-12-11 · Billing: when apply (PaidSet/paidTermOutlasts) refuses a purchase the checkout guard allowed, the owner is charged then refunded: compare the two predicates case by case and probe the gap with a throwaway test in an rsync'd scratch tree (quarterly-over-yearly passed checkout, 409 at verify). A gateway side effect inside a DB tx (cancel + ledger row) makes "recorded whatever happens next" comments false · billing round 5 review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

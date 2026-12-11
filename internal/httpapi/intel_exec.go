@@ -33,7 +33,7 @@ import (
 func (s *Server) sendRecommendation(w http.ResponseWriter, r *http.Request) {
 	st, ok := s.intelStore()
 	if !ok || s.intel == nil {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("the intelligence engine is not configured"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("the intelligence engine is not configured"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())

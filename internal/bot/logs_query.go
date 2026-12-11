@@ -84,7 +84,8 @@ func (s *PostgresStore) UseLogsPool(p *pgxpool.Pool) { s.logsPool.Store(p) }
 // AllowLogsRoleFallback lets RunReadOnlyLogQuery run without the dedicated
 // pool, as SET LOCAL ROLE LogsReaderRole on the main pool. Off by default: a
 // query can undo that role with set_config('role', ...), so only local
-// development turns it on (the server passes !config.OnRender).
+// development turns it on (the server passes config.LogsRoleFallback,
+// LOGS_ROLE_FALLBACK=dev, which is refused on Render).
 func (s *PostgresStore) AllowLogsRoleFallback(on bool) { s.logsRoleFallback.Store(on) }
 
 // RunReadOnlyLogQuery executes a single validated SELECT in a READ ONLY

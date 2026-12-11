@@ -92,9 +92,15 @@ type Config struct {
 
 	// LogsDatabaseURL (LOGS_DATABASE_URL, optional) logs in as the dedicated
 	// Ask-AI role that can read only the log tables (RUNBOOK "Ask-AI logs
-	// login"). Empty => Ask-AI falls back to SET ROLE logs_reader. A credential:
+	// login"). Empty => Ask-AI is off unless LogsRoleFallback. A credential:
 	// never log it.
 	LogsDatabaseURL string
+
+	// LogsRoleFallback (LOGS_ROLE_FALLBACK=dev) is the explicit local-dev opt-in
+	// to run Ask-AI with no LOGS_DATABASE_URL, as SET LOCAL ROLE logs_reader on
+	// the main pool, which a query can undo. Refused on Render. Off => Ask-AI
+	// answers 503 without the dedicated logs pool.
+	LogsRoleFallback bool
 
 	// SupabaseURL (e.g. https://<ref>.supabase.co) requires a valid Supabase
 	// Auth JWT on the management API (/api/*), verified against the project's
@@ -249,6 +255,9 @@ func Load() (Config, error) {
 	if err := c.resolveAuthMode(); err != nil {
 		return Config{}, err
 	}
+	if err := c.resolveLogsRoleFallback(); err != nil {
+		return Config{}, err
+	}
 	if err := c.checkRenderProfile(); err != nil {
 		return Config{}, err
 	}
@@ -299,6 +308,26 @@ func (c *Config) resolveAuthMode() error {
 		return fmt.Errorf("AUTH_DISABLED=dev is not allowed on Render: set SUPABASE_URL")
 	}
 	c.AuthDisabled = true
+	return nil
+}
+
+// LogsRoleFallbackValue is the only LOGS_ROLE_FALLBACK value that turns the
+// Ask-AI SET ROLE fallback on.
+const LogsRoleFallbackValue = "dev"
+
+// resolveLogsRoleFallback reads the LOGS_ROLE_FALLBACK=dev opt-in; any other
+// non-empty value, or the opt-in on Render, refuses to boot.
+func (c *Config) resolveLogsRoleFallback() error {
+	v := strings.TrimSpace(os.Getenv("LOGS_ROLE_FALLBACK"))
+	switch {
+	case v == "":
+		return nil
+	case v != LogsRoleFallbackValue:
+		return fmt.Errorf("LOGS_ROLE_FALLBACK must be %q or unset", LogsRoleFallbackValue)
+	case os.Getenv("RENDER") != "":
+		return fmt.Errorf("LOGS_ROLE_FALLBACK=dev is not allowed on Render: set LOGS_DATABASE_URL")
+	}
+	c.LogsRoleFallback = true
 	return nil
 }
 

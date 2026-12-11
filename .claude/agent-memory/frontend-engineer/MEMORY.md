@@ -15,6 +15,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · Desktop-unchanged claims: build a baseline in the same private copy (`git show HEAD:web/<f>` over the owned files), screenshot the same routes, pixel-diff with PIL; only live clocks may differ · S4 tabs: 12/15 identical, 3 diffs were the inbox "You're replying · 13h 21m" countdown · active
 
+- 2026-12-11 · A new `:root` token block must sit BEFORE the `[data-vertical="pet_shop"]` block in globals.css: `:root` and `[data-vertical]` on <html> have equal specificity, so a later `:root` default silently beats the pet value. Prove "products unchanged" with a per-element getComputedStyle dump diffed against a HEAD build plus a second HEAD run (separates noise: the chat photo shimmer differs run to run) · pet-calm S1: 24/24 products screens 0 style diffs · active
+
 ## My usual mistakes (max 5)
 - Building against an endpoint without one real browser call to the real backend.
 - Typing a price or a pricing sentence into a component instead of importing the constant.

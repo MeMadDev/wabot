@@ -43,6 +43,10 @@ cd site && npm run dev          # marketing site on :3001, static
 Without `SUPABASE_URL` the server refuses to start unless `AUTH_DISABLED=dev`
 (`internal/config/config.go`; in flight, see `docs/kb/STATE.md`). With no `DATABASE_URL` it
 runs in file mode from `bots/`. Whoever starts a server stops it and says so in the hand-back.
+Admin "Ask AI about logs" answers 503 without `LOGS_DATABASE_URL` (the read-only `ask_logs`
+login, RUNBOOK §4.5). To use it locally, add `LOGS_ROLE_FALLBACK=dev` to the command above: the
+query then runs on the main pool as `SET LOCAL ROLE logs_reader`, which a query can undo, so it is
+local only; the server refuses to boot with it on Render.
 The orchestrator alone sources `.env`, for the ticket CLI (`CLAUDE.md`).
 
 ## 4. Preflight — what each check needs (names only, never values)
@@ -52,6 +56,7 @@ The orchestrator alone sources `.env`, for the ticket CLI (`CLAUDE.md`).
 | DB-gated tests, clean-boot migration | Docker, `ss-testpg` reachable on 127.0.0.1:55432, your own database |
 | `npm run build` in `web/` or `site/` | `node_modules` installed in that folder |
 | Local CRM against local API | `NEXT_PUBLIC_API_BASE`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` (or backend with `AUTH_DISABLED=dev`) |
+| Admin Ask-AI locally | `GEMINI_API_KEY` and `LOGS_ROLE_FALLBACK=dev` (or `LOGS_DATABASE_URL`) on the backend |
 | Live evals | a working `GEMINI_API_KEY` (the tests `t.Skip` without it — report BLOCKED, not PASS) |
 | Real cross-origin browser call | a browser, the CRM origin, the backend URL; `ADMIN_CORS_ORIGIN` on the backend lists the origin |
 | Ticket CLI (orchestrator only) | `DATABASE_URL` from `.env` (production board) |

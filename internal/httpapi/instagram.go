@@ -399,7 +399,7 @@ func igAppOrigin(redirectURI string) string {
 	return ""
 }
 
-var errInstagramDisabled = errors.New("instagram is not configured (set INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, INSTAGRAM_REDIRECT_URI, INSTAGRAM_VERIFY_TOKEN, ENCRYPTION_KEY)")
+var errInstagramDisabled = errorString("instagram is not configured (set INSTAGRAM_APP_ID, INSTAGRAM_APP_SECRET, INSTAGRAM_REDIRECT_URI, INSTAGRAM_VERIFY_TOKEN, ENCRYPTION_KEY)")
 
 // igTokenForSend resolves a workspace's decrypted long-lived token, refreshing it
 // on-read when it is within refreshWindow of expiry (a background scheduler can

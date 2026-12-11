@@ -24,7 +24,7 @@ const (
 // Client-safe upload errors. Each is safe to surface verbatim — none reveals an
 // internal detail (writeStoreErr maps a backend failure to a generic message).
 var (
-	errUploadRead  = errors.New("couldn't read the file — please try again")
+	errUploadRead  = errorString("couldn't read the file — please try again")
 	errImageTooBig = errors.New("image exceeds 5MB")
 	errImageType   = errors.New("only JPEG or PNG images are allowed")
 	errImageDecode = errors.New("that image couldn't be processed — please upload a JPEG or PNG")
@@ -47,7 +47,7 @@ type uploadResult struct {
 // write into another's). Used by the product editor + website section image pickers.
 func (s *Server) uploadImage(w http.ResponseWriter, r *http.Request) {
 	if s.uploads == nil || !s.uploads.Enabled() {
-		writeErr(w, http.StatusNotImplemented, errors.New("image uploads are not configured"))
+		writeErr(w, http.StatusNotImplemented, errorString("image uploads are not configured"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -148,7 +148,7 @@ func (s *Server) writeStoreErr(w http.ResponseWriter, wsID string, err error) {
 		writeErr(w, http.StatusRequestEntityTooLarge, err)
 	default:
 		s.log.Warn("media upload failed", "workspace", wsID, "error", err)
-		writeErr(w, http.StatusBadGateway, errors.New("upload failed"))
+		writeErr(w, http.StatusBadGateway, errorString("upload failed"))
 	}
 }
 

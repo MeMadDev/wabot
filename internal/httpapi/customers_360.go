@@ -55,7 +55,7 @@ func (s *Server) listCustomers(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getCustomer(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.store.(customer360Store)
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("customers require the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("customers require the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -76,7 +76,7 @@ func (s *Server) getCustomer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) updateCustomer(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.store.(customer360Store)
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("customers require the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("customers require the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -113,7 +113,7 @@ func (s *Server) updateCustomer(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mergeCustomer(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.store.(customer360Store)
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("customers require the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("customers require the database backend"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -190,7 +190,7 @@ type resubscribeResp struct {
 func (s *Server) resubscribeCustomer(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.store.(customer360Store)
 	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, fmt.Errorf("customers require the database backend"))
+		writeErr(w, http.StatusServiceUnavailable, errorString("customers require the database backend"))
 		return
 	}
 	wsID, mode := workspaceFromCtx(r.Context()), modeFromCtx(r.Context())

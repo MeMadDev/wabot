@@ -73,7 +73,7 @@ type signupReq struct {
 func (s *Server) customerSignup(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.customerStore()
 	if !ok || s.customerSessions == nil {
-		writeErr(w, http.StatusNotImplemented, errors.New("accounts unavailable"))
+		writeErr(w, http.StatusNotImplemented, errorString("accounts unavailable"))
 		return
 	}
 	slug := strings.ToLower(chi.URLParam(r, "slug"))
@@ -127,7 +127,7 @@ type loginReq struct {
 func (s *Server) customerLogin(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.customerStore()
 	if !ok || s.customerSessions == nil {
-		writeErr(w, http.StatusNotImplemented, errors.New("accounts unavailable"))
+		writeErr(w, http.StatusNotImplemented, errorString("accounts unavailable"))
 		return
 	}
 	slug := strings.ToLower(chi.URLParam(r, "slug"))

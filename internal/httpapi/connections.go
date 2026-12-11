@@ -73,7 +73,7 @@ func (s *Server) getConnections(w http.ResponseWriter, r *http.Request) {
 	}
 	conns, err := cs.ListConnections(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not load connections"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not load connections"))
 		return
 	}
 	views := make([]connectionView, 0, len(conns))
@@ -120,7 +120,7 @@ func (s *Server) connectWooCommerce(w http.ResponseWriter, r *http.Request) {
 	}
 	conn, err := connections.New(connections.PlatformWooCommerce)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("connections are unavailable"))
+		writeErr(w, http.StatusInternalServerError, errorString("connections are unavailable"))
 		return
 	}
 	creds := connections.Credentials{
@@ -130,7 +130,7 @@ func (s *Server) connectWooCommerce(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if err := conn.Validate(ctx, creds); err != nil {
-		writeErr(w, http.StatusBadGateway, errors.New("could not connect to your store — check the URL and API keys"))
+		writeErr(w, http.StatusBadGateway, errorString("could not connect to your store — check the URL and API keys"))
 		return
 	}
 	if err := cs.SaveConnection(wsID, connections.SaveInput{
@@ -138,7 +138,7 @@ func (s *Server) connectWooCommerce(w http.ResponseWriter, r *http.Request) {
 		ConsumerKey: body.ConsumerKey, ConsumerSecret: body.ConsumerSecret,
 		Status: "connected", Validated: true,
 	}); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not save the connection"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not save the connection"))
 		return
 	}
 	s.writeConnectionStatus(w, cs, wsID, connections.PlatformWooCommerce)
@@ -167,7 +167,7 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := connections.New(connections.PlatformWooCommerce)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("connections are unavailable"))
+		writeErr(w, http.StatusInternalServerError, errorString("connections are unavailable"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
@@ -178,7 +178,7 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 	for page := 0; page < maxImportPages; page++ {
 		pageResult, err := conn.ImportProducts(ctx, creds, cursor)
 		if err != nil {
-			writeErr(w, http.StatusBadGateway, errors.New("could not import from your store — try again"))
+			writeErr(w, http.StatusBadGateway, errorString("could not import from your store — try again"))
 			return
 		}
 		for _, it := range pageResult.Items {
@@ -187,7 +187,7 @@ func (s *Server) importWooCommerce(w http.ResponseWriter, r *http.Request) {
 				continue // that source row belongs to the Pets catalogue; leave it
 			}
 			if err != nil {
-				writeErr(w, http.StatusInternalServerError, errors.New("could not save imported products"))
+				writeErr(w, http.StatusInternalServerError, errorString("could not save imported products"))
 				return
 			}
 			imported++
@@ -229,7 +229,7 @@ func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := connections.New(connections.PlatformWooCommerce)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("connections are unavailable"))
+		writeErr(w, http.StatusInternalServerError, errorString("connections are unavailable"))
 		return
 	}
 	since, _ := cs.LastOrderSyncAt(wsID, connections.PlatformWooCommerce)
@@ -243,12 +243,12 @@ func (s *Server) syncWooCommerceOrders(w http.ResponseWriter, r *http.Request) {
 	for page := 0; page < maxImportPages; page++ {
 		pageResult, err := conn.FetchOrders(ctx, creds, cursor)
 		if err != nil {
-			writeErr(w, http.StatusBadGateway, errors.New("could not sync orders from your store — try again"))
+			writeErr(w, http.StatusBadGateway, errorString("could not sync orders from your store — try again"))
 			return
 		}
 		for _, eo := range pageResult.Orders {
 			if _, err := eos.CreateExternalOrder(externalToOrder(wsID, eo), eo.BuyerEmail); err != nil {
-				writeErr(w, http.StatusInternalServerError, errors.New("could not save synced orders"))
+				writeErr(w, http.StatusInternalServerError, errorString("could not save synced orders"))
 				return
 			}
 			synced++
@@ -315,7 +315,7 @@ func (s *Server) disconnectWooCommerce(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := cs.DeleteConnection(wsID, connections.PlatformWooCommerce); err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not disconnect"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not disconnect"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -325,7 +325,7 @@ func (s *Server) disconnectWooCommerce(w http.ResponseWriter, r *http.Request) {
 func (s *Server) writeConnectionStatus(w http.ResponseWriter, cs connections.Store, wsID, platform string) {
 	c, err := cs.GetConnection(wsID, platform)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, errors.New("could not load the connection"))
+		writeErr(w, http.StatusInternalServerError, errorString("could not load the connection"))
 		return
 	}
 	v := connectionView{Connection: c}

@@ -63,7 +63,7 @@ type bulkRowError struct {
 func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 	ps, ok := s.store.(bot.ProductStore)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, errors.New("products require postgres"))
+		writeErr(w, http.StatusNotImplemented, errorString("products require postgres"))
 		return
 	}
 	wsID := workspaceFromCtx(r.Context())
@@ -130,8 +130,9 @@ func (s *Server) bulkSaveProducts(w http.ResponseWriter, r *http.Request) {
 			// Infra failure mid-batch (validation already passed). The client reads
 			// only `error` on a non-2xx, so the progress lives IN the message (the
 			// count that landed) — no unreachable fields.
+			s.log.Error("bulk product save failed", "ws", wsID, "saved", len(saved), "error", err)
 			writeErr(w, http.StatusInternalServerError,
-				fmt.Errorf("saving failed after adding %d of %d products — the rest were not saved", len(saved), len(body.Products)))
+				errorString(fmt.Sprintf("saving failed after adding %d of %d products — the rest were not saved", len(saved), len(body.Products))))
 			return
 		}
 		saved = append(saved, sp)

@@ -218,42 +218,6 @@ func (s *PostgresStore) AddMessagePack(wsID string, messages int, amountPaise in
 	return tag.RowsAffected() == 1, nil
 }
 
-// BillingIntent is what the server decided to charge at checkout.
-type BillingIntent struct {
-	RazorpayID  string
-	WorkspaceID string
-	Kind        string // plan | message_pack
-	SKU         string
-	Period      string
-	Packs       int
-	AmountPaise int64
-}
-
-// ErrNoBillingIntent: no server-side record of this Razorpay order/subscription.
-var ErrNoBillingIntent = errors.New("no billing intent for this payment")
-
-// SaveBillingIntent records a checkout. Idempotent on the Razorpay id.
-func (s *PostgresStore) SaveBillingIntent(in BillingIntent) error {
-	_, err := s.pool.Exec(context.Background(),
-		`insert into billing_intents (razorpay_id, workspace_id, kind, sku, period, packs, amount_paise)
-		 values ($1,$2,$3,$4,$5,$6,$7) on conflict (razorpay_id) do nothing`,
-		in.RazorpayID, in.WorkspaceID, in.Kind, in.SKU, in.Period, in.Packs, in.AmountPaise)
-	return err
-}
-
-// BillingIntent loads a checkout by its Razorpay order/subscription id.
-func (s *PostgresStore) BillingIntent(razorpayID string) (BillingIntent, error) {
-	var in BillingIntent
-	err := s.pool.QueryRow(context.Background(),
-		`select razorpay_id, workspace_id, kind, sku, period, packs, amount_paise
-		   from billing_intents where razorpay_id=$1`, razorpayID).
-		Scan(&in.RazorpayID, &in.WorkspaceID, &in.Kind, &in.SKU, &in.Period, &in.Packs, &in.AmountPaise)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return BillingIntent{}, ErrNoBillingIntent
-	}
-	return in, err
-}
-
 // UnlivenedConnectedBots lists connected, enabled bots whose workspace has no
 // live WhatsApp plan — they will not reply while the plan gate is on. Logged at
 // boot so an operator sees it before a customer does.
