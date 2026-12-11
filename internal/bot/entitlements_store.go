@@ -117,29 +117,52 @@ func periodEnd(v string) *time.Time {
 	return nil
 }
 
+// setEntitlementSQL upserts every column of one (workspace, sku) entitlement.
+const setEntitlementSQL = `insert into workspace_products
+	   (workspace_id, sku, state, period, current_period_end,
+	    razorpay_subscription_id, razorpay_order_id, cancel_at_period_end, updated_at)
+	 values ($1,$2,$3,$4,$5,$6,$7,$8,now())
+	 on conflict (workspace_id, sku) do update set
+	   state=excluded.state, period=excluded.period,
+	   current_period_end=excluded.current_period_end,
+	   razorpay_subscription_id=excluded.razorpay_subscription_id,
+	   razorpay_order_id=excluded.razorpay_order_id,
+	   cancel_at_period_end=excluded.cancel_at_period_end, updated_at=now()`
+
+func setEntitlementArgs(workspaceID string, e products.Entitlement) []any {
+	return []any{workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd),
+		e.RazorpaySubscriptionID, e.RazorpayOrderID, e.CancelAtPeriodEnd}
+}
+
 // SetEntitlement upserts one (workspace, sku) entitlement, every column.
 func (s *PostgresStore) SetEntitlement(workspaceID string, e products.Entitlement) error {
-	_, err := s.pool.Exec(context.Background(),
-		`insert into workspace_products
-		   (workspace_id, sku, state, period, current_period_end,
-		    razorpay_subscription_id, razorpay_order_id, cancel_at_period_end, updated_at)
-		 values ($1,$2,$3,$4,$5,$6,$7,$8,now())
-		 on conflict (workspace_id, sku) do update set
-		   state=excluded.state, period=excluded.period,
-		   current_period_end=excluded.current_period_end,
-		   razorpay_subscription_id=excluded.razorpay_subscription_id,
-		   razorpay_order_id=excluded.razorpay_order_id,
-		   cancel_at_period_end=excluded.cancel_at_period_end, updated_at=now()`,
-		workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd),
-		e.RazorpaySubscriptionID, e.RazorpayOrderID, e.CancelAtPeriodEnd)
+	_, err := s.pool.Exec(context.Background(), setEntitlementSQL, setEntitlementArgs(workspaceID, e)...)
 	return err
+}
+
+// SetEntitlementIf is SetEntitlement only while the row's subscription id is empty
+// or expectSub; otherwise products.ErrAutopayRunning, nothing written.
+func (s *PostgresStore) SetEntitlementIf(workspaceID string, e products.Entitlement, expectSub string) error {
+	tag, err := s.pool.Exec(context.Background(),
+		setEntitlementSQL+` where workspace_products.razorpay_subscription_id in ('', $9)`,
+		append(setEntitlementArgs(workspaceID, e), expectSub)...)
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return products.ErrAutopayRunning
+	}
+	return nil
 }
 
 // AdjustEntitlement upserts state/period/current_period_end. A running monthly
 // autopay keeps its Razorpay subscription link (the webhook finds the row by
-// it). Any other grant (lifetime, a term, a trial), or a row whose autopay was
-// already cancelled, is unlinked: a later event of that old subscription
-// (completed, cancelled, halted) must not cancel or degrade the grant.
+// it) when the write keeps it active, monthly and dated (products.KeepsAutopay). A row
+// whose autopay was already cancelled is unlinked: a later event of that old
+// subscription (completed, cancelled, halted) must not cancel or degrade the
+// grant. Any other write over a RUNNING subscription is refused with
+// products.ErrAutopayRunning and writes nothing: the subscription must be
+// cancelled at Razorpay first (products.Entitlements), or it keeps charging.
 func (s *PostgresStore) AdjustEntitlement(workspaceID string, e products.Entitlement) error {
 	return adjustEntitlement(context.Background(), s.pool, workspaceID, e)
 }
@@ -150,7 +173,7 @@ type pgExecer interface {
 }
 
 func adjustEntitlement(ctx context.Context, q pgExecer, workspaceID string, e products.Entitlement) error {
-	_, err := q.Exec(ctx,
+	tag, err := q.Exec(ctx,
 		`insert into workspace_products (workspace_id, sku, state, period, current_period_end, updated_at)
 		 values ($1,$2,$3,$4,$5,now())
 		 on conflict (workspace_id, sku) do update set
@@ -159,9 +182,20 @@ func adjustEntitlement(ctx context.Context, q pgExecer, workspaceID string, e pr
 		   razorpay_subscription_id = case when excluded.period <> $6 or workspace_products.cancel_at_period_end
 		                                   then '' else workspace_products.razorpay_subscription_id end,
 		   cancel_at_period_end = false,
-		   updated_at=now()`,
-		workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd), products.PeriodMonthly)
-	return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+		   updated_at=now()
+		 where workspace_products.razorpay_subscription_id = ''
+		    or workspace_products.cancel_at_period_end
+		    or (excluded.state = $7 and excluded.period = $6 and workspace_products.period = $6
+		        and excluded.current_period_end is not null)`,
+		workspaceID, string(e.SKU), string(e.State), e.Period, periodEnd(e.CurrentPeriodEnd),
+		products.PeriodMonthly, string(products.StateActive))
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return products.ErrAutopayRunning
+	}
+	return nil
 }
 
 // RemoveEntitlement hard-deletes a (workspace, sku) row. Deleting a row that
@@ -180,6 +214,53 @@ func (s *PostgresStore) RemoveEntitlement(workspaceID string, sku products.SKU) 
 	}
 	if !found {
 		return products.ErrWorkspaceNotFound
+	}
+	return nil
+}
+
+// SetSubscriptionState updates only the row still linked to subID (strict
+// compare): state when non-empty; unlink clears the subscription id and
+// cancel_at_period_end. products.ErrAutopayRunning when no row matches.
+func (s *PostgresStore) SetSubscriptionState(workspaceID string, sku products.SKU, subID string, state products.State, unlink bool) error {
+	tag, err := s.pool.Exec(context.Background(),
+		`update workspace_products set
+		   state = coalesce(nullif($4, ''), state),
+		   razorpay_subscription_id = case when $5 then '' else razorpay_subscription_id end,
+		   cancel_at_period_end = case when $5 then false else cancel_at_period_end end,
+		   updated_at = now()
+		 where workspace_id = $1 and sku = $2 and razorpay_subscription_id = $3 and $3 <> ''`,
+		workspaceID, string(sku), subID, string(state), unlink)
+	if err != nil {
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	}
+	if tag.RowsAffected() == 0 {
+		return products.ErrAutopayRunning
+	}
+	return nil
+}
+
+// RemoveEntitlementIf is RemoveEntitlement only while the row's subscription
+// id is empty or expectSub; otherwise products.ErrAutopayRunning, nothing deleted.
+// A missing row is a no-op.
+func (s *PostgresStore) RemoveEntitlementIf(workspaceID string, sku products.SKU, expectSub string) error {
+	var found, existed, deleted bool
+	err := s.pool.QueryRow(context.Background(),
+		`with ws as (select id from workspaces where id=$1),
+		      gone as (delete from workspace_products
+		                where workspace_id in (select id from ws) and sku=$2
+		                  and razorpay_subscription_id in ('', $3)
+		            returning 1)
+		 select exists (select 1 from ws),
+		        exists (select 1 from workspace_products where workspace_id in (select id from ws) and sku=$2),
+		        exists (select 1 from gone)`,
+		workspaceID, string(sku), expectSub).Scan(&found, &existed, &deleted)
+	switch {
+	case err != nil:
+		return notFoundIfBadRef(err, products.ErrWorkspaceNotFound)
+	case !found:
+		return products.ErrWorkspaceNotFound
+	case existed && !deleted:
+		return products.ErrAutopayRunning
 	}
 	return nil
 }

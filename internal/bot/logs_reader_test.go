@@ -22,6 +22,7 @@ func TestRunReadOnlyLogQueryAsLogsReaderLive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	s.AllowLogsRoleFallback(true)
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -73,10 +74,10 @@ func TestRunReadOnlyLogQueryAsLogsReaderLive(t *testing.T) {
 	}
 }
 
-// On Render the SET ROLE fallback is refused: without the dedicated pool a log
-// question gets ErrLogsReaderUnavailable (Ask-AI answers 503), never a query.
-func TestRunReadOnlyLogQueryRefusedOnRenderWithoutPool(t *testing.T) {
-	t.Setenv("RENDER", "true")
+// The SET ROLE fallback is off unless turned on (local dev only): without the
+// dedicated pool a log question gets ErrLogsReaderUnavailable (Ask-AI answers
+// 503), never a query.
+func TestRunReadOnlyLogQueryRefusedWithoutPoolByDefault(t *testing.T) {
 	s := &PostgresStore{} // no pool: reaching the database would panic
 	_, err := s.RunReadOnlyLogQuery(context.Background(), `select count(*) from request_logs`)
 	if !errors.Is(err, ErrLogsReaderUnavailable) {

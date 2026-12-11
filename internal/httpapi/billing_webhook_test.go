@@ -27,12 +27,16 @@ type webhookEntStore struct {
 	entErr error // when set, Entitlements fails (a DB outage)
 }
 
-func (f *webhookEntStore) SeedPricing([]products.Product) error                    { return nil }
-func (f *webhookEntStore) Pricing() ([]products.Product, error)                    { return nil, nil }
-func (f *webhookEntStore) SetPrice(products.Product) error                         { return nil }
-func (f *webhookEntStore) SeedTestEntitlements(string, []products.SKU) error       { return nil }
-func (f *webhookEntStore) AdjustEntitlement(string, products.Entitlement) error    { return nil }
-func (f *webhookEntStore) RemoveEntitlement(string, products.SKU) error            { return nil }
+func (f *webhookEntStore) SeedPricing([]products.Product) error                   { return nil }
+func (f *webhookEntStore) Pricing() ([]products.Product, error)                   { return nil, nil }
+func (f *webhookEntStore) SetPrice(products.Product) error                        { return nil }
+func (f *webhookEntStore) SeedTestEntitlements(string, []products.SKU) error      { return nil }
+func (f *webhookEntStore) AdjustEntitlement(string, products.Entitlement) error   { return nil }
+func (f *webhookEntStore) RemoveEntitlement(string, products.SKU) error           { return nil }
+func (f *webhookEntStore) RemoveEntitlementIf(string, products.SKU, string) error { return nil }
+func (f *webhookEntStore) SetEntitlementIf(string, products.Entitlement, string) error {
+	return nil
+}
 func (f *webhookEntStore) EntitledTo(string, products.SKU) (bool, error)           { return false, nil }
 func (f *webhookEntStore) BillingHistory(string) ([]products.BillingRecord, error) { return nil, nil }
 func (f *webhookEntStore) Entitlements(string) ([]products.Entitlement, error) {
@@ -47,6 +51,20 @@ func (f *webhookEntStore) Entitlements(string) ([]products.Entitlement, error) {
 }
 func (f *webhookEntStore) SetEntitlement(_ string, e products.Entitlement) error {
 	f.ents[e.SKU] = e
+	return nil
+}
+func (f *webhookEntStore) SetSubscriptionState(_ string, sku products.SKU, subID string, state products.State, unlink bool) error {
+	e, ok := f.ents[sku]
+	if !ok || subID == "" || e.RazorpaySubscriptionID != subID {
+		return products.ErrAutopayRunning
+	}
+	if state != "" {
+		e.State = state
+	}
+	if unlink {
+		e.RazorpaySubscriptionID, e.CancelAtPeriodEnd = "", false
+	}
+	f.ents[sku] = e
 	return nil
 }
 func (f *webhookEntStore) LogBilling(_ string, ev products.BillingEvent) error {

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/products"
 )
 
@@ -17,7 +18,6 @@ import (
 const (
 	allowedOwner  = "memadmax0309@gmail.com"
 	reviewerOwner = "smartseller.service@gmail.com"
-	meeraBotID    = "smartseller-assistant"
 )
 
 // errRefused wraps every guard refusal (the tool exits non-zero, writes nothing).
@@ -140,7 +140,7 @@ type querier interface {
 func sendBlockers(ctx context.Context, q querier, wsID string) ([]string, error) {
 	var why []string
 	rows, err := q.Query(ctx, `select id from bots where workspace_id = $1 and (`+botBoundSQL+` or id = $2)
-		 order by id`, wsID, meeraBotID)
+		 order by id`, wsID, bot.MeeraBotID)
 	if err != nil {
 		return nil, fmt.Errorf("check bots: %w", err)
 	}

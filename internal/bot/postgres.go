@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -26,6 +27,10 @@ import (
 // column, so the round-trip matches BotConfig exactly.
 type PostgresStore struct {
 	pool *pgxpool.Pool
+	// logsPool is the dedicated Ask-AI logs pool (UseLogsPool); nil = none.
+	logsPool atomic.Pointer[pgxpool.Pool]
+	// logsRoleFallback: Ask-AI may run on the main pool as SET ROLE (local dev).
+	logsRoleFallback atomic.Bool
 }
 
 var _ Store = (*PostgresStore)(nil)

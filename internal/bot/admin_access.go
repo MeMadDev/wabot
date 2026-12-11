@@ -115,9 +115,12 @@ func loadAdminEntitlements(ctx context.Context, q adminQuerier, wsIndex map[stri
 func loadWorkspaceActivity(ctx context.Context, q adminQuerier, wsIndex map[string]int, n int, month time.Time) ([]workspaceActivity, error) {
 	rows, err := q.Query(ctx,
 		`with inbound as (
-		   select b.workspace_id, max(m.created_at) as at
-		     from messages m join bots b on b.id = m.bot_id
-		    where m.direction = 'in' and b.workspace_id is not null
+		   -- per bot, so each max is one backward step on messages_bot_inbound_time (0068)
+		   select b.workspace_id, max(l.at) as at
+		     from bots b cross join lateral (
+		          select max(m.created_at) as at from messages m
+		           where m.bot_id = b.id and m.direction = 'in') l
+		    where b.workspace_id is not null
 		    group by b.workspace_id),
 		 packs as (
 		   select workspace_id, sum(messages)::int as extra

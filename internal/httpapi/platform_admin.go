@@ -109,7 +109,7 @@ func (s *Server) platformListUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	users, err := aus.ListAuthUsers(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't list users", err)
 		return
 	}
 	if users == nil {
@@ -143,7 +143,7 @@ func (s *Server) platformUpdatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := aus.UpdateAuthUserPlan(r.Context(), uid, body.Plan, body.Notes); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't update the user's plan", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -164,7 +164,7 @@ func (s *Server) platformListWorkspaces(w http.ResponseWriter, r *http.Request) 
 	}
 	details, err := aws.ListAdminWorkspaces(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't list workspaces", err)
 		return
 	}
 	if details == nil {
@@ -194,7 +194,7 @@ func (s *Server) adminResetWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := rs.ResetWorkspace(r.Context(), wsID); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't reset the workspace", err)
 		return
 	}
 	// The deleted bots may still sit in the in-memory registry — reload so the live
@@ -220,7 +220,7 @@ func (s *Server) adminCleanupOrphanWorkspaces(w http.ResponseWriter, r *http.Req
 	}
 	res, err := cs.DeleteOrphanWorkspaces(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't clean up orphan workspaces", err)
 		return
 	}
 	// Cascade-deleted bots may still sit in the in-memory registry — reload so the
@@ -258,7 +258,7 @@ func (s *Server) adminSetWorkspaceVertical(w http.ResponseWriter, r *http.Reques
 	case errors.Is(err, bot.ErrNotFound):
 		writeErr(w, http.StatusNotFound, errorString("workspace not found"))
 	case err != nil:
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't set the workspace's business system", err)
 	default:
 		s.log.Info("admin set workspace vertical", "ws", chi.URLParam(r, "wsID"), "vertical", body.Vertical)
 		w.WriteHeader(http.StatusNoContent)

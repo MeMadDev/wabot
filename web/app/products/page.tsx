@@ -9,7 +9,7 @@ import ImportModal from "@/components/import/ImportModal";
 import ScanModal from "@/components/scan/ScanModal";
 import { CategoryField, inputCls, inputStyle } from "@/components/products/CategoryField";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
-import OverflowMenu from "@/components/broadcasts/OverflowMenu";
+import OverflowMenu from "@/components/OverflowMenu";
 import { useVertical } from "@/components/VerticalProvider";
 import PageHeader from "@/components/PageHeader";
 import { PET_PAGE_WIDTH } from "@/lib/pets";

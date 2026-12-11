@@ -303,8 +303,12 @@ func TestAdminAttentionPostgres(t *testing.T) {
 	}
 	signIn := now.Add(-time.Hour)
 	ws, botID := adminFixture(t, s, "attn", &signIn)
+	// Noon IST tomorrow: exactly 1 IST calendar day away at any time of day
+	// (now+30h crossed two IST midnights after 18:00 IST).
+	ist := now.In(attentionIST)
+	tomorrowNoon := time.Date(ist.Year(), ist.Month(), ist.Day()+1, 12, 0, 0, 0, attentionIST)
 	must(s.SetEntitlement(ws, products.Entitlement{SKU: products.PetShop, State: products.StateActive,
-		Period: products.PeriodTrial, CurrentPeriodEnd: now.Add(30 * time.Hour).UTC().Format(time.RFC3339)}))
+		Period: products.PeriodTrial, CurrentPeriodEnd: tomorrowNoon.UTC().Format(time.RFC3339)}))
 	_, err := s.pool.Exec(ctx, `update bots set phone_number_id=$2, whatsapp_number='919800000072' where id=$1`, botID, "PN-ATT-"+ws[:8])
 	must(err)
 	_, err = s.pool.Exec(ctx, `insert into messages (bot_id, wa_id, direction, body, status, error_reason) values

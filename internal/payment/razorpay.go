@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// razorpayAPI is the base of every Razorpay REST call.
+const razorpayAPI = "https://api.razorpay.com/v1"
+
 // Razorpay is a per-merchant gateway adapter (Standard Checkout). It is built
 // with the WORKSPACE's own key id + secret, so each shop's payments settle to
 // their own Razorpay account. Server-side it: creates an order, then verifies the
@@ -51,7 +54,7 @@ func (r Razorpay) CreateIntent(ctx context.Context, o Order) (Intent, error) {
 		payload["notes"] = o.Notes // echoed back in order.paid webhooks → maps the payment to us
 	}
 	body, _ := json.Marshal(payload)
-	orderID, err := r.postID(ctx, "https://api.razorpay.com/v1/orders", body, "create order")
+	orderID, err := r.postID(ctx, razorpayAPI+"/orders", body, "create order")
 	if err != nil {
 		return Intent{}, err
 	}
@@ -90,7 +93,7 @@ func (r Razorpay) CreateSubscription(ctx context.Context, sub Subscription) (Int
 			"currency": cur,
 		},
 	})
-	planID, err := r.postID(ctx, "https://api.razorpay.com/v1/plans", planBody, "create plan")
+	planID, err := r.postID(ctx, razorpayAPI+"/plans", planBody, "create plan")
 	if err != nil {
 		return Intent{}, err
 	}
@@ -104,7 +107,7 @@ func (r Razorpay) CreateSubscription(ctx context.Context, sub Subscription) (Int
 		"customer_notify": 1,
 		"notes":           sub.Notes,
 	})
-	subID, err := r.postID(ctx, "https://api.razorpay.com/v1/subscriptions", subBody, "create subscription")
+	subID, err := r.postID(ctx, razorpayAPI+"/subscriptions", subBody, "create subscription")
 	if err != nil {
 		return Intent{}, err
 	}
@@ -218,7 +221,7 @@ func subscriptionEnded(status string) bool {
 }
 
 func subscriptionURL(subscriptionID string) string {
-	return "https://api.razorpay.com/v1/subscriptions/" + url.PathEscape(subscriptionID)
+	return razorpayAPI + "/subscriptions/" + url.PathEscape(subscriptionID)
 }
 
 // postID POSTs a JSON body to a Razorpay endpoint (basic auth) and returns the
@@ -268,7 +271,7 @@ func (r Razorpay) Verify(ctx context.Context, ref string, payload map[string]any
 // Validate checks the credentials by calling an auth-protected read endpoint
 // (no order is created). A 2xx means the key id + secret are accepted.
 func (r Razorpay) Validate(ctx context.Context) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.razorpay.com/v1/payments?count=1", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, razorpayAPI+"/payments?count=1", nil)
 	if err != nil {
 		return err
 	}

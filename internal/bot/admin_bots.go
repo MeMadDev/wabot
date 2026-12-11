@@ -12,7 +12,7 @@ import (
 const MeeraBotID = "smartseller-assistant"
 
 // ErrPauseRefused: the admin pause never applies to Meera.
-var ErrPauseRefused = errors.New("Meera (smartseller-assistant) is SmartSeller's own assistant and cannot be paused from the admin panel")
+var ErrPauseRefused = errors.New("Meera (" + MeeraBotID + ") is SmartSeller's own assistant and cannot be paused from the admin panel")
 
 // ErrAdminPaused: an owner tried to delete a bot a platform admin paused.
 // Deleting it would free its number for a new, unpaused bot.

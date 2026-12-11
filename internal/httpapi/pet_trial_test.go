@@ -220,6 +220,23 @@ func TestPetTrialRequestOwner(t *testing.T) {
 	}
 }
 
+// trialEndFor reports whether end is the trial end for days counted from a
+// request sent at sentAt: the server reads its clock after sentAt, so the day
+// may have rolled over (IST midnight) in between.
+func trialEndFor(end, sentAt time.Time, days int) bool {
+	return end.Equal(trial.EndsAt(sentAt, days)) || end.Equal(trial.EndsAt(time.Now(), days))
+}
+
+// dbNow is the test database's clock (the clock now() stamps with).
+func dbNow(t *testing.T) time.Time {
+	t.Helper()
+	var now time.Time
+	if err := petPool(t).QueryRow(context.Background(), `select clock_timestamp()`).Scan(&now); err != nil {
+		t.Fatal(err)
+	}
+	return now
+}
+
 // The admin's side, end to end through the real Router: inbox → start → extend →
 // end, with the shop's own rows left alone.
 func TestAdminPetTrial(t *testing.T) {
@@ -321,15 +338,16 @@ func TestAdminPetTrial(t *testing.T) {
 	}
 
 	// Start a 15-day trial.
+	startedAt := time.Now()
 	rec := adminSend(t, h, http.MethodPost, trialPath(shop), admin, `{"days":15,"pet_mode":true}`)
 	var grant adminPetTrialJSON
 	if rec.Code != http.StatusOK {
 		t.Fatalf("start = %d %s", rec.Code, rec.Body)
 	}
 	decodeInto(t, rec, &grant)
-	wantEnd := trial.EndsAt(time.Now(), 15)
-	if end, _ := time.Parse(time.RFC3339, grant.EndsAt); grant.PetTools != "active" || grant.Period != "trial" ||
-		grant.WhatsApp != trialWhatsAppCovered || grant.Vertical != bot.VerticalPetShop || !end.Equal(wantEnd) {
+	wantEnd, _ := time.Parse(time.RFC3339, grant.EndsAt)
+	if !trialEndFor(wantEnd, startedAt, 15) || grant.PetTools != "active" || grant.Period != "trial" ||
+		grant.WhatsApp != trialWhatsAppCovered || grant.Vertical != bot.VerticalPetShop {
 		t.Fatalf("grant = %+v, want end %s", grant, wantEnd)
 	}
 	st := status(shop)
@@ -352,7 +370,9 @@ func TestAdminPetTrial(t *testing.T) {
 		t.Fatalf("approved inbox = %+v", r)
 	}
 	decodeInto(t, adminGet(t, h, "/api/admin/workspaces/"+shop+"/pet", admin), &health)
-	if health.OpenRequest != nil || health.Period != "trial" || health.EndsAt != grant.EndsAt || !health.WhatsAppPlanLive {
+	// The same instant: the two endpoints may format it in different zones.
+	if healthEnd, _ := time.Parse(time.RFC3339, health.EndsAt); health.OpenRequest != nil || health.Period != "trial" ||
+		!healthEnd.Equal(wantEnd) || !health.WhatsAppPlanLive {
 		t.Fatalf("admin pet view on trial = %+v", health)
 	}
 	if w := petCall(s, shop, http.MethodPost, "/pet/trial-request",
@@ -374,23 +394,28 @@ func TestAdminPetTrial(t *testing.T) {
 	}
 
 	// Extend to 30 days from today.
+	extendedAt := time.Now()
 	rec = adminSend(t, h, http.MethodPost, trialPath(shop), admin, `{"days":30,"pet_mode":true}`)
 	decodeInto(t, rec, &grant)
-	if end, _ := time.Parse(time.RFC3339, grant.EndsAt); rec.Code != http.StatusOK || !end.Equal(trial.EndsAt(time.Now(), 30)) {
+	if end, _ := time.Parse(time.RFC3339, grant.EndsAt); rec.Code != http.StatusOK || !trialEndFor(end, extendedAt, 30) {
 		t.Fatalf("extend = %d %+v", rec.Code, grant)
 	}
 
 	// End now: tools lock, sends stop, the row stays readable as an ended trial.
+	endFrom := dbNow(t)
 	for i := 0; i < 2; i++ {
 		if rec := adminSend(t, h, http.MethodDelete, trialPath(shop), admin, ""); rec.Code != http.StatusNoContent {
 			t.Fatalf("end #%d = %d %s", i+1, rec.Code, rec.Body)
 		}
 	}
+	endTo := dbNow(t)
 	st = status(shop)
-	// EndsAt is the DB's now(); allow skew against the host clock both ways.
+	// EndsAt is the DB's now() of the first end (the second is a no-op), so it
+	// is bracketed by DB-clock reads; the host clock never enters (RFC3339
+	// drops the fraction, hence the truncation).
 	ended, _ := time.Parse(time.RFC3339, st.EndsAt)
-	if d := time.Since(ended); st.Granted || st.Live || st.Entitlement != "canceled" || st.Period != "trial" ||
-		d < -5*time.Second || d > time.Minute {
+	if st.Granted || st.Live || st.Entitlement != "canceled" || st.Period != "trial" ||
+		ended.Before(endFrom.Truncate(time.Second)) || ended.After(endTo) {
 		t.Fatalf("status after end = %+v", st)
 	}
 	if w := petCall(s, shop, http.MethodGet, "/pet/today", nil); w.Code != http.StatusNotFound {

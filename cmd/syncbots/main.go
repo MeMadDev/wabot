@@ -36,9 +36,6 @@ import (
 	"github.com/memaddev/wabot/internal/ids"
 )
 
-// meeraBotID is SmartSeller's own sales bot. Never synced from files.
-const meeraBotID = "smartseller-assistant"
-
 // botStore is the slice of bot.PostgresStore this tool uses.
 type botStore interface {
 	ListByWorkspace(wsID, vertical string) ([]bot.BotConfig, error)
@@ -88,7 +85,7 @@ func parseOptions(args []string) (options, error) {
 // syncOne copies one file bot into the workspace's mode, or refuses. It returns
 // a one-line description of what it did (or would do, on a dry run).
 func syncOne(pg botStore, files fileSource, o options, id string) (string, error) {
-	if id == meeraBotID {
+	if id == bot.MeeraBotID {
 		return "", fmt.Errorf("%s is Meera: edit it with a targeted DB update, never syncbots", id)
 	}
 	file, err := files.Get(id)

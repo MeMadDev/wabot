@@ -6,7 +6,7 @@
 //   <ModalSheet
 //     title="New campaign"            // one line in the sticky header (truncates); also the dialog's name
 //     onClose={close}                 // 44 x 44 close button, Esc, backdrop tap
-//     size="md"                       // "md" = max-w-md (default), "lg" = max-w-2xl
+//     size="md"                       // "md" = max-w-md (default), "lg" = max-w-2xl, "wide" = max-w-5xl
 //     footer={<>                      // sticky footer with the safe-area inset
 //       <button className="btn btn-ghost">Cancel</button>
 //       <button className="btn btn-secondary">Save draft</button>
@@ -24,11 +24,12 @@
 import type { ReactNode } from "react";
 import Modal from "@/components/Modal";
 
-export type ModalSheetSize = "md" | "lg";
+export type ModalSheetSize = "md" | "lg" | "wide";
 
 const WIDTH: Record<ModalSheetSize, string> = {
   md: "sm:max-w-md",
   lg: "sm:max-w-2xl",
+  wide: "sm:max-w-5xl",
 };
 
 export default function ModalSheet({

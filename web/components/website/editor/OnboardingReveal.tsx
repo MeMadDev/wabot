@@ -91,7 +91,7 @@ export function ImportReveal({
             <div className="flex items-center gap-2.5">
               <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-bold text-white" style={{ backgroundColor: "var(--emerald)" }}>✓</span>
               <p className="text-sm" style={{ color: "var(--text-secondary)" }}>
-                {lane.imported} product{lane.imported === 1 ? "" : "s"} added{lane.failedCount > 0 ? ` · ${lane.failedCount} skipped` : ""} ·{" "}
+                {lane.imported} product{lane.imported === 1 ? "" : "s"} added{lane.failedCount > 0 ? ` · ${lane.failedCount} couldn’t be added` : ""} ·{" "}
                 <a href={productsHref} className="font-semibold" style={{ color: "var(--brand)" }}>Review products</a>
               </p>
             </div>

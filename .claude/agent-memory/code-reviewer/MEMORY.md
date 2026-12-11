@@ -32,6 +32,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · When a change hides every element a CSS contract targets (all `[data-floating]` became `max-lg:hidden`), the contract's rule and any new opt-out value (`data-float-hide="keep-tabs"`) are dead: grep the selector's consumers. focusin/focusout keyboard flags must also clear on focusin of a NON-editable (a removed input fires no focusout in Safari/Firefox). Web build in scratch: Turbopack rejects a symlinked node_modules, use `cp -al` · mobile S4 tabs review · active
 
+- 2026-12-11 · A handler that reuses an existing error CODE for a new failure (pet `paid_plan` for "autopay couldn't be cancelled"): grep web/ for that code; a CONFLICTS map keyed by code shows its fixed copy and ignores the server message (PetShopAdminCard told the operator "Use Revoke"). A Go rule mirrored in a SQL WHERE (KeepsAutopay vs adjustEntitlement guard) needs one test that binds both · cd87d867 review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

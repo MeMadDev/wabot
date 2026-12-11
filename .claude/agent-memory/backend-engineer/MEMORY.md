@@ -52,6 +52,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · Check a ticket's premise against the code before "fixing" a status: the 401→400 "verify" change named the Razorpay WEBHOOKS (server-to-server, never called by the CRM); the CRM's verify endpoints already answered 400. Stop and ask instead of doing it: the orchestrator had the change reverted as needless · ticket 506b149f · active
 
+- 2026-12-11 · A new index is proven only by EXPLAIN ANALYZE on seeded rows: a `(bot_id, created_at) where direction='in'` index was ignored by a join + `group by workspace max()`; a per-bot `cross join lateral (select max(...))` made it a backward index-only scan (57 ms -> 2 ms), checked equal with EXCEPT · ticket cd87d867 migration 0068 · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"time"
@@ -218,9 +219,21 @@ func (s *Server) adminStartPetTrial(w http.ResponseWriter, r *http.Request) {
 	if body.PetMode {
 		vertical = bot.VerticalPetShop
 	}
-	grant, err := ps.StartTrial(r.Context(), wsID, products.PetShop, trial.EndsAt(time.Now(), body.Days), body.Days,
-		vertical, ownerFromCtx(r.Context()))
+	ctx := r.Context()
+	start := func() (trial.Grant, error) {
+		return ps.StartTrial(ctx, wsID, products.PetShop, trial.EndsAt(time.Now(), body.Days), body.Days,
+			vertical, ownerFromCtx(ctx))
+	}
+	grant, err := start()
+	if errors.Is(err, products.ErrAutopayRunning) {
+		var done bool
+		if grant, done, err = s.startTrialAfterAutopayCancel(ctx, w, wsID, start); done {
+			return
+		}
+	}
 	switch {
+	case s.autopayErrResponse(w, wsID, products.PetShop, err):
+		return
 	case errors.Is(err, trial.ErrNotFound):
 		petErr(w, http.StatusNotFound, petCodeNotFound, "workspace not found")
 		return
@@ -242,6 +255,53 @@ func (s *Server) adminStartPetTrial(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("admin started pet trial", "ws", wsID, "days", body.Days, "ends_at", out.EndsAt,
 		"whatsapp", out.WhatsApp, "admin", emailFromCtx(r.Context()))
 	writeJSON(w, http.StatusOK, out)
+}
+
+// startTrialAfterAutopayCancel handles a Pets row still linked to a running
+// subscription (a lapsed plan): it cancels the subscription at Razorpay (the
+// trial replaces it), then runs start again. done means it already answered:
+// nothing was cancelled, or the cancel went through and the trial still could
+// not start (said so truthfully: the subscription IS cancelled).
+func (s *Server) startTrialAfterAutopayCancel(ctx context.Context, w http.ResponseWriter, wsID string, start func() (trial.Grant, error)) (trial.Grant, bool, error) {
+	es, ok := s.entitlementStore()
+	if !ok {
+		return trial.Grant{}, s.autopayErrResponse(w, wsID, products.PetShop, products.ErrAutopayRunning), nil
+	}
+	subID, err := s.autopayGuard(es).CancelRunning(ctx, wsID, products.PetShop)
+	switch {
+	case subID == "" && err != nil: // nothing was cancelled
+		if !s.autopayErrResponse(w, wsID, products.PetShop, err) {
+			s.petInternal(w, err)
+		}
+		return trial.Grant{}, true, nil
+	case subID == "": // no longer running: just retry
+		grant, err := start()
+		return grant, false, err
+	}
+	s.log.Info("admin entitlement: autopay subscription cancelled", "ws", wsID, "sku", products.PetShop, "sub", subID)
+	var grant trial.Grant
+	if err == nil {
+		grant, err = start()
+	}
+	if err != nil {
+		s.log.Error("admin pet trial: not started after the autopay cancel", "ws", wsID, "sub", subID, "error", err)
+		petErr(w, http.StatusConflict, petCodeAutopayCancelled, "The autopay subscription was cancelled at Razorpay, but the trial was not started ("+trialRefusal(err)+"). Nothing else changed: try Start trial again.")
+		return trial.Grant{}, true, nil
+	}
+	return grant, false, nil
+}
+
+// trialRefusal is a short reason a trial start was refused, for an operator.
+func trialRefusal(err error) string {
+	switch {
+	case errors.Is(err, trial.ErrVerticalConflict):
+		return "this workspace runs a different business system"
+	case errors.Is(err, trial.ErrPaidPlan):
+		return "SmartSeller Pets is active on a paid or lifetime plan"
+	case errors.Is(err, products.ErrAutopayRunning):
+		return "another autopay subscription was linked meanwhile"
+	}
+	return "a server error"
 }
 
 // DELETE /api/admin/workspaces/{wsID}/pet/trial — end a running trial now.

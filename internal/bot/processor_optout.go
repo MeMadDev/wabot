@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -118,13 +119,7 @@ func (p *Processor) handleStartKeyword(ctx context.Context, b *Bot, in Inbound, 
 }
 
 // phoneTail is a phone for logs: its last 4 digits only, never the number.
-func phoneTail(phone string) string {
-	d := marketing.NormalizePhone(phone)
-	if len(d) < 4 {
-		return "…"
-	}
-	return "…" + d[len(d)-4:]
-}
+func phoneTail(phone string) string { return obs.MaskPhone(phone, obs.PhoneLog) }
 
 // sendKeywordAck sends and records the one-line STOP / START acknowledgement.
 func (p *Processor) sendKeywordAck(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender, text string) {

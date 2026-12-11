@@ -227,6 +227,10 @@ type Entitlement struct {
 	RazorpayOrderID        string `json:"-"`
 }
 
+// KindAdjustment is the ledger kind of an admin change (grant, revoke, comp,
+// autopay cancel, message-pack comp).
+const KindAdjustment = "adjustment"
+
 // BillingEvent is one append-only ledger entry (write side).
 type BillingEvent struct {
 	SKU         SKU
@@ -266,12 +270,26 @@ type Store interface {
 	// Razorpay linkage and set it here.
 	SetEntitlement(workspaceID string, e Entitlement) error
 	// AdjustEntitlement is the admin grant/adjust: upserts only state, period
-	// and current_period_end, preserving the Razorpay subscription/order ids and
-	// cancel_at_period_end. ErrWorkspaceNotFound for an unknown workspace.
+	// and current_period_end, preserving the Razorpay order id. A running
+	// subscription stays linked only when the write keeps it (KeepsAutopay);
+	// any other write over one is ErrAutopayRunning and writes nothing (cancel
+	// it first: Entitlements). ErrWorkspaceNotFound for an unknown workspace.
 	AdjustEntitlement(workspaceID string, e Entitlement) error
 	// RemoveEntitlement deletes a (workspace, sku) row (hard revoke).
 	// ErrWorkspaceNotFound for an unknown workspace.
 	RemoveEntitlement(workspaceID string, sku SKU) error
+	// SetEntitlementIf is SetEntitlement only while the row's subscription id
+	// is "" or expectSub (compare-and-set after a read and a gateway cancel).
+	// Otherwise ErrAutopayRunning and nothing is written.
+	SetEntitlementIf(workspaceID string, e Entitlement, expectSub string) error
+	// RemoveEntitlementIf is RemoveEntitlement with the same compare-and-set.
+	RemoveEntitlementIf(workspaceID string, sku SKU, expectSub string) error
+	// SetSubscriptionState updates only the row still linked to subID (a
+	// non-empty id, compared strictly): state when non-empty, and with unlink
+	// the subscription id is cleared and cancel_at_period_end reset. Period,
+	// end and order id are never touched. ErrAutopayRunning when no row is
+	// linked to subID any more (nothing written).
+	SetSubscriptionState(workspaceID string, sku SKU, subID string, state State, unlink bool) error
 	// EntitledTo reports whether the workspace may use the LIVE features of sku
 	// (an active row that satisfies sku: see Satisfies).
 	EntitledTo(workspaceID string, sku SKU) (bool, error)

@@ -87,7 +87,7 @@ func (s *Server) getReputationConfig(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg, err := rs.GetReputationConfig(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load the reviews settings", err)
 		return
 	}
 	reviewURL, urlErr := reputation.WriteReviewURL(cfg)
@@ -142,7 +142,7 @@ func (s *Server) saveReputationConfigFor(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	if err := rs.SaveReputationConfig(wsID, in); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't save the reviews settings", err)
 		return
 	}
 	cfg, _ := rs.GetReputationConfig(wsID)
@@ -165,12 +165,12 @@ func (s *Server) listReputation(w http.ResponseWriter, r *http.Request) {
 	}
 	agg, err := rs.AggregateReputation(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load reviews", err)
 		return
 	}
 	responses, err := rs.ListReputationResponses(wsID, r.URL.Query().Get("route"), 200)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load reviews", err)
 		return
 	}
 	if responses == nil {
@@ -208,7 +208,7 @@ func (s *Server) toggleResponse(w http.ResponseWriter, r *http.Request, approved
 		err = rs.SetReputationHandled(wsID, id, body.Value)
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't update the review", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -478,7 +478,7 @@ func (s *Server) publicReviewSubmit(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if _, err := rs.CreateReputationResponse(wsID, resp); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't save your response", err)
 		return
 	}
 	out := map[string]any{"route": route}

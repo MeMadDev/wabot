@@ -701,7 +701,7 @@ function ImportLaneBody({
     text = `Re-hosting your photos… ${lane.imported} of ${lane.total || "…"}`;
   } else if (status === "done") {
     spinning = false;
-    text = `${lane.imported} product${lane.imported === 1 ? "" : "s"} ready${lane.failedCount > 0 ? ` · ${lane.failedCount} skipped` : ""}`;
+    text = `${lane.imported} product${lane.imported === 1 ? "" : "s"} ready${lane.failedCount > 0 ? ` · ${lane.failedCount} couldn’t be added` : ""}`;
   } else {
     text = "Reading your products…";
   }

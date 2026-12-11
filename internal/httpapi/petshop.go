@@ -92,6 +92,8 @@ const (
 	petCodeRequestOpen      = "request_open"
 	petCodeAlreadyOn        = "already_on"
 	petCodePaidPlan         = "paid_plan"
+	petCodeAutopayRunning   = "autopay_running"   // a running autopay could not be cancelled: nothing changed
+	petCodeAutopayCancelled = "autopay_cancelled" // autopay was cancelled, but the write after it failed
 	petCodeNotPetShop       = "not_pet_shop"
 )
 

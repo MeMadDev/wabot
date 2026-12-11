@@ -296,13 +296,13 @@ func TestAskLogColumnsMatchSchemaLive(t *testing.T) {
 	if url == "" {
 		t.Skip("set DATABASE_URL (local test Postgres) to run")
 	}
-	t.Setenv("RENDER", "")
 	ctx := context.Background()
 	pg, err := bot.NewPostgresStore(ctx, url)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pg.Close()
+	pg.AllowLogsRoleFallback(true)
 	if err := pg.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}

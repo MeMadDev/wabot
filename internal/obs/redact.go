@@ -202,46 +202,28 @@ func redactForm(s string) string {
 // to each other) is checked again as plain digit runs.
 func maskPhones(s string) string {
 	return phoneRunRe.ReplaceAllStringFunc(s, func(m string) string {
-		if out, ok := maskPhone(m); ok {
+		if out, ok := maskIfPhone(m); ok {
 			return out
 		}
 		if !strings.ContainsAny(m, " .-()") {
 			return m
 		}
 		return digitRunRe.ReplaceAllStringFunc(m, func(r string) string {
-			out, _ := maskPhone(r)
+			out, _ := maskIfPhone(r)
 			return out
 		})
 	})
 }
 
-// maskPhone masks every digit of m but the last 4 when m is a phone number.
-func maskPhone(m string) (string, bool) {
-	plus := strings.HasPrefix(m, "+")
-	digits := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, m)
+// maskIfPhone masks every digit of m but the last 4 when m is a phone number.
+func maskIfPhone(m string) (string, bool) {
+	digits := phoneDigits(m)
 	isPhone := (len(digits) == 10 && digits[0] >= '6') ||
 		(len(digits) == 11 && digits[0] == '0' && digits[1] >= '6') ||
 		(len(digits) == 12 && strings.HasPrefix(digits, "91") && digits[2] >= '6') ||
-		(plus && len(digits) >= 10 && len(digits) <= 15)
+		(strings.HasPrefix(m, "+") && len(digits) >= 10 && len(digits) <= 15)
 	if !isPhone {
 		return m, false
 	}
-	b := []byte(m)
-	keep := 4
-	for i := len(b) - 1; i >= 0; i-- {
-		if b[i] < '0' || b[i] > '9' {
-			continue
-		}
-		if keep > 0 {
-			keep--
-			continue
-		}
-		b[i] = '*'
-	}
-	return string(b), true
+	return MaskPhone(m, PhoneInPlace), true
 }

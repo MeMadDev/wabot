@@ -22,15 +22,19 @@ import (
 // immediate cancel and fails them when err is set.
 type cancelRecorder struct {
 	fakeRazorpay
-	mu  sync.Mutex
-	err error
-	now []string
+	mu     sync.Mutex
+	err    error
+	now    []string
+	during func() // runs inside a cancel: a write that lands meanwhile
 }
 
 func (c *cancelRecorder) CancelSubscriptionNow(_ context.Context, id string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.now = append(c.now, id)
+	if c.during != nil {
+		c.during()
+	}
 	return c.err
 }
 
@@ -438,7 +442,8 @@ func TestAdminStateChangeCancelsAutopay(t *testing.T) {
 		{`{"state":"active"}`, products.StateActive, true},
 		{`{"state":"active","period":"quarterly"}`, products.StateActive, true},
 		{`{"state":"active","period":"yearly"}`, products.StateActive, true},
-		{`{"state":"active","period":"monthly"}`, products.StateActive, false},
+		{`{"state":"active","period":"monthly"}`, products.StateActive, true}, // no end: a lifetime comp (security L3)
+		{`{"state":"active","period":"monthly","current_period_end":"2030-01-01T00:00:00Z"}`, products.StateActive, false},
 	} {
 		t.Run(c.body, func(t *testing.T) {
 			sub := "sub_n8_" + string(c.state)

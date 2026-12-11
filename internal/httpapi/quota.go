@@ -165,7 +165,7 @@ func (s *Server) getBillingOverview(w http.ResponseWriter, r *http.Request) {
 		// Customers see money movements only; admin adjustments are internal notes.
 		pays := []products.BillingRecord{}
 		for _, rec := range recs {
-			if rec.Kind != "adjustment" {
+			if rec.Kind != products.KindAdjustment {
 				pays = append(pays, rec)
 			}
 		}
@@ -315,7 +315,7 @@ func (s *Server) adminAddMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if es, ok := s.entitlementStore(); ok {
-		_ = es.LogBilling(wsID, products.BillingEvent{SKU: skuMessagePack, Kind: "adjustment", RazorpayRef: ref})
+		_ = es.LogBilling(wsID, products.BillingEvent{SKU: skuMessagePack, Kind: products.KindAdjustment, RazorpayRef: ref})
 	}
 	v, _ := s.usageViewFor(wsID)
 	writeJSON(w, http.StatusOK, v)

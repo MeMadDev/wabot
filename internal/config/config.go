@@ -106,6 +106,9 @@ type Config struct {
 	// Render (RENDER is set there) so a production deploy can never boot open.
 	AuthDisabled bool
 
+	// OnRender is true on Render (RENDER is set there): the production profile.
+	OnRender bool
+
 	// AdminOrigin is the CORS origin allowed to call the management API
 	// (the config UI). Empty means allow any origin ("*") — fine for local dev.
 	AdminOrigin string
@@ -215,6 +218,7 @@ func Load() (Config, error) {
 		BotsDir:         getenv("BOTS_DIR", "bots"),
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
 		LogsDatabaseURL: strings.TrimSpace(os.Getenv("LOGS_DATABASE_URL")),
+		OnRender:        os.Getenv("RENDER") != "",
 		SupabaseURL:     strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
 		AdminOrigin:     os.Getenv("ADMIN_CORS_ORIGIN"),
 

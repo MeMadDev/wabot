@@ -476,10 +476,10 @@ func TestAssertCannotSendInTx(t *testing.T) {
 		t.Errorf("instagram: want refused, got %v", err)
 	}
 	exec(t, db, `delete from instagram_connections where workspace_id = $1`, fxWS)
-	t.Cleanup(func() { exec(t, db, `delete from bots where id = $1 and workspace_id = $2`, meeraBotID, fxWS) })
-	if scalar(t, db, `select count(*) from bots where id = $1`, meeraBotID) == 0 {
-		exec(t, db, `insert into bots (id, name, workspace_id, vertical) values ($1, 'Meera', $2, '')`, meeraBotID, fxWS)
-		if err := check(); !errors.Is(err, errRefused) || !strings.Contains(err.Error(), meeraBotID) {
+	t.Cleanup(func() { exec(t, db, `delete from bots where id = $1 and workspace_id = $2`, bot.MeeraBotID, fxWS) })
+	if scalar(t, db, `select count(*) from bots where id = $1`, bot.MeeraBotID) == 0 {
+		exec(t, db, `insert into bots (id, name, workspace_id, vertical) values ($1, 'Meera', $2, '')`, bot.MeeraBotID, fxWS)
+		if err := check(); !errors.Is(err, errRefused) || !strings.Contains(err.Error(), bot.MeeraBotID) {
 			t.Errorf("meera bot: want refused, got %v", err)
 		}
 	}

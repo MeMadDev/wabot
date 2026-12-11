@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -70,20 +71,18 @@ func (s *Server) activateSubscription(es products.Store, wsID string, sku produc
 	return nil
 }
 
-// setEntitlementState flips a product's state while preserving its other fields
-// (period/end/subscription id). Used by the webhook for halted/cancelled events.
-func (s *Server) setEntitlementState(es products.Store, wsID string, sku products.SKU, state products.State) error {
-	ents, err := es.Entitlements(wsID)
-	if err != nil {
-		return err
+// setEntitlementState flips the state of the row still linked to subID (strict
+// compare, so it can never touch a grant written since), keeping period and end.
+// unlink also clears the subscription id: a subscription Razorpay ended
+// (cancelled, completed) no longer blocks a new checkout. A row no longer linked
+// to subID is left alone (logged; the webhook still acks).
+func (s *Server) setEntitlementState(es products.Store, wsID string, sku products.SKU, subID string, state products.State, unlink bool) error {
+	err := es.SetSubscriptionState(wsID, sku, subID, state, unlink)
+	if errors.Is(err, products.ErrAutopayRunning) {
+		s.log.Warn("billing webhook: row moved off the subscription before the write", "ws", wsID, "sku", sku, "sub", subID, "state", state)
+		return nil
 	}
-	for _, e := range ents {
-		if e.SKU == sku {
-			e.State = state
-			return es.SetEntitlement(wsID, e)
-		}
-	}
-	return es.SetEntitlement(wsID, products.Entitlement{SKU: sku, State: state, Period: "monthly"})
+	return err
 }
 
 // Subscription go-live billing (PRODUCTS_PLAN S4). The user pays SmartSeller via
@@ -160,6 +159,9 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("this product is not purchasable yet"))
 		return
 	}
+	if !s.checkoutAllowed(w, wsID, sku) {
+		return
+	}
 	notes := map[string]string{"workspace_id": wsID, "sku": string(sku), "period": body.Period}
 	email := emailFromCtx(r.Context())
 
@@ -226,6 +228,44 @@ func (s *Server) billingCheckout(w http.ResponseWriter, r *http.Request) {
 		"key_id":            intent.Params["key_id"],
 		"razorpay_order_id": orderID,
 	})
+}
+
+// Checkout refusals (409): a second charge for something already covered.
+const (
+	msgAlreadyOnAutopay = "You already pay monthly for this. Cancel it on Billing first, or wait until it ends."
+	msgOpenEndedGrant   = "SmartSeller has already turned this on for you with no end date, so there is nothing to pay. Contact SmartSeller if that's not right."
+)
+
+// checkoutAllowed refuses (409) a checkout for sku while the workspace's row
+// still has a running monthly autopay: live (active, or past_due after a halt,
+// where the owner can cancel) and not set to end at the cycle end. A second
+// subscription, or a one-time plan over it, would charge twice. A row Razorpay
+// ended (canceled) never blocks. It also refuses a row live with no end date
+// (an admin lifetime grant a paid plan would only shorten). Writes the
+// response and returns false when refused.
+func (s *Server) checkoutAllowed(w http.ResponseWriter, wsID string, sku products.SKU) bool {
+	es, ok := s.entitlementStore()
+	if !ok {
+		return true
+	}
+	cur, err := products.EntitlementFor(es, wsID, sku)
+	switch {
+	case err != nil:
+		s.serverErr(w, "couldn't start checkout — please try again", err)
+		return false
+	case products.Live(cur.State) && products.RunningSubscription(cur) != "":
+		writeErr(w, http.StatusConflict, errorString(msgAlreadyOnAutopay))
+		return false
+	case openEndedGrant(cur):
+		writeErr(w, http.StatusConflict, errorString(msgOpenEndedGrant))
+		return false
+	}
+	return true
+}
+
+// openEndedGrant: e is live with no end date (an admin lifetime grant).
+func openEndedGrant(e products.Entitlement) bool {
+	return products.Live(e.State) && e.CurrentPeriodEnd == ""
 }
 
 // saveCheckoutIntent records what the server is charging for this Razorpay id, so
@@ -541,7 +581,7 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			if !owns {
 				break
 			}
-			if err := s.setEntitlementState(es, wsID, sku, products.StatePastDue); err != nil {
+			if err := s.setEntitlementState(es, wsID, sku, sub.ID, products.StatePastDue, false); err != nil {
 				s.log.Error("billing webhook: past_due failed", "sub", sub.ID, "error", err)
 			}
 		}
@@ -557,7 +597,7 @@ func (s *Server) billingWebhook(w http.ResponseWriter, r *http.Request) {
 			if !owns {
 				break
 			}
-			if err := s.setEntitlementState(es, wsID, sku, products.StateCanceled); err != nil {
+			if err := s.setEntitlementState(es, wsID, sku, sub.ID, products.StateCanceled, true); err != nil {
 				s.log.Error("billing webhook: cancel failed", "sub", sub.ID, "error", err)
 			}
 		}
@@ -594,7 +634,7 @@ func (s *Server) liveOpenEndedGrant(es products.Store, wsID string, sku products
 		return false, err
 	}
 	for _, e := range ents {
-		if e.SKU == sku && products.Live(e.State) && e.CurrentPeriodEnd == "" {
+		if e.SKU == sku && openEndedGrant(e) {
 			s.log.Warn("billing webhook: first charge kept the live grant with no end date", "ws", wsID, "sku", sku)
 			return true, nil
 		}

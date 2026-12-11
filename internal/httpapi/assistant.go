@@ -14,6 +14,7 @@ import (
 	"github.com/memaddev/wabot/internal/assistant"
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/knowledge"
+	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
 )
@@ -120,18 +121,7 @@ func (s *Server) primaryBot(wsID, mode string) (string, *bot.BotConfig) {
 
 // maskPhone keeps the last 4 digits ("•••• 3210") — enough for the owner to tell
 // customers apart without sending full numbers to the model.
-func maskPhone(p string) string {
-	d := strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return r
-		}
-		return -1
-	}, p)
-	if len(d) < 4 {
-		return "customer"
-	}
-	return "•••• " + d[len(d)-4:]
-}
+func maskPhone(p string) string { return obs.MaskPhone(p, obs.PhoneOwner) }
 
 // assistantTools are Meera's read-only lookups, all bound to wsID and the active
 // mode (each mode keeps its own bot, products, orders, chats and broadcasts; the

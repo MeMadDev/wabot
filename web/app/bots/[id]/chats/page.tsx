@@ -10,7 +10,7 @@ import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
-import OverflowMenu from "@/components/broadcasts/OverflowMenu";
+import OverflowMenu from "@/components/OverflowMenu";
 import PhoneOverlay, { useAutoGrow, useBelowLg } from "../PhoneOverlay";
 import {
   bubbleTime,

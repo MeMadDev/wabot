@@ -36,6 +36,7 @@ type Action = "mode_on" | "mode_off" | "trial" | "end_trial" | "decline" | "setu
 const CONFLICTS: Record<string, string> = {
   paid_plan: "Pet tools are already on with no end date, so there is no trial to start or end here. Use Revoke to switch them off.",
   vertical_conflict: "This workspace runs a different business type, so pet mode can't be turned on. Nothing was changed.",
+  autopay_running: "This workspace still has autopay running for SmartSeller Pets and it couldn't be cancelled, so nothing was changed. Try again, or ask the owner to cancel it on Billing.",
 };
 
 function errorText(e: unknown): string {

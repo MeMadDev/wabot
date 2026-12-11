@@ -2,10 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
-import OverflowMenu from "@/components/broadcasts/OverflowMenu";
+import OverflowMenu from "@/components/OverflowMenu";
 import {
   api,
   primaryBot,
@@ -321,141 +321,132 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
   const canSave = !!name.trim() && !!body.trim() && !bodyErr;
 
   return (
-    // Same sheet frame as ModalSheet (bottom sheet under 640px), kept on Modal because the
-    // builder needs a wider dialog than ModalSheet's sizes for the side-by-side preview.
-    <Modal sheet label={template ? "Edit template" : "Create template"} onClose={onClose} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-w-5xl sm:rounded-[24px]" style={{ backgroundColor: "var(--bg-card)" }}>
-      <div className="flex shrink-0 items-center justify-between gap-3 py-2 pl-5 pr-3" style={{ borderBottom: "1px solid var(--border-soft)" }}>
-        <h2 className="min-w-0 truncate text-lg font-bold" style={{ color: "var(--text-primary)" }}>{template ? "Edit template" : "Create template"}</h2>
-        <button onClick={onClose} className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-(--bg-hover)" style={{ color: "var(--text-secondary)" }} aria-label="Close">
-          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
-          </svg>
-        </button>
-      </div>
-
-      <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_360px]">
-        {/* Form */}
-        <div className="space-y-5 overflow-y-auto px-5 py-4 sm:p-6">
-          {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Name" hint="lowercase, _ only">
-              <input value={name} onChange={(e) => setName(e.target.value)} placeholder="diwali_offer" style={inputStyle} />
-            </Field>
-            <Field label="Language">
-              <select value={language} onChange={(e) => setLanguage(e.target.value)} style={inputStyle}>
-                {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label} · {l.value}</option>)}
-              </select>
-            </Field>
-          </div>
-          <Field label="Category" hint={CATEGORIES.find((c) => c.value === category)?.hint}>
-            <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} style={inputStyle}>
-              {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-            </select>
-          </Field>
-
-          {/* Header */}
-          <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Header · optional</span>
-              <div className="flex flex-wrap gap-1">
-                {HEADER_TYPES.map((h) => (
-                  <button key={h.value} onClick={() => setHeaderFormat(h.value)} className="min-h-11 rounded-lg px-2 py-1 text-xs font-medium sm:min-h-0" style={{ backgroundColor: headerFormat === h.value ? "var(--brand-soft)" : "var(--bg-hover)", color: headerFormat === h.value ? "var(--brand)" : "var(--text-muted)" }}>{h.label}</button>
-                ))}
-              </div>
-            </div>
-            {headerFormat === "text" && (
-              <>
-                <CharInput value={headerText} onChange={setHeaderText} max={LIMITS.header} placeholder="Festive Sale 🎉 (one {{1}} allowed)" />
-                {headerHasVar && <input value={headerSample} onChange={(e) => setHeaderSample(e.target.value)} placeholder="sample for the header {{1}}" style={inputStyle} />}
-              </>
-            )}
-            {headerFormat === "image" && (
-              <div className="flex items-center gap-3">
-                {headerMediaURL ? <img src={headerMediaURL} alt="" className="h-14 w-14 rounded-lg object-cover" /> : <div className="grid h-14 w-14 place-items-center rounded-lg text-xl" style={{ backgroundColor: "var(--bg-hover)" }}>🖼</div>}
-                <label className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
-                  {uploading ? "Uploading…" : headerMediaURL ? "Replace image" : "Upload image"}
-                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadHeader(f); }} />
-                </label>
-              </div>
-            )}
-            {(headerFormat === "video" || headerFormat === "document") && (
-              <input value={headerMediaURL} onChange={(e) => setHeaderMediaURL(e.target.value)} placeholder={`public ${headerFormat} URL (sample)`} style={inputStyle} />
-            )}
-          </div>
-
-          {/* Body */}
-          <div>
-            <div className="mb-1 flex items-center justify-between">
-              <label className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Body</label>
-              <div className="flex items-center gap-2">
-                <button onClick={insertVariable} className="rounded-md px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>+ Add variable</button>
-                <span className="text-[11px] tabular-nums" style={{ color: body.length > LIMITS.body ? "var(--danger)" : "var(--text-muted)" }}>{body.length}/{LIMITS.body}</span>
-              </div>
-            </div>
-            <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={LIMITS.body + 50} placeholder="Hi {{1}}, get {{2}} off this weekend! Shop now." style={{ ...inputStyle, resize: "vertical" }} />
-            {bodyErr && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>{bodyErr}</p>}
-          </div>
-
-          {varCount > 0 && (
-            <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-              <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Sample values (required for approval)</p>
-              {samples.map((val, i) => (
-                <div key={i} className="flex items-center gap-2">
-                  <span className="font-mono text-xs shrink-0" style={{ color: "var(--text-muted)" }}>{`{{${i + 1}}}`}</span>
-                  <input value={val} onChange={(e) => setSamples((p) => p.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`example for {{${i + 1}}}`} style={inputStyle} />
-                </div>
-              ))}
-            </div>
-          )}
-
-          <Field label="Footer · optional" hint="static text, no variables">
-            <CharInput value={footer} onChange={setFooter} max={LIMITS.footer} placeholder="Reply STOP to opt out" />
-          </Field>
-
-          {/* Buttons */}
-          <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Buttons · optional ({buttons.length}/{LIMITS.totalButtons})</span>
-            </div>
-            {buttons.map((b, i) => (
-              <div key={i} className="rounded-lg p-3 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>{BUTTON_TYPES.find((x) => x.value === b.type)?.icon} {BUTTON_TYPES.find((x) => x.value === b.type)?.label}</span>
-                  <button onClick={() => removeButton(i)} className="text-xs" style={{ color: "var(--danger)" }}>Remove</button>
-                </div>
-                {b.type !== "copy_code" && <CharInput value={b.text ?? ""} onChange={(v) => setButton(i, { text: v })} max={LIMITS.buttonText} placeholder="Button text" />}
-                {b.type === "url" && (
-                  <>
-                    <input value={b.url ?? ""} onChange={(e) => setButton(i, { url: e.target.value })} placeholder="https://example.com/{{1}} (optional 1 variable at end)" style={inputStyle} />
-                    {variableIndices(b.url ?? "").length === 1 && <input value={b.url_example ?? ""} onChange={(e) => setButton(i, { url_example: e.target.value })} placeholder="sample full URL" style={inputStyle} />}
-                  </>
-                )}
-                {b.type === "phone_number" && <input value={b.phone_number ?? ""} onChange={(e) => setButton(i, { phone_number: e.target.value })} placeholder="+91 98765 43210" style={inputStyle} />}
-                {b.type === "copy_code" && <input value={b.code ?? ""} onChange={(e) => setButton(i, { code: e.target.value })} placeholder="OFFER20" style={inputStyle} />}
-              </div>
-            ))}
-            <div className="flex flex-wrap gap-1.5">
-              {BUTTON_TYPES.map((bt) => (
-                <button key={bt.value} disabled={!canAdd(bt.value)} onClick={() => addButton(bt.value)} className="min-h-11 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 sm:min-h-0" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>+ {bt.icon} {bt.label}</button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Live preview */}
-        <div className="hidden overflow-y-auto border-l p-5 lg:block" style={{ borderColor: "var(--border)", backgroundColor: "#0B141A" }}>
-          <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
-          <TemplatePreview headerFormat={headerFormat} headerText={headerText} headerMediaURL={headerMediaURL} body={body} samples={samples} footer={footer} buttons={buttons} />
-        </div>
-      </div>
-
-      <div className="flex shrink-0 flex-col-reverse gap-2 px-5 pt-3 *:w-full sm:flex-row sm:justify-end sm:*:w-auto" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
+    <ModalSheet
+      title={template ? "Edit template" : "Create template"}
+      onClose={onClose}
+      size="wide"
+      bodyClassName="grid grid-cols-1 lg:grid-cols-[1fr_360px]"
+      footer={<>
         <button onClick={onClose} className="btn btn-ghost">Cancel</button>
         <button onClick={() => save(false)} disabled={busy || !canSave} className="btn btn-secondary">Save draft</button>
         <button onClick={() => save(true)} disabled={busy || !canSave} className="btn btn-primary">{busy ? "Submitting…" : "Save & submit"}</button>
+      </>}
+    >
+      {/* Form */}
+      <div className="space-y-5 overflow-y-auto px-5 py-4 sm:p-6">
+        {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field label="Name" hint="lowercase, _ only">
+            <input value={name} onChange={(e) => setName(e.target.value)} placeholder="diwali_offer" style={inputStyle} />
+          </Field>
+          <Field label="Language">
+            <select value={language} onChange={(e) => setLanguage(e.target.value)} style={inputStyle}>
+              {LANGUAGES.map((l) => <option key={l.value} value={l.value}>{l.label} · {l.value}</option>)}
+            </select>
+          </Field>
+        </div>
+        <Field label="Category" hint={CATEGORIES.find((c) => c.value === category)?.hint}>
+          <select value={category} onChange={(e) => setCategory(e.target.value as TemplateCategory)} style={inputStyle}>
+            {CATEGORIES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+          </select>
+        </Field>
+
+        {/* Header */}
+        <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Header · optional</span>
+            <div className="flex flex-wrap gap-1">
+              {HEADER_TYPES.map((h) => (
+                <button key={h.value} onClick={() => setHeaderFormat(h.value)} className="min-h-11 rounded-lg px-2 py-1 text-xs font-medium sm:min-h-0" style={{ backgroundColor: headerFormat === h.value ? "var(--brand-soft)" : "var(--bg-hover)", color: headerFormat === h.value ? "var(--brand)" : "var(--text-muted)" }}>{h.label}</button>
+              ))}
+            </div>
+          </div>
+          {headerFormat === "text" && (
+            <>
+              <CharInput value={headerText} onChange={setHeaderText} max={LIMITS.header} placeholder="Festive Sale 🎉 (one {{1}} allowed)" />
+              {headerHasVar && <input value={headerSample} onChange={(e) => setHeaderSample(e.target.value)} placeholder="sample for the header {{1}}" style={inputStyle} />}
+            </>
+          )}
+          {headerFormat === "image" && (
+            <div className="flex items-center gap-3">
+              {headerMediaURL ? <img src={headerMediaURL} alt="" className="h-14 w-14 rounded-lg object-cover" /> : <div className="grid h-14 w-14 place-items-center rounded-lg text-xl" style={{ backgroundColor: "var(--bg-hover)" }}>🖼</div>}
+              <label className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                {uploading ? "Uploading…" : headerMediaURL ? "Replace image" : "Upload image"}
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) uploadHeader(f); }} />
+              </label>
+            </div>
+          )}
+          {(headerFormat === "video" || headerFormat === "document") && (
+            <input value={headerMediaURL} onChange={(e) => setHeaderMediaURL(e.target.value)} placeholder={`public ${headerFormat} URL (sample)`} style={inputStyle} />
+          )}
+        </div>
+
+        {/* Body */}
+        <div>
+          <div className="mb-1 flex items-center justify-between">
+            <label className="text-xs font-medium" style={{ color: "var(--text-muted)" }}>Body</label>
+            <div className="flex items-center gap-2">
+              <button onClick={insertVariable} className="rounded-md px-2 py-0.5 text-xs font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>+ Add variable</button>
+              <span className="text-[11px] tabular-nums" style={{ color: body.length > LIMITS.body ? "var(--danger)" : "var(--text-muted)" }}>{body.length}/{LIMITS.body}</span>
+            </div>
+          </div>
+          <textarea ref={bodyRef} value={body} onChange={(e) => setBody(e.target.value)} rows={4} maxLength={LIMITS.body + 50} placeholder="Hi {{1}}, get {{2}} off this weekend! Shop now." style={{ ...inputStyle, resize: "vertical" }} />
+          {bodyErr && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>{bodyErr}</p>}
+        </div>
+
+        {varCount > 0 && (
+          <div className="rounded-xl p-3 space-y-2" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+            <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Sample values (required for approval)</p>
+            {samples.map((val, i) => (
+              <div key={i} className="flex items-center gap-2">
+                <span className="font-mono text-xs shrink-0" style={{ color: "var(--text-muted)" }}>{`{{${i + 1}}}`}</span>
+                <input value={val} onChange={(e) => setSamples((p) => p.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`example for {{${i + 1}}}`} style={inputStyle} />
+              </div>
+            ))}
+          </div>
+        )}
+
+        <Field label="Footer · optional" hint="static text, no variables">
+          <CharInput value={footer} onChange={setFooter} max={LIMITS.footer} placeholder="Reply STOP to opt out" />
+        </Field>
+
+        {/* Buttons */}
+        <div className="rounded-xl p-4 space-y-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Buttons · optional ({buttons.length}/{LIMITS.totalButtons})</span>
+          </div>
+          {buttons.map((b, i) => (
+            <div key={i} className="rounded-lg p-3 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>{BUTTON_TYPES.find((x) => x.value === b.type)?.icon} {BUTTON_TYPES.find((x) => x.value === b.type)?.label}</span>
+                <button onClick={() => removeButton(i)} className="text-xs" style={{ color: "var(--danger)" }}>Remove</button>
+              </div>
+              {b.type !== "copy_code" && <CharInput value={b.text ?? ""} onChange={(v) => setButton(i, { text: v })} max={LIMITS.buttonText} placeholder="Button text" />}
+              {b.type === "url" && (
+                <>
+                  <input value={b.url ?? ""} onChange={(e) => setButton(i, { url: e.target.value })} placeholder="https://example.com/{{1}} (optional 1 variable at end)" style={inputStyle} />
+                  {variableIndices(b.url ?? "").length === 1 && <input value={b.url_example ?? ""} onChange={(e) => setButton(i, { url_example: e.target.value })} placeholder="sample full URL" style={inputStyle} />}
+                </>
+              )}
+              {b.type === "phone_number" && <input value={b.phone_number ?? ""} onChange={(e) => setButton(i, { phone_number: e.target.value })} placeholder="+91 98765 43210" style={inputStyle} />}
+              {b.type === "copy_code" && <input value={b.code ?? ""} onChange={(e) => setButton(i, { code: e.target.value })} placeholder="OFFER20" style={inputStyle} />}
+            </div>
+          ))}
+          <div className="flex flex-wrap gap-1.5">
+            {BUTTON_TYPES.map((bt) => (
+              <button key={bt.value} disabled={!canAdd(bt.value)} onClick={() => addButton(bt.value)} className="min-h-11 rounded-lg px-2.5 py-1.5 text-xs font-medium disabled:opacity-40 sm:min-h-0" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>+ {bt.icon} {bt.label}</button>
+            ))}
+          </div>
+        </div>
       </div>
-    </Modal>
+
+      {/* Live preview */}
+      <div className="hidden overflow-y-auto border-l p-5 lg:block" style={{ borderColor: "var(--border)", backgroundColor: "#0B141A" }}>
+        <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
+        <TemplatePreview headerFormat={headerFormat} headerText={headerText} headerMediaURL={headerMediaURL} body={body} samples={samples} footer={footer} buttons={buttons} />
+      </div>
+    </ModalSheet>
   );
 }
 

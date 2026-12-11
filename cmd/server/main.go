@@ -385,6 +385,9 @@ func main() {
 // Ask-AI then answers 503 on Render and keeps the SET ROLE logs_reader path only in local dev.
 func openLogsPool(cfg config.Config, store bot.Store, log *slog.Logger) *pgxpool.Pool {
 	pg, ok := store.(*bot.PostgresStore)
+	if ok {
+		pg.AllowLogsRoleFallback(!cfg.OnRender)
+	}
 	if cfg.LogsDatabaseURL == "" || !ok {
 		log.Info("ask-ai logs pool", "dedicated", false)
 		return nil

@@ -83,7 +83,7 @@ func (p *Processor) flagNotify(b *Bot, peer, channel string, m outbound.Message,
 	if m.Kind != outbound.NotifyUnanswered {
 		note := staffNote(m.Note, customerMsg)
 		p.convos.Flag(b.ID, peer, m.Kind, note, m.Intent, campaignID)
-		p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", peer, "kind", m.Kind, "note", note, "intent", m.Intent)
+		p.log.Info("event flagged for staff", "bot", b.Name, "channel", channel, "from", phoneTail(peer), "kind", m.Kind, "intent", m.Intent)
 		return
 	}
 	question := m.Question
@@ -97,5 +97,5 @@ func (p *Processor) flagNotify(b *Bot, peer, channel string, m outbound.Message,
 	}
 	note := "Bot couldn't answer: " + knowledge.CleanQuestion(question) + " — reply here, then add the answer in Teach your bot."
 	p.convos.Flag(b.ID, peer, "enquiry", note, m.Intent, campaignID)
-	p.log.Info("unanswered question captured", "bot", b.Name, "channel", channel, "from", peer)
+	p.log.Info("unanswered question captured", "bot", b.Name, "channel", channel, "from", phoneTail(peer))
 }
