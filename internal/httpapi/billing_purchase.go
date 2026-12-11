@@ -22,8 +22,11 @@ import (
 //     cancelled, is a duplicate: not applied, its autopay cancelled, and a
 //     refund owed (a refund_owed ledger row + an ERROR log).
 //  3. Otherwise products.AutopayGuard.PaidSet writes it, cancelling what it
-//     replaces; a bundle still billing that includes it, or a one-time plan
-//     paid beyond what it buys, makes it a duplicate too.
+//     replaces; a bundle still billing that includes it, or a monthly plan
+//     bought over a one-time plan still paid, makes it a duplicate too. A
+//     one-time plan bought over time the product already has paid starts
+//     where that time ends (products.ExtendPaidTerm), so none is lost; one
+//     that would then end beyond the paid-ahead cap is a duplicate too.
 
 // planIntentStore is the exactly-once surface over billing_intents
 // (bot.PostgresStore).
@@ -45,7 +48,7 @@ const (
 	planReplay                        // applied before: nothing written
 	planSuperseded                    // a newer checkout replaced it: not applied
 	planCovered                       // a plan that includes it still bills: not applied
-	planPaidTerm                      // a longer one-time plan is still paid: not applied
+	planPaidTerm                      // paid ahead (a one-time plan still paid, or the cap): not applied
 )
 
 // intentOutcome is the billing_intents.outcome stamped for o.
@@ -61,7 +64,7 @@ const (
 	msgPaidNotApplied  = "Your payment went through, but we couldn't finish switching your plan on. We're retrying it automatically; contact SmartSeller if it isn't active within an hour."
 	msgPlanSuperseded  = "A newer plan on your account replaced this one, so it was not applied and any autopay on it was stopped. Contact SmartSeller about this payment."
 	msgPlanCoveredByOn = "Another plan on your account already includes this and is still billing, so it was not applied and any autopay on it was stopped. Contact SmartSeller about this payment."
-	msgPlanPaidTerm    = "This product is already paid for a longer term, so this payment was not applied and any autopay on it was stopped. Contact SmartSeller about this payment."
+	msgPlanPaidTerm    = "This product is already paid ahead, so this payment was not applied and any autopay on it was stopped. Contact SmartSeller about this payment."
 )
 
 // planApplyTimeout bounds applying one payment (verify or webhook): the
@@ -72,7 +75,7 @@ const planApplyTimeout = 30 * time.Second
 type paidPlan struct {
 	in         bot.BillingIntent
 	paymentRef string    // Razorpay payment id, for the purchase ledger row
-	end        time.Time // the period end the payment buys
+	end        time.Time // the period end the payment buys, counted from the payment (PaidSet extends it)
 }
 
 func (p paidPlan) sku() products.SKU { return products.SKU(p.in.SKU) }
@@ -167,7 +170,9 @@ func (s *Server) applyPlanFirstTime(ctx context.Context, es products.Store, q pl
 	case errors.Is(err, products.ErrCoveredByRunning):
 		return planCovered, s.discardPlan(ctx, es, p, true, "a plan that includes it is still billing")
 	case errors.Is(err, products.ErrPaidTermHeld):
-		return planPaidTerm, s.discardPlan(ctx, es, p, true, "a longer one-time plan is still paid")
+		return planPaidTerm, s.discardPlan(ctx, es, p, true, "a one-time plan is still paid")
+	case errors.Is(err, products.ErrPaidAheadCap):
+		return planPaidTerm, s.discardPlan(ctx, es, p, true, "it would end beyond the paid-ahead cap")
 	case err != nil:
 		return planReplay, err
 	}

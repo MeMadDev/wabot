@@ -25,10 +25,10 @@ var (
 	// for a pillar) still bills monthly, so the purchase is a duplicate.
 	// Nothing was written.
 	ErrCoveredByRunning = errors.New("a plan that includes this product is still billing")
-	// ErrPaidTermHeld: the product's row is a one-time plan paid beyond what
-	// the purchase buys (a monthly plan, or a shorter term, paid after a yearly
-	// one): the purchase is the duplicate. Nothing was written.
-	ErrPaidTermHeld = errors.New("the product is already paid for a longer term")
+	// ErrPaidTermHeld: a monthly plan bought while the product's row is a
+	// one-time plan still paid (its autopay would bill months already paid; a
+	// one-time term is extended instead, ExtendPaidTerm). Nothing was written.
+	ErrPaidTermHeld = errors.New("a one-time plan is still paid")
 )
 
 // Ledger kinds written by the billing paths (KindAdjustment: products.go).
@@ -40,32 +40,6 @@ const (
 	// the payment id.
 	KindRefundOwed = "refund_owed"
 )
-
-// PaidTermEnd is the end of e when it is a live one-time paid plan (quarterly
-// or yearly) that has not ended at now.
-func PaidTermEnd(e Entitlement, now time.Time) (time.Time, bool) {
-	if !Live(e.State) || e.Period == PeriodMonthly || TermMonths[e.Period] == 0 {
-		return time.Time{}, false
-	}
-	end, err := time.Parse(time.RFC3339, e.CurrentPeriodEnd)
-	return end, err == nil && end.After(now)
-}
-
-// PaidTermOutlasts reports whether cur, a live one-time paid term, must not
-// be replaced by next: next is monthly (its autopay would bill months already
-// paid) or ends before cur does. The one rule for checkout (next = the plan
-// being bought, ending a term from now) and for applying a payment (PaidSet).
-func PaidTermOutlasts(cur, next Entitlement, now time.Time) bool {
-	end, paid := PaidTermEnd(cur, now)
-	if !paid {
-		return false
-	}
-	if next.Period == PeriodMonthly {
-		return true
-	}
-	nextEnd, err := time.Parse(time.RFC3339, next.CurrentPeriodEnd)
-	return err != nil || nextEnd.Before(end)
-}
 
 // SubscriptionCanceller cancels a recurring subscription at the gateway now.
 // payment.Provider satisfies it.
@@ -212,10 +186,15 @@ var errRowMoved = errors.New("the entitlement row changed")
 //   - refuses with ErrCoveredByRunning, writing nothing, while a product that
 //     includes next.SKU (Satisfies: All-Access for a pillar) still bills
 //     monthly: this purchase is the duplicate;
+//   - counts a one-time next from the end of the time the row has paid
+//     (ExtendPaidTerm), read on each attempt;
 //   - refuses with ErrPaidTermHeld, writing nothing, while the row is a
 //     one-time plan paid beyond what next buys (PaidTermOutlasts: next is
-//     monthly or ends sooner; the same rule refuses the checkout, so this
-//     only catches a checkout opened before that plan was paid);
+//     monthly; the same rule refuses the checkout, so this only catches a
+//     checkout opened before that plan was paid);
+//   - refuses with ErrPaidAheadCap, writing nothing, when the extended next
+//     ends beyond the paid-ahead cap (BeyondPaidAhead; the checkout refuses
+//     it too, so this only catches terms paid in between);
 //   - keeps the row's cancel_at_period_end when next is the subscription the
 //     row is already linked to;
 //   - cancels at the gateway, with a ledger row each, every subscription the
@@ -228,19 +207,24 @@ var errRowMoved = errors.New("the entitlement row changed")
 // (or is ErrNoBillingClient): the old subscription keeps the row live, so the
 // owner keeps access, and the caller retries. It returns the cancelled ids,
 // also alongside an error.
-func (g AutopayGuard) PaidSet(ctx context.Context, wsID string, next Entitlement) ([]string, error) {
+func (g AutopayGuard) PaidSet(ctx context.Context, wsID string, bought Entitlement) ([]string, error) {
 	var cancelled []string
 	for range paidSetAttempts {
 		rows, err := EntitlementsBySKU(g.Store, wsID)
 		if err != nil {
 			return cancelled, err
 		}
-		if coveredByRunning(rows, next.SKU) {
+		if coveredByRunning(rows, bought.SKU) {
 			return cancelled, ErrCoveredByRunning
 		}
-		cur := rows[next.SKU]
-		if PaidTermOutlasts(cur, next, time.Now()) {
+		now := time.Now()
+		cur := rows[bought.SKU]
+		next := ExtendPaidTerm(cur, bought, now)
+		if PaidTermOutlasts(cur, next, now) {
 			return cancelled, ErrPaidTermHeld
+		}
+		if BeyondPaidAhead(next, now) {
+			return cancelled, ErrPaidAheadCap
 		}
 		if cur.RazorpaySubscriptionID != "" && cur.RazorpaySubscriptionID == next.RazorpaySubscriptionID {
 			next.CancelAtPeriodEnd = next.CancelAtPeriodEnd || cur.CancelAtPeriodEnd

@@ -35,6 +35,10 @@ its grep, fix every extra hit or open a ticket for it, and update the allow-list
   `site/components/demo/scenarios.ts`, `web/components/website/editor/sectionMeta.ts`,
   `web/app/website/discounts/page.tsx`, `internal/knowledge/checklist.go`.
 
+- **Paid-ahead cap:** a one-time term may extend at most 24 months beyond today; checkout refuses
+  past it (409) and a payment that lands past it is recorded refund_owed. Source:
+  `products.PaidAheadMonths` (`internal/products/paid_term.go`). No copy states it yet.
+
 ## 2. Message allowance and pack price
 - **Source:** constants in `internal/bot/quota.go` (`IncludedMonthlyMessages`, `MessagePackSize`,
   `MessagePackPricePaise`, `MaxPacksPerPurchase`). The CRM reads live usage from

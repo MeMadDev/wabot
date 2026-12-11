@@ -108,7 +108,7 @@ func TestCheckoutRefusedOverAutopayOrLifetime(t *testing.T) {
 			CurrentPeriodEnd: "2030-01-01T00:00:00Z", RazorpaySubscriptionID: "sub_run"}, "yearly", http.StatusConflict, msgAlreadyOnAutopay},
 		{"lifetime grant", &products.Entitlement{State: products.StateActive}, "yearly", http.StatusConflict, msgOpenEndedGrant},
 		{"monthly ending at the cycle end", &products.Entitlement{State: products.StateActive, Period: products.PeriodMonthly,
-			CurrentPeriodEnd: "2030-01-01T00:00:00Z", RazorpaySubscriptionID: "sub_ending", CancelAtPeriodEnd: true}, "yearly", http.StatusOK, ""},
+			CurrentPeriodEnd: time.Now().AddDate(0, 0, 20).UTC().Format(time.RFC3339), RazorpaySubscriptionID: "sub_ending", CancelAtPeriodEnd: true}, "yearly", http.StatusOK, ""},
 		{"lapsed yearly", &products.Entitlement{State: products.StateCanceled, Period: "yearly", CurrentPeriodEnd: "2020-01-01T00:00:00Z"}, "monthly", http.StatusOK, ""},
 		{"no row", nil, "monthly", http.StatusOK, ""},
 	} {

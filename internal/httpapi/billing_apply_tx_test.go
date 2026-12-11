@@ -220,45 +220,37 @@ func TestBundleAndPillarPaidAtOnceLeaveOneAutopay(t *testing.T) {
 	}
 }
 
-// a monthly or quarterly checkout opened before a yearly
-// plan was paid, and paid after it, is discarded: the year stays, the monthly
-// autopay is stopped, and the refund owed is a ledger row (amount + payment id).
-func TestShorterCheckoutPaidAfterYearIsDiscarded(t *testing.T) {
-	for _, period := range []string{"monthly", "quarterly"} {
-		t.Run(period, func(t *testing.T) {
-			e, _ := paidConflictEnv(t)
-			year := checkoutID(t, e, "whatsapp", "yearly")
-			stale := checkoutID(t, e, "whatsapp", period)
-			if v := call(t, e.s.billingVerify, e.ws, verifyBody(year, false)); v.Code != http.StatusOK {
-				t.Fatalf("yearly verify = %d %s", v.Code, v.Body)
-			}
-			yearRow := *e.entitlement(t, products.WhatsApp)
-			monthly := period == products.PeriodMonthly
-			v := call(t, e.s.billingVerify, e.ws, verifyBody(stale, monthly))
-			if v.Code != http.StatusConflict || decode(t, v)["error"] != msgPlanPaidTerm {
-				t.Fatalf("stale %s verify = %d %s, want 409 paid term", period, v.Code, v.Body)
-			}
-			if got := *e.entitlement(t, products.WhatsApp); got != yearRow {
-				t.Fatalf("row = %+v, want the year %+v", got, yearRow)
-			}
-			wantCancels := 0
-			if monthly {
-				wantCancels = 1
-			}
-			if calls := e.rzp.cancelled(); len(calls) != wantCancels || (monthly && calls[0] != stale) {
-				t.Fatalf("cancel calls = %v", calls)
-			}
-			in, _ := e.pg.BillingIntent(stale)
-			if n, amount := ledgerRows(t, e.ws, products.KindRefundOwed, "pay_"+stale); n != 1 || amount != in.AmountPaise {
-				t.Fatalf("refund_owed rows = %d amount %d, want 1 of %d", n, amount, in.AmountPaise)
-			}
-			if got := intentOutcome(t, stale); got != bot.IntentDiscarded {
-				t.Fatalf("stale outcome = %q", got)
-			}
-			if n, _ := ledgerRows(t, e.ws, products.KindPurchase, ""); n != 1 {
-				t.Fatalf("purchase rows = %d, want 1 (the year)", n)
-			}
-		})
+// a monthly checkout opened before a yearly plan was paid, and paid after
+// it, is discarded: the year stays, the monthly autopay is stopped, and the
+// refund owed is a ledger row (amount + payment id). (A quarterly one is
+// added after the year: TestPaidTermExtendsFromItsEnd.)
+func TestMonthlyCheckoutPaidAfterYearIsDiscarded(t *testing.T) {
+	e, _ := paidConflictEnv(t)
+	year := checkoutID(t, e, "whatsapp", "yearly")
+	stale := checkoutID(t, e, "whatsapp", products.PeriodMonthly)
+	if v := call(t, e.s.billingVerify, e.ws, verifyBody(year, false)); v.Code != http.StatusOK {
+		t.Fatalf("yearly verify = %d %s", v.Code, v.Body)
+	}
+	yearRow := *e.entitlement(t, products.WhatsApp)
+	v := call(t, e.s.billingVerify, e.ws, verifyBody(stale, true))
+	if v.Code != http.StatusConflict || decode(t, v)["error"] != msgPlanPaidTerm {
+		t.Fatalf("stale monthly verify = %d %s, want 409 paid term", v.Code, v.Body)
+	}
+	if got := *e.entitlement(t, products.WhatsApp); got != yearRow {
+		t.Fatalf("row = %+v, want the year %+v", got, yearRow)
+	}
+	if calls := e.rzp.cancelled(); len(calls) != 1 || calls[0] != stale {
+		t.Fatalf("cancel calls = %v, want only %s", calls, stale)
+	}
+	in, _ := e.pg.BillingIntent(stale)
+	if n, amount := ledgerRows(t, e.ws, products.KindRefundOwed, "pay_"+stale); n != 1 || amount != in.AmountPaise {
+		t.Fatalf("refund_owed rows = %d amount %d, want 1 of %d", n, amount, in.AmountPaise)
+	}
+	if got := intentOutcome(t, stale); got != bot.IntentDiscarded {
+		t.Fatalf("stale outcome = %q", got)
+	}
+	if n, _ := ledgerRows(t, e.ws, products.KindPurchase, ""); n != 1 {
+		t.Fatalf("purchase rows = %d, want 1 (the year)", n)
 	}
 }
 
@@ -454,7 +446,7 @@ func TestPaidTermRuleSameAtCheckoutAndApply(t *testing.T) {
 		refused bool
 	}{
 		{"monthly over a paid year", paid("yearly", 300*day), products.PeriodMonthly, true},
-		{"quarter over a paid year", paid("yearly", 300*day), "quarterly", true},
+		{"quarter over a paid year", paid("yearly", 300*day), "quarterly", false},
 		{"quarter over a year ending soon", paid("yearly", 30*day), "quarterly", false},
 		{"year over a paid year", paid("yearly", 300*day), "yearly", false},
 		{"year over a paid quarter", paid("quarterly", 60*day), "yearly", false},
@@ -485,6 +477,17 @@ func TestPaidTermRuleSameAtCheckoutAndApply(t *testing.T) {
 			}
 			if v.Code != want || (c.refused && decode(t, v)["error"] != msgPlanPaidTerm) {
 				t.Fatalf("apply = %d %s, want %d", v.Code, v.Body, want)
+			}
+			heldEnd, _ := time.Parse(time.RFC3339, c.held.CurrentPeriodEnd)
+			if c.refused || c.buy == products.PeriodMonthly || !heldEnd.After(now) {
+				return
+			}
+			ents, err := e.pg.Entitlements(w.ID)
+			if err != nil || len(ents) != 1 {
+				t.Fatalf("rows = %+v err=%v", ents, err)
+			}
+			if end, want := ents[0].CurrentPeriodEnd, heldEnd.AddDate(0, products.TermMonths[c.buy], 0); !sameInstant(end, want) {
+				t.Fatalf("end = %s, want the paid end + the term = %s", end, want)
 			}
 		})
 	}

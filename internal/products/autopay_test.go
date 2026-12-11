@@ -312,28 +312,30 @@ func TestPaidSetAcrossBundle(t *testing.T) {
 	}
 }
 
-// a purchase over a live one-time plan paid beyond it (a monthly
-// plan, or a term ending sooner) is refused with nothing written; a longer
-// term, or one over a plan that has ended, is written.
+// a monthly purchase over a live one-time plan still paid is refused with
+// nothing written; a one-time term over it is written, counted from the paid
+// end; anything over a plan that has ended is written as bought.
 func TestPaidSetKeepsALongerPaidTerm(t *testing.T) {
-	now := time.Now()
-	at := func(d time.Duration) string { return now.Add(d).UTC().Format(time.RFC3339) }
-	year := Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: at(300 * 24 * time.Hour)}
+	now := time.Now().UTC().Truncate(time.Second)
+	at := func(d time.Duration) string { return now.Add(d).Format(time.RFC3339) }
+	yearEnd := now.Add(300 * 24 * time.Hour)
+	year := Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: yearEnd.Format(time.RFC3339)}
 	quarter := func(end string) Entitlement {
 		return Entitlement{SKU: WhatsApp, State: StateActive, Period: "quarterly", CurrentPeriodEnd: end}
 	}
+	afterYear := quarter(yearEnd.AddDate(0, 3, 0).Format(time.RFC3339))
 	for _, c := range []struct {
 		name    string
 		cur     Entitlement
 		next    Entitlement
 		refused bool
+		want    Entitlement
 	}{
-		{"monthly over a paid year", year, paidMonthly(WhatsApp, "sub_m"), true},
-		{"quarter over a paid year", year, quarter(at(90 * 24 * time.Hour)), true},
-		{"longer term over a year", year, quarter(at(400 * 24 * time.Hour)), false},
-		{"monthly over an ended year", Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: at(-time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
-		{"monthly over a lapsed year", Entitlement{SKU: WhatsApp, State: StateCanceled, Period: "yearly", CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
-		{"monthly over a trial", Entitlement{SKU: WhatsApp, State: StateActive, Period: PeriodTrial, CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false},
+		{"monthly over a paid year", year, paidMonthly(WhatsApp, "sub_m"), true, Entitlement{}},
+		{"quarter over a paid year starts at its end", year, quarter(at(90 * 24 * time.Hour)), false, afterYear},
+		{"monthly over an ended year", Entitlement{SKU: WhatsApp, State: StateActive, Period: "yearly", CurrentPeriodEnd: at(-time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false, paidMonthly(WhatsApp, "sub_m")},
+		{"monthly over a lapsed year", Entitlement{SKU: WhatsApp, State: StateCanceled, Period: "yearly", CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false, paidMonthly(WhatsApp, "sub_m")},
+		{"monthly over a trial", Entitlement{SKU: WhatsApp, State: StateActive, Period: PeriodTrial, CurrentPeriodEnd: at(time.Hour)}, paidMonthly(WhatsApp, "sub_m"), false, paidMonthly(WhatsApp, "sub_m")},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			st := &memStore{rows: map[SKU]Entitlement{WhatsApp: c.cur}}
@@ -344,8 +346,8 @@ func TestPaidSetKeepsALongerPaidTerm(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || st.rows[WhatsApp] != c.next {
-				t.Fatalf("err=%v row=%+v, want %+v", err, st.rows[WhatsApp], c.next)
+			if err != nil || st.rows[WhatsApp] != c.want {
+				t.Fatalf("err=%v row=%+v, want %+v", err, st.rows[WhatsApp], c.want)
 			}
 		})
 	}

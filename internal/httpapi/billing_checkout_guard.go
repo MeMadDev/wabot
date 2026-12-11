@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/products"
+	"github.com/memaddev/wabot/internal/scheduler"
 )
 
 // Checkout refusals (409): a second charge for something already covered.
@@ -13,14 +14,16 @@ const (
 	msgAlreadyOnAutopay = "You already pay monthly for this. Cancel it on Billing first, or wait until it ends."
 	msgOpenEndedGrant   = "SmartSeller has already turned this on for you with no end date, so there is nothing to pay. Contact SmartSeller if that's not right."
 	// %s is the date the paid plan ends.
-	msgPaidUntil = "Your plan is already paid until %s. You can switch to a shorter plan after it ends."
+	msgPaidUntil = "Your plan is already paid until %s. You can switch to monthly autopay after it ends."
+	// %s is the date the time already paid ends (products.PaidAheadMonths).
+	msgPaidAhead = "You've already paid until %s. You can add more time closer to then."
 	// The overlap refusals: %[1]s is the product already held, %[2]s the one
 	// being bought.
 	msgIncludedOnAutopay = "You already pay monthly for %[1]s, which includes %[2]s. Cancel it on Billing first, or wait until it ends."
 	msgIncludesOnAutopay = "You already pay monthly for %[1]s, which %[2]s includes. Cancel it on Billing first, or wait until it ends."
 	msgIncludedGranted   = "SmartSeller has already turned on %[1]s for you with no end date, and it includes %[2]s, so there is nothing to pay. Contact SmartSeller if that's not right."
 	msgIncludesGranted   = "SmartSeller has already turned on %[1]s for you with no end date, which %[2]s includes. Contact SmartSeller to change your plan."
-	// paidUntilLayout formats msgPaidUntil's date.
+	// paidUntilLayout formats msgPaidUntil's and msgPaidAhead's date, in IST.
 	paidUntilLayout = "2 Jan 2006"
 )
 
@@ -41,8 +44,10 @@ const (
 //   - the row is live with no end date (an admin lifetime grant a paid plan
 //     would only shorten);
 //   - the row is a live one-time plan paid beyond what this checkout buys
-//     (products.PaidTermOutlasts: a monthly plan, or a term ending sooner;
-//     the same rule refuses the payment at apply);
+//     (products.PaidTermOutlasts: a monthly plan; the same rule refuses the
+//     payment at apply). A one-time term is allowed: it is added after the
+//     paid one (products.ExtendPaidTerm), unless it would then end beyond the
+//     paid-ahead cap (products.BeyondPaidAhead);
 //   - across a bundle, the first two rules hold for a product that already
 //     includes sku (products.Satisfies: All-Access for a pillar) or that sku
 //     would include (products.Covers: the pillars for All-Access).
@@ -69,11 +74,15 @@ func (s *Server) checkoutAllowed(w http.ResponseWriter, wsID string, sku product
 		return refuse(msgOpenEndedGrant)
 	}
 	now := time.Now()
-	buying := products.Entitlement{SKU: sku, State: products.StateActive, Period: period,
-		CurrentPeriodEnd: planEnd(period, now).Format(time.RFC3339)}
+	buying := products.ExtendPaidTerm(held[sku], products.Entitlement{SKU: sku, State: products.StateActive,
+		Period: period, CurrentPeriodEnd: planEnd(period, now).Format(time.RFC3339)}, now)
 	if products.PaidTermOutlasts(held[sku], buying, now) {
 		end, _ := products.PaidTermEnd(held[sku], now)
-		return refuse(fmt.Sprintf(msgPaidUntil, end.Format(paidUntilLayout)))
+		return refuse(fmt.Sprintf(msgPaidUntil, istDate(end)))
+	}
+	if products.BeyondPaidAhead(buying, now) {
+		end, _ := products.PaidThrough(held[sku], now)
+		return refuse(fmt.Sprintf(msgPaidAhead, istDate(end)))
 	}
 	for _, other := range products.Satisfies(sku) {
 		if other == sku {
@@ -89,6 +98,11 @@ func (s *Server) checkoutAllowed(w http.ResponseWriter, wsID string, sku product
 		}
 	}
 	return true
+}
+
+// istDate is t as the owner reads it: the date in India.
+func istDate(t time.Time) string {
+	return t.In(scheduler.IST).Format(paidUntilLayout)
 }
 
 // checkoutConflict is why buying over e is refused (noConflict when allowed).

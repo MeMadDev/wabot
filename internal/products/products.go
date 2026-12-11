@@ -69,6 +69,11 @@ type Product struct {
 // Billing terms and their length in months.
 var TermMonths = map[string]int{"monthly": 1, "quarterly": 3, "yearly": 12}
 
+// oneTimeTerm: period is a known term charged once (not the monthly autopay).
+func oneTimeTerm(period string) bool {
+	return period != PeriodMonthly && TermMonths[period] > 0
+}
+
 // TermPaise is the total charged for a term ("monthly"|"quarterly"|"yearly"); 0 = not offered.
 func (p Product) TermPaise(term string) int64 {
 	switch term {
