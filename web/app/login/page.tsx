@@ -4,6 +4,8 @@ import { use, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { safeAppPath } from "@/lib/appPath";
+import { NEXT_PARAM } from "@/components/AuthGuard";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { activateSignupVertical } from "@/lib/petApi";
 import { applyVertical, authHref, PET_VERTICAL, VERTICAL_QUERY, verticalFromQuery } from "@/lib/vertical";
@@ -37,6 +39,10 @@ export default function Login({ searchParams }: { searchParams: SearchParams }) 
   const pets = vertical === PET_VERTICAL;
   // /reset-password lands here with ?reset=1 after a successful password change.
   const resetDone = sp.reset === "1";
+  // AuthGuard's ?next= (e.g. a push tap while signed out): back there after sign-in.
+  const nextRaw = sp[NEXT_PARAM];
+  const nextPath = safeAppPath(typeof nextRaw === "string" ? nextRaw : undefined);
+  const next = !nextPath || /^\/login(?:[/?#]|$)/.test(nextPath) ? "/" : nextPath;
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -54,7 +60,7 @@ export default function Login({ searchParams }: { searchParams: SearchParams }) 
     // first load and shows the server's message there as a dismissible banner.
     const { outcome, vertical: activated } = await activateSignupVertical(data.user, LOGIN_ACTIVATE_MS);
     if (outcome === "activated" && activated) applyVertical(activated);
-    router.replace("/");
+    router.replace(next);
   };
 
   return (

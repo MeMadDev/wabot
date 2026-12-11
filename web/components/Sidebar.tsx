@@ -16,6 +16,8 @@ import { BrandMark } from "@/components/Logo";
 import { PetMark, PetWordmark } from "@/components/pets/PetMark";
 import { IconBell, IconPawPrint, IconReceipt, IconToday } from "@/components/pets/PetIcons";
 import { NavItem, NavSection, SubNavItem } from "@/components/nav/NavItems";
+import NotificationBell from "@/components/pwa/NotificationBell";
+import { turnOffThisDevice } from "@/components/pwa/pushClient";
 import {
   IconAdmin,
   IconBilling,
@@ -180,6 +182,8 @@ export default function Sidebar() {
 
   const signOut = async () => {
     clearVerticalCache();
+    // This phone stops getting the account's pings (needs the session, so before sign-out).
+    await turnOffThisDevice(false);
     await supabase.auth.signOut();
     router.replace("/login");
   };
@@ -380,16 +384,19 @@ export default function Sidebar() {
             </span>
           )}
         </div>
-        {/* desktop collapse toggle (only when expanded) */}
-        {!collapsed && (
-          <button
-            onClick={toggleCollapsed}
-            title="Collapse sidebar"
-            className="ml-auto hidden lg:grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 transition-colors"
-          >
-            <IconCollapse collapsed={collapsed} />
-          </button>
-        )}
+        {/* desktop: bell (phones have it in the top bar) + collapse toggle; on the rail the bell sits under the mark */}
+        <div className={`hidden lg:flex items-center ${collapsed ? "" : "ml-auto -mr-1"}`}>
+          <NotificationBell placement="sidebar" />
+          {!collapsed && (
+            <button
+              onClick={toggleCollapsed}
+              title="Collapse sidebar"
+              className="grid h-8 w-8 place-items-center rounded-lg text-slate-500 hover:text-slate-200 hover:bg-white/5 transition-colors"
+            >
+              <IconCollapse collapsed={collapsed} />
+            </button>
+          )}
+        </div>
         {/* mobile close */}
         <button
           ref={closeRef}

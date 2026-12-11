@@ -320,6 +320,60 @@ func TestNotificationListAndRead(t *testing.T) {
 	}
 }
 
+// The bell's unread count skips test pings; POST /read with ids marks only the
+// caller's named rows, bad ids are 400, and no body still marks everything.
+func TestNotificationMarkReadByIDs(t *testing.T) {
+	e := newNotifyEnv(t)
+	ctx := context.Background()
+	ownerB, err := e.st.WorkspaceOwner(ctx, e.wsB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	insert := func(ws, user, event string) string {
+		t.Helper()
+		id, _, err := e.st.InsertNotification(ctx, notify.Notification{WorkspaceID: ws, UserID: user, Event: event, Title: event, URL: "/"})
+		if err != nil || id == "" {
+			t.Fatalf("insert %s: %q %v", event, id, err)
+		}
+		return id
+	}
+	a1 := insert(e.wsA, e.userA, notify.EventWaiting)
+	insert(e.wsA, e.userA, notify.EventOrder)
+	insert(e.wsA, e.userA, notify.EventTest)
+	b1 := insert(e.wsB, ownerB, notify.EventWaiting)
+	unread := func(tok string) int {
+		t.Helper()
+		var v struct{ Unread int }
+		rec := e.do(t, tok, http.MethodGet, "/api/notifications", "")
+		wantCode(t, rec, http.StatusOK, "list")
+		_ = json.Unmarshal(rec.Body.Bytes(), &v)
+		return v.Unread
+	}
+	if u := unread(e.tokA); u != 2 {
+		t.Fatalf("unread = %d, want 2 (test ping excluded)", u)
+	}
+	for _, body := range []string{`{"ids":["not-a-uuid"]}`, `{"ids":[]}`, `{"ids":"x"}`, `{"id":["` + a1 + `"]}`, `{`,
+		`{"ids":[` + strings.TrimSuffix(strings.Repeat(`"`+a1+`",`, notify.MaxMarkRead+1), ",") + `]}`} {
+		wantCode(t, e.do(t, e.tokA, http.MethodPost, "/api/notifications/read", body), http.StatusBadRequest, body)
+	}
+	rec := e.do(t, e.tokA, http.MethodPost, "/api/notifications/read", `{"ids":["`+a1+`","`+b1+`"]}`)
+	wantCode(t, rec, http.StatusOK, "read by ids")
+	if !strings.Contains(rec.Body.String(), `"marked":1`) {
+		t.Fatalf("read by ids: %s", rec.Body)
+	}
+	if u := unread(e.tokB); u != 1 {
+		t.Fatalf("B unread = %d: A's request marked B's row", u)
+	}
+	if u := unread(e.tokA); u != 1 {
+		t.Fatalf("A unread = %d, want 1 (only a1 marked)", u)
+	}
+	rec = e.do(t, e.tokA, http.MethodPost, "/api/notifications/read", `{}`)
+	wantCode(t, rec, http.StatusOK, "mark all with {}")
+	if !strings.Contains(rec.Body.String(), `"marked":2`) { // the order + the test ping
+		t.Fatalf("mark all: %s", rec.Body)
+	}
+}
+
 func testVAPID(t *testing.T) notify.Config {
 	t.Helper()
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)

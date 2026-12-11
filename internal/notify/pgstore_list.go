@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,9 @@ import (
 
 // maxList caps one page of the in-app list.
 const maxList = 100
+
+// ErrInvalidIDs: a mark-read id list that is empty, too long or not all UUIDs.
+var ErrInvalidIDs = errors.New("notify: invalid notification ids")
 
 // InsertNotification writes one row. bot_stopped is deduped by the
 // once-per-IST-day unique index: inserted=false means it was already sent today.
@@ -79,14 +83,16 @@ func (s *PGStore) ListNotifications(ctx context.Context, workspaceID, userID str
 	return out, rows.Err()
 }
 
-// UnreadCount is the bell badge.
+// UnreadCount is the bell badge. Test pings are hidden in the bell, so they
+// never count.
 func (s *PGStore) UnreadCount(ctx context.Context, workspaceID, userID string) (int, error) {
 	if !ids.ValidUUID(workspaceID) || !ids.ValidUUID(userID) {
 		return 0, ErrNotFound
 	}
 	var n int
 	err := s.pool.QueryRow(ctx, `select count(*) from notifications
-		where user_id = $1::uuid and workspace_id = $2::uuid and read_at is null`, userID, workspaceID).Scan(&n)
+		where user_id = $1::uuid and workspace_id = $2::uuid and read_at is null and event <> $3`,
+		userID, workspaceID, EventTest).Scan(&n)
 	return n, err
 }
 
@@ -97,6 +103,32 @@ func (s *PGStore) MarkAllRead(ctx context.Context, workspaceID, userID string) (
 	}
 	tag, err := s.pool.Exec(ctx, `update notifications set read_at = now()
 		where user_id = $1::uuid and workspace_id = $2::uuid and read_at is null`, userID, workspaceID)
+	if err != nil {
+		return 0, fmt.Errorf("notify: mark read: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
+// MaxMarkRead caps the ids one mark-read call may name.
+const MaxMarkRead = 100
+
+// MarkRead marks only the named unread rows read; ids from another workspace
+// or user match nothing. Callers validate ids; a malformed one is ErrInvalidIDs.
+func (s *PGStore) MarkRead(ctx context.Context, workspaceID, userID string, notificationIDs []string) (int64, error) {
+	if !ids.ValidUUID(workspaceID) || !ids.ValidUUID(userID) {
+		return 0, ErrNotFound
+	}
+	if len(notificationIDs) == 0 || len(notificationIDs) > MaxMarkRead {
+		return 0, ErrInvalidIDs
+	}
+	for _, id := range notificationIDs {
+		if !ids.ValidUUID(id) {
+			return 0, ErrInvalidIDs
+		}
+	}
+	tag, err := s.pool.Exec(ctx, `update notifications set read_at = now()
+		where user_id = $1::uuid and workspace_id = $2::uuid and read_at is null and id = any($3::uuid[])`,
+		userID, workspaceID, notificationIDs)
 	if err != nil {
 		return 0, fmt.Errorf("notify: mark read: %w", err)
 	}

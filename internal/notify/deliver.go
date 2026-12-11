@@ -36,7 +36,8 @@ func (n *Notifier) deliver(ctx context.Context, rowID, key, ws, user string, msg
 // pushAll sends msg to every device, sendParallel at a time, all under one
 // sendWait deadline, and records each device's outcome. It returns how many
 // accepted it; an error only for a payload problem, which is ours, never the
-// device's (no device is charged).
+// device's (no device is charged). A device still queued when the deadline
+// expires fails with a timeout, which is never charged (deviceFault).
 func (n *Notifier) pushAll(ctx context.Context, key, ws string, subs []Subscription, msg Message, urgency string) (int, error) {
 	payload, err := msg.Payload()
 	if err != nil {
@@ -64,7 +65,7 @@ func (n *Notifier) pushAll(ctx context.Context, key, ws string, subs []Subscript
 }
 
 // recordSend stores one device's outcome: success clears its failure streak;
-// a failure that is the device's (or its host's) counts toward MaxFailures.
+// only a permanent failure (deviceFault) is charged to the device.
 func (n *Notifier) recordSend(ctx context.Context, key, ws, deviceID string, err error) {
 	if err == nil {
 		if mErr := n.store.MarkSendSuccess(ctx, deviceID); mErr != nil {
@@ -73,9 +74,6 @@ func (n *Notifier) recordSend(ctx context.Context, key, ws, deviceID string, err
 		return
 	}
 	gone, counts := deviceFault(err)
-	if ctx.Err() != nil && errors.Is(ctx.Err(), context.Canceled) {
-		counts = false // shutting down: not the device's fault
-	}
 	disabled := false
 	if counts {
 		var mErr error
@@ -83,25 +81,36 @@ func (n *Notifier) recordSend(ctx context.Context, key, ws, deviceID string, err
 			n.log.Warn("notify: mark failure failed", "device", deviceID, "error", mErr)
 		}
 	}
-	n.log.Warn("notify: push failed", "event", key, "workspace", ws, "device", deviceID, "error", err, "disabled", disabled)
+	n.log.Warn("notify: push failed", "event", key, "workspace", ws, "device", deviceID, "error", err, "counted", counts, "disabled", disabled)
+}
+
+// permanentRejection is the push-service answers that say this device's
+// subscription cannot be delivered to as it stands (founder, 2026-12-11): 400
+// malformed for this subscription, 401/403 VAPID or topic refused for it
+// (Apple 403, FCM 403 key mismatch), 413 over this service's size limit. Each
+// counts toward MaxFailures. Every other code (5xx, 429, WNS 406 throttle,
+// 408, unknown) is transient or unknown and never charged.
+var permanentRejection = map[int]bool{
+	http.StatusBadRequest:            true,
+	http.StatusUnauthorized:          true,
+	http.StatusForbidden:             true,
+	http.StatusRequestEntityTooLarge: true,
 }
 
 // deviceFault classifies a send error. gone: the device is dead now (404/410,
-// or its stored endpoint / keys are unusable). counts: the failure goes toward
-// MaxFailures: any other push-service answer except 429, an unreachable host
-// (DNS, connect, TLS) and a timeout, so a dead host is disabled after
-// MaxFailures events. A rate limit (429) and payload-side errors (too large,
-// signing) are not the device's and never disable it.
+// or its stored endpoint / keys are unusable), disable at once. counts: the
+// failure goes toward MaxFailures; only gone and permanentRejection do. An
+// unreachable host (ErrRequestFailed: DNS, connect, TLS), a timeout (including
+// the shared fan-out deadline expiring before a queued device was tried), a
+// shutdown cancellation and payload-side errors (too large, signing) are never
+// the device's fault and never charged.
 func deviceFault(err error) (gone, counts bool) {
 	if errors.Is(err, webpush.ErrGone) || errors.Is(err, webpush.ErrEndpointNotAllowed) || errors.Is(err, webpush.ErrBadKeys) {
 		return true, true
 	}
 	var se *webpush.StatusError
 	if errors.As(err, &se) {
-		return false, se.Code != http.StatusTooManyRequests
-	}
-	if errors.Is(err, webpush.ErrRequestFailed) || errors.Is(err, context.DeadlineExceeded) {
-		return false, true
+		return false, permanentRejection[se.Code]
 	}
 	return false, false
 }

@@ -315,7 +315,12 @@ export default function TeachYourBot() {
         <SectionHeader
           title="Details customers usually ask"
           help="A starter list for your kind of business. A detail counts as added when it's in your bot's details below or already in its instructions."
-          right={
+          right={checklist.locked ? (
+            <p className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
+              Business type
+              <span className="text-sm font-medium" style={{ color: "var(--text-secondary)" }}>{checklist.label}</span>
+            </p>
+          ) : (
             <label className="flex items-center gap-2 text-xs" style={{ color: "var(--text-muted)" }}>
               Business type
               <select
@@ -329,14 +334,14 @@ export default function TeachYourBot() {
                 ))}
               </select>
             </label>
-          }
+          )}
         />
         <div>
           <div className="flex items-baseline justify-between text-sm">
             <span style={{ color: "var(--text-primary)" }}>
               <b>{checklist.covered} of {checklist.total}</b> common details added
             </span>
-            {checklist.detected && (
+            {checklist.detected && !checklist.locked && (
               <span className="text-xs" style={{ color: "var(--text-muted)" }}>Guessed: {checklist.label}</span>
             )}
           </div>

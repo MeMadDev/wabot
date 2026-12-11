@@ -195,6 +195,7 @@ type Checklist struct {
 	Industry   string           `json:"industry"`
 	Label      string           `json:"label"`
 	Detected   bool             `json:"detected"` // true when guessed (owner hasn't picked)
+	Locked     bool             `json:"locked"`   // true when the bot's mode sets the type; the owner can't change it
 	Items      []ChecklistItem  `json:"items"`
 	Covered    int              `json:"covered"`
 	Total      int              `json:"total"`
@@ -215,15 +216,14 @@ func BuildChecklist(chosen, botName, instructions string, facts []Fact) Checklis
 }
 
 // BuildChecklistWithDefault is BuildChecklist for a business whose type is
-// already known from elsewhere (the workspace's vertical): when the owner
-// hasn't picked, fallback wins over guessing from the text. Still reported as
-// Detected — the owner can pick another type.
+// already known from elsewhere (the bot's mode): a valid fallback wins over
+// any owner pick and the checklist is reported Locked, not Detected.
 func BuildChecklistWithDefault(chosen, fallback, botName, instructions string, facts []Fact) Checklist {
-	detected := false
+	detected, locked := false, false
 	switch {
-	case ValidIndustry(chosen):
 	case ValidIndustry(fallback):
-		chosen, detected = fallback, true
+		chosen, locked = fallback, true
+	case ValidIndustry(chosen):
 	default:
 		chosen, detected = DetectIndustry(botName+" "+instructions), true
 	}
@@ -238,7 +238,7 @@ func BuildChecklistWithDefault(chosen, fallback, botName, instructions string, f
 	}
 	ft := factText.String()
 	it := " " + strings.ToLower(instructions) + " "
-	cl := Checklist{Industry: in.ID, Label: in.Label, Detected: detected, Total: len(in.Items)}
+	cl := Checklist{Industry: in.ID, Label: in.Label, Detected: detected, Locked: locked, Total: len(in.Items)}
 	for _, item := range in.Items {
 		ci := ChecklistItem{Item: item}
 		switch {

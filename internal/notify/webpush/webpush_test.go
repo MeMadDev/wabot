@@ -297,7 +297,7 @@ func TestCheckKeys(t *testing.T) {
 	}
 }
 
-// An unreachable push service is ErrRequestFailed (counted against the device
+// An unreachable push service is ErrRequestFailed (never charged to the device
 // by the notifier) and the error never names the endpoint.
 func TestSendUnreachableIsRequestFailed(t *testing.T) {
 	v, _ := testVAPID(t)

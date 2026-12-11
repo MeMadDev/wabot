@@ -140,11 +140,22 @@ type fakePusher struct {
 	err   map[string]error // by endpoint
 	sent  []Message
 	delay time.Duration
-	hang  bool // wait for the context like an unresponsive push service
+	hang  bool            // every device waits for the context like an unresponsive push service
+	hangs map[string]bool // only these endpoints hang
+	late  int             // sends that started after the deadline (queued too long)
 }
 
 func (p *fakePusher) Send(ctx context.Context, sub webpush.Subscription, payload []byte, _ string) error {
-	if p.hang {
+	if ctx.Err() != nil {
+		p.mu.Lock()
+		p.late++
+		p.mu.Unlock()
+		return webpush.ErrRequestFailed // as webpush.Sender: the request never left
+	}
+	p.mu.Lock()
+	hang := p.hang || p.hangs[sub.Endpoint]
+	p.mu.Unlock()
+	if hang {
 		<-ctx.Done()
 		return ctx.Err()
 	}
@@ -236,32 +247,115 @@ func TestHandleGoneDisablesDevice(t *testing.T) {
 	}
 }
 
-func TestThreeFailuresDisable(t *testing.T) {
+// Founder 2026-12-11: only a permanent error is charged to a device.
+func TestDeviceFault(t *testing.T) {
+	cases := []struct {
+		name         string
+		err          error
+		gone, counts bool
+	}{
+		{"410", webpush.ErrGone, true, true},
+		{"wrapped 404", fmt.Errorf("x: %w", webpush.ErrGone), true, true},
+		{"endpoint not allowed", webpush.ErrEndpointNotAllowed, true, true},
+		{"bad keys", webpush.ErrBadKeys, true, true},
+		{"400", &webpush.StatusError{Code: 400}, false, true},
+		{"401", &webpush.StatusError{Code: 401}, false, true},
+		{"403 apple topic / vapid", &webpush.StatusError{Code: 403}, false, true},
+		{"413 push service", &webpush.StatusError{Code: 413}, false, true},
+		{"wrapped 403", fmt.Errorf("x: %w", &webpush.StatusError{Code: 403}), false, true},
+		{"406 wns throttle", &webpush.StatusError{Code: 406}, false, false},
+		{"408", &webpush.StatusError{Code: 408}, false, false},
+		{"429", &webpush.StatusError{Code: 429}, false, false},
+		{"418 unknown", &webpush.StatusError{Code: 418}, false, false},
+		{"500", &webpush.StatusError{Code: 500}, false, false},
+		{"502", &webpush.StatusError{Code: 502}, false, false},
+		{"503", &webpush.StatusError{Code: 503}, false, false},
+		{"504", &webpush.StatusError{Code: 504}, false, false},
+		{"unreachable", webpush.ErrRequestFailed, false, false},
+		{"deadline", context.DeadlineExceeded, false, false},
+		{"wrapped deadline", fmt.Errorf("x: %w", context.DeadlineExceeded), false, false},
+		{"shutdown", context.Canceled, false, false},
+		{"payload too large (ours)", webpush.ErrTooLarge, false, false},
+		{"bad vapid (ours)", webpush.ErrBadVAPID, false, false},
+		{"other", errors.New("boom"), false, false},
+	}
+	for _, c := range cases {
+		if g, k := deviceFault(c.err); g != c.gone || k != c.counts {
+			t.Errorf("%s: deviceFault = gone %v counts %v, want %v %v", c.name, g, k, c.gone, c.counts)
+		}
+	}
+}
+
+func TestTransientFailuresNeverDisable(t *testing.T) {
 	ep := "https://fcm.googleapis.com/fcm/send/SECRET-ENDPOINT"
-	// A rate limit is never the device's fault.
-	n, st, p, _ := setup(t, ist(11, 0))
-	p.err[ep] = &webpush.StatusError{Code: 429}
-	for i := 0; i < MaxFailures+2; i++ {
-		n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000020%d", i)))
-	}
-	if st.failures["d1"] != 0 || st.disabled["d1"] {
-		t.Fatalf("429 counted: failures=%v", st.failures)
-	}
-	// M1: a 4xx, a dead host (DNS / connect / timeout) and a 5xx all count, so
-	// a device whose host never answers is disabled after MaxFailures events.
 	for name, err := range map[string]error{
-		"400":         &webpush.StatusError{Code: 400},
+		"429":         &webpush.StatusError{Code: 429},
+		"500":         &webpush.StatusError{Code: 500},
+		"503":         &webpush.StatusError{Code: 503},
 		"unreachable": webpush.ErrRequestFailed,
 		"timeout":     context.DeadlineExceeded,
-		"503":         &webpush.StatusError{Code: 503},
+		"shutdown":    context.Canceled,
 	} {
 		n, st, p, _ := setup(t, ist(11, 0))
 		p.err[ep] = err
-		for i := 0; i < MaxFailures; i++ {
+		for i := 0; i < MaxFailures+2; i++ {
+			n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000020%d", i)))
+		}
+		if st.failures["d1"] != 0 || st.disabled["d1"] {
+			t.Errorf("%s charged the device: failures=%v disabled=%v", name, st.failures, st.disabled)
+		}
+		delete(p.err, ep) // the service recovers: the device still gets pushes
+		n.Handle(context.Background(), flag("order", "", "919800000299"))
+		if len(p.sent) != 1 {
+			t.Errorf("%s: device not pushed after recovery (sent %d)", name, len(p.sent))
+		}
+	}
+}
+
+func TestPermanentFailuresDisableAfterThree(t *testing.T) {
+	ep := "https://fcm.googleapis.com/fcm/send/SECRET-ENDPOINT"
+	for _, code := range []int{400, 401, 403, 413} {
+		n, st, p, _ := setup(t, ist(11, 0))
+		p.err[ep] = &webpush.StatusError{Code: code}
+		for i := 0; i < MaxFailures-1; i++ {
 			n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000010%d", i)))
 		}
+		if st.disabled["d1"] {
+			t.Errorf("%d: disabled after %d failures", code, MaxFailures-1)
+		}
+		n.Handle(context.Background(), flag("order", "", "919800000109"))
 		if !st.disabled["d1"] || st.failures["d1"] != MaxFailures {
-			t.Errorf("%s: failures=%v disabled=%v", name, st.failures, st.disabled)
+			t.Errorf("%d: failures=%v disabled=%v", code, st.failures, st.disabled)
+		}
+	}
+}
+
+// Security re-audit: a hung push service must not charge the devices still
+// queued behind it when the shared deadline expires. More devices hang than
+// there are slots, so some are always tried only after the deadline, whatever
+// order the group starts them in; the healthy ones may run early or late.
+func TestHungServiceNeverChargesQueuedDevices(t *testing.T) {
+	n, st, p, _ := setup(t, ist(11, 0))
+	st.subs = nil
+	p.hangs = map[string]bool{}
+	for i := 0; i < MaxDevices; i++ {
+		ep := fmt.Sprintf("https://fcm.googleapis.com/fcm/send/%d", i)
+		st.subs = append(st.subs, Subscription{ID: fmt.Sprintf("d%d", i), Endpoint: ep})
+		if i < sendParallel+2 {
+			p.hangs[ep] = true
+		}
+	}
+	n.sendWait = 50 * time.Millisecond
+	events := MaxFailures + 1
+	for i := 0; i < events; i++ {
+		n.Handle(context.Background(), flag("order", "", fmt.Sprintf("91980000070%d", i)))
+	}
+	if p.late < 2*events {
+		t.Fatalf("only %d sends started after the deadline; the queued path was not exercised", p.late)
+	}
+	for _, s := range st.subs {
+		if st.failures[s.ID] != 0 || st.disabled[s.ID] {
+			t.Fatalf("device %s charged: failures=%v disabled=%v", s.ID, st.failures, st.disabled)
 		}
 	}
 }
@@ -289,8 +383,8 @@ func TestFanOutParallelUnderOneDeadline(t *testing.T) {
 	if got != 0 || !errors.Is(err, ErrDevicesFailed) {
 		t.Fatalf("hung SendTest = %d, %v", got, err)
 	}
-	if st.failures["d0"] != 1 {
-		t.Fatalf("timeout not counted: %v", st.failures)
+	if st.failures["d0"] != 0 {
+		t.Fatalf("timeout charged the device: %v", st.failures)
 	}
 }
 

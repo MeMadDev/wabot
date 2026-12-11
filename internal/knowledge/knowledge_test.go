@@ -171,22 +171,23 @@ func TestCatalogueIsWellFormed(t *testing.T) {
 	}
 }
 
-// A pet-shop workspace gets the pet checklist without the owner picking it,
-// even when the bot's name and instructions say nothing about pets; an owner
-// pick still wins.
+// A Pets bot's type comes from its mode: the pet checklist wins over any owner
+// pick and is Locked (not Detected). With no mode type, behaviour is unchanged.
 func TestBuildChecklistWithDefault(t *testing.T) {
 	cl := BuildChecklistWithDefault("", IndustryPetShop, "Sharma Store", "Friendly assistant.", nil)
-	if cl.Industry != IndustryPetShop || !cl.Detected || cl.Total != len(FindIndustry(IndustryPetShop).Items) {
-		t.Fatalf("default ignored: industry=%q detected=%v total=%d", cl.Industry, cl.Detected, cl.Total)
+	if cl.Industry != IndustryPetShop || cl.Detected || !cl.Locked || cl.Total != len(FindIndustry(IndustryPetShop).Items) {
+		t.Fatalf("default ignored: industry=%q detected=%v locked=%v total=%d", cl.Industry, cl.Detected, cl.Locked, cl.Total)
 	}
-	if cl := BuildChecklistWithDefault("salon", IndustryPetShop, "Sharma Store", "", nil); cl.Industry != "salon" || cl.Detected {
-		t.Errorf("owner pick must win over the default, got %q detected=%v", cl.Industry, cl.Detected)
+	if cl := BuildChecklistWithDefault("salon", IndustryPetShop, "Sharma Store", "", nil); cl.Industry != IndustryPetShop || cl.Detected || !cl.Locked {
+		t.Errorf("mode type must win over an owner pick, got %q detected=%v locked=%v", cl.Industry, cl.Detected, cl.Locked)
+	}
+	if cl := BuildChecklistWithDefault("salon", "", "Lake View Hotel", "", nil); cl.Industry != "salon" || cl.Detected || cl.Locked {
+		t.Errorf("no mode type: owner pick must win, got %q detected=%v locked=%v", cl.Industry, cl.Detected, cl.Locked)
 	}
 	for _, fallback := range []string{"", "spaceship"} {
 		got := BuildChecklistWithDefault("", fallback, "Lake View Hotel", "", nil)
-		want := BuildChecklist("", "Lake View Hotel", "", nil)
-		if got.Industry != want.Industry || got.Detected != want.Detected || got.Total != want.Total {
-			t.Errorf("fallback %q: got %q, want the detected %q", fallback, got.Industry, want.Industry)
+		if got.Industry != "hotel" || !got.Detected || got.Locked {
+			t.Errorf("fallback %q: got %q detected=%v locked=%v, want hotel/true/false", fallback, got.Industry, got.Detected, got.Locked)
 		}
 	}
 }

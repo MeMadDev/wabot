@@ -4,6 +4,7 @@ import { Bricolage_Grotesque, Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "n
 import "./globals.css";
 import Chrome from "@/components/Chrome";
 import { isStorefrontHost } from "@/lib/host";
+import { BRAND } from "@/lib/config";
 import { LIGHT_ONLY_VERTICALS, NO_VERTICAL_PREFIXES, THEME_KEY, VERTICAL_ATTR, VERTICAL_CACHE_KEY, VERTICALS } from "@/lib/vertical";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -31,10 +32,25 @@ const petMono = JetBrains_Mono({
   preload: false,
 });
 
-export const metadata: Metadata = {
+const BASE_METADATA: Metadata = {
   title: { default: "SmartSeller", template: "%s · SmartSeller" },
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
+
+// The installable app (MOBILE_APP_UI_SPEC §7.1): manifest + iOS Home Screen tags on CRM
+// hosts only. A storefront (<slug>.smartseller.in) gets neither.
+export async function generateMetadata(): Promise<Metadata> {
+  const host = (await headers()).get("host") ?? "";
+  if (isStorefrontHost(host)) return BASE_METADATA;
+  return {
+    ...BASE_METADATA,
+    manifest: "/manifest.webmanifest",
+    appleWebApp: { capable: true, title: BRAND, statusBarStyle: "black-translucent" },
+    // Next 16 emits only the standard `mobile-web-app-capable` for `capable`; older iOS
+    // versions (still in the field, 16.4–17) read the apple-prefixed tag.
+    other: { "apple-mobile-web-app-capable": "yes" },
+  };
+}
 
 // The CRM's mobile top bar colour = --bg-sidebar in app/globals.css (the same in light and
 // dark: the sidebar stays dark). A <meta> cannot read a CSS variable, so it is mirrored here.

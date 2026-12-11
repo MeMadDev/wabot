@@ -223,9 +223,10 @@ func TestAssistantComplaintsToolWorkspaceIsolation(t *testing.T) {
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
 
-// The default checklist follows the BOT's mode, not the workspace's active
-// one: a Pets bot gets the pet-shop checklist; a Products bot in a workspace
-// whose stored mode is Pets is still detected from the bot (boutique).
+// The checklist follows the BOT's mode, not the workspace's active one: a Pets
+// bot's type is locked to pet_shop (an owner pick is ignored and a change is
+// refused with 409, storing nothing); a Products bot in a workspace whose stored
+// mode is Pets is still detected from the bot (boutique) and can be changed.
 func TestKnowledgeChecklistFollowsBotMode(t *testing.T) {
 	s, pg := knowledgeServer(t)
 	ws, _ := pg.GetOrCreateWorkspace(randomTestUUID(t))
@@ -234,26 +235,65 @@ func TestKnowledgeChecklistFollowsBotMode(t *testing.T) {
 	}
 	r := chi.NewRouter()
 	s.knowledgeRoutes(r)
-	checklist := func(vertical, botID string) knowledge.Checklist {
+	call := func(vertical, method, path string, body any) *httptest.ResponseRecorder {
 		t.Helper()
-		if _, err := pg.SaveInWorkspace(bot.BotConfig{ID: botID, Name: "Sharma Store", SystemPrompt: "Friendly assistant.", Vertical: vertical}, ws.ID); err != nil {
-			t.Fatal(err)
+		var rd io.Reader
+		if body != nil {
+			raw, _ := json.Marshal(body)
+			rd = bytes.NewReader(raw)
 		}
-		req := httptest.NewRequest(http.MethodGet, "/bots/"+botID+"/knowledge", nil)
+		req := httptest.NewRequest(method, path, rd)
 		req = req.WithContext(context.WithValue(context.WithValue(req.Context(), ctxKeyWorkspace, ws.ID), ctxKeyVertical, vertical))
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, req)
+		return w
+	}
+	checklist := func(vertical, botID string) knowledge.Checklist {
+		t.Helper()
+		w := call(vertical, http.MethodGet, "/bots/"+botID+"/knowledge", nil)
 		if w.Code != http.StatusOK {
 			t.Fatalf("get: %d %s", w.Code, w.Body)
+		}
+		if !strings.Contains(w.Body.String(), `"locked":`) {
+			t.Errorf("checklist JSON has no locked field: %s", w.Body)
 		}
 		var view struct{ Checklist knowledge.Checklist }
 		_ = json.Unmarshal(w.Body.Bytes(), &view)
 		return view.Checklist
 	}
-	if cl := checklist(bot.VerticalPetShop, "itest-kb-pet-"+ws.ID[:8]); cl.Industry != knowledge.IndustryPetShop || !cl.Detected {
-		t.Errorf("Pets bot checklist = %q detected=%v, want pet_shop/true", cl.Industry, cl.Detected)
+	save := func(vertical, botID string) {
+		t.Helper()
+		if _, err := pg.SaveInWorkspace(bot.BotConfig{ID: botID, Name: "Sharma Store", SystemPrompt: "Friendly assistant.", Vertical: vertical}, ws.ID); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if cl := checklist(bot.VerticalNone, "itest-kb-gen-"+ws.ID[:8]); cl.Industry != "boutique" {
-		t.Errorf("Products bot checklist (workspace stored as Pets) = %q, want the detected boutique", cl.Industry)
+
+	pet := "itest-kb-pet-" + ws.ID[:8]
+	save(bot.VerticalPetShop, pet)
+	// A type stored before the lock (via the store; the API now refuses it) is ignored.
+	if err := pg.SetBotBusinessType(ws.ID, pet, "salon"); err != nil {
+		t.Fatal(err)
+	}
+	if cl := checklist(bot.VerticalPetShop, pet); cl.Industry != knowledge.IndustryPetShop || cl.Detected || !cl.Locked {
+		t.Errorf("Pets bot checklist = %q detected=%v locked=%v, want pet_shop/false/true", cl.Industry, cl.Detected, cl.Locked)
+	}
+	w := call(bot.VerticalPetShop, http.MethodPut, "/bots/"+pet+"/knowledge/business-type", map[string]string{"business_type": "hotel"})
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"error":"this bot's business type is set by its mode"`) {
+		t.Errorf("Pets bot business-type change = %d %s, want 409 locked", w.Code, w.Body)
+	}
+	if got, _ := pg.BotBusinessType(ws.ID, pet); got != "salon" {
+		t.Errorf("refused change stored %q, want the old salon untouched", got)
+	}
+
+	gen := "itest-kb-gen-" + ws.ID[:8]
+	save(bot.VerticalNone, gen)
+	if cl := checklist(bot.VerticalNone, gen); cl.Industry != "boutique" || !cl.Detected || cl.Locked {
+		t.Errorf("Products bot checklist (workspace stored as Pets) = %q detected=%v locked=%v, want boutique/true/false", cl.Industry, cl.Detected, cl.Locked)
+	}
+	if w := call(bot.VerticalNone, http.MethodPut, "/bots/"+gen+"/knowledge/business-type", map[string]string{"business_type": "hotel"}); w.Code != http.StatusNoContent {
+		t.Fatalf("Products bot business-type change = %d %s, want 204", w.Code, w.Body)
+	}
+	if cl := checklist(bot.VerticalNone, gen); cl.Industry != "hotel" || cl.Detected || cl.Locked {
+		t.Errorf("Products bot after pick = %q detected=%v locked=%v, want hotel/false/false", cl.Industry, cl.Detected, cl.Locked)
 	}
 }

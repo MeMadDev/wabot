@@ -12,6 +12,8 @@ import RenewBanner from "@/components/RenewBanner";
 import MessageLimitModal from "@/components/MessageLimitModal";
 import MeeraAssistant from "@/components/MeeraAssistant";
 import SetupGuide from "@/components/onboarding/SetupGuide";
+import NotificationBell from "@/components/pwa/NotificationBell";
+import PwaBoot from "@/components/pwa/PwaBoot";
 import { OPEN_MEERA_EVENT, useFullHeightPage } from "@/lib/floating";
 import { usePageTitle } from "@/lib/pageTitle";
 import { MENU_BUTTON_ID, SidebarProvider, useSidebar } from "@/components/SidebarContext";
@@ -122,6 +124,7 @@ function Shell({ children }: { children: React.ReactNode }) {
             {!pathname?.startsWith("/billing") && <MessageLimitModal />}
             <SetupGuide />
             <MeeraAssistant />
+            <PwaBoot />
             {children}
           </AuthGuard>
         </main>
@@ -161,8 +164,8 @@ function MobileTopBar() {
       {isPet ? (
         <div className="flex min-w-0 items-center gap-2">
           <PetMark className="h-7 w-7" />
-          {/* Wordmark from 390px: at 360 Meera + New bill leave no room (it truncated). */}
-          <PetWordmark className="text-sm max-[389px]:hidden" />
+          {/* Wordmark from 430px: below that Meera + New bill + the bell leave no room. */}
+          <PetWordmark className="text-sm max-[429px]:hidden" />
         </div>
       ) : (
         <div data-shell-vertical="standard" className="flex items-center gap-2">
@@ -194,6 +197,9 @@ function MobileTopBar() {
           <span className="max-[359px]:hidden">New bill</span>
         </Link>
       )}
+      <div className={isPet ? "-mr-1" : "-mr-1 ml-auto"}>
+        <NotificationBell placement="bar" />
+      </div>
     </header>
   );
 }

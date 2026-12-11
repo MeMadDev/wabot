@@ -3,6 +3,7 @@ package httpapi
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -25,7 +26,10 @@ const (
 	devicesPerMin     = 5
 )
 
-var errNotifyUnavailable = errorString("notifications require Postgres — set DATABASE_URL")
+var (
+	errNotifyUnavailable = errorString("notifications require Postgres — set DATABASE_URL")
+	errBadMarkRead       = errorString("ids must be a list of 1 to 100 notification ids")
+)
 
 // notifyTestRL bounds "Send a test notification" per workspace (owner and admin
 // share it): each one is a real push to every device. notifyDeviceRL bounds
@@ -299,12 +303,35 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": rows, "unread": unread})
 }
 
+// markReadBody is POST /api/notifications/read. No body, {} or ids omitted
+// marks every unread row; ids marks only those (1..100 UUIDs).
+type markReadBody struct {
+	IDs *[]string `json:"ids"`
+}
+
 func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
 	ws, user, ok := s.notifyCaller(w, r)
 	if !ok {
 		return
 	}
-	n, err := s.notifyStore.MarkAllRead(r.Context(), ws, user)
+	var body markReadBody
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxNotifyBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, errBadMarkRead)
+		return
+	}
+	var n int64
+	var err error
+	if body.IDs == nil {
+		n, err = s.notifyStore.MarkAllRead(r.Context(), ws, user)
+	} else {
+		n, err = s.notifyStore.MarkRead(r.Context(), ws, user, *body.IDs)
+	}
+	if errors.Is(err, notify.ErrInvalidIDs) {
+		writeErr(w, http.StatusBadRequest, errBadMarkRead)
+		return
+	}
 	if err != nil {
 		s.notifyErr(w, "couldn't mark notifications read", err)
 		return

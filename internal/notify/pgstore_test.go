@@ -369,3 +369,57 @@ func TestPGDeviceKeysAndCap(t *testing.T) {
 		t.Fatalf("live = %d", len(live))
 	}
 }
+
+// The bell badge skips test pings, and a per-id mark-read touches only the
+// caller's named rows: another workspace's id in the list marks nothing.
+func TestPGUnreadAndMarkRead(t *testing.T) {
+	s, pool := pgStore(t)
+	ctx := context.Background()
+	ws, owner, _ := seedWorkspace(t, pool)
+	wsB, ownerB, _ := seedWorkspace(t, pool)
+	insert := func(ws, user, event string) string {
+		t.Helper()
+		id, ok, err := s.InsertNotification(ctx, Notification{WorkspaceID: ws, UserID: user, Event: event, Title: event, URL: "/"})
+		if err != nil || !ok {
+			t.Fatalf("insert %s: %v %v", event, ok, err)
+		}
+		return id
+	}
+	waiting, order := insert(ws, owner, EventWaiting), insert(ws, owner, EventOrder)
+	insert(ws, owner, EventTest)
+	other := insert(wsB, ownerB, EventWaiting)
+
+	if n, err := s.UnreadCount(ctx, ws, owner); err != nil || n != 2 {
+		t.Fatalf("unread = %d %v, want 2 (test ping excluded)", n, err)
+	}
+	if n, err := s.MarkRead(ctx, ws, owner, []string{waiting, other}); err != nil || n != 1 {
+		t.Fatalf("mark read = %d %v, want 1", n, err)
+	}
+	if n, _ := s.UnreadCount(ctx, wsB, ownerB); n != 1 {
+		t.Fatalf("other workspace unread = %d, want 1: its row was marked", n)
+	}
+	if n, _ := s.UnreadCount(ctx, ws, owner); n != 1 {
+		t.Fatalf("unread after per-id read = %d, want 1 (order untouched)", n)
+	}
+	// Right workspace, wrong user: nothing.
+	if n, err := s.MarkRead(ctx, ws, ownerB, []string{order}); err != nil || n != 0 {
+		t.Fatalf("wrong user marked %d %v", n, err)
+	}
+	// Same user, a row filed under another workspace: nothing.
+	sameUserOtherWS := insert(wsB, owner, EventWaiting)
+	if n, err := s.MarkRead(ctx, ws, owner, []string{sameUserOtherWS}); err != nil || n != 0 {
+		t.Fatalf("other workspace's row marked %d %v", n, err)
+	}
+	tooMany := make([]string, MaxMarkRead+1)
+	for i := range tooMany {
+		tooMany[i] = uuidv4()
+	}
+	for name, bad := range map[string][]string{"empty": {}, "malformed": {order, "not-a-uuid"}, "too many": tooMany} {
+		if _, err := s.MarkRead(ctx, ws, owner, bad); !errors.Is(err, ErrInvalidIDs) {
+			t.Fatalf("%s: err = %v, want ErrInvalidIDs", name, err)
+		}
+	}
+	if n, _ := s.UnreadCount(ctx, ws, owner); n != 1 {
+		t.Fatalf("rejected calls changed rows: unread = %d", n)
+	}
+}

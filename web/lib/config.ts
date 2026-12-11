@@ -5,6 +5,9 @@
 /** The apex domain. Storefronts are <slug>.${ROOT_DOMAIN}; the CRM is app.${ROOT_DOMAIN}. */
 export const ROOT_DOMAIN = "smartseller.in";
 
+/** The CRM's host (no scheme), e.g. for "open app.smartseller.in in Chrome". */
+export const APP_HOST = `app.${ROOT_DOMAIN}`;
+
 /** Product brand name (wordmark text). */
 export const BRAND = "SmartSeller";
 

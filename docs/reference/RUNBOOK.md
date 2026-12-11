@@ -197,8 +197,12 @@ but invalid (or only some set) log one ERROR `owner notifications OFF: …` (nev
    database. A test that reached no phone writes no bell row. Admin test pings are logged
    (`admin sent test notification`, workspace, admin email).
 6. Limits: 10 devices per owner (an 11th evicts disabled devices first, then the oldest);
-   5 device registrations a minute per workspace; a device is disabled on 404/410 at once, or
-   after 3 failures in a row (any other push-service error except 429, unreachable host, timeout).
+   5 device registrations a minute per workspace. A device is disabled only for a permanent error
+   (founder, 2026-12-11): at once on 404/410 or unusable stored keys; after 3 permanent
+   rejections with no success between (push-service 400, 401, 403, 413). Never counted: 5xx,
+   429, other or unknown codes, an unreachable host (DNS, connect, TLS), a timeout (including
+   devices still queued when the 15 s fan-out deadline ends), a server shutdown, and our own
+   payload errors. The log line `notify: push failed` carries `counted` and `disabled`.
 
 ### 4.2 Web console (CRM panel) → Vercel
 - Vercel → **Add New → Project → Import** the repo. **Root Directory = `web`**.

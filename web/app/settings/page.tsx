@@ -15,6 +15,7 @@ import { PetPlanSummary } from "@/components/pets/PetToolsPlanRow";
 import { useVertical } from "@/components/VerticalProvider";
 import PetSettingsCard, { PetBusinessNameHelp } from "@/components/pets/PetSettingsCard";
 import { PET_APPEARANCE_NOTE, PET_PAGE_WIDTH } from "@/lib/pets";
+import NotificationSettingsCard from "@/components/settings/NotificationSettingsCard";
 
 
 function rupees(paise?: number) {
@@ -261,8 +262,12 @@ export default function Settings() {
         </form>
       </section>
 
+      {/* Notifications: right after Business name (products) or the receipts card (pet mode). */}
+      {!isPet && <NotificationSettingsCard />}
+
       {/* Pet shop: receipts template pack + reminder hours (granted pet mode only) */}
       {isPet && granted && <PetSettingsCard live={live} />}
+      {isPet && <NotificationSettingsCard />}
       {isPet && (
         <section className="rounded-2xl p-5 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Appearance</h2>

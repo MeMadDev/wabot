@@ -3,7 +3,7 @@
 // lib/help/types.ts; validated at import time by lib/help/validate.ts.
 
 import Link from "next/link";
-import { BRAND } from "@/lib/config";
+import { APP_HOST, BRAND } from "@/lib/config";
 import type { HelpArticle, HelpCategory } from "./types";
 import { H, OL, P, Step, Steps, Tip, UL } from "./primitives";
 import VideoGuideList from "@/components/onboarding/VideoGuideList";
@@ -246,5 +246,82 @@ export const articles: HelpArticle[] = [
         <Tip>Testing is always free and unlimited — take your time before you switch anything on.</Tip>
       </>
     ),
+  },
+  {
+    slug: "get-smartseller-on-your-phone",
+    category: "getting-started",
+    title: "Get SmartSeller on your phone",
+    summary: "Add SmartSeller to your home screen and get a ping when a customer needs you.",
+    keywords: "phone app mobile install home screen android iphone notifications ping push alert bell quiet hours",
+    updated: "2026-12-11",
+    sections: [
+      {
+        id: "android",
+        title: "On an Android phone",
+        body: (
+          <Steps>
+            <Step title="Open SmartSeller in Chrome">Go to <strong>{APP_HOST}</strong> and log in.</Step>
+            <Step title="Install the app">
+              Tap <strong>Install app</strong> when SmartSeller offers it, or tap <strong>⋮</strong> at the top right of Chrome, then <strong>Add to Home screen</strong> or <strong>Install app</strong>. No Play Store needed.
+            </Step>
+            <Step title="Turn on notifications">
+              Open <strong>Settings → Notifications</strong> and tap <strong>Turn on</strong>, then <strong>Allow</strong>. We send a test ping so you can see it works.
+            </Step>
+          </Steps>
+        ),
+      },
+      {
+        id: "iphone",
+        title: "On an iPhone",
+        body: (
+          <>
+            <P>An iPhone gets pings only from the Home Screen app, on iOS 16.4 or later.</P>
+            <Steps>
+              <Step title="Open SmartSeller in Safari">Go to <strong>{APP_HOST}</strong>.</Step>
+              <Step title="Add it to your Home Screen">
+                Tap <strong>Share</strong> (on iOS 26, tap <strong>More</strong> first), then <strong>Add to Home Screen</strong>. Keep <strong>Open as Web App</strong> on and tap <strong>Add</strong>.
+              </Step>
+              <Step title="Log in once in the app">Open {BRAND} from your Home Screen and log in. The app keeps its own login.</Step>
+              <Step title="Turn on notifications">
+                In the app, open <strong>Settings → Notifications</strong>, tap <strong>Turn on</strong>, then <strong>Allow</strong>.
+              </Step>
+            </Steps>
+          </>
+        ),
+      },
+      {
+        id: "what-pings-you",
+        title: "What pings you",
+        body: (
+          <>
+            <P>Your bot keeps replying either way. By default you get a ping when:</P>
+            <UL>
+              <li>a customer is waiting for you (the bot couldn&apos;t answer, or they wrote while you&apos;d taken over),</li>
+              <li>a new order comes in from a chat,</li>
+              <li>a hot lead or a complaint comes in,</li>
+              <li>your bot stops replying (at most once a day).</li>
+            </UL>
+            <P>
+              A ping for every customer message is off unless you turn it on. Each switch, what the lock screen shows, and quiet hours (10 pm to 8 am India time to start with, with one summary in the morning) are on <strong>Settings → Notifications</strong>. Everything also lands under the bell at the top of {BRAND}.
+            </P>
+          </>
+        ),
+      },
+      {
+        id: "not-getting-pings",
+        title: "Not getting pings?",
+        body: (
+          <>
+            <UL>
+              <li>Open <strong>Settings → Notifications</strong> and tap <strong>Send a test notification</strong>. The card tells you if no phone is set up.</li>
+              <li>If it says notifications are blocked, allow them for {BRAND} in your phone&apos;s settings, then tap <strong>I&apos;ve turned it on</strong>.</li>
+              <li>If this phone shows <strong>Stopped</strong>, tap <strong>Turn on again</strong>.</li>
+            </UL>
+            <Tip>Signing out stops pings on that phone. Changing your password stops them on every phone; turn them on again after you log back in.</Tip>
+          </>
+        ),
+      },
+    ],
+    related: ["navigating-the-sidebar", "your-first-week"],
   },
 ];

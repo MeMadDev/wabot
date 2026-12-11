@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { removeAllDevices } from "@/components/pwa/pushClient";
 import { MIN_PASSWORD_LENGTH } from "@/lib/config";
 import { authHref, PET_VERTICAL, readResetVertical, rememberResetVertical, type Vertical } from "@/lib/vertical";
 import AuthShell, {
@@ -142,7 +143,9 @@ export default function ResetPassword() {
       setError(updateError.message);
       return;
     }
-    // Sign out everywhere so any session that may have been compromised ends too.
+    // Sign out everywhere so any session that may have been compromised ends too. First,
+    // while the session still exists, every phone stops getting this account's pings.
+    await removeAllDevices();
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) {
       setBusy(false);

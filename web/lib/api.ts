@@ -113,6 +113,7 @@ export interface KnowledgeChecklist {
   industry: string;
   label: string;
   detected: boolean;
+  locked?: boolean;
   items: ChecklistItem[];
   covered: number;
   total: number;
@@ -172,10 +173,7 @@ export type ApiError = Error & { status?: number; code?: string };
  *  lib/petApi.ts): Supabase bearer token, no-store, and a thrown ApiError carrying the
  *  HTTP status + server `code` on any non-2xx (a 402 also opens the paywall). */
 export async function req<T>(path: string, init?: RequestInit): Promise<T> {
-  // Attach the Supabase access token so the Go API can authorize the request.
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await authedFetch(path, (token) => ({
     ...init,
     headers: {
       "Content-Type": "application/json",
@@ -183,7 +181,7 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
       ...(init?.headers ?? {}),
     },
     cache: "no-store",
-  });
+  }));
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     let body: { error?: string; message?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
@@ -205,6 +203,21 @@ export async function req<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+// authedFetch attaches the Supabase access token. A 401 (a phone left open overnight:
+// the token expired between refreshes) refreshes the session ONCE and retries; a second 401
+// is returned as is. A refresh that fails signs the session out, and AuthGuard sends the
+// owner to /login?next= (components/AuthGuard.tsx).
+async function authedFetch(path: string, build: (token?: string) => RequestInit): Promise<Response> {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  const res = await fetch(`${API_BASE}${path}`, build(token));
+  if (res.status !== 401 || !token) return res;
+  const { data: fresh } = await supabase.auth.refreshSession().catch(() => ({ data: { session: null } }));
+  const next = fresh.session?.access_token;
+  if (!next || next === token) return res;
+  return fetch(`${API_BASE}${path}`, build(next));
 }
 
 // ── Mode separation 409s (docs/plans/MODE_SEPARATION_PLAN.md §4) ───────────────
@@ -293,13 +306,11 @@ export type WhatsAppUsage = {
 // which would break the multipart boundary — the browser must set it. Error
 // bodies are surfaced the same way as req().
 async function multipartReq<T>(path: string, fd: FormData): Promise<T> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await authedFetch(path, (token) => ({
     method: "POST",
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: token ? { Authorization: `Bearer ${token}` } : ({} as Record<string, string>),
     body: fd,
-  });
+  }));
   if (!res.ok) {
     let msg = `HTTP ${res.status}`;
     let b: { error?: string; code?: string; product?: string; upgrade_url?: string } | null = null;
@@ -2893,3 +2904,78 @@ export interface AdminWorkspacePet {
   };
   totals: AdminPetCounts;
 }
+
+// ── Owner notifications: push devices, settings, the bell (MOBILE_APP_PLAN §3, S3) ────
+// Mirrors internal/notify (Settings, Subscription, Notification) and
+// internal/httpapi/notifications.go.
+
+export type NotifyEvent = "waiting" | "hot_lead" | "order" | "complaint" | "bot_stopped" | "every_message";
+export type NotifyPreview = "full" | "name_only";
+
+export interface NotifySettings {
+  waiting: boolean;
+  hot_lead: boolean;
+  order: boolean;
+  complaint: boolean;
+  bot_stopped: boolean;
+  every_message: boolean;
+  preview: NotifyPreview;
+  quiet_enabled: boolean;
+  /** Minutes from midnight IST, 0–1439. */
+  quiet_start: number;
+  quiet_end: number;
+  updated_at: string;
+}
+
+export interface NotifyDevice {
+  id: string;
+  channel: string;
+  device_label: string;
+  created_at: string;
+  last_success_at: string | null;
+  fail_count: number;
+  disabled_at: string | null;
+}
+
+/** GET /api/notifications/settings. `enabled` false = switched off platform-wide. */
+export interface NotifySettingsView {
+  enabled: boolean;
+  vapid_public_key: string;
+  settings: NotifySettings;
+  devices: NotifyDevice[];
+}
+
+export type NotifySettingsPatch = Partial<Omit<NotifySettings, "updated_at">> | { reset: true };
+
+/** One bell row. `event` is a NotifyEvent, "summary", "overflow" or "test" (the server leaves tests out of `unread`). */
+export interface NotificationRow {
+  id: string;
+  event: string;
+  bot_id?: string;
+  wa_id?: string;
+  title: string;
+  body: string;
+  url: string;
+  created_at: string;
+  pushed_at: string | null;
+  suppressed_reason?: string;
+  read_at: string | null;
+}
+
+export const notifyApi = {
+  settings: () => req<NotifySettingsView>("/api/notifications/settings"),
+  saveSettings: (patch: NotifySettingsPatch) =>
+    req<NotifySettings>("/api/notifications/settings", { method: "PUT", body: JSON.stringify(patch) }),
+  /** Body = PushSubscription.toJSON(). 201 device | 400 unsupported | 409 another account's phone. */
+  addDevice: (sub: PushSubscriptionJSON) =>
+    req<NotifyDevice>("/api/notifications/devices", { method: "POST", body: JSON.stringify(sub) }),
+  removeDevice: (id: string) =>
+    req<void>(`/api/notifications/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** 200 {sent} | 422 no live device | 429 | 503 switched off. */
+  sendTest: () => req<{ sent: number }>("/api/notifications/test", { method: "POST" }),
+  list: (limit: number) =>
+    req<{ notifications: NotificationRow[]; unread: number }>(`/api/notifications?limit=${limit}`),
+  /** No ids = mark every row read; ids (max 100) = only those (servers before that change answer 400). */
+  markRead: (ids?: string[]) =>
+    req<{ marked: number }>("/api/notifications/read", { method: "POST", body: ids ? JSON.stringify({ ids }) : undefined }),
+};

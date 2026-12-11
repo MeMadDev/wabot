@@ -24,6 +24,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · New env switch: compare its default with the plan and with sibling switches in config.go (house style = default on, `=off` kill switch) and check a helper inserted above another func didn't steal its doc comment; a rate limiter must not spend a token before the "feature off" check · S2b notify hook review · active
 
+- 2026-12-11 · A new enum value on the Go side (consent source `customer_start`): grep web/ for every switch/ternary on the sibling values (petApi.ts ConsentSource, pets/consent.ts, CustomerZone "you noted a yes" fallback) — a ternary fallback silently misattributes · D2 START-restores-reminders review · active
+
+- 2026-12-11 · Web save-on-change cards: check optimistic saves for concurrency (a late response or a failure's revert to `before` overwrites a newer toggle); grep `role="listbox"` / `role="switch"` before accepting another house dropdown or switch (4 dropdown + 5 switch copies existed); a module-level poll store must bump its request counter on stop() or a late reply refills it after sign-out · mobile S3 review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

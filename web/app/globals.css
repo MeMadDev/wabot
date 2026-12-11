@@ -620,3 +620,29 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   /* A full-screen view needs no room reserved for the hidden launchers. */
   body:has([data-float-hide]) main[data-shell-main] { padding-bottom: 0; }
 }
+
+/* ── Phone app: bell badge, switches, brand text on cards (MOBILE_APP_UI_SPEC §1) ──
+   Additive. --brand on the dark card is ~2.8:1, so brand-coloured text and icons on cards
+   use --brand-text. */
+:root {
+  --brand-text:   #A99FF5;
+  --tabbar-bg:    var(--bg-card);
+  --tabbar-border: var(--border);
+  --tabbar-fg:    var(--text-secondary);
+  --tabbar-fg-active: var(--brand-text);
+  --tabbar-pill:  var(--brand-soft);
+  --badge-danger: #DC2626;
+  --badge-brand:  #5448D9;
+  --switch-off:   var(--text-muted);
+  --switch-on:    var(--brand-text);
+}
+[data-theme="light"] {
+  --brand-text:   #5448D9;
+  --switch-on:    var(--brand-text);
+}
+[data-vertical="pet_shop"] {
+  --brand-text:   #C93812;
+  --switch-on:    var(--brand-text);
+  --badge-danger: #C01F2F;
+  --badge-brand:  #C93812;
+}

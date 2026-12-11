@@ -95,6 +95,11 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // The push service worker: always re-checked, so a fix reaches every phone at once.
+        source: "/sw.js",
+        headers: [{ key: "Cache-Control", value: "no-cache, no-store, must-revalidate" }],
+      },
+      {
         // Storefront pages only — the CRM is never under /storefront (CRM stays uncapped).
         source: "/storefront/:path*",
         headers: [{ key: "Content-Security-Policy", value: storefrontCSP }],

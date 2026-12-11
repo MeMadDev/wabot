@@ -45,6 +45,11 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · A test whose expectation calls the function under test (`want := !noBodyCapturePath(p)`) survives every mutation of that function: hard-code the expected paths/values; and when validation moves into the store, fixtures with dummy keys must be written by raw SQL, not weakened validation · S2b fix round: new key check broke 4 fixtures; old requestlog test could not catch a missing no-capture path · active
 
+- 2026-12-11 · To undo "only what X turned off" on a latest-state table, make X write only on a real flip and append a proof event in the SAME tx (shared `now()`, then `event.created_at >= row.captured_at`); and a scope mutant (drop `workspace_id=$1`) can survive on fixture ORDER alone: make the other workspace's write the older one · START restores pets reminders: M5 survived until I swapped STOP order · active
+- 2026-12-11 · `safego.Group.Go` starts tasks in no fixed order: a test that needs "device queued past the deadline" must make it certain by count (more hung devices than slots), not by slice order, and assert the path ran (a `late` counter) · push permanent-errors: my first hung-fan-out test failed 10/10 runs and read as killing unrelated mutants · active
+
+- 2026-12-11 · A scope-isolation fixture must differ from the caller on ONE key at a time (same user + other workspace, then other user + same workspace); a row that differs on both survives dropping either filter · notifications MarkRead: dropping `workspace_id=$2` survived until a same-user other-workspace row was added · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

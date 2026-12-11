@@ -21,12 +21,14 @@ import (
 //	DELETE /knowledge/facts/{fid}
 //	POST   /knowledge/questions/{qid}/answer   {answer, question?} → fact (question resolved)
 //	POST   /knowledge/questions/{qid}/dismiss
-//	PUT    /knowledge/business-type            {business_type}
+//	PUT    /knowledge/business-type            {business_type} (409 when the bot's mode sets it)
 //
 // Facts apply to the live bot immediately (no draft step): each is a small,
 // explicit owner-typed entry, read fresh on every reply like the catalogue.
 
 const maxKnowledgeBody = 8 << 10
+
+var errBusinessTypeLocked = errors.New("this bot's business type is set by its mode")
 
 // businessTypeStore is the bots.business_type accessor (PostgresStore).
 type businessTypeStore interface {
@@ -60,8 +62,8 @@ func verticalIndustry(vertical string) string {
 	return ""
 }
 
-// checklistFor is the bot's "common details" checklist: the owner-picked type,
-// else the bot mode's, else one guessed from the bot. The Teach page and
+// checklistFor is the bot's "common details" checklist: the bot mode's type
+// (locked), else the owner-picked one, else one guessed from the bot. The Teach page and
 // Meera's teach tool both read it, so they always agree.
 func (s *Server) checklistFor(wsID string, b bot.BotConfig, facts []knowledge.Fact) knowledge.Checklist {
 	chosen := ""
@@ -278,6 +280,10 @@ func (s *Server) setKnowledgeBusinessType(w http.ResponseWriter, r *http.Request
 	bt, ok := s.store.(businessTypeStore)
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, errors.New("requires postgres"))
+		return
+	}
+	if verticalIndustry(cfg.Vertical) != "" {
+		writeErr(w, http.StatusConflict, errBusinessTypeLocked)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxKnowledgeBody)
