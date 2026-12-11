@@ -12,6 +12,7 @@ package products
 import (
 	"errors"
 	"slices"
+	"time"
 )
 
 // ErrWorkspaceNotFound: the workspace an entitlement change targets does not
@@ -212,6 +213,29 @@ func AdminGrantPeriod(p string) bool {
 // Live reports whether s lets the product's real features run (active, or
 // past_due inside the grace window).
 func Live(s State) bool { return s == StateActive || s == StatePastDue }
+
+// LiveAt is the Go mirror of the SQL liveEntitlementSQL (internal/bot): Live(state),
+// and a free trial only until its end. A trial with no end stays live; paid
+// terms ignore the end (grace is ProcessLapses' job).
+func LiveAt(state State, period string, periodEnd *time.Time, now time.Time) bool {
+	if !Live(state) {
+		return false
+	}
+	return period != PeriodTrial || periodEnd == nil || periodEnd.After(now)
+}
+
+// LiveAt reports whether e is live at now (see the free function LiveAt). An
+// unreadable trial end counts as ended, so a bad value never extends a trial.
+func (e Entitlement) LiveAt(now time.Time) bool {
+	if e.Period != PeriodTrial || e.CurrentPeriodEnd == "" {
+		return LiveAt(e.State, e.Period, nil, now)
+	}
+	end, err := time.Parse(time.RFC3339, e.CurrentPeriodEnd)
+	if err != nil {
+		return false
+	}
+	return LiveAt(e.State, e.Period, &end, now)
+}
 
 // VerticalGrantedStates are the states in which a vertical service (pet_shop —
 // sold separately, never self-seeded) is switched on for the workspace: an admin

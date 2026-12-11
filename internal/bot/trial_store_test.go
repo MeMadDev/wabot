@@ -332,3 +332,35 @@ func TestTrialStore(t *testing.T) {
 		}
 	})
 }
+
+// OwnWhatsApp follows liveEntitlementSQL: a WhatsApp free trial past its end
+// (state still active, ProcessLapses not yet run) is not a plan of the
+// workspace's own; a running one is.
+func TestStartTrialOwnWhatsAppIgnoresEndedTrial(t *testing.T) {
+	s := knowledgeTestStore(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		name string
+		end  string
+		want bool
+	}{
+		{"ended", "now() - interval '1 minute'", false},
+		{"running", "now() + interval '1 day'", true},
+	} {
+		ws, _ := knowledgeWorkspace(t, s, "own-"+c.name)
+		if err := s.SetEntitlement(ws, products.Entitlement{SKU: products.WhatsApp, State: products.StateActive}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.pool.Exec(ctx, `update workspace_products set period=$2, current_period_end=`+c.end+`
+			where workspace_id=$1 and sku='whatsapp'`, ws, products.PeriodTrial); err != nil {
+			t.Fatal(err)
+		}
+		grant, err := s.StartTrial(ctx, ws, products.PetShop, trial.EndsAt(time.Now(), 15), 15, VerticalPetShop, "admin-1")
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if grant.OwnWhatsApp != c.want {
+			t.Errorf("%s WhatsApp trial: OwnWhatsApp = %v, want %v", c.name, grant.OwnWhatsApp, c.want)
+		}
+	}
+}

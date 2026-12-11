@@ -198,15 +198,16 @@ func (s *Server) toolComplaints(wsID, mode string) (any, error) {
 }
 
 // whatsAppPlanRow picks the entitlement that decides whether WhatsApp is live
-// (any SKU in products.Satisfies(whatsapp)): a live row wins over a lapsed one.
-func whatsAppPlanRow(ents []products.Entitlement) (products.Entitlement, bool) {
+// (any SKU in products.Satisfies(whatsapp)): a row live at now (an ended trial
+// is not) wins over a lapsed one.
+func whatsAppPlanRow(ents []products.Entitlement, now time.Time) (products.Entitlement, bool) {
 	var best products.Entitlement
 	found := false
 	for _, e := range ents {
 		if !slices.Contains(products.Satisfies(products.WhatsApp), e.SKU) {
 			continue
 		}
-		if !found || products.Live(e.State) || !products.Live(best.State) {
+		if !found || e.LiveAt(now) || !best.LiveAt(now) {
 			best, found = e, true
 		}
 	}
@@ -217,7 +218,7 @@ func (s *Server) toolSetupStatus(wsID, mode string) (any, error) {
 	out := map[string]any{"plan_live": s.entitled(wsID, products.WhatsApp)}
 	if es, ok := s.entitlementStore(); ok {
 		if ents, err := es.Entitlements(wsID); err == nil {
-			if e, found := whatsAppPlanRow(ents); found {
+			if e, found := whatsAppPlanRow(ents, time.Now()); found {
 				out["plan"] = map[string]any{"state": e.State, "period": e.Period, "ends": e.CurrentPeriodEnd}
 			}
 		}

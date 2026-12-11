@@ -266,7 +266,7 @@ func (s *Server) petStatusOf(ctx context.Context, ps petStore, wsID string) (pet
 		Enabled:     ws.Vertical == bot.VerticalPetShop,
 		Entitlement: state,
 		Granted:     petGranted(state),
-		Live:        petStateLive(state),
+		Live:        petEntitlementLive(ent),
 		CanActivate: canActivate,
 	}, nil
 }
@@ -304,8 +304,9 @@ func trialPeriod(e products.Entitlement) (period, endsAt string) {
 // test, active, past_due) unlocks the pet tools; none / canceled does not.
 func petGranted(state string) bool { return products.VerticalGranted(products.State(state)) }
 
-// petStateLive: the entitlement state lets real WhatsApp sends out (as petLive).
-func petStateLive(state string) bool { return products.Live(products.State(state)) }
+// petEntitlementLive: the entitlement lets real WhatsApp sends out now (as
+// petLive: a free trial stops at its end, not at the next ProcessLapses run).
+func petEntitlementLive(e products.Entitlement) bool { return e.LiveAt(time.Now()) }
 
 // POST /api/pet/activate — turn on pet mode (the pets look) for the caller's
 // workspace. No entitlement needed: the tools stay dark until an admin grants

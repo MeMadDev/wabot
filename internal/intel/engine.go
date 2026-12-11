@@ -266,6 +266,7 @@ func (e *Engine) runAgent(ctx context.Context, a Agent, snap Snapshot, history [
 	}
 	out := make([]Finding, 0, len(parsed.Findings))
 	for _, f := range parsed.Findings {
+		f.CapabilityID = normalizeCapabilityID(f.CapabilityID)
 		if !ValidCapability(f.CapabilityID) || isCrossSell(f.CapabilityID) {
 			continue // drop hallucinated/unknown actions AND any agent-emitted cross-sell (engine-only, D1)
 		}
@@ -278,6 +279,15 @@ func (e *Engine) runAgent(ctx context.Context, a Agent, snap Snapshot, history [
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// normalizeCapabilityID canonicalises a model-emitted id at each ingestion point (the
+// specialist findings in runAgent, the chief-of-staff actions in applySynthesis), so
+// every map lookup downstream (gate SKUs, critic grounding, urgency, tier floor,
+// synthesis tier/drop, feedback) sees the same key as the Registry
+// ("  Launch_Campaign " -> "launch_campaign").
+func normalizeCapabilityID(id string) string {
+	return strings.ToLower(strings.TrimSpace(id))
 }
 
 // suppressDismissed drops findings whose capability the owner has dismissed at least

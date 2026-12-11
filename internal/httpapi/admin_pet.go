@@ -164,7 +164,7 @@ func (rd adminPetReadiness) view(wsID string, since time.Time) adminPetJSON {
 		EndsAt:            endsAt,
 		OpenRequest:       rd.openRequest,
 		Granted:           petGranted(state),
-		Live:              petStateLive(state),
+		Live:              petEntitlementLive(rd.ent),
 		WhatsAppPlanLive:  rd.planSkip != petshop.ReceiptSkipWANotLive,
 		WhatsAppConnected: rd.connected,
 		ReceiptTemplate:   rd.features[petshop.PurposeReceipt],

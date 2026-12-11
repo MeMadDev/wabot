@@ -128,9 +128,10 @@ func (e *Engine) chiefOfStaff(ctx context.Context, snap Snapshot, grounded []Fin
 }
 
 // applySynthesis is the deterministic cage: it applies the model's tier/drop decisions
-// to the ranked recs under hard rules — unknown capability_id refs ignored; the tier
-// floor pinned to do_now and never dropped; drops honored only with a non-empty reason
-// and capped at half the recs; recs the model didn't name keep their default tier.
+// to the ranked recs under hard rules — capability_id refs normalised, unknown ones
+// ignored; the tier floor pinned to do_now and never dropped; drops honored only with
+// a non-empty reason and capped at half the recs; recs the model didn't name keep
+// their default tier.
 func applySynthesis(recs []Recommendation, out synthesisOutput) []Recommendation {
 	valid := make(map[string]bool, len(recs))
 	for _, r := range recs {
@@ -138,7 +139,7 @@ func applySynthesis(recs []Recommendation, out synthesisOutput) []Recommendation
 	}
 	byCap := make(map[string]synthesisAction, len(out.Actions))
 	for _, a := range out.Actions {
-		id := strings.TrimSpace(a.CapabilityID)
+		id := normalizeCapabilityID(a.CapabilityID)
 		if !valid[id] {
 			continue // unknown capability_id ref → ignored
 		}

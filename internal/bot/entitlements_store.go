@@ -301,6 +301,7 @@ func (s *PostgresStore) RemoveEntitlementIf(workspaceID string, sku products.SKU
 // active (or in-grace past_due) row for any SKU in products.Satisfies(sku).
 // past_due counts as live so a lapsed customer keeps serving through the grace
 // window (P-D8); ProcessLapses flips it to canceled (not live) once grace expires.
+// A free trial stops being live at its current_period_end (liveEntitlementSQL).
 func (s *PostgresStore) EntitledTo(workspaceID string, sku products.SKU) (bool, error) {
 	return s.entitledTo(context.Background(), workspaceID, sku)
 }
@@ -309,10 +310,21 @@ func (s *PostgresStore) entitledTo(ctx context.Context, workspaceID string, sku 
 	var ok bool
 	err := s.db().QueryRow(ctx,
 		`select exists (
-		   select 1 from workspace_products
-		    where workspace_id=$1 and state in ('active','past_due') and sku = any($2))`,
+		   select 1 from workspace_products wp
+		    where wp.workspace_id=$1 and `+liveEntitlementSQL("wp")+` and wp.sku = any($2))`,
 		workspaceID, skuStrings(products.Satisfies(sku))).Scan(&ok)
 	return ok, err
+}
+
+// liveEntitlementSQL is the one SQL predicate for "this workspace_products row is
+// live": active or in-grace past_due, and a free trial only until its end. The
+// end check makes a trial stop at current_period_end instead of when the hourly
+// ProcessLapses next runs; paid terms keep their state-only meaning (grace is
+// ProcessLapses' job). alias must be the table alias, so the columns never bind
+// to a subquery's own columns.
+func liveEntitlementSQL(alias string) string {
+	return "(" + alias + ".state in ('active','past_due') and not (" + alias + ".period = '" + products.PeriodTrial +
+		"' and " + alias + ".current_period_end is not null and " + alias + ".current_period_end <= now()))"
 }
 
 func skuStrings(skus []products.SKU) []string {

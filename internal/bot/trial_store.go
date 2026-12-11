@@ -164,8 +164,8 @@ func (s *PostgresStore) StartTrial(ctx context.Context, wsID string, sku product
 			return err
 		}
 		if err := tx.QueryRow(ctx,
-			`select exists (select 1 from workspace_products
-			                 where workspace_id=$1 and state in ('active','past_due') and sku = any($2) and sku<>$3)`,
+			`select exists (select 1 from workspace_products wp
+			                 where wp.workspace_id=$1 and `+liveEntitlementSQL("wp")+` and wp.sku = any($2) and wp.sku<>$3)`,
 			wsID, skuStrings(products.Satisfies(products.WhatsApp)), string(sku)).Scan(&g.OwnWhatsApp); err != nil {
 			return err
 		}
