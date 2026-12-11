@@ -126,7 +126,7 @@ export const articles: HelpArticle[] = [
         <P>The <strong>WhatsApp → Conversations</strong> tab shows every chat. Pick a contact to read the thread.</P>
         <UL>
           <li><strong>Delivery ticks</strong> — ✓ sent · ✓✓ delivered · blue ✓✓ read · ⚠ failed (hover the ⚠ for the reason).</li>
-          <li><strong>● needs reply</strong> badge — the chat was flagged for a human. Use the <strong>Needs reply</strong> filter to show just these, or watch the dashboard&apos;s Needs Reply count.</li>
+          <li><strong>● needs reply</strong> badge — the chat was flagged for a human. Use the <strong>Needs reply</strong> filter to show just these, or watch the dashboard&apos;s Needs Reply count. Sorted it another way (a call, at the shop)? Open the chat and tap <strong>Mark handled</strong>: it stops counting as needs reply, nothing is sent and the assistant keeps replying.</li>
           <li><strong>⚡ Quick replies</strong> — insert a canned template in one tap.</li>
           <li><strong>🛍 Products</strong> — insert a product name, price and link in one tap.</li>
         </UL>

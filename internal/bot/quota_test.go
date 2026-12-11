@@ -61,14 +61,22 @@ func TestUsageMonthIsIST(t *testing.T) {
 // fakeQuota is an in-memory SendQuota.
 type fakeQuota struct {
 	a        Allowance
+	byWS     map[string]Allowance // per-workspace override of a
 	err      error
 	recorded int
+	counted  []string // workspace of each RecordWhatsAppSends
 }
 
-func (f *fakeQuota) WhatsAppAllowance(string) (Allowance, error) { return f.a, f.err }
-func (f *fakeQuota) RecordWhatsAppSends(_ string, n int) error {
+func (f *fakeQuota) WhatsAppAllowance(wsID string) (Allowance, error) {
+	if a, ok := f.byWS[wsID]; ok {
+		return a, f.err
+	}
+	return f.a, f.err
+}
+func (f *fakeQuota) RecordWhatsAppSends(wsID string, n int) error {
 	f.recorded += n
 	f.a.Used += n
+	f.counted = append(f.counted, wsID)
 	return nil
 }
 
@@ -193,9 +201,9 @@ func TestManualReplyGated(t *testing.T) {
 		p.registry = reg // sender is nil: reaching SendAs would panic
 		ctx := context.Background()
 		for send, err := range map[string]error{
-			"text":        p.ManualReply(ctx, "b1", "pnid", "919800000007", "hi"),
-			"media":       p.ManualReplyMedia(ctx, "b1", "pnid", "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
-			"consent ask": p.SendConsentAsk(ctx, "b1", "pnid", "919800000007", "Paws"),
+			"text":        p.ManualReply(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pnid"}, "919800000007", "hi"),
+			"media":       p.ManualReplyMedia(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pnid"}, "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
+			"consent ask": p.SendConsentAsk(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pnid"}, "919800000007", "Paws"),
 		} {
 			if !errors.Is(err, ErrWhatsAppNotLive) && !errors.Is(err, ErrMessageLimitReached) {
 				t.Errorf("%s/%s = %v, want a gate error", name, send, err)
@@ -209,12 +217,60 @@ func TestMeteredSendsNeedNumber(t *testing.T) {
 	p, _ := gatedProcessor(t, &fakeQuota{a: Allowance{Live: true, Included: 10}})
 	ctx := context.Background()
 	for send, err := range map[string]error{
-		"text":        p.ManualReply(ctx, "b1", "", "919800000007", "hi"),
-		"media":       p.ManualReplyMedia(ctx, "b1", "", "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
-		"consent ask": p.SendConsentAsk(ctx, "b1", "", "919800000007", "Paws"),
+		"text":        p.ManualReply(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1"}, "919800000007", "hi"),
+		"media":       p.ManualReplyMedia(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1"}, "919800000007", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""),
+		"consent ask": p.SendConsentAsk(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1"}, "919800000007", "Paws"),
 	} {
 		if !errors.Is(err, ErrWhatsAppNotConnected) {
 			t.Errorf("%s = %v, want ErrWhatsAppNotConnected", send, err)
+		}
+	}
+}
+
+// Staff sends gate and count the workspace the request resolved, never the
+// registry's: a bot missing from the registry, or listed there with no
+// workspace, is metered against the caller's workspace; one listed under
+// another workspace is refused outright.
+func TestStaffSendsMeterRequestWorkspace(t *testing.T) {
+	ctx := context.Background()
+	from := SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pn-1"}
+	sends := map[string]func(*Processor) error{
+		"text": func(p *Processor) error { return p.ManualReply(ctx, from, "919800000001", "hi") },
+		"media": func(p *Processor) error {
+			return p.ManualReplyMedia(ctx, from, "919800000001", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", "")
+		},
+		"consent ask": func(p *Processor) error { return p.SendConsentAsk(ctx, from, "919800000001", "Paws") },
+	}
+	registry := []struct {
+		name  string
+		entry *Bot
+		want  error
+	}{
+		{"absent", nil, ErrWhatsAppNotLive},
+		{"no workspace", &Bot{ID: "b1"}, ErrWhatsAppNotLive},
+		{"other workspace", &Bot{ID: "b1", WorkspaceID: "ws-2"}, ErrSendWorkspaceMismatch},
+	}
+	for name, send := range sends {
+		for _, reg := range registry {
+			e := newTplEnv(t, Allowance{Live: false}) // ws-1, the request's, is not live
+			e.quota.byWS = map[string]Allowance{"ws-2": liveAllowance}
+			delete(e.p.registry.byBotID, "b1")
+			if reg.entry != nil {
+				e.p.registry.byBotID["b1"] = reg.entry
+			}
+			if err := send(e.p); !errors.Is(err, reg.want) {
+				t.Errorf("%s, registry %s: err = %v, want %v", name, reg.name, err, reg.want)
+			}
+			e.assertNothingSent(t, name+"/"+reg.name)
+		}
+		e := newTplEnv(t, Allowance{Live: false})
+		e.quota.byWS = map[string]Allowance{"ws-1": liveAllowance}
+		e.p.registry.byBotID["b1"].WorkspaceID = ""
+		if err := send(e.p); err != nil {
+			t.Fatalf("%s from a live request workspace: %v", name, err)
+		}
+		if len(e.quota.counted) != 1 || e.quota.counted[0] != "ws-1" {
+			t.Errorf("%s counted against %v, want [ws-1]", name, e.quota.counted)
 		}
 	}
 }

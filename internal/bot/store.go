@@ -84,6 +84,12 @@ type BotConfig struct {
 	DraftTemplates    []Template `json:"draft_templates,omitempty"`
 }
 
+// SendFrom is the number and workspace a staff send from this bot leaves from
+// and is metered against, as loaded for the request.
+func (c BotConfig) SendFrom() SendFrom {
+	return SendFrom{WorkspaceID: c.WorkspaceID, BotID: c.ID, PhoneNumberID: c.PhoneNumberID, AdminPaused: c.AdminPaused}
+}
+
 // ErrBotIDTaken: a save named a bot id that exists in another workspace or another
 // mode. Nothing was written.
 var ErrBotIDTaken = errors.New("this bot id is already used by another bot")

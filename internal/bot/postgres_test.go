@@ -211,3 +211,27 @@ func TestPostgresOutboundMediaRoundTrip(t *testing.T) {
 		t.Errorf("summary media = %q/%q, want document/report.pdf", convos[0].MediaType, convos[0].MediaName)
 	}
 }
+
+// MarkConversationHandled returns the write's error (the inbox route answers
+// 500 on it); nothing open is not an error.
+func TestMarkConversationHandledReturnsError(t *testing.T) {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		t.Skip("set DATABASE_URL to run the Postgres handled-write test")
+	}
+	ctx := context.Background()
+	s, err := NewPostgresStore(ctx, url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkConversationHandled("itest-handled-none", "919800000009"); err != nil {
+		t.Errorf("nothing open = %v, want nil", err)
+	}
+	s.Close()
+	if err := s.MarkConversationHandled("itest-handled-none", "919800000009"); err == nil {
+		t.Error("write on a closed pool = nil, want an error")
+	}
+}

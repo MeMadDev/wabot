@@ -122,15 +122,15 @@ func grantedStates() []string {
 // buttons) from the bot's number. Plan + allowance gated and counted like every
 // real send; unlike a staff reply it does not pause the bot on the thread.
 // WhatsApp rejects it outside the 24-hour window, so callers check that first.
-func (p *Processor) SendConsentAsk(ctx context.Context, botID, phoneNumberID, to, shop string) error {
+func (p *Processor) SendConsentAsk(ctx context.Context, from SendFrom, to, shop string) error {
 	msg := petshop.ConsentAsk(shop)
 	if err := msg.ValidateSend(); err != nil {
 		return whatsapp.NotSent(err)
 	}
-	wamid, err := p.sendMetered(ctx, botID, phoneNumberID, to, msg)
+	wamid, err := p.sendMetered(ctx, from, to, msg)
 	if err != nil {
 		return err
 	}
-	p.convos.RecordOutbound(botID, to, transcript([]outbound.Message{msg}), wamid, ChannelWhatsApp)
+	p.convos.RecordOutbound(from.BotID, to, transcript([]outbound.Message{msg}), wamid, ChannelWhatsApp)
 	return nil
 }

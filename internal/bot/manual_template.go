@@ -49,10 +49,10 @@ func (s *PostgresStore) HasInboundFrom(botID, waID string) (bool, error) {
 
 // TemplateSend is one inbox template send, as resolved by the request.
 type TemplateSend struct {
-	BotID, PhoneNumberID string
-	AdminPaused          bool
-	// WorkspaceID meters the send and, with Vertical, scopes the opt-out check.
-	WorkspaceID, Vertical string
+	// SendFrom is the bot, number and metered workspace; its WorkspaceID, with
+	// Vertical, also scopes the opt-out check.
+	SendFrom
+	Vertical string
 	// To is the chat's wa_id; it must already be the normalised number.
 	To string
 	// HasConversation: To has messaged this bot (InboundChecker).
@@ -74,8 +74,7 @@ func (p *Processor) ManualTemplate(ctx context.Context, in TemplateSend) (string
 	if strings.HasPrefix(in.To, "web:") || strings.HasPrefix(in.To, "ig:") {
 		return "", ErrChannelNotReplyable
 	}
-	tg := manualTarget{botID: in.BotID, phoneNumberID: in.PhoneNumberID, wsID: in.WorkspaceID, adminPaused: in.AdminPaused}
-	if err := p.checkTarget(tg); err != nil {
+	if err := p.checkTarget(in.SendFrom); err != nil {
 		return "", err
 	}
 	if !canonicalWaID(in.To) || !in.HasConversation {
@@ -101,7 +100,7 @@ func (p *Processor) ManualTemplate(ctx context.Context, in TemplateSend) (string
 	if !ok {
 		return "", ErrTemplateNotSendable
 	}
-	wamid, err := p.meteredSend(ctx, tg, func(ctx context.Context, token string) (string, error) {
+	wamid, err := p.meteredSend(ctx, in.SendFrom, func(ctx context.Context, token string) (string, error) {
 		return p.sender.SendTemplate(ctx, token, in.PhoneNumberID, in.To, whatsapp.TemplateMessage{
 			Name: t.MetaName(), Language: t.Language, BodyParams: params,
 		})

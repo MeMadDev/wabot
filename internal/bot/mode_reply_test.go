@@ -184,13 +184,13 @@ func TestModeQuotaSharedAcrossModes(t *testing.T) {
 	}
 	for _, pnid := range []string{hotel.PhoneNumberID, pet.PhoneNumberID} {
 		b := reg.Lookup(pnid)
-		if b == nil || p.workspaceOf(b.ID) != wsID {
+		if b == nil || b.WorkspaceID != wsID {
 			t.Fatalf("number %s does not route to the workspace", pnid)
 		}
-		if p.CheckWhatsAppSend(wsID, 1) != p.CheckWhatsAppSend(p.workspaceOf(b.ID), 1) {
+		if p.CheckWhatsAppSend(wsID, 1) != p.CheckWhatsAppSend(b.WorkspaceID, 1) {
 			t.Fatal("the send gate differs by mode")
 		}
-		p.RecordWhatsAppSends(p.workspaceOf(b.ID), 1)
+		p.RecordWhatsAppSends(b.WorkspaceID, 1)
 	}
 	after, _ := s.WhatsAppAllowance(wsID)
 	if after.Used-before.Used != 2 {

@@ -169,17 +169,6 @@ func (p *Processor) RecordWhatsAppSends(wsID string, n int) {
 	}
 }
 
-// workspaceOf returns the bot's workspace ("" when unknown — then unmetered).
-func (p *Processor) workspaceOf(botID string) string {
-	if p.registry == nil {
-		return ""
-	}
-	if b := p.registry.ByID(botID); b != nil {
-		return b.WorkspaceID
-	}
-	return ""
-}
-
 // meterWhatsApp wraps a send so every real message is checked against the
 // plan + allowance and counted on success. The returned error is the gate's
 // verdict for the FIRST message (nil = may reply).
@@ -271,16 +260,16 @@ func HasWhatsAppNumber(phoneNumberID string) bool {
 // conversation panel. Peers on a non-WhatsApp channel (web widget, Instagram DM)
 // short-circuit with ErrChannelNotReplyable — there is no WhatsApp destination to
 // send to.
-func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, text string) error {
+func (p *Processor) ManualReply(ctx context.Context, from SendFrom, to, text string) error {
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
 	}
-	wamid, err := p.sendMetered(ctx, botID, phoneNumberID, to, outbound.Text(text))
+	wamid, err := p.sendMetered(ctx, from, to, outbound.Text(text))
 	if err != nil {
 		return err
 	}
-	p.convos.RecordOutbound(botID, to, text, wamid, ChannelWhatsApp)
-	p.afterManualSend(botID, to, "reply")
+	p.convos.RecordOutbound(from.BotID, to, text, wamid, ChannelWhatsApp)
+	p.afterManualSend(from.BotID, to, "reply")
 	return nil
 }
 
@@ -300,61 +289,77 @@ func (p *Processor) afterManualSend(botID, to, what string) {
 // block staff sends.
 var ErrBotAdminPaused = errors.New("bot is paused by SmartSeller")
 
-// ErrNoWorkspace: a metered send whose workspace is unknown (the bot is not in
-// the registry). Refused rather than sent past the plan gate.
+// ErrNoWorkspace: a metered send whose caller gave no workspace. Refused rather
+// than sent past the plan gate.
 var ErrNoWorkspace = errors.New("send has no workspace")
 
-// manualTarget is the number a staff send leaves from and the workspace metered for it.
-type manualTarget struct {
-	botID, phoneNumberID, wsID string
-	adminPaused                bool // as read by the caller; the registry is consulted too
+// ErrSendWorkspaceMismatch: the live registry holds the bot under a different
+// workspace than the caller's request resolved. The two reads disagree, so the
+// send is refused rather than metered against either workspace.
+var ErrSendWorkspaceMismatch = errors.New("bot's workspace does not match the send")
+
+// SendFrom is the number a staff send leaves from and the workspace metered for
+// it. The workspace and number come from the caller's request; the registry is
+// only an extra admin-pause veto (and refuses a workspace it disagrees with).
+type SendFrom struct {
+	WorkspaceID, BotID, PhoneNumberID string
+	AdminPaused                       bool // as read by the caller
 }
 
-// checkTarget refuses a send the number can't make: none connected, or the bot
-// admin-paused (by the caller's read or the live registry).
-func (p *Processor) checkTarget(tg manualTarget) error {
-	if !HasWhatsAppNumber(tg.phoneNumberID) {
+// checkTarget refuses a send the number can't make: none connected, the bot
+// admin-paused (by the caller's read or the live registry), or the registry
+// holding the bot under another workspace.
+func (p *Processor) checkTarget(from SendFrom) error {
+	if !HasWhatsAppNumber(from.PhoneNumberID) {
 		return ErrWhatsAppNotConnected
 	}
-	if tg.adminPaused {
+	if from.AdminPaused {
 		return ErrBotAdminPaused
 	}
-	if p.registry != nil {
-		if b := p.registry.ByID(tg.botID); b != nil && b.AdminPaused {
-			return ErrBotAdminPaused
-		}
+	if p.registry == nil {
+		return nil
+	}
+	b := p.registry.ByID(from.BotID)
+	switch {
+	case b == nil:
+		return nil
+	case b.AdminPaused:
+		return ErrBotAdminPaused
+	case b.WorkspaceID != "" && b.WorkspaceID != from.WorkspaceID:
+		p.log.Error("staff send refused: workspace mismatch", "bot", from.BotID,
+			"registry_workspace", b.WorkspaceID, "request_workspace", from.WorkspaceID)
+		return ErrSendWorkspaceMismatch
 	}
 	return nil
 }
 
 // meteredSend runs send with the bot's token behind the plan + monthly allowance
 // gate and counts it on success; ErrNoWorkspace when metering is on and the
-// workspace is unknown. The caller has passed checkTarget.
-func (p *Processor) meteredSend(ctx context.Context, tg manualTarget, send func(ctx context.Context, token string) (string, error)) (string, error) {
-	if tg.wsID == "" && p.quota != nil {
+// workspace is empty. The caller has passed checkTarget.
+func (p *Processor) meteredSend(ctx context.Context, from SendFrom, send func(ctx context.Context, token string) (string, error)) (string, error) {
+	if from.WorkspaceID == "" && p.quota != nil {
 		return "", ErrNoWorkspace // metered mode: an unknown workspace is never sent ungated
 	}
-	if err := p.CheckWhatsAppSend(tg.wsID, 1); err != nil {
+	if err := p.CheckWhatsAppSend(from.WorkspaceID, 1); err != nil {
 		return "", err
 	}
-	wamid, err := send(ctx, p.botToken(tg.botID))
+	wamid, err := send(ctx, p.botToken(from.BotID))
 	if err != nil {
 		return "", err
 	}
-	p.RecordWhatsAppSends(tg.wsID, 1)
+	p.RecordWhatsAppSends(from.WorkspaceID, 1)
 	return wamid, nil
 }
 
 // sendMetered sends one free-form message from the bot's number: checkTarget,
 // then plan + monthly allowance gated before the send and counted after it
 // (every staff-initiated send).
-func (p *Processor) sendMetered(ctx context.Context, botID, phoneNumberID, to string, msg outbound.Message) (string, error) {
-	tg := manualTarget{botID: botID, phoneNumberID: phoneNumberID, wsID: p.workspaceOf(botID)}
-	if err := p.checkTarget(tg); err != nil {
+func (p *Processor) sendMetered(ctx context.Context, from SendFrom, to string, msg outbound.Message) (string, error) {
+	if err := p.checkTarget(from); err != nil {
 		return "", err
 	}
-	return p.meteredSend(ctx, tg, func(ctx context.Context, token string) (string, error) {
-		return p.sender.SendAs(ctx, token, phoneNumberID, to, msg)
+	return p.meteredSend(ctx, from, func(ctx context.Context, token string) (string, error) {
+		return p.sender.SendAs(ctx, token, from.PhoneNumberID, to, msg)
 	})
 }
 
@@ -372,7 +377,7 @@ const (
 // ManualReply, but for a media bubble. The file is delivered by LINK (WhatsApp
 // fetches our stored copy), so no media-id upload is needed. Non-WhatsApp peers
 // (web widget, Instagram DM) short-circuit with ErrChannelNotReplyable.
-func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, to, kind, url, filename string, size int64, mime, caption string) error {
+func (p *Processor) ManualReplyMedia(ctx context.Context, from SendFrom, to, kind, url, filename string, size int64, mime, caption string) error {
 	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
 		return ErrChannelNotReplyable
 	}
@@ -390,12 +395,12 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 	default:
 		return fmt.Errorf("unsupported media kind %q", kind)
 	}
-	wamid, err := p.sendMetered(ctx, botID, phoneNumberID, to, msg)
+	wamid, err := p.sendMetered(ctx, from, to, msg)
 	if err != nil {
 		return err
 	}
-	p.convos.RecordOutboundMedia(botID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
-	p.afterManualSend(botID, to, "media reply")
+	p.convos.RecordOutboundMedia(from.BotID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
+	p.afterManualSend(from.BotID, to, "media reply")
 	return nil
 }
 

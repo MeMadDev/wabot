@@ -294,7 +294,7 @@ func TestManualReply_SetsPaused(t *testing.T) {
 	})
 	defer func() { http.DefaultTransport = orig }()
 
-	if err := p.ManualReply(context.Background(), "bot-1", "PNID", "919876543210", "on it!"); err != nil {
+	if err := p.ManualReply(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1", PhoneNumberID: "PNID"}, "919876543210", "on it!"); err != nil {
 		t.Fatalf("ManualReply: %v", err)
 	}
 	if len(convos.pauseCalls) != 1 || !convos.pauseCalls[0].paused || convos.pauseCalls[0].waID != "919876543210" {

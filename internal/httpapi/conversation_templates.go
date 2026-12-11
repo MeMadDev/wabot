@@ -249,8 +249,7 @@ func (s *Server) sendConversationTemplate(w http.ResponseWriter, r *http.Request
 		writeChatCode(w, http.StatusBadRequest, codeInvalidRequest, "Invalid request.")
 		return
 	}
-	send := bot.TemplateSend{BotID: cfg.ID, PhoneNumberID: cfg.PhoneNumberID, AdminPaused: cfg.AdminPaused,
-		WorkspaceID: cfg.WorkspaceID, Vertical: cfg.Vertical, To: waID, Params: body.Params}
+	send := bot.TemplateSend{SendFrom: cfg.SendFrom(), Vertical: cfg.Vertical, To: waID, Params: body.Params}
 	if isWhatsAppReplyable(waID) && bot.HasWhatsAppNumber(cfg.PhoneNumberID) {
 		var err error
 		if send.HasConversation, err = s.hasConversation(cfg, waID); err != nil {
@@ -295,7 +294,7 @@ func (s *Server) writeTemplateSendErr(w http.ResponseWriter, cfg bot.BotConfig, 
 		writeBotPaused(w)
 	case errors.Is(err, bot.ErrNoConversation):
 		writeChatCode(w, http.StatusConflict, codeNoConversation, msgNoConversation)
-	case errors.Is(err, bot.ErrNoWorkspace):
+	case errors.Is(err, bot.ErrNoWorkspace), errors.Is(err, bot.ErrSendWorkspaceMismatch):
 		writeErr(w, http.StatusInternalServerError, err)
 	case errors.Is(err, bot.ErrOptOutCheck):
 		s.log.Error("inbox template opt-out check failed", "bot", cfg.ID, "error", err)

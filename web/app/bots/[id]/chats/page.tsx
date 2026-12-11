@@ -11,6 +11,7 @@ import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import { ClosedWindowComposer } from "@/components/chats/TemplateSendSheet";
+import MarkHandledButton from "@/components/chats/MarkHandledButton";
 import { useReplyWindow } from "@/components/chats/useReplyWindow";
 import { isDesktopWidth, useThreadUrl } from "@/components/chats/useThreadUrl";
 import { useVertical } from "@/components/VerticalProvider";
@@ -910,6 +911,20 @@ export default function Conversations() {
                       {activeName ? identifierLabel(active) : subline(active)}
                     </div>
                   </div>
+                  {activeConvo?.needs_attention && (
+                    <MarkHandledButton
+                      key={active}
+                      botId={id}
+                      waId={active}
+                      iconOnly={phoneThread}
+                      onDone={() => {
+                        setConvos((cs) => cs && cs.map((c) => (c.wa_id === active ? { ...c, needs_attention: false } : c)));
+                        setSystemChip("Marked as handled.");
+                        fireInboxUpdated();
+                      }}
+                      onError={setSystemChip}
+                    />
+                  )}
                   {/* Auto-reply pill — only for two-way WhatsApp threads (the AI answers
                       + staff can take over there). Sits left of Refresh; shrinks first. */}
                   {canReply(active) && (

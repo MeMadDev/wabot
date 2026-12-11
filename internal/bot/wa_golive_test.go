@@ -241,7 +241,7 @@ func TestManualReply_NonWhatsAppPeer_TypedErrorNoSend(t *testing.T) {
 	for _, peer := range []string{"web:sess-1", "ig:17890000001"} {
 		convos := newFakeConvos()
 		p := quietProcessor(convos) // sender is nil
-		err := p.ManualReply(context.Background(), "bot-1", "PNID", peer, "hi")
+		err := p.ManualReply(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1", PhoneNumberID: "PNID"}, peer, "hi")
 		if !errors.Is(err, ErrChannelNotReplyable) {
 			t.Errorf("peer %q: got %v, want ErrChannelNotReplyable", peer, err)
 		}
@@ -258,7 +258,7 @@ func TestManualReplyMedia_NonWhatsAppPeer_TypedErrorNoSend(t *testing.T) {
 	for _, peer := range []string{"web:sess-1", "ig:17890000001"} {
 		convos := newFakeConvos()
 		p := quietProcessor(convos) // sender is nil
-		err := p.ManualReplyMedia(context.Background(), "bot-1", "PNID", peer,
+		err := p.ManualReplyMedia(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1", PhoneNumberID: "PNID"}, peer,
 			MediaKindDocument, "https://x.com/a.pdf", "a.pdf", 1024, "application/pdf", "")
 		if !errors.Is(err, ErrChannelNotReplyable) {
 			t.Errorf("peer %q: got %v, want ErrChannelNotReplyable", peer, err)
@@ -273,7 +273,7 @@ func TestManualReplyMedia_NonWhatsAppPeer_TypedErrorNoSend(t *testing.T) {
 func TestManualReplyMedia_UnknownKind_Errors(t *testing.T) {
 	convos := newFakeConvos()
 	p := quietProcessor(convos) // sender is nil
-	err := p.ManualReplyMedia(context.Background(), "bot-1", "PNID", "919000000000",
+	err := p.ManualReplyMedia(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1", PhoneNumberID: "PNID"}, "919000000000",
 		"sticker", "https://x.com/a.bin", "a.bin", 10, "application/octet-stream", "")
 	if err == nil {
 		t.Fatal("want an error for an unsupported media kind")
@@ -288,10 +288,10 @@ func TestManualReplyMedia_UnknownKind_Errors(t *testing.T) {
 func TestManualReply_NotConnected_TypedErrorNoSend(t *testing.T) {
 	convos := newFakeConvos()
 	p := quietProcessor(convos)
-	if err := p.ManualReply(context.Background(), "bot-1", "", "919800000001", "hi"); !errors.Is(err, ErrWhatsAppNotConnected) {
+	if err := p.ManualReply(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1"}, "919800000001", "hi"); !errors.Is(err, ErrWhatsAppNotConnected) {
 		t.Errorf("text: got %v, want ErrWhatsAppNotConnected", err)
 	}
-	if err := p.ManualReplyMedia(context.Background(), "bot-1", " ", "919800000001",
+	if err := p.ManualReplyMedia(context.Background(), SendFrom{WorkspaceID: "ws-1", BotID: "bot-1", PhoneNumberID: " "}, "919800000001",
 		MediaKindImage, "https://x.com/a.jpg", "a.jpg", 10, "image/jpeg", ""); !errors.Is(err, ErrWhatsAppNotConnected) {
 		t.Errorf("media: got %v, want ErrWhatsAppNotConnected", err)
 	}

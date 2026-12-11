@@ -138,7 +138,7 @@ export default function CustomerList({ selectedId, onAdd, compact }: { selectedI
       <PetCard className="p-6">
         <p className="text-[15px]" style={{ color: "var(--text-primary)" }}>No pet parents yet. Your first bill or pet adds them here.</p>
         <div className="mt-4 flex flex-wrap gap-2">
-          <Link href={PET_BILL} className="pet-btn-primary inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold">
+          <Link href={PET_BILL} className="pet-btn-secondary inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold">
             <IconPlus className="h-4 w-4" />
             New bill
           </Link>

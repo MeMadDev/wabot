@@ -857,11 +857,21 @@ func (s *PostgresStore) Flag(botID, waID, kind, note, intent, campaignID string)
 		botID, waID, kind, note, intent, campaignID)
 }
 
-// SetHandled marks all open events for a conversation as handled.
-func (s *PostgresStore) SetHandled(botID, waID string) {
-	_, _ = s.pool.Exec(context.Background(),
+// MarkConversationHandled marks all open events for a conversation as handled.
+// Nothing open is not an error.
+func (s *PostgresStore) MarkConversationHandled(botID, waID string) error {
+	_, err := s.pool.Exec(context.Background(),
 		`update events set status='handled' where bot_id=$1 and wa_id=$2 and status='new'`,
 		botID, waID)
+	return err
+}
+
+// SetHandled is the fire-and-forget form for the send path: a failure is logged,
+// never surfaced, since the message already left.
+func (s *PostgresStore) SetHandled(botID, waID string) {
+	if err := s.MarkConversationHandled(botID, waID); err != nil {
+		slog.Error("mark conversation handled failed", "bot", botID, "error", err)
+	}
 }
 
 // IsPaused returns the staff-pause snapshot for this thread plus the workspace's

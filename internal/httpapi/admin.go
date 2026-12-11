@@ -92,6 +92,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		// Per-conversation bot pause (staff take-over): pause/resume the AI on one
 		// thread without disabling the whole bot.
 		r.Put("/bots/{id}/conversations/{waId}/pause", s.pauseConversation)
+		// Mark a chat as dealt with: its open needs-reply events become handled.
+		// Sends nothing, leaves the AI as it is; any channel.
+		r.Post("/bots/{id}/conversations/{waId}/handled", s.markConversationHandled)
 		r.Get("/bots/{id}/stats", s.botStats)
 		r.Get("/bots/{id}/events", s.listEvents)
 		r.Post("/bots/{id}/events/{eventId}/handle", s.handleEvent)
@@ -536,6 +539,30 @@ func (s *Server) handleEvent(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// handledMarker is the store's "close this chat's open events" write.
+type handledMarker interface {
+	MarkConversationHandled(botID, waID string) error
+}
+
+// markConversationHandled clears a chat's open needs-reply events without
+// sending anything or pausing the AI. Idempotent: nothing open is still 204.
+func (s *Server) markConversationHandled(w http.ResponseWriter, r *http.Request) {
+	cfg, ok := s.requireBotInWorkspace(w, r)
+	if !ok {
+		return
+	}
+	m, ok := s.store.(handledMarker)
+	if !ok {
+		writeErr(w, http.StatusNotImplemented, errorString("events require postgres"))
+		return
+	}
+	if err := m.MarkConversationHandled(cfg.ID, chi.URLParam(r, "waId")); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // generateBotRL bounds AI bot generation per workspace (cost + abuse backstop).
 // A real setup needs one or two tries; 8/hour leaves room to iterate.
 var generateBotRL = newRateLimiter(8, time.Hour)
@@ -817,7 +844,7 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
-	if err := s.processor.ManualReply(ctx, cfg.ID, cfg.PhoneNumberID, waID, body.Text); err != nil {
+	if err := s.processor.ManualReply(ctx, cfg.SendFrom(), waID, body.Text); err != nil {
 		// A web-widget visitor or Instagram DM thread has no WhatsApp reply path yet:
 		// answer 409 with an honest, channel-accurate message (stable `code` for the
 		// UI to switch on) instead of a misleading 502 from a Meta call we never made.
@@ -833,7 +860,7 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 			writeBotPaused(w)
 			return
 		}
-		if errors.Is(err, bot.ErrNoWorkspace) {
+		if errors.Is(err, bot.ErrNoWorkspace) || errors.Is(err, bot.ErrSendWorkspaceMismatch) {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
@@ -942,7 +969,7 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := s.processor.ManualReplyMedia(ctx, cfg.ID, cfg.PhoneNumberID, waID, kind, res.URL, res.Name, res.Size, res.Mime, caption); err != nil {
+	if err := s.processor.ManualReplyMedia(ctx, cfg.SendFrom(), waID, kind, res.URL, res.Name, res.Size, res.Mime, caption); err != nil {
 		if errors.Is(err, bot.ErrChannelNotReplyable) {
 			writeChannelNotReplyable(w, waID) // defensive: the pre-upload check already caught this
 			return
@@ -955,7 +982,7 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 			writeBotPaused(w)
 			return
 		}
-		if errors.Is(err, bot.ErrNoWorkspace) {
+		if errors.Is(err, bot.ErrNoWorkspace) || errors.Is(err, bot.ErrSendWorkspaceMismatch) {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}

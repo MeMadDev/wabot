@@ -42,8 +42,8 @@ export default function PetToolPage({
   const { loading, granted } = useVertical();
 
   return (
-    // pb-28 below lg: the floating Meera / Setup buttons never cover the last card.
-    <div className={`mx-auto ${wide ? PET_PAGE_WIDTH : "max-w-5xl"} space-y-6 p-4 pb-28 animate-fade-up sm:p-6 sm:pb-28 lg:p-8`}>
+    // pb-28 at every width: the floating Meera / Setup buttons never cover the last card.
+    <div className={`mx-auto ${wide ? PET_PAGE_WIDTH : "max-w-5xl"} space-y-6 p-4 pb-28 animate-fade-up sm:p-6 sm:pb-28 lg:p-8 lg:pb-28`}>
       {loading && !granted ? (
         <PetPageSkeleton />
       ) : !granted ? (

@@ -337,7 +337,7 @@ export default function Settings() {
             type="button"
             onClick={sendPasswordReset}
             disabled={!email || resetSending || resetCooldown > 0}
-            className="btn btn-primary"
+            className={isPet ? "btn btn-secondary" : "btn btn-primary"}
           >
             {resetSending
               ? "Sending…"
@@ -355,7 +355,7 @@ export default function Settings() {
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
-          <Link href="/billing" className="-my-2 inline-flex min-h-11 items-center text-xs font-semibold" style={{ color: "var(--brand)" }}>
+          <Link href="/billing" className="-my-2 inline-flex min-h-11 items-center text-xs font-semibold" style={{ color: "var(--link)" }}>
             {isPet ? "Manage in Billing →" : "Manage in Subscriptions →"}
           </Link>
         </div>

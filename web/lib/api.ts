@@ -1638,6 +1638,12 @@ export function hasImportWarning(job: ImportJob | null, code: string): boolean {
   return !!job?.warnings?.some((w) => w.code === code);
 }
 
+// A chat's API path. Each id is percent-encoded so a "/", "?" or "#" can never
+// reach another route; ":" stays literal because chi matches the raw path and
+// does not decode params, and every web/Instagram chat id carries one.
+const convoPath = (botId: string, waId: string) =>
+  `/api/bots/${encodeURIComponent(botId)}/conversations/${encodeURIComponent(waId).replace(/%3A/gi, ":")}`;
+
 export const api = {
   listBots: () => req<BotConfig[]>("/api/bots"),
   getBot: (id: string) => req<BotConfig>(`/api/bots/${id}`),
@@ -1665,20 +1671,23 @@ export const api = {
   discardBotDraft: (id: string) =>
     req<void>(`/api/bots/${id}/discard`, { method: "POST" }),
   listConversations: (botId: string) =>
-    req<ConversationSummary[]>(`/api/bots/${botId}/conversations`),
+    req<ConversationSummary[]>(`/api/bots/${encodeURIComponent(botId)}/conversations`),
   conversationMessages: (botId: string, waId: string) =>
-    req<ConversationThread>(`/api/bots/${botId}/conversations/${waId}`),
+    req<ConversationThread>(convoPath(botId, waId)),
   replyConversation: (botId: string, waId: string, text: string) =>
-    req<void>(`/api/bots/${botId}/conversations/${waId}/reply`, {
+    req<void>(`${convoPath(botId, waId)}/reply`, {
       method: "POST",
       body: JSON.stringify({ text }),
     }),
+  /** Clear this chat's needs-reply without sending anything or pausing the AI (any channel). 204. */
+  markConversationHandled: (botId: string, waId: string) =>
+    req<void>(`${convoPath(botId, waId)}/handled`, { method: "POST" }),
   conversationTemplates: (botId: string, waId: string) =>
-    req<ConversationTemplates>(`/api/bots/${botId}/conversations/${waId}/templates`),
+    req<ConversationTemplates>(`${convoPath(botId, waId)}/templates`),
   /** Send an approved template into a chat (works outside the 24-hour window). 200 = the
    *  stored outbound message; refusals carry `code` (params_invalid, opted_out, …). */
   sendConversationTemplate: (botId: string, waId: string, templateId: string, params: string[]) =>
-    req<StoredMessage>(`/api/bots/${botId}/conversations/${waId}/template`, {
+    req<StoredMessage>(`${convoPath(botId, waId)}/template`, {
       method: "POST",
       body: JSON.stringify({ template_id: templateId, params }),
     }),
@@ -1698,7 +1707,7 @@ export const api = {
     if (caption) fd.append("caption", caption);
     const { data } = await supabase.auth.getSession();
     const token = data.session?.access_token;
-    const res = await fetch(`${API_BASE}/api/bots/${botId}/conversations/${waId}/media`, {
+    const res = await fetch(`${API_BASE}${convoPath(botId, waId)}/media`, {
       method: "POST",
       headers: token ? { Authorization: `Bearer ${token}` } : {},
       body: fd,
@@ -1724,7 +1733,7 @@ export const api = {
   // Pause / resume the AI for a SINGLE conversation (wa-golive item 2). resume_minutes
   // is accepted but not yet wired server-side — the auto-resume is a fixed 12h.
   setConversationPause: (botId: string, waId: string, paused: boolean, resumeMinutes?: number) =>
-    req<PauseState>(`/api/bots/${botId}/conversations/${waId}/pause`, {
+    req<PauseState>(`${convoPath(botId, waId)}/pause`, {
       method: "PUT",
       body: JSON.stringify({ paused, ...(resumeMinutes ? { resume_minutes: resumeMinutes } : {}) }),
     }),

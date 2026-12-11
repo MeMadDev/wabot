@@ -93,7 +93,7 @@ func (e *tplEnv) send(tpl *marketing.Template, to string, params ...string) (str
 }
 
 func tplSend(tpl *marketing.Template, to string, params ...string) TemplateSend {
-	return TemplateSend{BotID: "b1", PhoneNumberID: "pn-1", WorkspaceID: "ws-1", Vertical: VerticalPetShop,
+	return TemplateSend{SendFrom: SendFrom{BotID: "b1", PhoneNumberID: "pn-1", WorkspaceID: "ws-1"}, Vertical: VerticalPetShop,
 		To: to, HasConversation: true, Template: tpl, Params: params}
 }
 
@@ -165,7 +165,9 @@ func TestManualTemplateRefusals(t *testing.T) {
 		{"not found", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.Template = nil }, ErrTemplateNotSendable},
 		{"not approved", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.Template = &pending }, ErrTemplateNotSendable},
 		{"missing value", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.Params = []string{"a"} }, marketing.ErrTemplateParams},
-		{"no workspace", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.WorkspaceID = "" }, ErrNoWorkspace},
+		{"no workspace", liveAllowance, func(e *tplEnv, s *TemplateSend) { delete(e.p.registry.byBotID, "b1"); s.WorkspaceID = "" }, ErrNoWorkspace},
+		{"registry holds another workspace", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.WorkspaceID = "ws-2" }, ErrSendWorkspaceMismatch},
+		{"registry workspace, request has none", liveAllowance, func(_ *tplEnv, s *TemplateSend) { s.WorkspaceID = "" }, ErrSendWorkspaceMismatch},
 		{"not live", Allowance{Live: false}, nil, ErrWhatsAppNotLive},
 		{"limit reached", Allowance{Live: true, Used: 5, Included: 5}, nil, ErrMessageLimitReached},
 		// The bot is not in the registry: the request's workspace still meters it.
@@ -193,18 +195,47 @@ func TestManualReplyObeysAdminPause(t *testing.T) {
 	e := newTplEnv(t, liveAllowance)
 	e.p.registry.byBotID["b1"].AdminPaused = true
 	ctx := context.Background()
-	if err := e.p.ManualReply(ctx, "b1", "pn-1", "919800000001", "hi"); !errors.Is(err, ErrBotAdminPaused) {
+	if err := e.p.ManualReply(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pn-1"}, "919800000001", "hi"); !errors.Is(err, ErrBotAdminPaused) {
 		t.Errorf("text = %v, want ErrBotAdminPaused", err)
 	}
-	if err := e.p.ManualReplyMedia(ctx, "b1", "pn-1", "919800000001", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""); !errors.Is(err, ErrBotAdminPaused) {
+	if err := e.p.ManualReplyMedia(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pn-1"}, "919800000001", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""); !errors.Is(err, ErrBotAdminPaused) {
 		t.Errorf("media = %v, want ErrBotAdminPaused", err)
 	}
 	e.assertNothingSent(t, "admin paused")
 
 	e.p.registry.byBotID["b1"].AdminPaused = false
 	e.convos.paused[pauseKey("b1", "919800000001")] = true
-	if err := e.p.ManualReply(ctx, "b1", "pn-1", "919800000001", "hi"); err != nil {
+	if err := e.p.ManualReply(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pn-1"}, "919800000001", "hi"); err != nil {
 		t.Fatalf("reply on an AI-paused chat = %v", err)
+	}
+	if len(e.graph.calls) != 1 {
+		t.Errorf("meta calls = %d, want 1", len(e.graph.calls))
+	}
+}
+
+// A request whose workspace disagrees with the registry's sends nothing and
+// meters neither workspace; a registry bot with no workspace defers to the request.
+func TestStaffSendWorkspaceMismatch(t *testing.T) {
+	e := newTplEnv(t, liveAllowance)
+	ctx := context.Background()
+	from := SendFrom{WorkspaceID: "ws-2", BotID: "b1", PhoneNumberID: "pn-1"}
+	if err := e.p.ManualReply(ctx, from, "919800000001", "hi"); !errors.Is(err, ErrSendWorkspaceMismatch) {
+		t.Errorf("text = %v, want ErrSendWorkspaceMismatch", err)
+	}
+	if err := e.p.ManualReplyMedia(ctx, from, "919800000001", MediaKindImage, "https://x/a.jpg", "", 1, "image/jpeg", ""); !errors.Is(err, ErrSendWorkspaceMismatch) {
+		t.Errorf("media = %v, want ErrSendWorkspaceMismatch", err)
+	}
+	if err := e.p.SendConsentAsk(ctx, from, "919800000001", "Shop"); !errors.Is(err, ErrSendWorkspaceMismatch) {
+		t.Errorf("consent ask = %v, want ErrSendWorkspaceMismatch", err)
+	}
+	if len(e.graph.calls) != 0 {
+		t.Fatalf("meta calls = %d, want 0", len(e.graph.calls))
+	}
+	e.assertNothingSent(t, "workspace mismatch")
+
+	e.p.registry.byBotID["b1"].WorkspaceID = ""
+	if err := e.p.ManualReply(ctx, SendFrom{WorkspaceID: "ws-1", BotID: "b1", PhoneNumberID: "pn-1"}, "919800000001", "hi"); err != nil {
+		t.Fatalf("registry bot without workspace = %v, want sent", err)
 	}
 	if len(e.graph.calls) != 1 {
 		t.Errorf("meta calls = %d, want 1", len(e.graph.calls))
@@ -238,12 +269,12 @@ func TestManualTemplateMarketingLimit(t *testing.T) {
 	}
 }
 
-// Metering on and the bot missing from the registry: a staff reply is refused,
-// never sent past the plan gate.
+// Metering on and the caller gave no workspace: a staff reply is refused, never
+// sent past the plan gate.
 func TestManualReplyUnknownWorkspaceFailsClosed(t *testing.T) {
-	e := newTplEnv(t, Allowance{Live: false})
-	delete(e.p.registry.byBotID, "b1")
-	if err := e.p.ManualReply(context.Background(), "b1", "pn-1", "919800000001", "hi"); !errors.Is(err, ErrNoWorkspace) {
+	e := newTplEnv(t, liveAllowance)
+	delete(e.p.registry.byBotID, "b1") // a loaded bot with a workspace refuses earlier, as a mismatch
+	if err := e.p.ManualReply(context.Background(), SendFrom{BotID: "b1", PhoneNumberID: "pn-1"}, "919800000001", "hi"); !errors.Is(err, ErrNoWorkspace) {
 		t.Fatalf("err = %v, want ErrNoWorkspace", err)
 	}
 	e.assertNothingSent(t, "unknown workspace")

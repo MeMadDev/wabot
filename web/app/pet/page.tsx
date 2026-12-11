@@ -275,7 +275,7 @@ function RecentBills({ data, onOpen }: { data: TodayData | null; onOpen: (b: Bil
       ) : data.recent_bills.length === 0 ? (
         <div className="mt-3">
           <p className="text-[15px]" style={{ color: "var(--text-secondary)" }}>No bills yet today. Your first bill shows up here.</p>
-          <Link href={PET_BILL} className="pet-btn-primary mt-4 inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold">
+          <Link href={PET_BILL} className="pet-btn-secondary mt-4 inline-flex h-11 items-center gap-2 rounded-full px-5 text-sm font-semibold">
             <IconPlus className="w-4 h-4" />
             New bill
           </Link>

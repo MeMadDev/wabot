@@ -678,7 +678,7 @@ func (s *Server) notifyCustomer(ctx context.Context, wsID, vertical, phone, text
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	// ManualReply applies the plan + allowance gate and counts the message.
-	if err := s.processor.ManualReply(ctx, b.ID, b.PhoneNumberID, phone, text); err != nil {
+	if err := s.processor.ManualReply(ctx, b.SendFrom(), phone, text); err != nil {
 		s.log.Warn("order WhatsApp notify not sent", "workspace", wsID, "error", err)
 	}
 }

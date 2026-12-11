@@ -282,7 +282,7 @@ func (s *Server) petConsentAsk(w http.ResponseWriter, r *http.Request) {
 	}
 	sendCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), petAskSendTimeout)
 	defer cancel()
-	if err := s.processor.SendConsentAsk(sendCtx, b.ID, b.PhoneNumberID, p.Phone, s.storeNameFor(p.WorkspaceID)); err != nil {
+	if err := s.processor.SendConsentAsk(sendCtx, b.SendFrom(), p.Phone, s.storeNameFor(p.WorkspaceID)); err != nil {
 		s.log.Warn("pet consent ask not sent", "workspace", p.WorkspaceID, "error", err)
 		petErr(w, http.StatusConflict, petCodeSendBlocked, consentAskFailed(petAskThrottle, askKey, err))
 		return
