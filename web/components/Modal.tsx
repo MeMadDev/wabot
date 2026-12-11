@@ -9,6 +9,9 @@ import { createPortal } from "react-dom";
 // page's fade-up animation). Click-outside + Esc close it; body scroll is locked
 // while open. `className`/`style` apply to the inner panel. `sheet` docks the panel to
 // the bottom edge under 640px (a bottom sheet) and centres it from sm up.
+// New dialogs: use ModalSheet (components/ModalSheet.tsx) — header, 44px close, scrolling
+// body and a safe-area footer built in. Modal stays the bare frame for old callers and
+// for centred media (VideoModal).
 export default function Modal({
   onClose,
   children,

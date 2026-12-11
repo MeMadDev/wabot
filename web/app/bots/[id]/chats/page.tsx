@@ -10,6 +10,8 @@ import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import OverflowMenu from "@/components/broadcasts/OverflowMenu";
+import PhoneOverlay, { useAutoGrow, useBelowLg } from "../PhoneOverlay";
 import {
   bubbleTime,
   DOC_MAX,
@@ -219,6 +221,11 @@ export default function Conversations() {
   const [toggling, setToggling] = useState(false);
   const [systemChip, setSystemChip] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  // Below lg an open thread is a full-screen view (its own back, keyboard-safe composer).
+  const belowLg = useBelowLg();
+  const phoneThread = belowLg && !!active && !fullScreen;
+  const replyRef = useRef<HTMLTextAreaElement>(null);
+  useAutoGrow(replyRef, reply);
 
   // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
   // here with ?needs=1 so the list opens already filtered to who needs a reply; the
@@ -261,15 +268,36 @@ export default function Conversations() {
     return () => document.removeEventListener("keydown", onKey);
   }, [picker, fullScreen, lightbox]);
 
-  // Full-screen chat: lock the page behind the overlay.
+  // Phone thread history: opening a thread below lg pushes `?wa=` so the hardware / browser
+  // back button returns to the list; going back (or forward) re-reads it.
   useEffect(() => {
-    if (!fullScreen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prev;
+    const onPop = () => {
+      if (window.matchMedia("(min-width: 1024px)").matches) return;
+      setActive(new URLSearchParams(window.location.search).get("wa"));
     };
-  }, [fullScreen]);
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const openThread = (waId: string) => {
+    setActive(waId);
+    if (isDesktop()) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("wa", waId);
+    window.history.pushState({ ssThread: true }, "", url.toString());
+  };
+
+  const closeThread = () => {
+    if (window.history.state?.ssThread) {
+      window.history.back();
+      return;
+    }
+    // Opened from a deep link: no entry of ours to pop, so drop `?wa=` in place.
+    const url = new URL(window.location.href);
+    url.searchParams.delete("wa");
+    window.history.replaceState(null, "", url.toString());
+    setActive(null);
+  };
 
   useEffect(() => {
     api.getBot(id)
@@ -667,7 +695,7 @@ export default function Conversations() {
             }
             style={
               fullScreen
-                ? { height: "100dvh", backgroundColor: "var(--bg-card)", borderRight: "1px solid var(--border)" }
+                ? { height: "100%", backgroundColor: "var(--bg-card)", borderRight: "1px solid var(--border)" }
                 : { backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "70dvh" }
             }
           >
@@ -708,7 +736,8 @@ export default function Conversations() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Search by name or number…"
-                    className="w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none"
+                    aria-label="Search chats"
+                    className="h-11 w-full rounded-xl py-2 pl-8 pr-3 text-sm focus:outline-none sm:h-auto"
                     style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
                   />
                 </div>
@@ -782,7 +811,7 @@ export default function Conversations() {
             {visibleConvos.map((c) => (
               <button
                 key={c.wa_id}
-                onClick={() => setActive(c.wa_id)}
+                onClick={() => openThread(c.wa_id)}
                 className="flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition-all"
                 style={{
                   backgroundColor: active === c.wa_id ? "var(--brand-soft)" : "transparent",
@@ -842,11 +871,15 @@ export default function Conversations() {
             className={
               fullScreen
                 ? `${active ? "flex" : "hidden md:flex"} min-w-0 flex-1 flex-col overflow-hidden md:min-w-[360px]`
+                : phoneThread
+                ? "flex h-full min-w-0 flex-1 flex-col overflow-hidden"
                 : `${active ? "flex" : "hidden lg:flex"} flex-col overflow-hidden rounded-2xl`
             }
             style={
               fullScreen
-                ? { height: "100dvh", backgroundColor: "var(--wa-chat-wall)" }
+                ? { height: "100%", backgroundColor: "var(--wa-chat-wall)" }
+                : phoneThread
+                ? { backgroundColor: "var(--wa-chat-wall)" }
                 : { height: "70dvh", border: "1px solid var(--border)" }
             }
           >
@@ -868,12 +901,15 @@ export default function Conversations() {
               <>
                 {/* Chat header — contact identity + actions */}
                 <div
-                  className="flex items-center gap-3 px-3 py-2"
-                  style={{ backgroundColor: "var(--wa-chat-panel)" }}
+                  className={`flex items-center px-3 py-2 ${phoneThread ? "gap-1.5 pl-1 pr-1" : "gap-3"}`}
+                  style={{
+                    backgroundColor: "var(--wa-chat-panel)",
+                    paddingTop: phoneThread || fullScreen ? "max(0.5rem, env(safe-area-inset-top))" : undefined,
+                  }}
                 >
                   <button
-                    onClick={() => setActive(null)}
-                    className={`grid h-10 w-10 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 ${fullScreen ? "md:hidden" : "lg:hidden"}`}
+                    onClick={closeThread}
+                    className={`grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors hover:bg-black/10 ${fullScreen ? "md:hidden" : "lg:hidden"}`}
                     style={{ color: "var(--wa-chat-text-2)" }}
                     aria-label="Back to chats"
                   >
@@ -905,6 +941,18 @@ export default function Conversations() {
                       onToggle={togglePause}
                     />
                   )}
+                  {phoneThread && (
+                    <OverflowMenu
+                      label="More options"
+                      triggerStyle={{ color: "var(--wa-chat-text-2)" }}
+                      triggerClassName="grid h-11 w-11 place-items-center rounded-lg transition-colors hover:bg-black/10"
+                      items={[
+                        { label: refreshing ? "Refreshing…" : "Refresh chat", onClick: refresh, disabled: refreshing },
+                        ...(canReply(active) ? [{ label: "Customer profile", href: `/customers/${encodeURIComponent(active)}` }] : []),
+                      ]}
+                    />
+                  )}
+                  {!phoneThread && (
                   <button
                     type="button"
                     onClick={refresh}
@@ -918,6 +966,8 @@ export default function Conversations() {
                       <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
                     </svg>
                   </button>
+                  )}
+                  {!phoneThread && (
                   <button
                     type="button"
                     onClick={() => setFullScreen((v) => !v)}
@@ -936,7 +986,19 @@ export default function Conversations() {
                       </svg>
                     )}
                   </button>
+                  )}
                 </div>
+
+                {/* Phone: the page's 24h note is behind the overlay, so a closed reply
+                    window is said here, once, under the header. */}
+                {phoneThread && canReply(active) && !inWindow && messages.length > 0 && (
+                  <p
+                    className="px-4 py-1.5 text-[11px]"
+                    style={{ backgroundColor: "var(--wa-chat-panel)", color: "var(--wa-chat-text-2)", borderTop: "1px solid var(--border-soft)" }}
+                  >
+                    Reply window closed: WhatsApp allows replies within 24h of the customer&apos;s last message.
+                  </p>
+                )}
 
                 {/* Messages — wallpaper, day separators, grouped bubbles with tails */}
                 <div className="wa-wall min-h-0 flex-1 overflow-auto px-4 py-3 lg:px-8">
@@ -1165,7 +1227,7 @@ export default function Conversations() {
                         onClick={removeAttach}
                         aria-label="Remove attachment"
                         title="Remove attachment"
-                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/10"
+                        className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-black/10"
                         style={{ color: "var(--wa-chat-text-2)" }}
                       >
                         <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -1176,8 +1238,11 @@ export default function Conversations() {
                   )}
 
                   <div
-                    className="flex items-end gap-2 px-3 py-2"
-                    style={{ backgroundColor: "var(--wa-chat-panel)" }}
+                    className={`flex items-end px-3 py-2 ${phoneThread ? "gap-1 px-1.5" : "gap-2"}`}
+                    style={{
+                      backgroundColor: "var(--wa-chat-panel)",
+                      paddingBottom: phoneThread || fullScreen ? "max(0.5rem, env(safe-area-inset-bottom))" : undefined,
+                    }}
                   >
                     {hasInserts && (
                       <button
@@ -1212,6 +1277,7 @@ export default function Conversations() {
                       </button>
                     )}
                     <textarea
+                      ref={replyRef}
                       rows={1}
                       value={reply}
                       onChange={(e) => setReply(e.target.value)}
@@ -1221,7 +1287,8 @@ export default function Conversations() {
                           onSend();
                         }
                       }}
-                      placeholder={attach?.kind === "image" ? "Add a caption…" : "Type a message"}
+                      placeholder={attach?.kind === "image" ? "Add a caption…" : phoneThread ? "Message" : "Type a message"}
+                      aria-label="Message"
                       className="max-h-32 min-h-11 flex-1 resize-none rounded-lg px-3.5 py-2.5 text-sm focus:outline-none"
                       style={{ backgroundColor: "var(--wa-chat-input)", color: "var(--wa-chat-text)" }}
                     />
@@ -1248,7 +1315,10 @@ export default function Conversations() {
                 ) : (
                   <div
                     className="flex min-h-[56px] items-center gap-2 px-3 py-3"
-                    style={{ backgroundColor: "var(--wa-chat-panel)" }}
+                    style={{
+                      backgroundColor: "var(--wa-chat-panel)",
+                      paddingBottom: phoneThread || fullScreen ? "max(0.75rem, env(safe-area-inset-bottom))" : undefined,
+                    }}
                   >
                     <svg
                       width={18}
@@ -1280,16 +1350,22 @@ export default function Conversations() {
 
           // Full-screen: a single WhatsApp-Web overlay — list column + thread pane,
           // portalled to <body> to escape the layout's transformed ancestor.
-          if (fullScreen && typeof document !== "undefined") {
-            return createPortal(
-              <div
-                className="fixed inset-0 z-[100] flex"
-                style={{ height: "100dvh", backgroundColor: "var(--wa-chat-wall)" }}
-              >
+          if (fullScreen) {
+            return (
+              <PhoneOverlay className="flex" style={{ backgroundColor: "var(--wa-chat-wall)" }} label="Chats">
                 {listPanel}
                 {threadPanel}
-              </div>,
-              document.body,
+              </PhoneOverlay>
+            );
+          }
+          if (phoneThread) {
+            return (
+              <>
+                <div className="grid grid-cols-1">{listPanel}</div>
+                <PhoneOverlay style={{ backgroundColor: "var(--wa-chat-wall)" }} label={`Chat with ${contactPrimaryLabel(active, activeName)}`}>
+                  {threadPanel}
+                </PhoneOverlay>
+              </>
             );
           }
           return (

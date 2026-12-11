@@ -3,12 +3,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type Category, type Product } from "@/lib/api";
 import { formatPrice } from "@/lib/money";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import Alert from "@/components/Alert";
 import ImportModal from "@/components/import/ImportModal";
 import ScanModal from "@/components/scan/ScanModal";
 import { CategoryField, inputCls, inputStyle } from "@/components/products/CategoryField";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
+import OverflowMenu from "@/components/broadcasts/OverflowMenu";
 import { useVertical } from "@/components/VerticalProvider";
 import PageHeader from "@/components/PageHeader";
 import { PET_PAGE_WIDTH } from "@/lib/pets";
@@ -156,28 +157,42 @@ export default function Products() {
           <WatchHowChip step="products" className="self-center" />
           <button
             onClick={() => setImporting(true)}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+            className="hidden min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all sm:inline-block"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
             Import products
           </button>
           <button
             onClick={() => setScanning(true)}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+            className="hidden min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all sm:inline-block"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
             Scan a price list
           </button>
           <button
             onClick={() => setManaging(true)}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold transition-all"
+            className="hidden min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold transition-all sm:inline-block"
             style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
           >
             Categories
           </button>
+          {/* Phone: one "More" menu instead of three wrapping buttons. */}
+          <OverflowMenu
+            className="sm:hidden"
+            align="left"
+            label="More product actions"
+            trigger={<span className="text-sm font-semibold">More ▾</span>}
+            triggerClassName="min-h-11 rounded-xl px-4 transition-all"
+            triggerStyle={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
+            items={[
+              { label: "Import products", onClick: () => setImporting(true) },
+              { label: "Scan a price list", onClick: () => setScanning(true) },
+              { label: "Categories", onClick: () => setManaging(true) },
+            ]}
+          />
           <button
             onClick={() => setEditing(blank())}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
+            className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90"
             style={{ backgroundColor: "var(--brand)" }}
           >
             + Add product
@@ -248,7 +263,7 @@ export default function Products() {
           <p className="mt-4 text-center">
             <button
               onClick={() => setEditing(blank())}
-              className="text-sm font-medium transition-colors hover:underline"
+              className="min-h-11 text-sm font-medium transition-colors hover:underline"
               style={{ color: "var(--brand)" }}
             >
               …or add your first product by hand
@@ -276,23 +291,7 @@ export default function Products() {
             className="flex min-w-0 gap-3 rounded-2xl p-3 transition-all"
             style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
           >
-            {p.image_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={p.image_url} alt={p.name} className="h-16 w-16 rounded-xl object-cover shrink-0" />
-            ) : (
-              <div
-                className="grid h-16 w-16 place-items-center rounded-xl shrink-0"
-                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
-                aria-label="No photo"
-                role="img"
-              >
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6} aria-hidden>
-                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
-                  <circle cx="9" cy="10" r="1.75" />
-                  <path strokeLinecap="round" strokeLinejoin="round" d="m4 18 5-5 3.5 3.5L15 14l5 5" />
-                </svg>
-              </div>
-            )}
+            <ProductThumb src={p.image_url} alt={p.name} />
             <div className="min-w-0 flex-1">
               <div className="flex min-w-0 items-center justify-between gap-2">
                 <span className="min-w-0 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</span>
@@ -344,14 +343,18 @@ export default function Products() {
 
       {/* Modal */}
       {editing && (
-        <Modal
+        <ModalSheet
+          title={editing.id ? "Edit item" : "Add item"}
           onClose={() => setEditing(null)}
-          className="w-full max-w-lg max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+          size="lg"
+          bodyClassName="space-y-4 px-5 py-4"
+          footer={
+            <>
+              <button onClick={() => setEditing(null)} className="btn btn-secondary">Cancel</button>
+              <button onClick={save} disabled={!editing.name.trim()} className="btn btn-primary">Save</button>
+            </>
+          }
         >
-            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>
-              {editing.id ? "Edit item" : "Add item"}
-            </h2>
 
             {/* Type toggle — product (buy) vs service (book) */}
             <div className="flex gap-2">
@@ -359,7 +362,7 @@ export default function Products() {
                 <button
                   key={k}
                   onClick={() => setEditing({ ...editing, kind: k })}
-                  className="flex-1 rounded-xl px-3 py-2 text-sm font-medium capitalize transition-all"
+                  className="min-h-11 flex-1 rounded-xl px-3 py-2 text-sm font-medium capitalize transition-all"
                   style={
                     (editing.kind ?? "product") === k
                       ? { backgroundColor: "var(--brand)", color: "#fff" }
@@ -372,39 +375,51 @@ export default function Products() {
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Name *" value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
-              <input className={inputCls} style={inputStyle} placeholder="Price / sale price (e.g. ₹799)" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
-              <input className={inputCls} style={inputStyle} placeholder="Original price / MRP (optional)" value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
+              <FormField label="Name *" htmlFor="p-name" className="sm:col-span-2">
+                <input id="p-name" className={inputCls} style={inputStyle} value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} />
+              </FormField>
+              <FormField label="Price / sale price" htmlFor="p-price">
+                <input id="p-price" className={inputCls} style={inputStyle} placeholder="e.g. ₹799" value={editing.price ?? ""} onChange={(e) => setEditing({ ...editing, price: e.target.value })} />
+              </FormField>
+              <FormField label="Original price / MRP (optional)" htmlFor="p-mrp">
+                <input id="p-mrp" className={inputCls} style={inputStyle} value={editing.mrp ?? ""} onChange={(e) => setEditing({ ...editing, mrp: e.target.value })} />
+              </FormField>
               {/* Optional pricing unit the bot quotes after the price ("₹3,499 per night"). */}
-              <input className={`${inputCls} sm:col-span-2`} style={inputStyle} list="product-units" maxLength={30} placeholder={isPet ? "Price unit (optional), e.g. per kg, per bag, per visit" : "Price unit (optional), e.g. per night, per kg, per hour"} value={editing.unit ?? ""} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} />
+              <FormField label="Price unit (optional)" htmlFor="p-unit" className="sm:col-span-2">
+                <input id="p-unit" className={inputCls} style={inputStyle} list="product-units" maxLength={30} placeholder={isPet ? "e.g. per kg, per bag, per visit" : "e.g. per night, per kg, per hour"} value={editing.unit ?? ""} onChange={(e) => setEditing({ ...editing, unit: e.target.value })} />
+              </FormField>
               <datalist id="product-units">{(isPet ? PET_UNITS : ["per night", "per person", "per hour", "per session", "per kg", "per piece", "per month", "per plate"]).map((u) => <option key={u} value={u} />)}</datalist>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Category</label>
+              <FormField label="Category">
                 <CategoryField value={editing.category ?? ""} categories={categories} onChange={(v) => setEditing({ ...editing, category: v })} />
-              </div>
-              <div>
-                <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Stock</label>
-                <input className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Blank = don't track" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
-              </div>
+              </FormField>
+              <FormField label="Stock" htmlFor="p-stock">
+                <input id="p-stock" className={inputCls} style={inputStyle} inputMode="numeric" placeholder="Blank = don't track" value={editing.stock ?? ""} onChange={(e) => setEditing({ ...editing, stock: e.target.value.replace(/[^\d]/g, "") })} />
+              </FormField>
               {!isPet && (
-                <input className={`${inputCls} sm:col-span-2`} style={inputStyle} placeholder="Buy / product URL (optional)" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+                <FormField label="Buy / product URL (optional)" htmlFor="p-url" className="sm:col-span-2">
+                  <input id="p-url" className={inputCls} style={inputStyle} placeholder="https://…" value={editing.buy_url ?? ""} onChange={(e) => setEditing({ ...editing, buy_url: e.target.value })} />
+                </FormField>
               )}
-              <textarea
-                className={`${inputCls} sm:col-span-2`}
-                style={inputStyle}
-                rows={2}
-                placeholder="Short description — shown on the WhatsApp card & your website"
-                value={editing.description ?? ""}
-                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-              />
-              <textarea
-                className={`${inputCls} sm:col-span-2`}
-                style={inputStyle}
-                rows={3}
-                placeholder="Product details (shown on the product page — what's included, sizes, materials, how the service works…)"
-                value={editing.details ?? ""}
-                onChange={(e) => setEditing({ ...editing, details: e.target.value })}
-              />
+              <FormField label="Short description" hint="Shown on the WhatsApp card & your website" htmlFor="p-desc" className="sm:col-span-2">
+                <textarea
+                  id="p-desc"
+                  className={inputCls}
+                  style={inputStyle}
+                  rows={2}
+                  value={editing.description ?? ""}
+                  onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                />
+              </FormField>
+              <FormField label="Product details" hint="Shown on the product page — what's included, sizes, materials, how the service works" htmlFor="p-details" className="sm:col-span-2">
+                <textarea
+                  id="p-details"
+                  className={inputCls}
+                  style={inputStyle}
+                  rows={3}
+                  value={editing.details ?? ""}
+                  onChange={(e) => setEditing({ ...editing, details: e.target.value })}
+                />
+              </FormField>
 
               {/* Private AI-only knowledge — feeds the assistant's prompt, never sent to
                   customers or shown on the website (WhatsApp pillar A2). Fenced off below a
@@ -448,7 +463,7 @@ export default function Products() {
                   onClick={() => fileRef.current?.click()}
                   disabled={uploading}
                   title="Upload a JPEG or PNG photo (up to 5 MB)"
-                  className="rounded-lg px-2.5 py-1 text-xs font-medium disabled:opacity-50"
+                  className="min-h-11 rounded-lg px-3 py-1 text-xs font-medium disabled:opacity-50 sm:min-h-9"
                   style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
                 >
                   {uploading ? "Uploading…" : "⬆ Upload photo"}
@@ -479,7 +494,9 @@ export default function Products() {
                     <button
                       type="button"
                       onClick={() => setEditing({ ...editing, images: (editing.images ?? []).filter((_, idx) => idx !== i) })}
-                      className="grid h-11 w-11 -mx-2 shrink-0 place-items-center text-sm text-red-400 sm:h-auto sm:w-auto sm:mx-0"
+                      aria-label="Remove photo"
+                      className="-mx-2 grid h-11 w-11 shrink-0 place-items-center text-sm"
+                      style={{ color: "var(--danger)" }}
                     >
                       ✕
                     </button>
@@ -495,7 +512,7 @@ export default function Products() {
                 <button
                   type="button"
                   onClick={() => setEditing({ ...editing, images: [...(editing.images ?? []), ""] })}
-                  className="text-xs font-medium"
+                  className="min-h-11 text-xs font-medium"
                   style={{ color: "var(--brand)" }}
                 >
                   + Add photo URL
@@ -503,36 +520,14 @@ export default function Products() {
                 <p className="text-xs" style={{ color: "var(--text-muted)" }}>The first photo is the main thumbnail.</p>
               </div>
             </div>
-
-            <div className="flex justify-end gap-3">
-              <button
-                onClick={() => setEditing(null)}
-                className="rounded-xl px-4 py-2 text-sm font-medium transition-all"
-                style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-              >
-                Cancel
-              </button>
-              <button
-                onClick={save}
-                disabled={!editing.name.trim()}
-                className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all disabled:opacity-40"
-                style={{ backgroundColor: "var(--brand)" }}
-              >
-                Save
-              </button>
-            </div>
-        </Modal>
+        </ModalSheet>
       )}
 
       {/* Manage categories */}
       {managing && (
-        <Modal
-          onClose={() => setManaging(false)}
-          className="w-full max-w-md max-h-[88vh] overflow-y-auto space-y-4 rounded-2xl p-6"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-          <CategoryManager cats={cats} onChanged={() => { loadCats(); load(); }} onClose={() => setManaging(false)} />
-        </Modal>
+        <ModalSheet title="Categories" onClose={() => setManaging(false)}>
+          <CategoryManager cats={cats} onChanged={() => { loadCats(); load(); }} />
+        </ModalSheet>
       )}
 
       {/* Import — "bring your store with you" (reused from the website wizard) */}
@@ -551,6 +546,42 @@ export default function Products() {
           onAdded={() => { load(); loadCats(); }}
         />
       )}
+    </div>
+  );
+}
+
+// The product's photo, or the "No photo" tile when it has none or the image fails to
+// load (a broken URL never shows its alt text spilling out of the tile).
+function ProductThumb({ src, alt }: { src?: string; alt: string }) {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [src]);
+  if (src && !broken) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={src} alt={alt} onError={() => setBroken(true)} className="h-16 w-16 shrink-0 overflow-hidden rounded-xl object-cover" />;
+  }
+  return (
+    <div
+      className="grid h-16 w-16 place-items-center rounded-xl shrink-0"
+      style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+      aria-label="No photo"
+      role="img"
+    >
+      <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.6} aria-hidden>
+        <rect x="3" y="4" width="18" height="16" rx="2.5" />
+        <circle cx="9" cy="10" r="1.75" />
+        <path strokeLinecap="round" strokeLinejoin="round" d="m4 18 5-5 3.5 3.5L15 14l5 5" />
+      </svg>
+    </div>
+  );
+}
+
+// FormField — a visible label above its control (placeholders stay examples only).
+function FormField({ label, hint, htmlFor, className = "", children }: { label: string; hint?: string; htmlFor?: string; className?: string; children: React.ReactNode }) {
+  return (
+    <div className={className}>
+      <label htmlFor={htmlFor} className="mb-1 block text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{label}</label>
+      {children}
+      {hint && <p className="mt-1 text-[11px]" style={{ color: "var(--text-muted)" }}>{hint}</p>}
     </div>
   );
 }
@@ -596,7 +627,7 @@ function EmptyOptionCard({
 
 // CategoryManager — create empty categories, rename (propagates to products),
 // reorder (controls storefront order) and delete. Categories are always optional.
-function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onChanged: () => void; onClose: () => void }) {
+function CategoryManager({ cats, onChanged }: { cats: Category[]; onChanged: () => void }) {
   const [list, setList] = useState<Category[]>(cats);
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -622,17 +653,13 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Categories</h2>
-        <button onClick={onClose} className="grid h-11 w-11 -m-2.5 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
-      </div>
       <p className="text-xs" style={{ color: "var(--text-muted)" }}>
         Optional. Group your products (e.g. Men&apos;s / Women&apos;s, Books / Pens). The order here is the order they are listed in. If you only sell one kind of thing, just skip this — no categories are shown.
       </p>
 
       <div className="flex gap-2">
         <input className={inputCls} style={inputStyle} placeholder="New category name" value={newName} onChange={(e) => setNewName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") add(); }} />
-        <button onClick={add} disabled={busy || !newName.trim()} className="shrink-0 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-40" style={{ backgroundColor: "var(--brand)" }}>Add</button>
+        <button onClick={add} disabled={busy || !newName.trim()} className="btn btn-primary shrink-0">Add</button>
       </div>
 
       {list.length === 0 ? (
@@ -642,8 +669,8 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
           {list.map((c, i) => (
             <div key={c.id} className="flex items-center gap-2 rounded-xl p-2" style={{ border: "1px solid var(--border)" }}>
               <div className="flex flex-col shrink-0">
-                <button onClick={() => move(i, -1)} disabled={i === 0 || busy} className="grid h-9 w-9 place-items-center text-xs leading-none disabled:opacity-30 sm:h-auto sm:w-auto" style={{ color: "var(--text-muted)" }} aria-label="Move up">▲</button>
-                <button onClick={() => move(i, 1)} disabled={i === list.length - 1 || busy} className="grid h-9 w-9 place-items-center text-xs leading-none disabled:opacity-30 sm:h-auto sm:w-auto" style={{ color: "var(--text-muted)" }} aria-label="Move down">▼</button>
+                <button onClick={() => move(i, -1)} disabled={i === 0 || busy} className="grid h-9 w-11 place-items-center text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move up">▲</button>
+                <button onClick={() => move(i, 1)} disabled={i === list.length - 1 || busy} className="grid h-9 w-11 place-items-center text-xs leading-none disabled:opacity-30" style={{ color: "var(--text-muted)" }} aria-label="Move down">▼</button>
               </div>
               <input
                 className={`${inputCls} flex-1`}
@@ -651,7 +678,7 @@ function CategoryManager({ cats, onChanged, onClose }: { cats: Category[]; onCha
                 defaultValue={c.name}
                 onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== c.name) rename(c.id, v); }}
               />
-              <button onClick={() => del(c.id, c.name)} disabled={busy} className="grid h-9 w-9 shrink-0 place-items-center text-sm text-red-400 sm:h-auto sm:w-auto" aria-label="Delete">✕</button>
+              <button onClick={() => del(c.id, c.name)} disabled={busy} className="grid h-11 w-11 shrink-0 place-items-center text-sm" style={{ color: "var(--danger)" }} aria-label={`Delete ${c.name}`}>✕</button>
             </div>
           ))}
         </div>

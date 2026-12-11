@@ -297,7 +297,7 @@ export default function ScanReviewPane({
           </Alert>
         )}
 
-        <div className="lg:grid lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
+        <div className="grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-5">
           {/* Original panel */}
           {previews.length > 0 && (
             <aside className="mb-4 lg:mb-0 lg:sticky lg:top-0 lg:self-start">
@@ -414,7 +414,7 @@ export default function ScanReviewPane({
       </div>
 
       {/* Footer */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pt-4 sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         {error ? (
           <span className="min-w-0 flex-1 text-sm" style={{ color: "var(--danger)" }}>{error}</span>
         ) : (

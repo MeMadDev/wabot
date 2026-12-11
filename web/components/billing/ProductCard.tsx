@@ -24,14 +24,14 @@ export function CheckIcon({ tone = "default" }: { tone?: Tone }) {
 }
 
 // ── "What you get" checklist (shared card internals, mirrors site Pricing) ─────
-// On the mobile stack long lists collapse behind "See everything included" so
-// cards stay compact in a vertical flow; nothing is removed — every fact stays
-// one tap away. Desktop always shows the full list.
-const COLLAPSED_COUNT = 5;
+// On the mobile stack long lists collapse to the first 3 rows behind "See everything
+// included" so cards stay compact in a vertical flow; nothing is removed — every fact
+// stays one tap away. Desktop always shows the full list.
+const COLLAPSED_COUNT = 3;
 
 export function IncludedList({ items, tone = "default", collapsible = false }: { items: readonly string[]; tone?: Tone; collapsible?: boolean }) {
   const [open, setOpen] = useState(false);
-  // Only collapse when it hides ≥2 rows — a "+1 more" button is worse than the row.
+  // Only collapse when it hides ≥2 rows: a "+1 more" button is worse than the row.
   const canCollapse = collapsible && items.length > COLLAPSED_COUNT + 1;
   const shown = canCollapse && !open ? items.slice(0, COLLAPSED_COUNT) : items;
   return (
@@ -256,7 +256,7 @@ export default function ProductCard({
               <button
                 onClick={onCancel}
                 disabled={busy}
-                className="mt-2 w-full text-center text-xs underline transition-opacity hover:opacity-80 disabled:opacity-50"
+                className="mt-1 min-h-11 w-full text-center text-xs underline transition-opacity hover:opacity-80 disabled:opacity-50"
                 style={{ color: "var(--text-muted)" }}
               >
                 {busy ? "…" : "Cancel plan"}

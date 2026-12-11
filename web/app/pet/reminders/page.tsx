@@ -34,7 +34,7 @@ export default function PetReminders() {
       </CustomersProvider>
       <section aria-labelledby="coming-h" className="space-y-3">
         <h2 id="coming-h" className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>What reminders will do</h2>
-        <ul className="grid gap-3 md:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-3 md:grid-cols-3">
           {COMING.map((c) => (
             <li key={c.title}>
               <PetCard className="h-full p-5">

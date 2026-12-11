@@ -28,7 +28,7 @@ const PLAIN_TYPE: Record<TemplateType, string> = {
 const labelCls = "block text-xs font-semibold uppercase tracking-wider mb-1.5";
 const labelStyle = { color: "var(--text-muted)" };
 
-const inputCls = "w-full rounded-lg px-3 py-2 text-sm focus:outline-none transition-all";
+const inputCls = "min-h-11 w-full rounded-lg px-3 py-2 text-sm focus:outline-none transition-all";
 const inputStyle = {
   backgroundColor: "var(--input-bg, var(--bg-app))",
   color: "var(--text-primary)",
@@ -84,8 +84,7 @@ export default function TemplateEditor({
             <button
               type="button"
               onClick={() => remove(i)}
-              className="text-xs font-medium px-2.5 py-1 rounded-lg transition-all"
-              style={{ color: "#f87171", backgroundColor: "rgba(248,113,113,0.08)", border: "1px solid rgba(248,113,113,0.15)" }}
+              className="btn btn-danger btn-sm"
             >
               Remove
             </button>
@@ -181,7 +180,7 @@ export default function TemplateEditor({
       <button
         type="button"
         onClick={add}
-        className="rounded-xl px-4 py-2.5 text-sm font-medium transition-all border-dashed hover:opacity-80"
+        className="min-h-11 rounded-xl px-4 py-2.5 text-sm font-medium transition-all border-dashed hover:opacity-80"
         style={{
           border: "1px dashed var(--border)",
           color: "var(--brand)",

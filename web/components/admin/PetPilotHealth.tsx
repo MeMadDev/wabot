@@ -2,6 +2,7 @@
 
 import type { AdminWorkspacePet } from "@/lib/api";
 import { RECEIPT_REASONS, reasonCopyShort } from "@/lib/pets/receipt";
+import { PET_VERTICAL } from "@/lib/vertical";
 
 // Admin: can this shop's counter-bill receipts go out, and what happened in the last 7
 // days (GET /api/admin/workspaces/{wsID}/pet, loaded by PetShopAdminCard). Each unmet
@@ -31,12 +32,6 @@ function checklist(h: AdminWorkspacePet, ownWhatsApp: boolean): Check[] {
   const coveredBy = h.live && !ownWhatsApp ? (trial ? " — covered by the Pets trial" : " — covered by SmartSeller Pets") : "";
   const rows: Check[] = [
     {
-      key: "vertical_off",
-      label: "Pet mode is on",
-      ok: !blocked("vertical_off"),
-      fix: "You: click Turn on next to Pet mode above.",
-    },
-    {
       key: "pet_shop_not_live",
       label: "Pet tools are on (free trial or active)",
       ok: !blocked("pet_shop_not_live"),
@@ -58,7 +53,7 @@ function checklist(h: AdminWorkspacePet, ownWhatsApp: boolean): Check[] {
       key: "quota_exhausted",
       label: "Messages left this month",
       ok: !blocked("quota_exhausted"),
-      fix: "Message limit reached this month — add a pack in WhatsApp messages below.",
+      fix: "Message limit reached this month — add messages on the WhatsApp tab.",
     });
   }
   rows.push(
@@ -83,15 +78,18 @@ function checklist(h: AdminWorkspacePet, ownWhatsApp: boolean): Check[] {
   );
   const known = new Set(rows.map((r) => r.key));
   for (const code of h.blockers) {
-    if (!known.has(code)) rows.push({ key: code, label: code, ok: false, fix: "Not a known blocker — ask engineering." });
+    if (!known.has(code)) rows.push({ key: code, label: reasonLabel(code), ok: false, fix: "Not a known blocker — ask engineering." });
   }
   return rows;
 }
 
 const n = (v: number) => v.toLocaleString("en-IN");
 
+/** Never a raw code on screen: an unknown one reads as words ("not_on_whatsapp" → "Not on whatsapp"). */
 function reasonLabel(code: string): string {
-  return code in RECEIPT_REASONS ? reasonCopyShort(code).copy : code;
+  if (code in RECEIPT_REASONS) return reasonCopyShort(code).copy;
+  const words = code.replace(/[_-]+/g, " ").trim();
+  return words ? `Other reason: ${words.charAt(0).toUpperCase()}${words.slice(1)}` : "Other reason";
 }
 
 function Mark({ ok }: { ok: boolean }) {
@@ -166,15 +164,13 @@ export default function PetPilotHealth({
 
   const rows = checklist(health, ownWhatsApp);
   const left = rows.filter((r) => !r.ok).length;
-  const week = health.last_7_days;
-  const reasons = Object.entries(week.receipts_failed_by_reason ?? {}).sort((a, b) => b[1] - a[1]);
 
   return (
     <div className="space-y-4" style={{ opacity: loading ? 0.6 : 1 }} aria-busy={loading}>
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Receipts readiness</h3>
-          <button type="button" onClick={load} disabled={loading} className="text-xs font-semibold disabled:opacity-50" style={{ color: "var(--brand)" }}>
+          <button type="button" onClick={load} disabled={loading} className="-my-3 inline-flex min-h-11 items-center text-xs font-semibold disabled:opacity-50 sm:my-0 sm:min-h-0" style={{ color: "var(--brand)" }}>
             {loading ? "Checking…" : "Check again"}
           </button>
         </div>
@@ -188,7 +184,9 @@ export default function PetPilotHealth({
         >
           {health.receipts_ready
             ? "Receipts are sending"
-            : `Receipts are not sending yet — ${left} ${left === 1 ? "thing" : "things"} left`}
+            : left > 0
+              ? `Receipts are not sending yet — ${left} ${left === 1 ? "thing" : "things"} left`
+              : "Receipts are not sending yet"}
         </p>
         <ul className="rounded-xl" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
           {rows.map((r, i) => (
@@ -201,6 +199,11 @@ export default function PetPilotHealth({
             </li>
           ))}
         </ul>
+        <p className="text-xs" style={{ color: "var(--text-muted)" }}>
+          {health.vertical === PET_VERTICAL
+            ? "The owner's CRM is in Pets mode."
+            : "The owner's CRM is in Products mode. Receipts still go from the Pets bot; the owner sees the pet screens only in Pets mode."}
+        </p>
         {!health.template_synced && health.whatsapp_connected && (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             Showing the last receipt-message status we have — WhatsApp is checked at most once a minute.
@@ -208,51 +211,61 @@ export default function PetPilotHealth({
         )}
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Last 7 days</h3>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <Tile
-            label="Bills"
-            value={week.bills > 0 ? n(week.bills) : "No bills yet"}
-            sub={week.bills > 0 ? `${week.total} billed` : undefined}
-          />
-          <Tile label="Customers added" value={n(week.customers)} allTime={health.totals.customers} />
-          <Tile label="Pets added" value={n(week.pets)} allTime={health.totals.pets} />
-          <Tile label="Reminders: said yes" value={n(week.consents_yes)} allTime={health.totals.consents_yes} />
-          <Tile label="Reminders: stopped" value={n(week.consents_stopped)} allTime={health.totals.consents_stopped} />
-        </div>
-        {week.bills > 0 && (
-          <div className="rounded-xl px-4 py-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
-            <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Receipts</p>
-            <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4">
-              {[
-                { label: "Sent", value: week.receipts_sent, color: "var(--success)" },
-                { label: "On the way", value: week.receipts_on_the_way, color: "var(--text-primary)" },
-                { label: "Failed", value: week.receipts_failed, color: week.receipts_failed > 0 ? "var(--danger)" : "var(--text-primary)" },
-                { label: "Not needed", value: week.receipts_not_needed, color: "var(--text-primary)" },
-              ].map((s) => (
-                <div key={s.label}>
-                  <dd className="text-base font-bold" style={{ color: s.color }}>{n(s.value)}</dd>
-                  <dt className="text-xs" style={{ color: "var(--text-secondary)" }}>{s.label}</dt>
-                </div>
-              ))}
-            </dl>
-            {reasons.length > 0 && (
-              <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
-                <p className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>Why receipts failed</p>
-                <ul className="mt-1 space-y-1">
-                  {reasons.map(([code, count]) => (
-                    <li key={code} className="flex items-start gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
-                      <span className="w-8 shrink-0 text-right font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>{n(count)}</span>
-                      <span className="min-w-0 break-words">{reasonLabel(code)}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-        )}
+      <PetWeekSummary health={health} />
+    </div>
+  );
+}
+
+/** The shop's last 7 days (bills, customers, pets, reminders, receipts). Also on the
+ *  business page's Overview tab. */
+export function PetWeekSummary({ health }: { health: AdminWorkspacePet }) {
+  const week = health.last_7_days;
+  const reasons = Object.entries(week.receipts_failed_by_reason ?? {}).sort((a, b) => b[1] - a[1]);
+  return (
+    <div className="space-y-2">
+      <h3 className="text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Last 7 days</h3>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <Tile
+          label="Bills"
+          value={week.bills > 0 ? n(week.bills) : "No bills yet"}
+          sub={week.bills > 0 ? `${week.total} billed` : undefined}
+        />
+        <Tile label="Customers added" value={n(week.customers)} allTime={health.totals.customers} />
+        <Tile label="Pets added" value={n(week.pets)} allTime={health.totals.pets} />
+        <Tile label="Reminders: said yes" value={n(week.consents_yes)} allTime={health.totals.consents_yes} />
+        <Tile label="Reminders: stopped" value={n(week.consents_stopped)} allTime={health.totals.consents_stopped} />
       </div>
+      {week.bills > 0 && (
+        <div className="rounded-xl px-4 py-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border-soft)" }}>
+          <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Receipts</p>
+          <dl className="mt-1.5 grid grid-cols-2 gap-x-4 gap-y-1.5 sm:grid-cols-4">
+            {[
+              { label: "Sent", value: week.receipts_sent, color: "var(--success)" },
+              { label: "On the way", value: week.receipts_on_the_way, color: "var(--text-primary)" },
+              { label: "Failed", value: week.receipts_failed, color: week.receipts_failed > 0 ? "var(--danger)" : "var(--text-primary)" },
+              { label: "Not needed", value: week.receipts_not_needed, color: "var(--text-primary)" },
+            ].map((s) => (
+              <div key={s.label}>
+                <dd className="text-base font-bold" style={{ color: s.color }}>{n(s.value)}</dd>
+                <dt className="text-xs" style={{ color: "var(--text-secondary)" }}>{s.label}</dt>
+              </div>
+            ))}
+          </dl>
+          {reasons.length > 0 && (
+            <div className="mt-3 pt-3" style={{ borderTop: "1px solid var(--border-soft)" }}>
+              <p className="text-xs font-semibold" style={{ color: "var(--text-secondary)" }}>Why receipts failed</p>
+              <ul className="mt-1 space-y-1">
+                {reasons.map(([code, count]) => (
+                  <li key={code} className="flex items-start gap-2 text-xs" style={{ color: "var(--text-secondary)" }}>
+                    <span className="w-8 shrink-0 text-right font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>{n(count)}</span>
+                    <span className="min-w-0 break-words">{reasonLabel(code)}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

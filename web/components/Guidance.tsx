@@ -16,10 +16,15 @@ export function InfoDot({ text }: { text: string }) {
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
         onBlur={() => setOpen(false)}
-        className="inline-grid h-4 w-4 cursor-help place-items-center rounded-full text-[10px] font-bold"
-        style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+        className="-m-3.5 inline-grid h-11 w-11 cursor-help place-items-center rounded-full align-middle"
       >
-        ?
+        <span
+          aria-hidden
+          className="inline-grid h-4 w-4 place-items-center rounded-full text-[10px] font-bold"
+          style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}
+        >
+          ?
+        </span>
       </button>
       {open && (
         <span

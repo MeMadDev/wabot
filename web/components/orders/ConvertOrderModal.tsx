@@ -236,9 +236,10 @@ export default function ConvertOrderModal({ event, whatsappConnected, onClose, o
 
   return (
     <Modal
+      sheet
       onClose={busy ? undefined : requestClose}
-      className="relative flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      className="relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-w-lg sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)" }}
     >
       <div
         ref={panelRef}
@@ -249,7 +250,7 @@ export default function ConvertOrderModal({ event, whatsappConnected, onClose, o
         className="flex min-h-0 flex-1 flex-col"
       >
         {/* Header */}
-        <div className="shrink-0 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
+        <div className="shrink-0 px-5 py-4 sm:px-6" style={{ borderBottom: "1px solid var(--border-soft)" }}>
           <h2 id="convert-order-title" className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
             Convert to order
           </h2>
@@ -259,7 +260,7 @@ export default function ConvertOrderModal({ event, whatsappConnected, onClose, o
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4 sm:p-6">
           {saveErr && <Alert variant="error" size="sm">{saveErr}</Alert>}
 
           {loading ? (
@@ -563,7 +564,7 @@ export default function ConvertOrderModal({ event, whatsappConnected, onClose, o
         </div>
 
         {/* Footer */}
-        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
+        <div className="flex shrink-0 flex-wrap items-center gap-2 px-5 pt-3 sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           {!saveErr && whatsappConnected === true && (
             <p className="min-w-0 flex-1 basis-full text-xs sm:basis-0" style={{ color: "var(--text-muted)" }}>
               We&rsquo;ll tell the customer on WhatsApp once you confirm.

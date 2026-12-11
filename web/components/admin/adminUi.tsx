@@ -1,12 +1,16 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { STATUS_TONE } from "@/components/StatusBadge";
 import { CANCEL } from "@/lib/pets";
 import { dateAfterDaysIST } from "@/lib/pets/format";
 
-// Small controls shared by the admin Pet shop card: action buttons, an inline confirm and
-// the trial-length form.
+// Small pieces shared by the admin screens: cards, status and error lines, action buttons,
+// an inline confirm and the trial-length form. Buttons are 44 px tall below `sm` (touch),
+// 32 px from `sm` up (density).
+
+/** Tap-target classes for every admin action button. */
+export const ADMIN_BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-xs font-semibold sm:min-h-8";
 
 /** Mirrors trial.MinDays / trial.MaxDays (+ the two one-tap lengths). */
 export const TRIAL_DAYS = { min: 1, max: 90, short: 15, month: 30 } as const;
@@ -38,7 +42,7 @@ export function ActionButton({
       onClick={onClick}
       disabled={disabled}
       aria-busy={busy}
-      className="rounded-lg px-3 py-1.5 text-xs font-semibold transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+      className={`${ADMIN_BUTTON} transition-all disabled:opacity-40 disabled:cursor-not-allowed`}
       style={style}
     >
       {busy ? busyLabel : label}
@@ -61,6 +65,20 @@ export function ConfirmRow({
   tone?: "danger" | "brand";
 }) {
   const brand = tone === "brand";
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const cancel = useRef(onCancel);
+  useEffect(() => {
+    cancel.current = onCancel;
+  });
+  // Focus lands on Cancel (the safe choice) once; Esc cancels from anywhere on the page.
+  useEffect(() => {
+    cancelRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") cancel.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   return (
     <div
       role="alertdialog"
@@ -75,9 +93,10 @@ export function ConfirmRow({
       <p className="text-xs flex-1" style={{ color: "var(--text-secondary)" }}>{text}</p>
       <div className="flex gap-2 shrink-0">
         <button
+          ref={cancelRef}
           type="button"
           onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+          className={ADMIN_BUTTON}
           style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
         >
           {CANCEL}
@@ -85,7 +104,7 @@ export function ConfirmRow({
         <button
           type="button"
           onClick={onConfirm}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white"
+          className={`${ADMIN_BUTTON} text-white`}
           style={{ backgroundColor: brand ? "var(--brand)" : "var(--danger)" }}
         >
           {confirmLabel}
@@ -150,7 +169,7 @@ export function DaysForm({
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+          className={ADMIN_BUTTON}
           style={{ backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
         >
           {CANCEL}
@@ -158,12 +177,92 @@ export function DaysForm({
         <button
           type="submit"
           disabled={!valid || busy}
-          className="rounded-lg px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-40"
+          className={`${ADMIN_BUTTON} disabled:cursor-not-allowed disabled:opacity-40`}
           style={{ backgroundColor: STATUS_TONE.info.bg, color: STATUS_TONE.info.fg }}
         >
           {busy ? "Saving…" : submitLabel}
         </button>
       </div>
     </form>
+  );
+}
+
+/** Text inputs, selects and textareas on the admin cards. */
+export const ADMIN_INPUT_STYLE = { backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" };
+
+/** The result line after an admin action. */
+export type Msg = { ok: boolean; text: string };
+
+export function Card({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return (
+    <section className={`rounded-2xl p-5 ${className}`} style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+      {children}
+    </section>
+  );
+}
+
+export function CardTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+      <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{children}</h2>
+      {aside}
+    </div>
+  );
+}
+
+export function StatusLine({ msg }: { msg: Msg | null }) {
+  if (!msg) return null;
+  return (
+    <p role="status" className="text-xs font-medium" style={{ color: msg.ok ? "var(--success)" : "var(--danger)" }}>
+      {msg.text}
+    </p>
+  );
+}
+
+export function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div
+      role="alert"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-xl px-4 py-3"
+      style={{ backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)" }}
+    >
+      <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{text}</p>
+      <button type="button" onClick={onRetry} className={ADMIN_BUTTON} style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}>
+        Try again
+      </button>
+    </div>
+  );
+}
+
+export function Skeleton({ rows = 3 }: { rows?: number }) {
+  return (
+    <div className="space-y-2" aria-busy="true">
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="h-10 rounded-xl animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />
+      ))}
+    </div>
+  );
+}
+
+export function CopyId({ id }: { id: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(id).then(() => {
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1500);
+        });
+      }}
+      title={copied ? "Copied" : `Copy ID (${id})`}
+      aria-label={copied ? "ID copied" : "Copy ID"}
+      className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg sm:h-8 sm:w-8"
+      style={{ color: copied ? "var(--success)" : "var(--text-muted)", border: "1px solid var(--border)" }}
+    >
+      <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        {copied ? <path d="M5 12.5 10 17.5 19 7.5" /> : <><rect x="9" y="9" width="11" height="11" rx="2" /><path d="M5 15V5a2 2 0 0 1 2-2h10" /></>}
+      </svg>
+    </button>
   );
 }

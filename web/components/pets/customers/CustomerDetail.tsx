@@ -92,7 +92,7 @@ export default function CustomerDetail({ id, showBack }: { id: string; showBack:
       <div className="space-y-4" aria-busy="true" aria-label="Loading customer">
         {back}
         <div className="skeleton-line h-[148px] w-full" style={{ borderRadius: "var(--radius-card, 1rem)" }} />
-        <div className="grid gap-3 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <div className="skeleton-line h-28 w-full" style={{ borderRadius: "var(--radius-card, 1rem)" }} />
           <div className="skeleton-line h-28 w-full" style={{ borderRadius: "var(--radius-card, 1rem)" }} />
         </div>

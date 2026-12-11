@@ -168,7 +168,7 @@ export default function DevFlowDetail() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6 animate-fade-up">
       <Link
         href="/admin/dev-flow"
-        className="inline-flex items-center gap-1.5 text-xs font-medium"
+        className="inline-flex min-h-11 items-center gap-1.5 text-xs font-medium sm:min-h-0"
         style={{ color: "var(--text-muted)" }}
       >
         ← All developments

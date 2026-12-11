@@ -46,8 +46,8 @@ function PetCardView({ pet, onEdit, onMore }: { pet: Pet; onEdit: () => void; on
         <SpeciesIcon species={pet.species} className="h-5 w-5" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h3 className="truncate text-base font-bold" style={{ color: past ? "var(--text-secondary)" : "var(--text-primary)" }}>{pet.name}</h3>
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <h3 className="min-w-0 max-w-full break-words text-base font-bold" style={{ color: past ? "var(--text-secondary)" : "var(--text-primary)" }}>{pet.name}</h3>
           {past && <ToneChip tone="neutral">{PET_COPY.chip[pet.status] ?? pet.status}</ToneChip>}
         </div>
         {sub && <p className="text-sm" style={{ color: "var(--text-secondary)" }}>{sub}</p>}
@@ -136,7 +136,7 @@ export default function PetsSection({
           No pets yet. Add one so bills and reminders can name them.
         </p>
       ) : (
-        <ul className="mt-3 grid gap-3 @lg:grid-cols-2">
+        <ul className="mt-3 grid grid-cols-1 gap-3 @lg:grid-cols-2">
           {active.map((p) => (
             <PetCardView key={p.id} pet={p} onEdit={() => setSheet({ kind: "edit", pet: p })} onMore={() => setSheet({ kind: "status", pet: p })} />
           ))}
@@ -155,7 +155,7 @@ export default function PetsSection({
             {showPast ? "Hide past pets" : `Show past pets (${past.length})`}
           </button>
           {showPast && (
-            <ul className="mt-1 grid gap-3 @lg:grid-cols-2">
+            <ul className="mt-1 grid grid-cols-1 gap-3 @lg:grid-cols-2">
               {past.map((p) => (
                 <PetCardView key={p.id} pet={p} onEdit={() => setSheet({ kind: "edit", pet: p })} onMore={() => setSheet({ kind: "status", pet: p })} />
               ))}

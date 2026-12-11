@@ -95,7 +95,7 @@ function AllAccessCta({ state, endDate, billed, busy, soon, canCancel, cancelSch
               </p>
             )}
             {canCancel && (
-              <button onClick={onCancel} disabled={busy} className="mt-1 w-full text-center text-xs text-white/70 underline transition-opacity hover:opacity-80 disabled:opacity-50">
+              <button onClick={onCancel} disabled={busy} className="min-h-11 w-full text-center text-xs text-white/70 underline transition-opacity hover:opacity-80 disabled:opacity-50">
                 {busy ? "…" : "Cancel plan"}
               </button>
             )}
@@ -206,6 +206,38 @@ function AllAccessBanner(a: AaProps) {
 }
 
 /** All-Access as a mobile card — the banner condensed to card format. */
+/** Phones: the coming-soon products as one compact card instead of a tall card each.
+ *  Desktop keeps the full cards in the grid. */
+function ComingSoonList({ products }: { products: Product[] }) {
+  return (
+    <section
+      aria-label="Coming soon"
+      className="rounded-2xl p-5"
+      style={{ backgroundColor: "var(--bg-card-alt)", border: "1px solid var(--border)" }}
+    >
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="text-base font-bold" style={{ color: "var(--text-secondary)" }}>Coming soon</h3>
+        <span className="shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
+          {products.length} more {products.length === 1 ? "product" : "products"}
+        </span>
+      </div>
+      <ul className="mt-3 divide-y" style={{ borderColor: "var(--border-soft)" }}>
+        {products.map((p) => (
+          <li key={p.sku} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0" style={{ borderColor: "var(--border-soft)" }}>
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg" style={{ backgroundColor: "var(--bg-app)" }} aria-hidden>
+              {p.icon}
+            </span>
+            <div className="min-w-0">
+              <p className="text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>{p.name}</p>
+              <p className="line-clamp-2 text-xs" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function AllAccessCard(a: AaProps) {
   return (
     <div className="on-dark relative flex h-full flex-col overflow-hidden rounded-2xl p-6" style={{ background: "var(--brand-gradient)", boxShadow: "0 25px 50px -12px var(--brand-glow)" }}>
@@ -633,7 +665,8 @@ export default function Billing() {
               <span className="font-semibold" style={{ color: "var(--text-secondary)" }}>All-Access</span> unlocks every channel
             </p>
             <AllAccessCard {...aaProps} />
-            {[...liveList, ...soonList].map((p) => productCard(p, true))}
+            {liveList.map((p) => productCard(p, true))}
+            {soonList.length > 0 && <ComingSoonList products={soonList} />}
           </div>
 
           {/* ── Desktop (lg+): All-Access banner + card grid (site Pricing layout). */}

@@ -11,7 +11,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Modal from "@/components/Modal";
-import { FLOAT_BOTTOM_CLS, floatHideCls, PET_PILL_LG_CLS, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
+import { FLOAT_BOTTOM_CLS, floatHideCls, FLOATING_PROPS, PET_PILL_LG_CLS, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
 import { usePathname } from "next/navigation";
 import { PET_HOME } from "@/lib/pets";
 import VideoModal from "@/components/onboarding/VideoModal";
@@ -63,6 +63,7 @@ export default function SetupGuide() {
         <button
           type="button"
           id={SETUP_PILL_ID}
+          {...FLOATING_PROPS}
           aria-label="Setup guide"
           onClick={() => {
             refresh();
@@ -88,13 +89,13 @@ export default function SetupGuide() {
             className="absolute inset-0 bg-black/50 backdrop-blur-sm"
           />
           <aside
-            className="absolute right-0 top-0 flex h-full w-full max-w-md flex-col"
+            className="absolute right-0 top-0 flex h-full max-h-dvh w-full max-w-md flex-col"
             style={{ backgroundColor: "var(--bg-card)", borderLeft: "1px solid var(--border)" }}
             role="dialog"
             aria-modal="true"
             aria-label="Setup guide"
           >
-            <div className="px-5 pb-4 pt-5" style={{ borderBottom: "1px solid var(--border)" }}>
+            <div className="px-5 pb-4 pt-[max(1.25rem,env(safe-area-inset-top))]" style={{ borderBottom: "1px solid var(--border)" }}>
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
@@ -109,7 +110,7 @@ export default function SetupGuide() {
                 <button
                   onClick={() => setOpen(false)}
                   aria-label="Close"
-                  className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg leading-none hover:opacity-70"
+                  className="-mr-2 -mt-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-lg leading-none hover:opacity-70"
                   style={{ color: "var(--text-muted)" }}
                 >
                   ✕
@@ -141,14 +142,14 @@ export default function SetupGuide() {
               ))}
             </div>
 
-            <div className="px-5 py-3 text-center" style={{ borderTop: "1px solid var(--border)" }}>
+            <div className="px-5 pt-2 text-center" style={{ borderTop: "1px solid var(--border)", paddingBottom: "max(0.5rem, env(safe-area-inset-bottom))" }}>
               <button
                 type="button"
                 onClick={() => {
                   hideGuide();
                   setOpen(false);
                 }}
-                className="text-xs font-medium transition-all hover:opacity-70"
+                className="min-h-11 text-xs font-medium transition-all hover:opacity-70"
                 style={{ color: "var(--text-muted)" }}
               >
                 {isPet ? "Hide this guide — every step is explained in Help" : "Hide this guide — the videos stay available in Help"}
@@ -226,7 +227,7 @@ function StepRow({
             <button
               type="button"
               onClick={onPlay}
-              className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all hover:opacity-80"
+              className="hit-44 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all hover:opacity-80"
               style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
             >
               <PlayIcon className="h-3 w-3" />
@@ -237,7 +238,7 @@ function StepRow({
             <Link
               href={step.href}
               onClick={onNavigate}
-              className="text-xs font-semibold transition-all hover:opacity-70"
+              className="inline-flex min-h-11 items-center px-1 text-xs font-semibold transition-all hover:opacity-70"
               style={{ color: "var(--brand)" }}
             >
               Take me there →
@@ -282,16 +283,14 @@ function WelcomeModal({ onClose }: { onClose: () => void }) {
           <Link
             href="/setup"
             onClick={onClose}
-            className="rounded-xl px-5 py-2.5 text-center text-sm font-semibold text-white transition-all hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className="btn btn-primary px-5"
           >
             Start setup →
           </Link>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl px-5 py-2.5 text-sm font-semibold transition-all hover:opacity-70"
-            style={{ color: "var(--text-muted)" }}
+            className="btn btn-ghost px-5"
           >
             I&apos;ll explore first
           </button>

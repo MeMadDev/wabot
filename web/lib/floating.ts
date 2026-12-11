@@ -4,6 +4,11 @@
 // bottom-right on every page: Chrome pads <main> by the stack height so the end of a page
 // is never under them, a page with a bottom-pinned bar lifts them above it (useFloatDock),
 // and they slide away while the owner scrolls down.
+//
+// Hiding them (globals.css, "Floating UI"): under lg every launcher carrying FLOATING_ATTR is
+// hidden while an element with FLOAT_HIDE_ATTR is in the DOM, or while a text field has
+// focus (the keyboard is up). A full-screen view (chat thread, test chat) opts out with
+// `<div {...FLOAT_HIDE_PROPS}>` (or the bare attribute `data-float-hide`) on its root.
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
@@ -60,6 +65,15 @@ export function useFloatDock(ref: React.RefObject<HTMLElement | null>, enabled =
     };
   }, [ref, enabled]);
 }
+
+/** Set on every floating launcher (Ask Meera, Setup guide pill). */
+export const FLOATING_ATTR = "data-floating";
+/** Set on a full-screen view's root: floating launchers hide under lg while it is mounted. */
+export const FLOAT_HIDE_ATTR = "data-float-hide";
+/** Spread onto a full-screen view's root element: `<div {...FLOAT_HIDE_PROPS}>`. */
+export const FLOAT_HIDE_PROPS = { [FLOAT_HIDE_ATTR]: "" } as const;
+/** Spread onto a floating launcher. */
+export const FLOATING_PROPS = { [FLOATING_ATTR]: "" } as const;
 
 /** DOM id of the Setup guide pill — Chrome/Meera read its presence via CSS :has(). */
 export const SETUP_PILL_ID = "setup-guide-pill";

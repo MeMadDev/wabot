@@ -80,7 +80,7 @@ export function Stepper({ order, updating, hasCourier, courier, onSet }: {
               {/* connector from the previous circle's centre to this one */}
               {i > 0 && (
                 <span
-                  className="absolute h-0.5 top-[19px] sm:top-[15px]"
+                  className="absolute h-0.5 top-[21px] sm:top-[15px]"
                   style={{ left: "-50%", right: "50%", backgroundColor: i <= current ? statusColor[s] : "var(--border)" }}
                 />
               )}
@@ -88,7 +88,7 @@ export function Stepper({ order, updating, hasCourier, courier, onSet }: {
                 onClick={() => !locked && onSet(s)}
                 disabled={locked}
                 title={isCurrent ? "Current status" : readOnly ? `Updated automatically by ${courier}` : `Mark as ${statusLabel[s]}`}
-                className="relative z-10 grid h-10 w-10 sm:h-8 sm:w-8 place-items-center rounded-full text-xs font-bold transition-all"
+                className="relative z-10 grid h-11 w-11 sm:h-8 sm:w-8 place-items-center rounded-full text-xs font-bold transition-all"
                 style={{
                   backgroundColor: done ? statusColor[s] : "var(--bg-card)",
                   color: done ? "#fff" : "var(--text-muted)",
@@ -110,7 +110,7 @@ export function Stepper({ order, updating, hasCourier, courier, onSet }: {
         <button
           onClick={() => onSet(next)}
           disabled={updating}
-          className="mt-4 w-full rounded-xl py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50"
+          className="mt-4 min-h-11 w-full rounded-xl py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50"
           style={{ backgroundColor: statusColor[next] }}
         >
           {updating ? "Updating…" : `Mark as ${statusLabel[next]} →`}

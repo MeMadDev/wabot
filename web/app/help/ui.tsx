@@ -97,7 +97,7 @@ export function ArticleRow({
 }: {
   article: HelpArticle;
   showCategory?: boolean;
-  /** Category pages let titles wrap (browse surface); hub/search truncate. */
+  /** Category pages let titles wrap (browse surface); hub/search truncate titles. Summaries clamp to 2 lines everywhere. */
   wrap?: boolean;
 }) {
   const category = getCategory(article.category);
@@ -125,7 +125,7 @@ export function ArticleRow({
           )}
         </div>
         <p
-          className={`text-[13px] ${wrap ? "mt-0.5 line-clamp-2" : "truncate"}`}
+          className={`text-[13px] ${wrap ? "mt-0.5 " : ""}line-clamp-2`}
           style={{ color: "var(--text-muted)" }}
         >
           {article.summary}
@@ -153,18 +153,10 @@ export function SupportFooter({ backHref, backLabel }: { backHref: string; backL
         Didn&apos;t answer your question?
       </p>
       <div className="flex gap-2">
-        <Link
-          href={backHref}
-          className="rounded-xl border px-4 py-2 text-sm font-medium transition-all hover:bg-[var(--bg-hover)]"
-          style={{ borderColor: "var(--border)", color: "var(--text-secondary)" }}
-        >
+        <Link href={backHref} className="btn btn-secondary">
           ← {backLabel}
         </Link>
-        <a
-          href={`mailto:${SUPPORT_EMAIL}`}
-          className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90"
-          style={{ backgroundColor: "var(--brand)" }}
-        >
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="btn btn-primary">
           Contact support
         </a>
       </div>

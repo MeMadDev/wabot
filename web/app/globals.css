@@ -535,3 +535,88 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 @media (prefers-reduced-motion: reduce) {
   .pet-pulse, .pet-toast-in { animation: none; }
 }
+
+/* ── Buttons and hit areas (MOBILE_UI_AUDIT §1.4) ─────────────────────────────
+   API (use these instead of ad-hoc class strings; both themes and pet mode follow the tokens):
+     .btn            base: inline-flex, 44px tall under 640px, 40px from 640px up, 0.75rem radius,
+                     14px semibold. Add ONE tone:
+     .btn-primary    filled --brand, white text           (the one main action)
+     .btn-secondary  --bg-card + --border outline         (other actions)
+     .btn-ghost      no fill, --text-secondary            (Cancel, "Set up another anyway", text actions)
+     .btn-danger     --danger-soft fill + --danger text   (Delete, Cancel plan)
+     .btn-sm         optional: tighter padding; still 44px under 640px
+     .btn-block      optional: full width
+   States: :disabled / aria-disabled="true" (dimmed, no pointer), aria-busy="true" (loading:
+   dimmed, progress cursor, clicks ignored), :focus-visible (2px --brand ring).
+   Sits in @layer components, so Tailwind utilities on the same element (px-5, rounded-full,
+   w-full) still win.
+     .hit-44         grows the TAP area to at least 44 x 44 with an invisible ::before, without
+                     changing the visual size (toggles, "?" icons, inline text actions). Sets
+                     position: relative (an `absolute`/`fixed` utility on the element still wins);
+                     do not use on an element that already draws its own ::before. */
+@layer components {
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+    border: 1px solid transparent;
+    border-radius: 0.75rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    line-height: 1.25rem;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease, color .15s ease, opacity .15s ease;
+  }
+  @media (min-width: 640px) {
+    .btn { min-height: 40px; }
+  }
+  .btn-sm { padding: 0.375rem 0.75rem; font-size: 0.8125rem; }
+  .btn-block { display: flex; width: 100%; }
+  .btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; pointer-events: none; }
+  .btn[aria-busy="true"] { opacity: .7; cursor: progress; pointer-events: none; }
+
+  .btn-primary { background-color: var(--brand); color: #fff; }
+  .btn-primary:hover { background-color: var(--brand-hover); }
+  .btn-secondary { background-color: var(--bg-card); color: var(--text-primary); border-color: var(--border); }
+  .btn-secondary:hover { background-color: var(--bg-hover); }
+  .btn-ghost { background-color: transparent; color: var(--text-secondary); }
+  .btn-ghost:hover { background-color: var(--bg-hover); color: var(--text-primary); }
+  .btn-danger { background-color: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+  .btn-danger:hover { background-color: color-mix(in srgb, var(--danger) 16%, transparent); }
+
+  .hit-44 { position: relative; }
+  .hit-44::before {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 44px);
+    height: max(100%, 44px);
+    transform: translate(-50%, -50%);
+  }
+}
+/* The light-theme `main .text-white` remap must not grey out a primary button's label. */
+[data-theme="light"] main .btn-primary { color: #fff; }
+
+/* ── Floating UI (Ask Meera + Setup guide) — MOBILE_UI_AUDIT §1.2 ─────────────
+   Contract: every floating launcher carries `data-floating`. Under lg (below 1024px) they
+   are hidden while
+     • any element with `data-float-hide` is in the DOM (full-screen chat thread, test chat:
+       put the attribute on the view's root), or
+     • a text field (input, textarea, select, contenteditable) has focus, so the on-screen
+       keyboard + a bottom composer are never covered.
+   Bottom-pinned bars that stay on screen keep using useFloatDock (lib/floating.ts). */
+@media (max-width: 1023px) {
+  body:has([data-float-hide]) [data-floating],
+  body:has(:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"]), textarea, select, [contenteditable="true"]):focus) [data-floating] {
+    display: none !important;
+  }
+  /* A full-screen view needs no room reserved for the hidden launchers. */
+  body:has([data-float-hide]) main[data-shell-main] { padding-bottom: 0; }
+}

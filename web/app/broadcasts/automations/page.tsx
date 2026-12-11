@@ -118,7 +118,7 @@ export default function Automations() {
     <div className="space-y-6">
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-          <Link href="/broadcasts" className="hover:underline">Broadcasts</Link> · Order updates
+          <Link href="/broadcasts" className="inline-flex min-h-11 items-center hover:underline sm:min-h-0">Broadcasts</Link> · Order updates
         </p>
         <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Order updates</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
@@ -354,8 +354,9 @@ function StageCard({
 
   return (
     <div className="relative flex gap-3 sm:gap-4">
-      {/* Lifecycle rail — the connector line ties the stages into one flow. */}
-      <div className="relative flex flex-col items-center">
+      {/* Lifecycle rail — the connector line ties the stages into one flow. Phone: the
+          rail is hidden and the stage icon sits beside the title instead. */}
+      <div className="relative hidden flex-col items-center sm:flex">
         <div
           className="relative z-10 grid h-10 w-10 shrink-0 place-items-center rounded-full text-lg"
           style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", opacity: enabled ? 1 : 0.55 }}
@@ -373,7 +374,10 @@ function StageCard({
         <div className="p-4">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>{meta.label}</h2>
+              <h2 className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>
+                <span className="mr-1.5 sm:hidden" aria-hidden>{meta.icon}</span>
+                {meta.label}
+              </h2>
               <p className="mt-0.5 text-xs" style={{ color: "var(--text-muted)" }}>{meta.when}</p>
             </div>
             <div className="flex shrink-0 items-center gap-2">
@@ -381,7 +385,7 @@ function StageCard({
               {!expanded && (
                 <button
                   onClick={openEditor}
-                  className="rounded-lg px-3 py-1.5 text-xs font-semibold"
+                  className="min-h-11 rounded-lg px-3 py-1.5 text-xs font-semibold sm:min-h-9"
                   style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
                 >
                   Edit
@@ -393,7 +397,7 @@ function StageCard({
           {/* Collapsed: first line of the resolved copy + compact out-of-window status. */}
           {!expanded && (
             <>
-              <p className="mt-2 truncate text-sm" style={{ color: "var(--text-muted)" }}>{firstLine}</p>
+              <p className="mt-2 line-clamp-2 break-words text-sm sm:line-clamp-1" style={{ color: "var(--text-muted)" }}>{firstLine}</p>
               {renderStatus(true)}
             </>
           )}
@@ -433,7 +437,7 @@ function StageCard({
               <div className="flex items-center justify-end gap-2">
                 <button
                   onClick={cancel}
-                  className="rounded-lg px-4 py-2 text-sm font-medium"
+                  className="min-h-11 rounded-lg px-4 py-2 text-sm font-medium sm:min-h-10"
                   style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
                 >
                   Cancel
@@ -441,7 +445,7 @@ function StageCard({
                 <button
                   onClick={save}
                   disabled={busy || !canSave}
-                  className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                  className="min-h-11 rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 sm:min-h-10"
                   style={{ backgroundColor: "var(--brand)" }}
                 >
                   {busy ? "Saving…" : "Save"}
@@ -493,8 +497,8 @@ function DeliveryBadge({ template }: { template?: MarketingTemplate }) {
   );
 }
 
-// Switch — a 36×20 toggle pill (tokens, theme-aware). Kept local to avoid pulling the
-// website-editor bundle into the broadcasts route.
+// Switch — a 36×20 toggle pill (tokens, theme-aware) inside a 44×44 hit area. Kept local
+// to avoid pulling the website-editor bundle into the broadcasts route.
 function Switch({ checked, onChange, disabled, label }: { checked: boolean; onChange: (v: boolean) => void; disabled?: boolean; label?: string }) {
   return (
     <button
@@ -504,13 +508,17 @@ function Switch({ checked, onChange, disabled, label }: { checked: boolean; onCh
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:opacity-50"
-      style={{ backgroundColor: checked ? "var(--brand)" : "var(--border)" }}
+      className="grid h-11 w-11 shrink-0 place-items-center rounded-full disabled:opacity-50"
     >
       <span
-        className="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform"
-        style={{ transform: checked ? "translateX(18px)" : "translateX(3px)" }}
-      />
+        className="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
+        style={{ backgroundColor: checked ? "var(--brand)" : "var(--border)" }}
+      >
+        <span
+          className="inline-block h-3.5 w-3.5 transform rounded-full bg-white transition-transform"
+          style={{ transform: checked ? "translateX(18px)" : "translateX(3px)" }}
+        />
+      </span>
     </button>
   );
 }

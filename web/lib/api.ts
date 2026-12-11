@@ -135,6 +135,7 @@ export interface BotConfig {
   phone_number_id: string;
   model?: string;
   disabled?: boolean;
+  admin_paused?: boolean; // a SmartSeller admin paused it; independent of the owner's `disabled`, and the bot replies only when both are off
   system_prompt: string;
   templates: Template[];
   products?: Product[]; // tolerated on reads; never sent on create/save — the Products page owns the catalogue
@@ -1554,6 +1555,7 @@ export interface ImportJob {
   total: number;
   imported: number;
   failed: number;
+  skipped: number; // rows left alone on purpose (they belong to the other mode)
   warnings: ImportWarning[];
   preview?: ImportPreviewRow[]; // present ONLY while status === "preview_ready"
   candidates?: ScanCandidate[]; // scan jobs only; present ONLY at "preview_ready"
@@ -1909,7 +1911,7 @@ export const api = {
 
   // Lists all workspaces with owner + bots + channel statuses (platform admin only).
   adminListWorkspaces: () =>
-    req<{ workspaces: AdminWorkspaceDetail[]; total: number }>("/api/admin/workspaces"),
+    req<{ workspaces: AdminWorkspaceDetail[]; total: number; plan_enforced?: boolean }>("/api/admin/workspaces"),
 
   // ── Per-product packaging (PRODUCTS_PLAN.md) ───────────────────────────────
   // The live price book (admin-editable). NOTE: /api/plans, not /api/products —
@@ -2057,6 +2059,13 @@ export const api = {
     req<void>(`/api/admin/trial-requests/${encodeURIComponent(id)}/decline`, { method: "POST" }),
   adminWorkspaceBilling: (wsID: string) =>
     req<{ events: BillingRecord[] }>(`/api/admin/workspaces/${wsID}/billing`),
+  // ADMIN_UX_AUDIT §4: B2 the attention queue, B3 pause/resume any bot (409 = refused, e.g. Meera).
+  adminAttention: () => req<AdminAttention>("/api/admin/attention"),
+  adminSetBotDisabled: (botID: string, disabled: boolean) =>
+    req<{ bot: BotConfig }>(`/api/admin/bots/${encodeURIComponent(botID)}/disabled`, {
+      method: "PUT",
+      body: JSON.stringify({ disabled }),
+    }),
   // Wipe a workspace's content (bots/products/website/orders/…) — keeps the
   // workspace, subscription entitlements, and billing history. Platform admin only.
   adminResetWorkspace: (wsID: string) =>
@@ -2532,6 +2541,104 @@ export interface AdminWorkspaceDetail {
   marketing_status: string;
   // Business vertical: "" (standard CRM) | "pet_shop" (pet mode).
   vertical: string;
+  // B1 (ADMIN_UX_AUDIT §4, internal/bot/admin_access.go).
+  entitlements: AdminWorkspaceEntitlement[];
+  whatsapp_live: boolean; // real customer messages get replies right now
+  usage: AdminWorkspaceUsageSummary;
+  last_active_at: string | null; // RFC3339, latest of last inbound message and owner sign-in
+  owner_last_sign_in_at: string | null;
+  last_inbound_at: string | null;
+  bound_numbers: AdminBoundNumber[];
+  live_numbers: string[]; // digits, country code first: numbers that reply right now
+}
+
+/** A bot bound to a WhatsApp number, on GET /api/admin/workspaces (B1). */
+export interface AdminBoundNumber {
+  bot_id: string;
+  bot_name: string;
+  vertical: string;
+  phone_number_id: string;
+  whatsapp_number: string;
+  disabled: boolean; // the owner's own on/off
+  admin_paused: boolean; // SmartSeller paused it (PUT /api/admin/bots/{id}/disabled)
+}
+
+/** Who pays for an admin-listed entitlement: a payment, an admin grant, a free trial; "" = unknown. */
+export type AdminEntitlementSource = "paid" | "admin" | "trial" | "";
+
+/** One product row on GET /api/admin/workspaces (B1). */
+export interface AdminWorkspaceEntitlement {
+  sku: string;
+  state: Entitlement["state"];
+  period: string; // "" | monthly | quarterly | yearly | trial
+  ends_at: string | null; // RFC3339; null = no end date
+  cancel_at_period_end: boolean;
+  source: AdminEntitlementSource;
+}
+
+/** This month's WhatsApp messages on the admin list (B1). */
+export interface AdminWorkspaceUsageSummary {
+  month: string; // YYYY-MM
+  used: number;
+  included: number;
+  extra: number;
+  limit: number;
+  blocked: boolean;
+}
+
+/** Urgency group on the admin attention list: Now = danger, Soon = warn, FYI = muted. */
+export type AdminAttentionSeverity = "now" | "soon" | "fyi";
+
+/** The kinds GET /api/admin/attention returns (B2). */
+export type AdminAttentionKind =
+  | "trial_request"
+  | "limit_reached"
+  | "number_not_live"
+  | "sends_failing"
+  | "trial_ending"
+  | "usage_high"
+  | "renewal_due"
+  | "bot_disabled"
+  | "trial_ended"
+  | "never_signed_in"
+  | "not_set_up";
+
+/** One row of GET /api/admin/attention (B2). Detail fields are present per kind. */
+export interface AdminAttentionItem {
+  kind: AdminAttentionKind | (string & {});
+  severity: AdminAttentionSeverity;
+  workspace_id?: string; // absent for an account that never signed in (no workspace yet)
+  owner_id: string;
+  owner_email?: string;
+  business: string;
+  vertical?: string;
+  since?: string; // RFC3339
+  // Set only for the kinds named (internal/bot/admin_attention.go AttentionItem).
+  request_id?: string; // trial_request
+  sku?: string; // trial_request, trial_ending, trial_ended, renewal_due
+  shop_name?: string; // trial_request
+  city?: string; // trial_request
+  note?: string; // trial_request
+  ends_at?: string; // trial_ending, trial_ended, renewal_due
+  days_left?: number; // trial_ending (0 = ends today)
+  used?: number; // limit_reached, usage_high
+  limit?: number; // limit_reached, usage_high
+  bot_id?: string; // number_not_live, bot_disabled
+  bot_name?: string; // number_not_live, bot_disabled
+  whatsapp_number?: string; // number_not_live, bot_disabled
+  paused_by_admin?: boolean; // bot_disabled: true = SmartSeller paused it, false = the owner turned it off
+  failed?: number; // sends_failing
+  top_reason?: string; // sends_failing: the most common Meta error
+  signup_vertical?: string; // never_signed_in, not_set_up
+}
+
+/** GET /api/admin/attention (B2): the queue, counts per group, and whether limits are enforced. */
+export interface AdminAttention {
+  items: AdminAttentionItem[];
+  total?: number;
+  counts?: Record<AdminAttentionSeverity, number>;
+  plan_enforced?: boolean;
+  generated_at?: string;
 }
 
 // ── Admin task board ──────────────────────────────────────────────────────────
@@ -2691,6 +2798,7 @@ export interface LogStats {
   webhooks: number;
   outbound: number;
   outbound_errors: number;
+  whatsapp_errors: number; // WhatsApp sends that failed in the window
   ai_calls: number;
   ai_tokens: number;
   ai_cost_micros: number;

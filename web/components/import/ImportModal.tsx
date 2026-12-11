@@ -222,19 +222,20 @@ export default function ImportModal({
 
   return (
     <Modal
+      sheet
       onClose={guardedClose}
-      className="relative flex w-full max-w-5xl flex-col rounded-2xl"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "90vh" }}
+      className="relative flex w-full flex-col rounded-t-[24px] sm:max-w-5xl sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)", maxHeight: "92dvh" }}
     >
       {/* Header */}
-      <div className="flex shrink-0 items-start justify-between gap-4 px-5 py-4 sm:px-6" style={{ borderBottom: "1px solid var(--border)" }}>
-        <div>
+      <div className="flex shrink-0 items-center justify-between gap-3 py-3 pl-5 pr-3 sm:pl-6" style={{ borderBottom: "1px solid var(--border-soft)" }}>
+        <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Import</p>
           <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>
             {context === "setup" ? "Products we found on your site" : "Bring your store with you"}
           </h2>
         </div>
-        <button onClick={guardedClose} aria-label="Close" className="shrink-0 text-xl leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+        <button onClick={guardedClose} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-xl leading-none transition-colors hover:bg-(--bg-hover)" style={{ color: "var(--text-secondary)" }}>✕</button>
       </div>
 
       {phase === "start" && (
@@ -269,7 +270,7 @@ export default function ImportModal({
       )}
 
       {phase === "importing" && (
-        <ImportingPane imported={job!.imported} failed={job!.failed} total={job!.total} />
+        <ImportingPane imported={job!.imported} failed={job!.failed} skipped={job!.skipped ?? 0} total={job!.total} />
       )}
 
       {phase === "done" && (
@@ -485,7 +486,7 @@ function PreviewPane({
       </div>
 
       {/* Footer */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 py-4 sm:px-6" style={{ borderTop: "1px solid var(--border)" }}>
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-5 pt-4 sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         {error ? (
           <span className="text-sm" style={{ color: "var(--danger)" }}>{error}</span>
         ) : (
@@ -508,15 +509,15 @@ function PreviewPane({
 }
 
 // ── Importing pane (progress) ────────────────────────────────────────────────
-function ImportingPane({ imported, failed, total }: { imported: number; failed: number; total: number }) {
-  const done = imported + failed;
+function ImportingPane({ imported, failed, skipped, total }: { imported: number; failed: number; skipped: number; total: number }) {
+  const done = imported + failed + skipped;
   const pct = total > 0 ? Math.round((done / total) * 100) : 0;
   return (
     <div className="px-6 py-14">
       <div className="mx-auto max-w-sm text-center">
         <h3 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Importing your products…</h3>
         <p className="mt-1.5 text-sm" style={{ color: "var(--text-muted)" }}>
-          {done} of {total} done{failed > 0 ? ` · ${failed} skipped` : ""}
+          {done} of {total} done{skipped > 0 ? ` · ${skipped} skipped` : ""}{failed > 0 ? ` · ${failed} failed` : ""}
         </p>
         <div className="mt-5 h-2.5 w-full overflow-hidden rounded-full" style={{ backgroundColor: "var(--bg-hover)" }}>
           <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: "var(--brand-gradient)" }} />
@@ -537,6 +538,11 @@ function DonePane({ job, context, onClose, onAgain }: { job: ImportJob; context:
       </h3>
       {job.failed > 0 && (
         <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>{job.failed} couldn’t be saved and were skipped.</p>
+      )}
+      {(job.skipped ?? 0) > 0 && (
+        <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+          {job.skipped === 1 ? "1 was already in your other mode and was skipped." : `${job.skipped} were already in your other mode and were skipped.`}
+        </p>
       )}
       <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed" style={{ color: "var(--text-muted)" }}>
         {context === "setup"

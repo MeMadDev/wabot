@@ -5,6 +5,7 @@ import Link from "next/link";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
+import OverflowMenu from "@/components/broadcasts/OverflowMenu";
 import {
   api,
   primaryBot,
@@ -157,14 +158,14 @@ export default function Templates() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            <Link href="/broadcasts" className="hover:underline">Broadcasts</Link> · Templates
+            <Link href="/broadcasts" className="inline-flex min-h-11 items-center hover:underline sm:min-h-0">Broadcasts</Link> · Templates
           </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Message templates</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>WhatsApp requires an approved template to message customers outside a live chat.</p>
         </div>
-        <div className="flex gap-2">
-          <button onClick={sync} disabled={busy} className="rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{busy ? "Syncing…" : "Sync status"}</button>
-          <button onClick={() => setCreating(true)} className="rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>Create template</button>
+        <div className="flex w-full gap-2 sm:w-auto">
+          <button onClick={sync} disabled={busy} className="min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 sm:min-h-10 sm:flex-none" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{busy ? "Syncing…" : "Sync status"}</button>
+          <button onClick={() => setCreating(true)} className="min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90 sm:min-h-10 sm:flex-none" style={{ backgroundColor: "var(--brand)" }}>Create template</button>
         </div>
       </div>
 
@@ -189,7 +190,7 @@ export default function Templates() {
             <div className="flex items-start gap-3">
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="font-mono text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{t.name}</span>
+                  <span className="min-w-0 break-all font-mono text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{t.name}</span>
                   <StatusBadge s={t.meta_status} />
                   <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>{t.category}</span>
                   {t.header_format === "image" && <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>🖼 image</span>}
@@ -198,16 +199,28 @@ export default function Templates() {
                 <p className="mt-1.5 text-sm whitespace-pre-wrap break-words" style={{ color: "var(--text-secondary)" }}>{t.body}</p>
                 {t.meta_status === "rejected" && t.meta_reject_reason && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>Rejected: {t.meta_reject_reason}</p>}
               </div>
-              <div className="flex shrink-0 items-center gap-1.5">
+              {/* sm+: inline actions. Phone: one ⋮ menu (Edit / Submit stay as buttons below). */}
+              <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
                 {(t.meta_status === "draft" || t.meta_status === "rejected") && (
                   <>
-                    <button onClick={() => setEditing(t)} className="rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Edit</button>
-                    <button onClick={() => submit(t)} disabled={busy} className="rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
+                    <button onClick={() => setEditing(t)} className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Edit</button>
+                    <button onClick={() => submit(t)} disabled={busy} className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
                   </>
                 )}
-                <button onClick={() => remove(t)} className="rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ color: "var(--danger)" }}>Delete</button>
+                <button onClick={() => remove(t)} className="min-h-9 rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ color: "var(--danger)" }}>Delete</button>
               </div>
+              <OverflowMenu
+                className="-mr-2 -mt-2 sm:hidden"
+                label={`Actions for ${t.name}`}
+                items={[{ label: "Delete template", onClick: () => remove(t), danger: true }]}
+              />
             </div>
+            {(t.meta_status === "draft" || t.meta_status === "rejected") && (
+              <div className="mt-3 flex gap-2 sm:hidden">
+                <button onClick={() => setEditing(t)} className="min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Edit</button>
+                <button onClick={() => submit(t)} disabled={busy} className="min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
+              </div>
+            )}
           </div>
         ))}
       </div>
@@ -237,8 +250,8 @@ function WabaConnect({ onSaved }: { onSaved: (c: MarketingConnection) => void })
       </div>
       {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
       <div className="flex gap-2">
-        <input value={waba} onChange={(e) => setWaba(e.target.value)} placeholder="WhatsApp Business Account ID" className="flex-1 rounded-xl px-3 py-2 text-sm outline-none" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
-        <button onClick={save} disabled={busy || !waba.trim()} className="rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Saving…" : "Save"}</button>
+        <input value={waba} onChange={(e) => setWaba(e.target.value)} placeholder="WhatsApp Business Account ID" className="min-h-11 min-w-0 flex-1 rounded-xl px-3 py-2 text-sm outline-none" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)", color: "var(--text-primary)" }} />
+        <button onClick={save} disabled={busy || !waba.trim()} className="min-h-11 rounded-xl px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Saving…" : "Save"}</button>
       </div>
     </div>
   );
@@ -308,15 +321,21 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
   const canSave = !!name.trim() && !!body.trim() && !bodyErr;
 
   return (
-    <Modal onClose={onClose} className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <div className="flex items-center justify-between border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
-        <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>{template ? "Edit template" : "Create template"}</h2>
-        <button onClick={onClose} className="-m-2 p-2 text-lg leading-none" style={{ color: "var(--text-muted)" }} aria-label="Close">✕</button>
+    // Same sheet frame as ModalSheet (bottom sheet under 640px), kept on Modal because the
+    // builder needs a wider dialog than ModalSheet's sizes for the side-by-side preview.
+    <Modal sheet label={template ? "Edit template" : "Create template"} onClose={onClose} className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-w-5xl sm:rounded-[24px]" style={{ backgroundColor: "var(--bg-card)" }}>
+      <div className="flex shrink-0 items-center justify-between gap-3 py-2 pl-5 pr-3" style={{ borderBottom: "1px solid var(--border-soft)" }}>
+        <h2 className="min-w-0 truncate text-lg font-bold" style={{ color: "var(--text-primary)" }}>{template ? "Edit template" : "Create template"}</h2>
+        <button onClick={onClose} className="grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors hover:bg-(--bg-hover)" style={{ color: "var(--text-secondary)" }} aria-label="Close">
+          <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
+            <path strokeLinecap="round" strokeLinejoin="round" d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
       </div>
 
       <div className="grid flex-1 grid-cols-1 gap-0 overflow-hidden lg:grid-cols-[1fr_360px]">
         {/* Form */}
-        <div className="space-y-5 overflow-y-auto p-6">
+        <div className="space-y-5 overflow-y-auto px-5 py-4 sm:p-6">
           {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -431,10 +450,10 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
-        <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
-        <button onClick={() => save(false)} disabled={busy || !canSave} className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Save draft</button>
-        <button onClick={() => save(true)} disabled={busy || !canSave} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Submitting…" : "Save & submit"}</button>
+      <div className="flex shrink-0 flex-col-reverse gap-2 px-5 pt-3 *:w-full sm:flex-row sm:justify-end sm:*:w-auto" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
+        <button onClick={onClose} className="btn btn-ghost">Cancel</button>
+        <button onClick={() => save(false)} disabled={busy || !canSave} className="btn btn-secondary">Save draft</button>
+        <button onClick={() => save(true)} disabled={busy || !canSave} className="btn btn-primary">{busy ? "Submitting…" : "Save & submit"}</button>
       </div>
     </Modal>
   );

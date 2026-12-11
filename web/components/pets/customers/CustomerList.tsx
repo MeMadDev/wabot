@@ -24,6 +24,13 @@ const SCROLL_FADE = "linear-gradient(to right, black calc(100% - 24px), transpar
  *  list, 1 on phones. "+N" always shows; a long name truncates before it hides. */
 const PET_CHIPS = { roomy: 3, pane: 2, phone: 1 } as const;
 
+/** A pet chip shows the first name, up to 12 characters ("Bruno the Golden Retriever" → "Bruno"). */
+const CHIP_NAME_MAX = 12;
+function chipName(name: string): string {
+  const first = name.trim().split(/\s+/)[0] ?? "";
+  return first.length > CHIP_NAME_MAX ? `${first.slice(0, CHIP_NAME_MAX - 1)}…` : first;
+}
+
 function matchesSearch(c: PetCustomer, q: string): boolean {
   const t = q.trim().toLowerCase();
   if (!t) return true;
@@ -76,7 +83,7 @@ function Row({ c, selected, maxChips }: { c: PetCustomer; selected: boolean; max
                   style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-secondary)" }}
                 >
                   <SpeciesIcon species={p.species} className="h-3 w-3 shrink-0" />
-                  <span className="truncate">{p.name}</span>
+                  <span className="truncate" title={p.name}>{chipName(p.name)}</span>
                 </span>
               ))}
               {pets.length > maxChips && (
@@ -158,34 +165,51 @@ export default function CustomerList({ selectedId, onAdd, compact }: { selectedI
             onChange={(e) => setQ(e.target.value)}
           />
         </label>
-        <div
-          className={`-mx-1 flex gap-2 pb-1 pl-1 ${compact ? "overflow-x-auto pr-6" : "flex-wrap pr-1"}`}
-          // Phones scroll the chips: the right edge fades so the cut-off chip reads as "more".
-          style={compact ? { maskImage: SCROLL_FADE, WebkitMaskImage: SCROLL_FADE } : undefined}
-          role="group"
-          aria-label="Filter by reminders"
-        >
-          {FILTERS.map((f) => {
-            const on = filter === f.key;
-            return (
-              <button
-                key={f.key}
-                type="button"
-                aria-pressed={on}
-                onClick={() => setFilter(f.key)}
-                className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold"
-                style={
-                  on
-                    ? { backgroundColor: "var(--slate)", color: "var(--bg-card)", border: "1px solid var(--slate)" }
-                    : { backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
-                }
-              >
-                {f.label}
-                {state.kind === "ready" && <span className="pet-tabular font-medium opacity-80">{counts[f.key]}</span>}
-              </button>
-            );
-          })}
-        </div>
+        {compact && !sm ? (
+          <label className="flex items-center gap-2">
+            <span className="shrink-0 text-sm font-semibold" style={{ color: "var(--text-secondary)" }}>Reminders</span>
+            <select
+              className="pet-input h-11 min-w-0 flex-1 px-3 text-base"
+              value={filter}
+              onChange={(e) => setFilter(e.target.value as ConsentFilter)}
+            >
+              {FILTERS.map((f) => (
+                <option key={f.key} value={f.key}>
+                  {f.label}{state.kind === "ready" ? ` (${counts[f.key]})` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <div
+            className={`-mx-1 flex gap-2 pb-1 pl-1 ${compact ? "overflow-x-auto pr-6" : "flex-wrap pr-1"}`}
+            // Phones scroll the chips: the right edge fades so the cut-off chip reads as "more".
+            style={compact ? { maskImage: SCROLL_FADE, WebkitMaskImage: SCROLL_FADE } : undefined}
+            role="group"
+            aria-label="Filter by reminders"
+          >
+            {FILTERS.map((f) => {
+              const on = filter === f.key;
+              return (
+                <button
+                  key={f.key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setFilter(f.key)}
+                  className="inline-flex h-11 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold"
+                  style={
+                    on
+                      ? { backgroundColor: "var(--slate)", color: "var(--bg-card)", border: "1px solid var(--slate)" }
+                      : { backgroundColor: "var(--bg-card)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
+                  }
+                >
+                  {f.label}
+                  {state.kind === "ready" && <span className="pet-tabular font-medium opacity-80">{counts[f.key]}</span>}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {state.kind === "loading" ? (

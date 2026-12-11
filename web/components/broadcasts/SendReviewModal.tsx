@@ -108,9 +108,10 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
 
   return (
     <Modal
+      sheet
       onClose={busy ? undefined : onClose}
-      className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-w-lg sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)" }}
     >
       <div
         ref={panelRef}
@@ -121,13 +122,13 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
         className="flex min-h-0 flex-1 flex-col"
       >
         {/* Header */}
-        <div className="border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
+        <div className="px-5 py-4 sm:px-6" style={{ borderBottom: "1px solid var(--border-soft)" }}>
           <h2 id="send-review-title" className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Review &amp; send</h2>
           <p className="mt-0.5 truncate text-sm" style={{ color: "var(--text-muted)" }}>{campaign.name || campaign.template_name}</p>
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-6">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:p-6">
           {!loaded ? (
             <div className="space-y-3">
               <div className="skeleton-line w-full" style={{ height: 160 }} />
@@ -185,7 +186,7 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
         </div>
 
         {/* Footer */}
-        <div className="flex flex-wrap justify-end gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
+        <div className="flex flex-col-reverse gap-2 px-5 pt-3 sm:flex-row sm:flex-wrap sm:justify-end sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
           <button
             data-autofocus
             onClick={onClose}

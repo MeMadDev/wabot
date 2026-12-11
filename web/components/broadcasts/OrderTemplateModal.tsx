@@ -92,12 +92,14 @@ export default function OrderTemplateModal({
 
   return (
     <Modal
+      sheet
+      label={step === 1 ? "Choose a message" : "Edit & submit"}
       onClose={onClose}
-      className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      className="flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[24px] sm:max-w-4xl sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)" }}
     >
       {/* Header */}
-      <div className="flex items-center justify-between border-b px-5 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
+      <div className="flex items-center justify-between gap-3 py-3 pl-5 pr-3 sm:pl-6" style={{ borderBottom: "1px solid var(--border-soft)" }}>
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>
             {stageLabel} · Out-of-window template
@@ -108,8 +110,8 @@ export default function OrderTemplateModal({
         </div>
         <button
           onClick={onClose}
-          className="-m-2 grid h-11 w-11 place-items-center text-lg leading-none"
-          style={{ color: "var(--text-muted)" }}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-lg leading-none transition-colors hover:bg-(--bg-hover)"
+          style={{ color: "var(--text-secondary)" }}
           aria-label="Close"
         >
           ✕
@@ -224,7 +226,7 @@ export default function OrderTemplateModal({
       )}
 
       {/* Footer */}
-      <div className="flex items-center justify-between gap-2 border-t px-5 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
+      <div className="flex items-center justify-between gap-2 px-5 pt-3 sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
         {step === 1 ? (
           <>
             <button

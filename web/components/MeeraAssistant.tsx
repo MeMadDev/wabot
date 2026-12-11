@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, type AssistantLink } from "@/lib/api";
-import { FLOAT_ABOVE_PILL_CLS, FLOAT_BOTTOM_CLS, floatHideCls, OPEN_MEERA_EVENT, PET_MEERA_CLS, useHideOnScrollDown } from "@/lib/floating";
+import { FLOAT_ABOVE_PILL_CLS, FLOAT_BOTTOM_CLS, floatHideCls, FLOATING_PROPS, OPEN_MEERA_EVENT, PET_MEERA_CLS, useHideOnScrollDown } from "@/lib/floating";
 import { useVertical } from "@/components/VerticalProvider";
 import SimpleMarkdown from "@/components/SimpleMarkdown";
 
@@ -93,6 +93,7 @@ export default function MeeraAssistant() {
     <>
       {!open && (
         <button
+          {...FLOATING_PROPS}
           onClick={() => setOpen(true)}
           aria-label="Ask Meera for help"
           className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
@@ -114,10 +115,10 @@ export default function MeeraAssistant() {
         <div
           role="dialog"
           aria-label="Meera — SmartSeller help"
-          className="fixed inset-x-2 bottom-2 z-[90] flex max-h-[80dvh] flex-col overflow-hidden rounded-2xl shadow-2xl sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[380px]"
+          className="fixed inset-x-2 bottom-[max(0.5rem,env(safe-area-inset-bottom))] z-[90] flex max-h-[80dvh] flex-col overflow-hidden rounded-2xl shadow-2xl sm:inset-x-auto sm:right-4 sm:bottom-4 sm:w-[380px]"
           style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
         >
-          <div className="flex items-center justify-between px-4 py-3" style={{ borderBottom: "1px solid var(--border)" }}>
+          <div className="flex items-center justify-between py-2 pl-4 pr-2" style={{ borderBottom: "1px solid var(--border)" }}>
             <div>
               <p className="text-sm font-bold" style={{ color: "var(--text-primary)" }}>Meera</p>
               <p className="text-[11px]" style={{ color: "var(--text-muted)" }}>Your SmartSeller helper · English, हिंदी, Hinglish</p>
@@ -126,13 +127,13 @@ export default function MeeraAssistant() {
               {msgs.length > 0 && (
                 <button
                   onClick={() => setMsgs([])}
-                  className="rounded-lg px-2 py-1 text-xs"
+                  className="btn btn-ghost btn-sm text-xs"
                   style={{ color: "var(--text-muted)" }}
                 >
                   Clear
                 </button>
               )}
-              <button onClick={() => setOpen(false)} aria-label="Close" className="rounded-lg px-2 py-1 text-lg leading-none" style={{ color: "var(--text-muted)" }}>
+              <button onClick={() => setOpen(false)} aria-label="Close" className="grid h-11 w-11 place-items-center rounded-full text-lg leading-none transition-colors hover:bg-(--bg-hover)" style={{ color: "var(--text-muted)" }}>
                 ×
               </button>
             </div>
@@ -149,7 +150,7 @@ export default function MeeraAssistant() {
                     <button
                       key={s}
                       onClick={() => ask(s)}
-                      className="rounded-full px-3 py-1.5 text-xs font-medium transition-all hover:opacity-80"
+                      className="min-h-11 rounded-full px-3 py-1.5 text-xs font-medium transition-all hover:opacity-80 sm:min-h-0"
                       style={{ backgroundColor: "var(--brand-soft)", color: "var(--text-primary)" }}
                     >
                       {s}
@@ -175,7 +176,7 @@ export default function MeeraAssistant() {
                         <button
                           key={l.href + l.label}
                           onClick={() => go(l.href)}
-                          className="rounded-lg px-2.5 py-1 text-xs font-semibold"
+                          className="min-h-11 rounded-lg px-2.5 py-1 text-xs font-semibold sm:min-h-0"
                           style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}
                         >
                           {l.label} →
@@ -215,14 +216,13 @@ export default function MeeraAssistant() {
               maxLength={1000}
               placeholder="Ask anything…"
               aria-label="Ask Meera anything, e.g. bot reply kyun nahi kar raha?"
-              className="max-h-28 flex-1 resize-none rounded-xl px-3 py-2 text-sm focus:outline-none"
+              className="max-h-28 min-h-11 flex-1 resize-none rounded-xl px-3 py-2.5 text-sm focus:outline-none"
               style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
             />
             <button
               type="submit"
               disabled={busy || !input.trim()}
-              className="rounded-xl px-3 py-2 text-sm font-semibold text-white disabled:opacity-50"
-              style={{ backgroundColor: "var(--brand)" }}
+              className="btn btn-primary px-3"
             >
               Send
             </button>

@@ -168,7 +168,7 @@ export default function EmbeddedSignup({ botId, onConnected }: { botId?: string;
           <button
             onClick={launch}
             disabled={status === "connecting"}
-            className="shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
+            className="min-h-11 shrink-0 rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all hover:opacity-90 disabled:opacity-60"
             style={{ backgroundColor: "#25D366" }}
           >
             {status === "connecting" ? "Connecting…" : "Connect with WhatsApp"}

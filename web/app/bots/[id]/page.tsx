@@ -9,6 +9,7 @@ import { whatsappPlan } from "@/lib/entitlements";
 import { connectHref } from "@/lib/connectWhatsApp";
 import { useVertical } from "@/components/VerticalProvider";
 import { BOT_SETTINGS_LABEL } from "@/lib/nav";
+import AdminPausedNote, { ADMIN_PAUSED_LABEL } from "./AdminPaused";
 import { PET_SHOP_SKU, planDisplayName } from "@/lib/products";
 
 function StatCard({
@@ -142,7 +143,7 @@ export default function Overview() {
     : null;
 
   const onToggle = async () => {
-    if (!bot) return;
+    if (!bot || bot.admin_paused) return;
     try {
       await api.updateBot(id, { ...bot, disabled: !bot.disabled });
       load();
@@ -157,6 +158,8 @@ export default function Overview() {
   const notConnected =
     !bot.phone_number_id || bot.phone_number_id.startsWith("REPLACE_");
   const productCount = products?.length ?? 0;
+  // Not replying: turned off by the owner, or paused by a SmartSeller admin.
+  const stopped = !!bot.disabled || !!bot.admin_paused;
 
   return (
     <div className="space-y-6">
@@ -173,15 +176,15 @@ export default function Overview() {
             </span>
           )}
           {/* "Replying" only when it can: a bot without a number replies to no one. */}
-          {(bot.disabled || !notConnected) && (
+          {(stopped || !notConnected) && (
             <span
               className="rounded-full px-2.5 py-1 text-xs font-semibold"
               style={{
-                backgroundColor: bot.disabled ? "var(--bg-hover)" : "var(--success-soft)",
-                color: bot.disabled ? "var(--text-secondary)" : "var(--success)",
+                backgroundColor: stopped ? "var(--bg-hover)" : "var(--success-soft)",
+                color: stopped ? "var(--text-secondary)" : "var(--success)",
               }}
             >
-              {bot.disabled ? "Disabled" : "Replying on WhatsApp"}
+              {bot.admin_paused ? ADMIN_PAUSED_LABEL : bot.disabled ? "Disabled" : "Replying on WhatsApp"}
             </span>
           )}
           {notConnected && (
@@ -197,7 +200,7 @@ export default function Overview() {
           {/* Disable/Delete were removed from the owner's Overview (founder 2026-12-06).
               Only "Enable" remains, and only for a bot that is already disabled, so an
               owner is never stuck with a bot that ignores every message. */}
-          {bot.disabled && (
+          {bot.disabled && !bot.admin_paused && (
             <button
               onClick={onToggle}
               className="min-h-11 rounded-xl px-3 py-2 font-medium transition-all hover:opacity-80 sm:min-h-0"
@@ -206,6 +209,8 @@ export default function Overview() {
               Enable
             </button>
           )}
+          {/* Pet mode: the tabs and the card below already open WhatsApp settings. */}
+          {!isPet && (
           <Link
             href={`/bots/${id}/settings`}
             className="inline-flex min-h-11 items-center rounded-xl px-3 py-2 font-medium text-white transition-all hover:opacity-90 sm:min-h-0"
@@ -213,11 +218,14 @@ export default function Overview() {
           >
             {settingsLabel}
           </Link>
+          )}
         </div>
       </div>
 
       {/* Contextual callout */}
-      {notConnected ? (
+      {bot.admin_paused ? (
+        <AdminPausedNote />
+      ) : notConnected ? (
         <Alert variant="warning" title="Try your bot, then connect WhatsApp">
           Your bot is ready to talk.{" "}
           <Link href={`/bots/${id}/test`} className="font-medium underline" style={{ color: "var(--brand)" }}>Try it in Test chat</Link>{" "}
@@ -265,7 +273,7 @@ export default function Overview() {
       {/* Manage cards */}
       <div>
         <p className="text-xs font-semibold uppercase tracking-wider mb-3" style={{ color: "var(--text-muted)" }}>Manage</p>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ActionCard
             href={`/bots/${id}/chats`}
             title="Conversations"

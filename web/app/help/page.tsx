@@ -209,7 +209,7 @@ export default function HelpPage() {
             <h2 className="mb-4 text-lg font-semibold" style={{ color: "var(--text-primary)" }}>
               Browse by topic
             </h2>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {categories.map((c) => {
                 const count = articlesInCategory(c.slug).length;
                 return (
@@ -220,7 +220,7 @@ export default function HelpPage() {
                     style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
                   >
                     <IconTile slug={c.slug} emoji={c.icon} size="sm" />
-                    <div className="mt-3 truncate text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
+                    <div className="mt-3 line-clamp-2 text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
                       {c.title}
                     </div>
                     <p className="mt-1 text-[13px] line-clamp-2" style={{ color: "var(--text-muted)" }}>
@@ -251,8 +251,7 @@ export default function HelpPage() {
         </div>
         <a
           href={`mailto:${SUPPORT_EMAIL}`}
-          className="rounded-xl px-4 py-2 text-sm font-semibold text-white text-center transition-all hover:opacity-90 shrink-0"
-          style={{ backgroundColor: "var(--brand)" }}
+          className="btn btn-primary shrink-0"
         >
           Contact support
         </a>

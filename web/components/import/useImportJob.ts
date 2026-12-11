@@ -27,6 +27,7 @@ export interface ImportLane {
   skipped: boolean; // the owner chose to skip products at the currency gate
   imported: number;
   failedCount: number;
+  skippedCount: number; // rows left alone because they belong to the other mode
   total: number;
   confirmKeep: () => void; // currency gate: import the numbers as-is (₹)
   skipProducts: () => void; // currency gate: skip products, keep the draft (add them later on the Products page)
@@ -105,6 +106,7 @@ export function useImportJob(jobId: string | null): ImportLane {
     skipped,
     imported: job?.imported ?? 0,
     failedCount: job?.failed ?? 0,
+    skippedCount: job?.skipped ?? 0,
     total: job?.total ?? 0,
     confirmKeep,
     skipProducts,

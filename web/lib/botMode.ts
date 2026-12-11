@@ -5,16 +5,16 @@ import { isWhatsAppConnected, type BotConfig } from "@/lib/api";
 import { formatPhone } from "@/lib/customerDisplay";
 import { PET_VERTICAL } from "@/lib/vertical";
 
-type ModeBot = Pick<BotConfig, "vertical" | "phone_number_id" | "whatsapp_number" | "disabled">;
+type ModeBot = Pick<BotConfig, "vertical" | "phone_number_id" | "whatsapp_number" | "disabled" | "admin_paused">;
 
 /** The mode a bot belongs to, as the admin sees it. */
 export function botModeLabel(b: ModeBot): "Pets" | "Products" {
   return b.vertical === PET_VERTICAL ? "Pets" : "Products";
 }
 
-/** A bot that answers customers: bound to a number and not disabled (a disabled bot never replies). */
+/** A bot that answers customers: bound to a number, not turned off by its owner and not paused by SmartSeller. */
 export function isBotLive(b: ModeBot): boolean {
-  return isWhatsAppConnected(b) && !b.disabled;
+  return isWhatsAppConnected(b) && !b.disabled && !b.admin_paused;
 }
 
 /** A bot's number as "+91 98123 45678"; "" when the number isn't known. */

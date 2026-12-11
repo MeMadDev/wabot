@@ -25,7 +25,7 @@ export default function VideoModal({
           <button
             onClick={onClose}
             aria-label="Close video"
-            className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-lg leading-none transition-colors hover:opacity-70"
+            className="-my-1.5 -mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-lg leading-none transition-colors hover:opacity-70"
             style={{ color: "var(--text-muted)" }}
           >
             ✕

@@ -81,8 +81,8 @@ export default function Customers() {
             className="w-full sm:w-64 h-11 sm:h-9 rounded-xl px-3 text-sm focus:outline-none"
             style={{ backgroundColor: "var(--bg-card)", color: "var(--text-primary)", border: "1px solid var(--border)" }}
           />
-          <button onClick={() => setShowImport(true)} className="rounded-xl px-4 py-2 text-sm font-semibold transition-all" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Import CSV</button>
-          <button onClick={() => setShowAdd(true)} className="rounded-xl px-4 py-2 text-sm font-semibold text-white transition-all hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>Add contact</button>
+          <button onClick={() => setShowImport(true)} className="h-11 flex-1 rounded-xl px-4 text-sm font-semibold transition-all sm:h-9 sm:flex-none" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Import CSV</button>
+          <button onClick={() => setShowAdd(true)} className="h-11 flex-1 rounded-xl px-4 text-sm font-semibold text-white transition-all hover:opacity-90 sm:h-9 sm:flex-none" style={{ backgroundColor: "var(--brand)" }}>Add contact</button>
         </div>
       </div>
 

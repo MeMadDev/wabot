@@ -314,7 +314,7 @@ function SendWindowCard() {
         <div className="skeleton-line h-11 w-full" aria-busy="true" />
       ) : (
         <>
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Select label="From" value={win.open_minute} onChange={(v) => setWin({ ...win, open_minute: +v })}>
               {SLOTS.slice(0, -1).map((m) => (
                 <option key={m} value={m}>{minuteLabel(m)}</option>

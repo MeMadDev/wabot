@@ -16,6 +16,7 @@ const LABELS: Record<string, string> = {
   row_status: "Not active",
   unkeyed_row: "No stable ID",
   image_budget: "Images skipped",
+  other_mode: "In your other mode",
 };
 
 export function warningLabel(code: string): string {

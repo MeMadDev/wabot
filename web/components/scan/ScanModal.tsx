@@ -179,17 +179,18 @@ export default function ScanModal({ onClose, onAdded }: { onClose: () => void; o
 
   return (
     <Modal
+      sheet
       onClose={guardedClose}
-      className="relative flex w-full max-w-5xl flex-col rounded-2xl"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", maxHeight: "90vh" }}
+      className="relative flex w-full flex-col rounded-t-[24px] sm:max-w-5xl sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)", maxHeight: "92dvh" }}
     >
       {/* Header */}
-      <div className="flex shrink-0 items-start justify-between gap-4 px-5 py-4 sm:px-6" style={{ borderBottom: "1px solid var(--border)" }}>
-        <div>
+      <div className="flex shrink-0 items-center justify-between gap-3 py-3 pl-5 pr-3 sm:pl-6" style={{ borderBottom: "1px solid var(--border-soft)" }}>
+        <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Scan a price list</p>
           <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Turn a photo into products</h2>
         </div>
-        <button onClick={guardedClose} aria-label="Close" className="grid h-11 w-11 -m-2.5 place-items-center text-xl leading-none" style={{ color: "var(--text-muted)" }}>✕</button>
+        <button onClick={guardedClose} aria-label="Close" className="grid h-11 w-11 shrink-0 place-items-center rounded-full text-xl leading-none transition-colors hover:bg-(--bg-hover)" style={{ color: "var(--text-secondary)" }}>✕</button>
       </div>
 
       {phase === "upload" && (

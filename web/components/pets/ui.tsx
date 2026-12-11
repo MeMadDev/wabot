@@ -1,7 +1,7 @@
 "use client";
 
 // Small building blocks shared by the pet screens (Today, Counter bill, Customers & pets,
-// pet settings): the card surface, the bottom sheet frame (Modal `sheet`), the receipt
+// pet settings): the card surface, the bottom sheet frame (ModalSheet), the receipt
 // chip and reason line, form fields and the action toast. Copy for receipts lives in
 // lib/pets/receipt.ts only.
 
@@ -9,7 +9,7 @@ import { useConnectWhatsAppHref } from "@/lib/connectWhatsApp";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import type { BillReceipt, PetSpecies } from "@/lib/petApi";
 import { receiptChip, receiptReason, ZERO_TOTAL, type ReceiptTone, type ReasonCopy } from "@/lib/pets/receipt";
 import { IconAlert, IconCat, IconCheckDouble, IconClock, IconDog, IconPawPrint, IconX } from "./PetIcons";
@@ -28,7 +28,8 @@ export function PetCard({ className = "", children, ...rest }: React.HTMLAttribu
   );
 }
 
-/** A bottom sheet under 640px, a centred dialog from sm up. */
+/** A bottom sheet under 640px, a centred dialog from sm up: the shared ModalSheet with the
+ *  pet look (no header divider, footer rendered as given). */
 export function SheetFrame({
   title,
   onClose,
@@ -41,32 +42,9 @@ export function SheetFrame({
   footer?: React.ReactNode;
 }) {
   return (
-    <Modal
-      sheet
-      label={title}
-      onClose={onClose}
-      className="flex w-full max-h-[92dvh] flex-col overflow-hidden rounded-t-[24px] sm:max-w-md sm:rounded-[24px]"
-      style={{ backgroundColor: "var(--bg-card)" }}
-    >
-      <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
-        <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>{title}</h2>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Close"
-          className="-mr-2 grid h-11 w-11 place-items-center rounded-full transition-colors hover:bg-(--bg-hover)"
-          style={{ color: "var(--text-secondary)" }}
-        >
-          <IconX className="h-5 w-5" />
-        </button>
-      </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">{children}</div>
-      {footer && (
-        <div className="px-5 pt-3" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
-          {footer}
-        </div>
-      )}
-    </Modal>
+    <ModalSheet title={title} onClose={onClose} footer={footer} footerLayout="plain" headerDivider={false} bodyClassName="px-5 pb-4">
+      {children}
+    </ModalSheet>
   );
 }
 

@@ -38,7 +38,7 @@ export default function PetTodayPage() {
       {loading && !granted ? (
         <PetPageSkeleton />
       ) : !granted ? (
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="lg:col-span-8">
             <EarlyAccess />
           </div>
@@ -119,7 +119,7 @@ function GrantedToday() {
         <StatTiles data={data} />
       )}
 
-      <div className="grid gap-6 lg:grid-cols-12">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
         <div className="space-y-6 lg:col-span-8">
           {data && data.receipts_failed > 0 && <NotOutCard data={data} onOpen={setOpen} />}
           {state.kind !== "error" && <RecentBills data={data} onOpen={setOpen} />}

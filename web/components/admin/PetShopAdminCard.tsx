@@ -3,13 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, type AdminWorkspacePet, type ApiError, type BotConfig } from "@/lib/api";
 import { isLiveState } from "@/lib/entitlements";
-import { dateIST, daysLeftIST, daysLeftLabel } from "@/lib/pets/format";
+import { dateAfterDaysIST, dateIST, daysLeftLabel } from "@/lib/pets/format";
+import { trialDaysLeft } from "@/lib/adminStatus";
 import { PET_SHOP_SKU, type ProductState } from "@/lib/products";
 import { PET_VERTICAL } from "@/lib/vertical";
 import { liveNumberLines, MODE_OFF_CONFIRM, MODE_ON_CONFIRM } from "@/lib/botMode";
 import StatusBadge, { type StatusTone } from "@/components/StatusBadge";
 import PetPilotHealth from "./PetPilotHealth";
-import { ActionButton, ConfirmRow, DaysForm, TRIAL_DAYS } from "./petAdminUi";
+import { refreshAdminBusinesses } from "@/lib/adminSearch";
+import { ActionButton, ConfirmRow, DaysForm, TRIAL_DAYS } from "./adminUi";
 import TrialRequestBox from "./TrialRequestBox";
 
 // Admin: SmartSeller Pets for one workspace (PET_TRIAL_PLAN §4 + §8). Pet mode (vertical)
@@ -75,7 +77,7 @@ export default function PetShopAdminCard({
   onEntitlementsChange: () => Promise<void> | void;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
-  const [confirm, setConfirm] = useState<"mode_on" | "mode_on_hint" | "mode_off" | "trial" | "revoke" | "end_trial" | null>(null);
+  const [confirm, setConfirm] = useState<"mode_on" | "mode_on_hint" | "mode_off" | "trial" | "revoke" | "end_trial" | "active" | "setup" | "decline" | null>(null);
   const [trialDays, setTrialDays] = useState(0);
   const [daysForm, setDaysForm] = useState(false);
   const [startingDays, setStartingDays] = useState<number | null>(null);
@@ -110,7 +112,7 @@ export default function PetShopAdminCard({
   const ready = !!health || healthFailed;
   const request = health?.open_request ?? null;
   const endDate = dateIST(health?.ends_at);
-  const daysLeft = onTrial ? daysLeftIST(health?.ends_at) : null;
+  const daysLeft = onTrial ? trialDaysLeft(health?.ends_at) : null;
 
   const badge = onTrial
     ? { tone: "info" as Tone, label: `Free trial · ends ${endDate}${daysLeft === null ? "" : ` (${daysLeftLabel(daysLeft)})`}` }
@@ -132,6 +134,7 @@ export default function PetShopAdminCard({
     } finally {
       setBusy(null);
       void loadHealth();
+      refreshAdminBusinesses();
     }
   };
 
@@ -199,14 +202,35 @@ export default function PetShopAdminCard({
     />
   );
   const modeOnConfirm = switchToPetsConfirm("Switch to Pets", () => setMode(true));
-  // A trial also turns pet mode on: from Products mode it asks first, like Turn on.
+  // Starting or moving a trial always asks first; from Products mode it also switches to Pets.
   const askTrial = (days: number) => {
-    if (modeOn) return void startTrial(days);
     setMsg(null);
     setTrialDays(days);
     setConfirm("trial");
   };
-  const trialConfirm = confirm === "trial" && switchToPetsConfirm("Start trial and switch to Pets", () => startTrial(trialDays));
+  const trialConfirm =
+    confirm === "trial" &&
+    (modeOn ? (
+      <ConfirmRow
+        text={
+          onTrial
+            ? `Move the trial end to ${dateAfterDaysIST(trialDays)}? Pet tools and WhatsApp replies stay on until then.`
+            : `Start a ${trialDays}-day free trial? Pet tools and WhatsApp replies switch on until ${dateAfterDaysIST(trialDays)}.`
+        }
+        confirmLabel={onTrial ? "Move end date" : "Start trial"}
+        tone="brand"
+        onConfirm={() => startTrial(trialDays)}
+        onCancel={() => setConfirm(null)}
+      />
+    ) : (
+      switchToPetsConfirm("Start trial and switch to Pets", () => startTrial(trialDays))
+    ));
+  const repliesAfter = ownWhatsApp ? " Their own WhatsApp plan keeps replies on." : " WhatsApp replies stop.";
+  const setupText = onTrial
+    ? `Switch pet tools to setup only? This ends the free trial now and erases its end date (${endDate}): nothing sends any more, the screens still work and bills save.${repliesAfter} To change the end date, use Extend instead.`
+    : isLiveState(state)
+      ? `Switch pet tools to setup only? Nothing sends any more (no receipts or reminders); the screens still work and bills save.${repliesAfter}`
+      : "Turn on pet tools in setup only? The screens work and bills save. Nothing sends.";
   const requestHasStart = !!request && !onTrial && !onForGood;
 
   const startButtons = (
@@ -239,7 +263,15 @@ export default function PetShopAdminCard({
           trialRunning={onTrial}
           declining={busy === "decline"}
           disabled={anyBusy}
-          onDecline={() => decline(request.id)}
+          onDecline={() => { setMsg(null); setConfirm("decline"); }}
+        />
+      )}
+      {request && confirm === "decline" && (
+        <ConfirmRow
+          text="Decline this free trial request? Nothing is switched on, and the owner can ask again."
+          confirmLabel="Decline request"
+          onConfirm={() => decline(request.id)}
+          onCancel={() => setConfirm(null)}
         />
       )}
       {requestHasStart && trialConfirm}
@@ -341,16 +373,16 @@ export default function PetShopAdminCard({
               busyLabel="Saving…"
               tone="brand"
               busy={busy === "setup"}
-              disabled={anyBusy || state === "test"}
-              onClick={() => setTools("setup")}
+              disabled={anyBusy || state === "test" || confirm === "setup"}
+              onClick={() => { setMsg(null); setDaysForm(false); setConfirm("setup"); }}
             />
             <ActionButton
               label="Make active"
               busyLabel="Activating…"
               tone="success"
               busy={busy === "active"}
-              disabled={anyBusy || onForGood}
-              onClick={() => setTools("active")}
+              disabled={anyBusy || onForGood || confirm === "active"}
+              onClick={() => { setMsg(null); setConfirm("active"); }}
             />
             <ActionButton
               label="Revoke"
@@ -374,6 +406,24 @@ export default function PetShopAdminCard({
             <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
               {trialEnded ? "Trial ended" : "Revoked"}: the tools are locked. Start a trial or make active to turn them back on.
             </p>
+          )}
+          {confirm === "setup" && (
+            <ConfirmRow
+              text={setupText}
+              confirmLabel="Switch to setup only"
+              tone={isLiveState(state) ? "danger" : "brand"}
+              onConfirm={() => setTools("setup")}
+              onCancel={() => setConfirm(null)}
+            />
+          )}
+          {confirm === "active" && (
+            <ConfirmRow
+              text="Make pet tools active with no end date? The owner gets every pet feature and WhatsApp replies until you revoke them. Any running trial end date is dropped."
+              confirmLabel="Make active"
+              tone="brand"
+              onConfirm={() => setTools("active")}
+              onCancel={() => setConfirm(null)}
+            />
           )}
           {confirm === "revoke" && (
             <ConfirmRow

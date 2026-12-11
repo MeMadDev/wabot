@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { Bricolage_Grotesque, Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
@@ -36,6 +36,20 @@ export const metadata: Metadata = {
   description: "Manage your WhatsApp AI bot, products, orders, and conversations.",
 };
 
+// The CRM's mobile top bar colour = --bg-sidebar in app/globals.css (the same in light and
+// dark: the sidebar stays dark). A <meta> cannot read a CSS variable, so it is mirrored here.
+const SHELL_BAR_COLOR = "#0C0A16";
+
+// CRM hosts draw edge to edge (viewport-fit=cover) so an installed app / webview fills the
+// screen; the top bar, drawer, sheets and bottom bars pad themselves with
+// env(safe-area-inset-*), and <body> pads the left/right insets (landscape notch).
+// Storefronts (<slug>.smartseller.in) keep the browser default viewport, unchanged.
+export async function generateViewport(): Promise<Viewport> {
+  const host = (await headers()).get("host") ?? "";
+  if (isStorefrontHost(host)) return { width: "device-width", initialScale: 1 };
+  return { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: SHELL_BAR_COLOR };
+}
+
 // Anti-flash: light is the default (stamped statically on <html> so SSR HTML never
 // paints the :root dark values); this corrects to the saved preference before first paint.
 const THEME_SCRIPT = `try{var t=localStorage.getItem('${THEME_KEY}')||'light';document.documentElement.setAttribute('data-theme',t);}catch(e){}`;
@@ -69,7 +83,10 @@ export default async function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: storefront ? THEME_SCRIPT : CRM_SCRIPT }} />
       </head>
-      <body className="min-h-screen antialiased" style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)" }}>
+      <body
+        className={`min-h-screen antialiased ${storefront ? "" : "pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]"}`}
+        style={{ backgroundColor: "var(--bg-app)", color: "var(--text-primary)" }}
+      >
         {storefront ? children : <Chrome>{children}</Chrome>}
       </body>
     </html>

@@ -110,7 +110,9 @@ function Shell({ children }: { children: React.ReactNode }) {
         {/* Bottom padding = the floating Ask Meera / Setup guide stack, so it never covers
             the end of a page (the counter bill pads its own panes: it is full height). */}
         {/* Pet mode keeps the two buttons on one row (or in the top bar), so one row of room. */}
-        <main className={`min-w-0 flex-1 overflow-y-auto ${fullHeight ? "" : isPet ? "pb-20" : "pb-20 sm:has-[#setup-guide-pill]:pb-32"}`}>
+        {/* data-shell-main: globals.css drops the bottom padding under lg while a full-screen
+            view (data-float-hide) hides the floating buttons. */}
+        <main data-shell-main className={`min-w-0 flex-1 overflow-y-auto ${fullHeight ? "" : isPet ? "pb-20" : "pb-20 sm:has-[#setup-guide-pill]:pb-32"}`}>
           <AuthGuard>
             <ProductBootstrap />
             <VerticalBootstrap />
@@ -128,7 +130,8 @@ function Shell({ children }: { children: React.ReactNode }) {
   );
 }
 
-// MobileTopBar shows only below lg — a hamburger to open the drawer + the brand.
+// MobileTopBar shows only below lg — a hamburger to open the drawer + the brand. Its top
+// padding clears the notch / status bar (viewport-fit=cover, app/layout.tsx).
 // Pet mode: the SmartSeller Pets lockup + a compact "New bill" pill (App. B §2.4).
 function MobileTopBar() {
   const { setMobileOpen } = useSidebar();
@@ -138,7 +141,9 @@ function MobileTopBar() {
   const showNewBill = isPet && granted && pathname !== PET_BILL;
   return (
     <header
-      className={`sticky top-0 z-30 flex items-center gap-3 px-4 lg:hidden ${isPet ? "py-2 on-ink" : "py-3"}`}
+      className={`sticky top-0 z-30 flex items-center gap-3 px-4 lg:hidden ${
+        isPet ? "pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] on-ink" : "pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]"
+      }`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
     >
       {/* h-11/w-11 = 44px tap target; -m-1 absorbs the extra 8px so the top bar's
@@ -156,7 +161,8 @@ function MobileTopBar() {
       {isPet ? (
         <div className="flex min-w-0 items-center gap-2">
           <PetMark className="h-7 w-7" />
-          <PetWordmark className="text-sm" />
+          {/* Wordmark from 390px: at 360 Meera + New bill leave no room (it truncated). */}
+          <PetWordmark className="text-sm max-[389px]:hidden" />
         </div>
       ) : (
         <div data-shell-vertical="standard" className="flex items-center gap-2">

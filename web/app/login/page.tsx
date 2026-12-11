@@ -49,7 +49,9 @@ export default function Login({ searchParams }: { searchParams: SearchParams }) 
     const { data, error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) { setBusy(false); setError(error.message); return; }
     // A pets signup's first login: turn the look on before the CRM paints (capped; the
-    // button stays "Logging in…"). Standard users return at once.
+    // button stays "Logging in…"). Standard users return at once. `needs_admin` (the
+    // workspace has Products data) is not settled, so VerticalBootstrap re-asks on the CRM's
+    // first load and shows the server's message there as a dismissible banner.
     const { outcome, vertical: activated } = await activateSignupVertical(data.user, LOGIN_ACTIVATE_MS);
     if (outcome === "activated" && activated) applyVertical(activated);
     router.replace("/");

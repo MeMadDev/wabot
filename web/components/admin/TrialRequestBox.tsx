@@ -2,7 +2,7 @@
 
 import type { TrialRequest } from "@/lib/petApi";
 import { dateIST, displayPhone } from "@/lib/pets/format";
-import { ActionButton } from "./petAdminUi";
+import { ActionButton } from "./adminUi";
 
 // An open SmartSeller Pets trial request on the admin Pet shop card: who asked, their
 // answers, and Start / Decline.

@@ -13,8 +13,10 @@ import EmbeddedSignup from "@/components/EmbeddedSignup";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import Modal from "@/components/Modal";
 import { useVertical } from "@/components/VerticalProvider";
+import { useFloatDock } from "@/lib/floating";
+import AdminPausedNote from "../AdminPaused";
 
-const inputCls = "w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
+const inputCls = "min-h-11 w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
 const inputStyle = {
   backgroundColor: "var(--bg-app)",
   color: "var(--text-primary)",
@@ -65,6 +67,7 @@ export default function EditBot() {
 
   // ── sticky-bar action state ─────────────────────────────────────────────────
   const [publishing, setPublishing] = useState(false);
+  const publishBarRef = useRef<HTMLDivElement>(null);
   const [discarding, setDiscarding] = useState(false);
   const [showDiscard, setShowDiscard] = useState(false);
   const [barError, setBarError] = useState<string | null>(null);
@@ -258,8 +261,9 @@ export default function EditBot() {
     if (!live) return;
     // Strip the draft fields + carry the LIVE prompt/templates, so a settings save can
     // never touch behaviour (the second save model is the behaviour zone's autosave).
-    const { has_draft: _h, draft_system_prompt: _dp, draft_templates: _dt, ...base } = live;
-    void _h; void _dp; void _dt;
+    // admin_paused is server-owned: never echoed back.
+    const { has_draft: _h, draft_system_prompt: _dp, draft_templates: _dt, admin_paused: _ap, ...base } = live;
+    void _h; void _dp; void _dt; void _ap;
     const fresh = await api.updateBot(id, { ...base, ...patch });
     mergeLive(fresh);
   };
@@ -331,12 +335,17 @@ export default function EditBot() {
     }
   };
 
+  // The bot settings page is long: the publish bar stays pinned, and the floating buttons
+  // sit above it while it shows.
+  useFloatDock(publishBarRef, !!live && draftDiffersFromLive);
+
   if (error && !live)
     return <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>;
   if (!live || !form)
     return <p className="text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>;
 
-  const detailsDirty = form.name !== live.name || form.disabled !== !!live.disabled;
+  // An admin-paused bot has no owner toggle, so only the name can make this card dirty.
+  const detailsDirty = form.name !== live.name || (!live.admin_paused && form.disabled !== !!live.disabled);
   const whatsappDirty = form.whatsapp_number !== (live.whatsapp_number ?? "");
   const shareDirty = form.public_enabled !== !!live.public_enabled;
 
@@ -382,10 +391,13 @@ export default function EditBot() {
               onChange={(e) => setForm({ ...form, name: e.target.value })}
             />
           </div>
-          <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+          {live.admin_paused ? (
+            <AdminPausedNote />
+          ) : (
+          <label className="flex min-h-11 items-center gap-2.5 text-sm cursor-pointer">
             <input
               type="checkbox"
-              className="h-4 w-4 rounded"
+              className="h-4 w-4 shrink-0 rounded"
               style={{ accentColor: "var(--brand)" }}
               checked={!form.disabled}
               onChange={(e) => setForm({ ...form, disabled: !e.target.checked })}
@@ -396,7 +408,11 @@ export default function EditBot() {
                 : "Active — this bot replies to incoming messages"}
             </span>
           </label>
-          <CardSaveRow dirty={detailsDirty} onSave={() => saveCard({ name: form.name, disabled: form.disabled })} />
+          )}
+          <CardSaveRow
+            dirty={detailsDirty}
+            onSave={() => saveCard(live.admin_paused ? { name: form.name } : { name: form.name, disabled: form.disabled })}
+          />
         </section>
 
         {/* Connect WhatsApp — #connect is the deep-link target (e.g. the Conversations
@@ -488,11 +504,13 @@ export default function EditBot() {
                 style={
                   draftDiffersFromLive
                     ? { backgroundColor: "var(--warn-soft)", color: "var(--warn)", border: "1px solid var(--warn-border)" }
+                    : live.admin_paused
+                    ? { backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }
                     : { backgroundColor: "var(--success-soft)", color: "var(--success)", border: "1px solid var(--success-border)" }
                 }
               >
                 <span aria-hidden className="text-[8px] leading-none">●</span>
-                {draftDiffersFromLive ? "Draft — not live yet" : "Live"}
+                {draftDiffersFromLive ? "Draft — not live yet" : live.admin_paused ? "Published · replies paused" : "Live"}
               </span>
             </div>
           </div>
@@ -558,8 +576,14 @@ export default function EditBot() {
       {/* Sticky action bar — only while the draft differs from live. */}
       {draftDiffersFromLive && (
         <div
+          ref={publishBarRef}
           className="sticky bottom-0 z-30 rounded-2xl p-3 sm:px-4"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 -6px 20px rgba(0,0,0,0.16)" }}
+          style={{
+            backgroundColor: "var(--bg-card)",
+            border: "1px solid var(--border)",
+            boxShadow: "0 -6px 20px rgba(0,0,0,0.16)",
+            paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+          }}
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
@@ -686,10 +710,13 @@ function ConfirmDiscard({
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   return (
+    // A small confirm with its own Tab trap, so it keeps the bare Modal frame (as a
+    // bottom sheet under 640px) rather than ModalSheet.
     <Modal
+      sheet
       onClose={busy ? undefined : onCancel}
-      className="w-full max-w-md rounded-2xl p-6"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
+      className="w-full rounded-t-[24px] p-6 sm:max-w-md sm:rounded-[24px]"
+      style={{ backgroundColor: "var(--bg-card)", paddingBottom: "max(1.5rem, env(safe-area-inset-bottom))" }}
     >
       <div ref={panelRef} onKeyDown={onKeyDown} role="dialog" aria-modal="true" aria-labelledby="discard-title">
         <h2 id="discard-title" className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
@@ -702,7 +729,7 @@ function ConfirmDiscard({
         {error && (
           <p role="alert" className="mt-3 text-sm" style={{ color: "var(--danger)" }}>{error}</p>
         )}
-        <div className="mt-5 flex justify-end gap-2">
+        <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-end">
           <button
             data-autofocus
             onClick={onCancel}
@@ -778,10 +805,10 @@ function ShareEmbed({
           {enabled ? "Public" : "Off"}
         </span>
       </div>
-      <label className="flex items-center gap-2.5 text-sm cursor-pointer">
+      <label className="flex min-h-11 items-center gap-2.5 text-sm cursor-pointer">
         <input
           type="checkbox"
-          className="h-4 w-4"
+          className="h-4 w-4 shrink-0"
           style={{ accentColor: "var(--brand)" }}
           checked={enabled}
           onChange={(e) => onToggle(e.target.checked)}
@@ -821,12 +848,12 @@ function ShareEmbed({
             </div>
             <div>
               <div className="mb-1.5 text-xs font-medium" style={{ color: "var(--text-secondary)" }}>Your WhatsApp link</div>
-              <div className="flex gap-2">
-                <input readOnly value={waLink} className={`${inputCls} font-mono text-xs flex-1`} style={inputStyle} />
+              <div className="flex flex-wrap gap-2 sm:flex-nowrap">
+                <input readOnly value={waLink} className={`${inputCls} min-w-0 basis-full font-mono text-xs sm:flex-1 sm:basis-0`} style={inputStyle} />
                 <button
                   type="button"
                   onClick={() => copy(waLink, "wa")}
-                  className="shrink-0 rounded-xl px-3 text-sm font-medium transition-all"
+                  className="min-h-11 flex-1 shrink-0 rounded-xl px-3 text-sm font-medium transition-all sm:flex-none"
                   style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
                 >
                   {copied === "wa" ? "Copied ✓" : "Copy"}
@@ -835,7 +862,7 @@ function ShareEmbed({
                   href={waLink}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="shrink-0 rounded-xl px-3 grid place-items-center text-sm font-medium transition-all"
+                  className="grid min-h-11 flex-1 shrink-0 place-items-center rounded-xl px-3 text-sm font-medium transition-all sm:flex-none"
                   style={{ backgroundColor: "rgba(37,211,102,0.12)", color: "#25D366", border: "1px solid rgba(37,211,102,0.3)" }}
                 >
                   Test
@@ -855,11 +882,11 @@ function ShareEmbed({
           <div>
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Shareable link</div>
             <div className="flex gap-2">
-              <input readOnly value={link} className={`${inputCls} font-mono text-xs flex-1`} style={inputStyle} />
+              <input readOnly value={link} className={`${inputCls} min-w-0 font-mono text-xs flex-1`} style={inputStyle} />
               <button
                 type="button"
                 onClick={() => copy(link, "link")}
-                className="shrink-0 rounded-xl px-3 text-sm font-medium transition-all"
+                className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-medium transition-all"
                 style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
               >
                 {copied === "link" ? "Copied ✓" : "Copy"}
@@ -869,11 +896,11 @@ function ShareEmbed({
           <div>
             <div className="mb-1.5 text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>Embed on your website</div>
             <div className="flex gap-2">
-              <textarea readOnly rows={2} value={snippet} className={`${inputCls} font-mono text-xs flex-1`} style={inputStyle} />
+              <textarea readOnly rows={2} value={snippet} className={`${inputCls} min-w-0 font-mono text-xs flex-1`} style={inputStyle} />
               <button
                 type="button"
                 onClick={() => copy(snippet, "snippet")}
-                className="shrink-0 rounded-xl px-3 text-sm font-medium transition-all"
+                className="min-h-11 shrink-0 rounded-xl px-3 text-sm font-medium transition-all"
                 style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
               >
                 {copied === "snippet" ? "Copied ✓" : "Copy"}

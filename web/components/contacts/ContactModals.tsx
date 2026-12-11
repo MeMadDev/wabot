@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import { api, type ContactImportResult } from "@/lib/api";
 
 // Shared "Add contact" + "Import CSV" dialogs, used by BOTH the Customers panel
@@ -27,26 +27,28 @@ export function AddContactModal({ onClose, onSaved }: { onClose: () => void; onS
   };
 
   return (
-    <Modal onClose={onClose} className="w-full max-w-md rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <div className="p-6 space-y-4">
-        <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Add contact</h2>
-        {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
+    <ModalSheet
+      title="Add contact"
+      onClose={onClose}
+      bodyClassName="space-y-4 px-5 py-4"
+      footer={
+        <>
+          <button onClick={onClose} className="btn btn-secondary">Cancel</button>
+          <button onClick={save} disabled={busy || !phone.trim()} className="btn btn-primary">{busy ? "Saving…" : "Add"}</button>
+        </>
+      }
+    >
+        {err && <ErrorLine>{err}</ErrorLine>}
         <Field label="WhatsApp number">
           <input autoFocus value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="98765 43210" className="modal-input" style={inputStyle} />
         </Field>
         <Field label="Name (optional)">
           <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Priya" style={inputStyle} />
         </Field>
-        <label className="flex items-start gap-2 text-sm cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-          <span>This contact agreed to receive WhatsApp messages from me (required before any campaign can reach them).</span>
-        </label>
-        <div className="flex justify-end gap-2 pt-1">
-          <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
-          <button onClick={save} disabled={busy || !phone.trim()} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Saving…" : "Add"}</button>
-        </div>
-      </div>
-    </Modal>
+        <ConsentCheck checked={consent} onChange={setConsent}>
+          This contact agreed to receive WhatsApp messages from me (required before any campaign can reach them).
+        </ConsentCheck>
+    </ModalSheet>
   );
 }
 
@@ -69,25 +71,32 @@ export function ImportContactsModal({ onClose, onDone }: { onClose: () => void; 
   };
 
   return (
-    <Modal onClose={onClose} className="w-full max-w-md rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <div className="p-6 space-y-4">
-        <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>Import contacts from CSV</h2>
+    <ModalSheet
+      title="Import contacts from CSV"
+      onClose={onClose}
+      bodyClassName="space-y-4 px-5 py-4"
+      footer={
+        !result ? (
+          <>
+            <button onClick={onClose} className="btn btn-secondary">Cancel</button>
+            <button onClick={run} disabled={busy || !file} className="btn btn-primary">{busy ? "Importing…" : "Import"}</button>
+          </>
+        ) : (
+          <button onClick={onClose} className="btn btn-primary">Done</button>
+        )
+      }
+    >
         {!result ? (
           <>
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>
               Your file needs a <span className="font-semibold">phone</span> column. A <span className="font-semibold">name</span> column is optional; any other columns are saved as details you can use in templates later.{" "}
               <a href="/samples/contacts-sample.csv" download className="font-semibold hover:underline" style={{ color: "var(--brand)" }}>Download sample CSV</a>
             </p>
-            {err && <div className="rounded-lg px-3 py-2 text-sm text-red-300" style={{ backgroundColor: "rgba(248,113,113,0.1)" }}>{err}</div>}
-            <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block w-full text-sm" style={{ color: "var(--text-secondary)" }} />
-            <label className="flex items-start gap-2 text-sm cursor-pointer" style={{ color: "var(--text-secondary)" }}>
-              <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-              <span>These contacts agreed to receive WhatsApp messages from me. (Without this they import as “No consent” and can’t be messaged.)</span>
-            </label>
-            <div className="flex justify-end gap-2 pt-1">
-              <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
-              <button onClick={run} disabled={busy || !file} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Importing…" : "Import"}</button>
-            </div>
+            {err && <ErrorLine>{err}</ErrorLine>}
+            <input type="file" accept=".csv,text/csv" aria-label="CSV file" onChange={(e) => setFile(e.target.files?.[0] ?? null)} className="block min-h-11 w-full text-sm" style={{ color: "var(--text-secondary)" }} />
+            <ConsentCheck checked={consent} onChange={setConsent}>
+              These contacts agreed to receive WhatsApp messages from me. (Without this they import as “No consent” and can’t be messaged.)
+            </ConsentCheck>
           </>
         ) : (
           <>
@@ -99,13 +108,9 @@ export function ImportContactsModal({ onClose, onDone }: { onClose: () => void; 
                 {result.warnings.map((wn, i) => <div key={i}>• {wn}</div>)}
               </div>
             )}
-            <div className="flex justify-end pt-1">
-              <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Done</button>
-            </div>
           </>
         )}
-      </div>
-    </Modal>
+    </ModalSheet>
   );
 }
 
@@ -119,5 +124,23 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
       <label className="text-xs font-medium mb-1 block" style={{ color: "var(--text-muted)" }}>{label}</label>
       {children}
     </div>
+  );
+}
+
+function ErrorLine({ children }: { children: React.ReactNode }) {
+  return (
+    <div role="alert" className="rounded-lg px-3 py-2 text-sm" style={{ backgroundColor: "var(--danger-soft)", color: "var(--danger)" }}>
+      {children}
+    </div>
+  );
+}
+
+// The consent checkbox and its sentence as one label, at least 44px tall.
+function ConsentCheck({ checked, onChange, children }: { checked: boolean; onChange: (v: boolean) => void; children: React.ReactNode }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-start gap-2.5 py-1 text-sm" style={{ color: "var(--text-secondary)" }}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="mt-0.5 h-4 w-4 shrink-0" style={{ accentColor: "var(--brand)" }} />
+      <span>{children}</span>
+    </label>
   );
 }

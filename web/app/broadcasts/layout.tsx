@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { usePathname } from "next/navigation";
 import MetaBillingNote from "@/components/MetaBillingNote";
 import { useVertical } from "@/components/VerticalProvider";
@@ -19,6 +20,7 @@ const TABS = [
 export default function BroadcastsLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { isPet } = useVertical();
+  const [feeOpen, setFeeOpen] = useState(false);
 
   return (
     <div className={`p-4 sm:p-6 lg:p-8 ${isPet ? PET_PAGE_WIDTH : "max-w-5xl"} mx-auto animate-fade-up space-y-6`}>
@@ -33,7 +35,7 @@ export default function BroadcastsLayout({ children }: { children: React.ReactNo
             <Link
               key={t.href}
               href={t.href}
-              className="flex-1 sm:flex-none rounded-lg px-4 py-2 text-sm font-semibold text-center transition-all duration-150"
+              className="flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg px-2 py-2 text-[13px] font-semibold transition-all duration-150 sm:min-h-0 sm:flex-none sm:px-4 sm:text-sm"
               style={
                 on
                   ? { backgroundColor: "var(--brand)", color: "#fff", boxShadow: "0 1px 2px rgba(0,0,0,0.15)" }
@@ -45,7 +47,30 @@ export default function BroadcastsLayout({ children }: { children: React.ReactNo
           );
         })}
       </div>
-      <MetaBillingNote />
+      {/* Phone: the fee note folds to one line so the page title and its action come first. */}
+      <details
+        open={feeOpen}
+        onToggle={(e) => setFeeOpen(e.currentTarget.open)}
+        className="group rounded-xl text-xs sm:hidden"
+        style={{ backgroundColor: "var(--brand-soft)", border: "1px solid var(--border)" }}
+      >
+        <summary
+          className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 px-4 [&::-webkit-details-marker]:hidden"
+          style={{ color: "var(--text-primary)" }}
+        >
+          <span className="min-w-0 truncate font-semibold">💳 Template fees are paid to Meta</span>
+          <span className="shrink-0 font-semibold group-open:hidden" style={{ color: "var(--brand)" }}>Details</span>
+          <span className="hidden shrink-0 font-semibold group-open:inline" style={{ color: "var(--brand)" }}>Hide</span>
+        </summary>
+        {feeOpen && (
+          <div className="px-1 pb-1">
+            <MetaBillingNote />
+          </div>
+        )}
+      </details>
+      <div className="hidden sm:block">
+        <MetaBillingNote />
+      </div>
       {children}
     </div>
   );

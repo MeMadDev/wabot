@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { api, formatINR, isWhatsAppConnected, primaryBot, type DeliveryAccount, type Order, type OrderStatus } from "@/lib/api";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import { useVertical } from "@/components/VerticalProvider";
 import { dateTimeIST, displayPhone, moneyOrFree } from "@/lib/pets/format";
 import { getBill, type Bill } from "@/lib/petApi";
@@ -494,31 +494,40 @@ export default function Orders() {
 
       {/* Detail modal */}
       {selected && (
-        <Modal
+        <ModalSheet
+          title={counter ? `Bill #${selected.id.slice(0, 8).toUpperCase()}` : `Order #${selected.id.slice(0, 6).toUpperCase()}`}
           onClose={() => setSelected(null)}
-          className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-            {/* Header */}
-            <div className="flex shrink-0 items-start justify-between gap-4 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>
-                    {counter ? <>Bill #{selected.id.slice(0, 8).toUpperCase()}</> : <>Order #{selected.id.slice(0, 6).toUpperCase()}</>}
-                  </h2>
-                  {!counter && (
-                  <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
-                    {selected.kind === "booking" ? "Booking" : "Order"}
-                  </span>
-                  )}
-                  <SourceTag source={selected.source} />
-                </div>
-                <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{dateTimeIST(selected.created_at, true)}</p>
-              </div>
-              <button onClick={() => setSelected(null)} className="grid h-11 w-11 -m-2.5 shrink-0 place-items-center text-lg leading-none sm:h-auto sm:w-auto sm:m-0" style={{ color: "var(--text-muted)" }}>✕</button>
+          size="lg"
+          bodyClassName="space-y-5 p-4 sm:p-6"
+          footerLayout="plain"
+          footer={
+            <div className="flex items-center justify-between gap-2">
+              {counter ? (
+                selected.status !== "cancelled" ? (
+                  <button onClick={() => { if (confirm("Cancel this bill? No WhatsApp message is sent. If its receipt hasn't gone yet, it won't go.")) advance(selected, "cancelled"); }} disabled={updating} className="btn btn-ghost" style={{ color: "var(--danger)" }}>
+                    Cancel bill
+                  </button>
+                ) : <span />
+              ) : selected.status !== "cancelled" && selected.status !== "delivered" && selected.status !== "returned" ? (
+                <button onClick={() => { if (confirm("Cancel this order? The customer will be notified.")) advance(selected, "cancelled"); }} disabled={updating} className="btn btn-ghost" style={{ color: "var(--danger)" }}>
+                  Cancel order
+                </button>
+              ) : <span />}
+              <button onClick={() => setSelected(null)} className="btn btn-secondary">Close</button>
             </div>
+          }
+        >
+              {/* Kind, source and when */}
+              <div className="-mt-1 flex flex-wrap items-center gap-2">
+                {!counter && (
+                <span className="rounded-full px-2 py-0.5 text-[10px] font-semibold capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>
+                  {selected.kind === "booking" ? "Booking" : "Order"}
+                </span>
+                )}
+                <SourceTag source={selected.source} />
+                <span className="text-xs" style={{ color: "var(--text-muted)" }}>{dateTimeIST(selected.created_at, true)}</span>
+              </div>
 
-            <div className="flex-1 space-y-5 overflow-y-auto p-6">
               {/* Status + payment badges */}
               <div className="flex flex-wrap items-center gap-2">
                 {counter ? (
@@ -540,13 +549,13 @@ export default function Orders() {
 
               {/* Customer card */}
               <div className="rounded-xl p-4" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{selected.customer_name || "Customer"}</div>
+                    <div className="break-words text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{selected.customer_name || "Customer"}</div>
                     {selected.customer_phone && <div className="text-xs" style={{ color: "var(--text-muted)" }}>{counter ? displayPhone(selected.customer_phone) : selected.customer_phone}</div>}
                   </div>
                   {waHref(selected.customer_phone) && (
-                    <a href={waHref(selected.customer_phone)!} target="_blank" rel="noreferrer" className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold" style={counter ? { backgroundColor: "var(--success-soft)", color: "var(--success)" } : { backgroundColor: "rgba(16,185,129,0.12)", color: "var(--emerald)" }}>
+                    <a href={waHref(selected.customer_phone)!} target="_blank" rel="noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-lg px-3 py-1.5 text-xs font-semibold sm:min-h-9" style={counter ? { backgroundColor: "var(--success-soft)", color: "var(--success)" } : { backgroundColor: "rgba(16,185,129,0.12)", color: "var(--emerald)" }}>
                       Message on WhatsApp
                     </a>
                   )}
@@ -556,7 +565,7 @@ export default function Orders() {
                 {selected.source_bot_id && selected.source_wa_id && (
                   <Link
                     href={`/bots/${selected.source_bot_id}/chats?wa=${encodeURIComponent(selected.source_wa_id)}`}
-                    className="mt-2 inline-flex items-center gap-1 text-xs font-semibold hover:underline"
+                    className="mt-1 inline-flex min-h-11 items-center gap-1 text-xs font-semibold hover:underline"
                     style={{ color: "var(--brand)" }}
                   >
                     View original conversation
@@ -646,24 +655,7 @@ export default function Orders() {
                 </p>
               </div>
               )}
-            </div>
-
-            {/* Footer actions */}
-            <div className="flex shrink-0 items-center justify-between gap-2 border-t px-6 py-4" style={{ borderColor: "var(--border)" }}>
-              {counter ? (
-                selected.status !== "cancelled" ? (
-                  <button onClick={() => { if (confirm("Cancel this bill? No WhatsApp message is sent. If its receipt hasn't gone yet, it won't go.")) advance(selected, "cancelled"); }} disabled={updating} className="min-h-11 text-sm font-medium disabled:opacity-40" style={{ color: "var(--danger)" }}>
-                    Cancel bill
-                  </button>
-                ) : <span />
-              ) : selected.status !== "cancelled" && selected.status !== "delivered" && selected.status !== "returned" ? (
-                <button onClick={() => { if (confirm("Cancel this order? The customer will be notified.")) advance(selected, "cancelled"); }} disabled={updating} className="text-sm font-medium text-red-400 disabled:opacity-40">
-                  Cancel order
-                </button>
-              ) : <span />}
-              <button onClick={() => setSelected(null)} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Close</button>
-            </div>
-        </Modal>
+        </ModalSheet>
       )}
     </div>
   );

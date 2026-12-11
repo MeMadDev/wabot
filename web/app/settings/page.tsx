@@ -254,8 +254,7 @@ export default function Settings() {
           <button
             type="submit"
             disabled={wsSaving || !wsName.trim()}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className="btn btn-primary"
           >
             {wsSaving ? "Saving…" : "Save name"}
           </button>
@@ -333,8 +332,7 @@ export default function Settings() {
             type="button"
             onClick={sendPasswordReset}
             disabled={!email || resetSending || resetCooldown > 0}
-            className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white transition-all disabled:opacity-50 hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className="btn btn-primary"
           >
             {resetSending
               ? "Sending…"
@@ -352,7 +350,7 @@ export default function Settings() {
       >
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Your products</h2>
-          <Link href="/billing" className="text-xs font-semibold" style={{ color: "var(--brand)" }}>
+          <Link href="/billing" className="-my-2 inline-flex min-h-11 items-center text-xs font-semibold" style={{ color: "var(--brand)" }}>
             {isPet ? "Manage in Billing →" : "Manage in Subscriptions →"}
           </Link>
         </div>
@@ -388,7 +386,7 @@ export default function Settings() {
                   <span className="text-lg" aria-hidden>{p.icon}</span>
                   <div className="min-w-0">
                     <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{p.name}</p>
-                    <p className="text-xs truncate" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
+                    <p className="text-xs line-clamp-2" style={{ color: "var(--text-muted)" }}>{p.tagline}</p>
                   </div>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">

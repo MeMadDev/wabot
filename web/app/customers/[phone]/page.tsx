@@ -178,7 +178,7 @@ export default function CustomerProfilePage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6 animate-fade-up">
-      <Link href="/customers" className="inline-flex items-center gap-1.5 text-sm" style={{ color: "var(--text-muted)" }}>
+      <Link href="/customers" className="inline-flex min-h-11 items-center gap-1.5 text-sm" style={{ color: "var(--text-muted)" }}>
         ← Customers
       </Link>
 
@@ -219,11 +219,11 @@ export default function CustomerProfilePage() {
               </div>
               <div className="flex w-full shrink-0 flex-col gap-1.5 sm:w-auto sm:items-end">
                 <div className="flex items-center gap-2">
-                  <button onClick={openEditor} className="flex-1 rounded-xl px-3 py-3 text-center text-xs font-semibold sm:flex-none sm:py-2" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                  <button onClick={openEditor} className="min-h-11 flex-1 rounded-xl px-3 py-3 text-center text-xs font-semibold sm:flex-none sm:py-2" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
                     Edit
                   </button>
                   {canMessage ? (
-                    <Link href={chatHref} className="flex flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-3 text-center text-xs font-semibold text-white sm:flex-none sm:py-2" style={{ backgroundColor: "var(--wa-green)" }}>
+                    <Link href={chatHref} className="flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-xl px-3 py-3 text-center text-xs font-semibold text-white sm:flex-none sm:py-2" style={{ backgroundColor: "var(--wa-green)" }}>
                       <ChatBubbleIcon /> Message
                     </Link>
                   ) : (
@@ -233,7 +233,7 @@ export default function CustomerProfilePage() {
                   )}
                 </div>
                 {waDigits && (
-                  <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noopener noreferrer" className="text-center text-[11px] hover:underline sm:text-right" style={{ color: "var(--text-muted)" }}>
+                  <a href={`https://wa.me/${waDigits}`} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center justify-center text-[11px] hover:underline sm:justify-end" style={{ color: "var(--text-muted)" }}>
                     Open in WhatsApp app
                   </a>
                 )}
@@ -254,7 +254,7 @@ export default function CustomerProfilePage() {
             {/* Edit / merge panel */}
             {editing && (
               <div className="mt-5 space-y-4 rounded-xl p-4" style={{ backgroundColor: "var(--bg-hover)", border: "1px solid var(--border)" }}>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <label className="block">
                     <span className="text-[11px] font-semibold uppercase tracking-wide" style={{ color: "var(--text-muted)" }}>Name</span>
                     <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-lg px-3 py-2 text-sm" style={inputStyle} placeholder="Customer name" />
@@ -265,10 +265,10 @@ export default function CustomerProfilePage() {
                   </label>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button onClick={saveEdit} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>
+                  <button onClick={saveEdit} disabled={busy} className="min-h-11 rounded-lg px-3 py-2 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>
                     {busy ? "Saving…" : "Save changes"}
                   </button>
-                  <button onClick={() => setEditing(false)} disabled={busy} className="rounded-lg px-3 py-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
+                  <button onClick={() => setEditing(false)} disabled={busy} className="min-h-11 rounded-lg px-3 py-2 text-xs font-semibold" style={{ color: "var(--text-muted)" }}>
                     Cancel
                   </button>
                 </div>
@@ -277,7 +277,7 @@ export default function CustomerProfilePage() {
                   <p className="mt-0.5 text-[11px]" style={{ color: "var(--text-muted)" }}>Same person under another number? Fold their record into this one.</p>
                   <div className="mt-2 flex flex-wrap items-center gap-2">
                     <input value={mergePhone} onChange={(e) => setMergePhone(e.target.value)} className="flex-1 rounded-lg px-3 py-2 text-sm" style={inputStyle} placeholder="Other number, e.g. 9198…" />
-                    <button onClick={doMerge} disabled={busy || !mergePhone.trim()} className="rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50" style={{ backgroundColor: "rgba(245,158,11,0.12)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.25)" }}>
+                    <button onClick={doMerge} disabled={busy || !mergePhone.trim()} className="min-h-11 rounded-lg px-3 py-2 text-xs font-semibold disabled:opacity-50" style={{ backgroundColor: "rgba(245,158,11,0.12)", color: "#f59e0b", border: "1px solid rgba(245,158,11,0.25)" }}>
                       Merge in
                     </button>
                   </div>
@@ -287,9 +287,9 @@ export default function CustomerProfilePage() {
             )}
 
             {/* Quick stats */}
-            <div className="mt-5 grid grid-cols-3 gap-3">
-              <div className="min-w-0 rounded-xl px-3 py-2.5" style={{ backgroundColor: "var(--bg-hover)" }}>
-                <p className="truncate text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{rupees(p.total_spent)}</p>
+            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
+              <div className="col-span-2 min-w-0 rounded-xl px-3 py-2.5 sm:col-span-1" style={{ backgroundColor: "var(--bg-hover)" }}>
+                <p className="break-words text-base font-bold tabular-nums sm:text-lg" style={{ color: "var(--text-primary)" }}>{rupees(p.total_spent)}</p>
                 <p className="text-[11px]" style={{ color: (p.total_due ?? 0) > 0 ? "var(--warn)" : "var(--text-muted)" }}>
                   {(p.total_due ?? 0) > 0 ? `Spent · ${rupees(p.total_due ?? 0)} due` : "Total spent"}
                 </p>
@@ -328,7 +328,7 @@ export default function CustomerProfilePage() {
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Activity</h2>
               {canMessage && (
-                <Link href={chatHref} className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--wa-green)" }}>
+                <Link href={chatHref} className="inline-flex min-h-11 items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--wa-green)" }}>
                   Open full chat →
                 </Link>
               )}
@@ -358,7 +358,7 @@ export default function CustomerProfilePage() {
                   No activity yet — when {p.name || "this customer"}{" "}messages you or places an order, it&apos;ll show here.
                 </p>
                 {canMessage && (
-                  <Link href={chatHref} className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white" style={{ backgroundColor: "var(--wa-green)" }}>
+                  <Link href={chatHref} className="mt-3 inline-flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white" style={{ backgroundColor: "var(--wa-green)" }}>
                     <ChatBubbleIcon /> Message
                   </Link>
                 )}

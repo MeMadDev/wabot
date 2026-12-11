@@ -71,7 +71,7 @@ function CategoryPage({ category }: { category: HelpCategory }) {
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto animate-fade-up">
       {/* Breadcrumb */}
       <nav className="flex items-center gap-1.5 text-xs" style={{ color: "var(--text-muted)" }} aria-label="Breadcrumb">
-        <Link href="/help" className="hover:underline">Help</Link>
+        <Link href="/help" className="-my-3.5 inline-flex min-h-11 items-center hover:underline">Help</Link>
         <span aria-hidden>/</span>
         <span style={{ color: "var(--text-secondary)" }}>{category.title}</span>
       </nav>
@@ -158,9 +158,9 @@ function ArticlePage({ article }: { article: HelpArticle }) {
             style={{ color: "var(--text-muted)" }}
             aria-label="Breadcrumb"
           >
-            <Link href="/help" className="shrink-0 hover:underline">Help</Link>
+            <Link href="/help" className="-my-3.5 inline-flex min-h-11 shrink-0 items-center hover:underline">Help</Link>
             <span aria-hidden>/</span>
-            <Link href={`/help/${category.slug}`} className="shrink-0 hover:underline">
+            <Link href={`/help/${category.slug}`} className="-my-3.5 inline-flex min-h-11 shrink-0 items-center hover:underline">
               {category.title}
             </Link>
             <span aria-hidden>/</span>
@@ -259,7 +259,7 @@ function ArticlePage({ article }: { article: HelpArticle }) {
 
           {/* Prev / next within the category */}
           {(prev || next) && (
-            <div className="mt-10 grid gap-3 sm:grid-cols-2">
+            <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2">
               {prev ? (
                 <PrevNextCard article={prev} dir="prev" />
               ) : (
@@ -329,7 +329,7 @@ function PrevNextCard({ article, dir }: { article: HelpArticle; dir: "prev" | "n
       >
         {dir === "prev" ? "← Previous" : "Next →"}
       </div>
-      <div className="truncate text-sm font-medium" style={{ color: "var(--text-primary)" }}>
+      <div className="line-clamp-2 text-sm font-medium" style={{ color: "var(--text-primary)" }}>
         {article.title}
       </div>
     </Link>

@@ -31,7 +31,9 @@ export function getPetStatus(): Promise<PetStatus> {
 }
 
 /** POST /api/pet/activate — turns pet mode (the look) on: '' → pet_shop only, idempotent,
- *  ungated. Never grants the tools. 409 `vertical_conflict` when another vertical is set. */
+ *  ungated. Never grants the tools. 409 `vertical_conflict` when another vertical is set;
+ *  409 `admin_switch_required` when the workspace already has Products data (a bot,
+ *  products or orders): only the admin can switch it. */
 export function activatePet(): Promise<PetStatus> {
   return req<PetStatus>("/api/pet/activate", { method: "POST" });
 }
@@ -61,9 +63,21 @@ export async function postTrialRequest(body: NewTrialRequest): Promise<TrialRequ
   return (await req<{ request: TrialRequest }>("/api/pet/trial-request", { method: "POST", body: JSON.stringify(body) })).request;
 }
 
+/** 409 code: the workspace has Products data, so only the admin can switch it to Pets. */
+export const ADMIN_SWITCH_REQUIRED = "admin_switch_required";
+
 /** "activated" = pet mode is on now; "settled" = nothing more to do (no hint, already done,
- *  another vertical, or no pet API); "retry" = transient, try again on a later load. */
-export type SignupVerticalOutcome = { outcome: "activated" | "settled" | "retry"; vertical: Vertical | null };
+ *  another vertical, or no pet API); "retry" = transient, try again on a later load;
+ *  "needs_admin" = 409 `admin_switch_required`, `message` is the server's text for the owner
+ *  (not settled: once the admin switches the workspace, the vertical is set and it stops). */
+export type SignupVerticalOutcome = {
+  outcome: "activated" | "settled" | "retry" | "needs_admin";
+  vertical: Vertical | null;
+  message?: string;
+};
+
+/** Per-user flag: the owner dismissed the "ask support to switch to Pets" banner. */
+export const adminSwitchDismissedKey = (userId: string) => `ss-admin-switch-dismissed-${userId}`;
 
 /** A signup from the pets landing stored `user_metadata.vertical`. Once per user, turn that
  *  vertical's look on (POST /api/pet/activate — pet_shop is the only vertical today). The
@@ -79,6 +93,9 @@ export async function activateSignupVertical(
   const key = verticalActivatedKey(user.id);
   try {
     if (localStorage.getItem(key)) return { outcome: "settled", vertical: null };
+    // The owner read the "ask support" message: only the admin's switch is left, which sets
+    // the vertical server-side, so stop asking.
+    if (localStorage.getItem(adminSwitchDismissedKey(user.id))) return { outcome: "settled", vertical: null };
   } catch {
     /* storage blocked: activating again is harmless */
   }
@@ -105,8 +122,12 @@ export async function activateSignupVertical(
     setFlag();
     return { outcome: "activated", vertical: v };
   } catch (e) {
+    const err = e as ApiError;
+    if (err.code === ADMIN_SWITCH_REQUIRED) {
+      return { outcome: "needs_admin", vertical: null, message: err.message };
+    }
     // 409 vertical_conflict: another vertical is set — leave it. 404: no pet API (file-store mode).
-    const status = (e as ApiError).status;
+    const status = err.status;
     if (status === 409 || status === 404) {
       setFlag();
       return { outcome: "settled", vertical: null };

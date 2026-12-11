@@ -57,6 +57,10 @@ export default function Sidebar() {
   const [isAdmin, setIsAdmin] = useState(false);
   // Owned pillars (test or active). null = still loading (don't lock yet, avoids a flash).
   const [owned, setOwned] = useState<Set<string> | null>(null);
+  // false during SSR + hydration: the WhatsApp group renders open (the desktop default),
+  // then remounts collapsed on phones (see the whatsapp renderer).
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
 
   // Which pillars this workspace owns (test/active). all_access unlocks everything.
   // Re-runnable so a freshly-seeded entitlement (signup ProductBootstrap) or a
@@ -277,11 +281,15 @@ export default function Sidebar() {
           />
         );
       }
+      // Phones and tablets: the group starts collapsed (7 sub-items push Subscriptions,
+      // Settings and Help below the fold) unless the current route is inside it, which
+      // NavSection opens on its own. The key remounts it once the breakpoint is known.
       return (
         <NavSection
+          key={isDesktop ? "desktop" : mounted ? "phone" : "ssr"}
           icon={<IconWhatsApp />}
           label={e.label}
-          defaultOpen={!locked("whatsapp")}
+          defaultOpen={!locked("whatsapp") && (isDesktop || !mounted)}
           activePrefix={["/bots", "/broadcasts"]}
           locked={locked("whatsapp")}
           lockedHref="/billing"
@@ -348,13 +356,13 @@ export default function Sidebar() {
   return (
     <aside
       ref={asideRef}
-      className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto flex h-screen shrink-0 flex-col ${isPet ? "overflow-hidden" : "overflow-y-auto"} transition-[transform,width] duration-200 ease-out w-72 ${
+      className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto flex h-screen supports-[height:100dvh]:h-dvh shrink-0 flex-col ${isPet ? "overflow-hidden" : "overflow-y-auto"} transition-[transform,width] duration-200 ease-out w-72 ${
         collapsed ? "lg:w-[76px]" : "lg:w-60"
       } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}${isPet ? " on-ink" : ""}`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
     >
       {/* Logo + collapse / close controls */}
-      <div className={`px-3 py-5 flex items-center gap-2.5 shrink-0 ${collapsed ? "lg:flex-col lg:gap-3" : ""}`}>
+      <div className={`px-3 pb-5 pt-[max(1.25rem,env(safe-area-inset-top))] flex items-center gap-2.5 shrink-0 ${collapsed ? "lg:flex-col lg:gap-3" : ""}`}>
         {/* collapsed desktop rail: the mark itself expands the sidebar */}
         {collapsed && (
           <button onClick={expand} title="Expand sidebar" data-shell-vertical={navConfig} className="hidden lg:block">
@@ -439,7 +447,7 @@ export default function Sidebar() {
             <Link
               href="/setup"
               title="Set up your bot"
-              className={`flex items-center justify-center gap-2 w-full py-2.5 rounded-xl text-sm font-semibold text-white transition-all ${
+              className={`flex items-center justify-center gap-2 w-full min-h-11 lg:min-h-0 py-2.5 rounded-xl text-sm font-semibold text-white transition-all ${
                 collapsed ? "lg:px-0" : ""
               }`}
               style={{ backgroundColor: "var(--brand)" }}
@@ -453,15 +461,15 @@ export default function Sidebar() {
 
       {/* User row + theme toggle + sign out */}
       <div
-        className="px-3 py-3 shrink-0 space-y-2"
-        style={{ borderTop: "1px solid rgba(255,255,255,0.06)" }}
+        className="px-3 pt-3 shrink-0 space-y-2"
+        style={{ borderTop: "1px solid rgba(255,255,255,0.06)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
       >
         {/* Theme toggle — hidden in a light-only vertical (pet mode, v1) */}
         {!isLightOnly(vertical) && (
           <button
             onClick={toggleTheme}
             title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
-            className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all ${
+            className={`w-full flex items-center gap-2.5 px-3 min-h-11 lg:min-h-0 py-2 rounded-xl text-xs font-medium text-slate-400 hover:text-slate-200 hover:bg-white/5 transition-all ${
               collapsed ? "lg:justify-center lg:px-0" : ""
             }`}
           >
@@ -486,7 +494,8 @@ export default function Sidebar() {
             <button
               onClick={signOut}
               title="Sign out"
-              className="shrink-0 p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
+              aria-label="Sign out"
+              className="shrink-0 grid h-11 w-11 lg:h-auto lg:w-auto place-items-center lg:p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-red-400/10 transition-colors"
             >
               <IconLogout />
             </button>

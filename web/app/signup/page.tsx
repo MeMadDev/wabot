@@ -185,7 +185,7 @@ export default function Signup({ searchParams }: { searchParams: SearchParams })
           </AuthCard>
           </div>
         ) : pets ? (
-          <div className="grid gap-10 lg:grid-cols-[1fr_440px] lg:items-center">
+          <div className="grid grid-cols-1 gap-10 lg:grid-cols-[1fr_440px] lg:items-center">
             {/* LEFT (wide only) — the status story, as on the pets landing */}
             <div className="hidden lg:block">
               <p className="pet-mono" style={{ color: "var(--brand)" }}>{BRAND} {PETS_BRAND}</p>
@@ -217,7 +217,7 @@ export default function Signup({ searchParams }: { searchParams: SearchParams })
             </div>
           </div>
         ) : (
-          <div className="grid gap-6 lg:grid-cols-[1.1fr_1fr] items-start">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1.1fr_1fr] items-start">
             {/* LEFT — product selection */}
             <AuthCard className="p-6 sm:p-7">
               <h1 className="text-xl font-bold" style={authFgStyle}>Pick what you want to try</h1>

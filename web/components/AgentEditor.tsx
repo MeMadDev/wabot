@@ -59,7 +59,7 @@ export default function AgentEditor({
   }
 
   return (
-    <div className="rounded-2xl p-5 grid gap-5 lg:grid-cols-[1fr,260px]" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+    <div className="rounded-2xl p-5 grid grid-cols-1 gap-5 lg:grid-cols-[1fr,260px]" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
       {/* Editor */}
       <div className="min-w-0">
         <div className="flex items-start justify-between gap-3">

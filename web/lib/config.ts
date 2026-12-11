@@ -15,6 +15,9 @@ export const MIN_PASSWORD_LENGTH = 8;
 /** Customer-facing support email (dedicated product inbox). */
 export const SUPPORT_EMAIL = "smartseller.service@gmail.com";
 
+/** Meera, SmartSeller's own assistant bot (Go `bot.MeeraBotID`): the admin can't pause it (409). */
+export const MEERA_BOT_ID = "smartseller-assistant";
+
 /** The bot setup wizard: where "Connect WhatsApp" goes before the shop has a bot. */
 export const SETUP_HREF = "/setup";
 

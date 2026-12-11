@@ -7,6 +7,7 @@ import Alert from "@/components/Alert";
 import ConvertOrderModal from "@/components/orders/ConvertOrderModal";
 import { api, isWhatsAppConnected, type BotEvent } from "@/lib/api";
 import { contactPrimaryLabel } from "@/lib/customerDisplay";
+import { dateTimeIST } from "@/lib/pets/format";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
 
@@ -676,7 +677,7 @@ export default function Orders() {
                   </span>
                 )}
                 <span className="text-xs" style={{ color: "var(--text-muted)" }}>
-                  {new Date(e.created_at).toLocaleString()}
+                  {dateTimeIST(e.created_at)}
                 </span>
               </div>
               <p className="text-sm" style={{ color: "var(--text-primary)" }}>{e.summary}</p>

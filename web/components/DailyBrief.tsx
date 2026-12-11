@@ -310,7 +310,7 @@ export default function DailyBrief() {
         ) : (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             {goal ? <>Goal: <span style={{ color: "var(--text-secondary)" }}>{goal}</span> · </> : "No growth goal set · "}
-            <button onClick={() => setGoalDraft(goal)} className="font-semibold underline" style={{ color: "var(--brand)" }}>
+            <button onClick={() => setGoalDraft(goal)} className="inline-flex min-h-11 items-center font-semibold underline sm:min-h-0" style={{ color: "var(--brand)" }}>
               {goal ? "Edit goal" : "Set a goal"}
             </button>
             {goalSaved !== null && <> · Saved — tap Refresh for new ideas</>}

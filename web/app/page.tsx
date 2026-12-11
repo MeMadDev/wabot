@@ -43,7 +43,7 @@ function PulseTile({
     >
       <p className="text-[11px] uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{label}</p>
       <p className="mt-0.5 text-2xl font-bold tabular-nums" style={{ color: accent ? "var(--brand)" : "var(--text-primary)" }}>{value}</p>
-      {sub && <p className="truncate text-[11px]" style={{ color: "var(--text-muted)" }}>{sub}</p>}
+      {sub && <p className="line-clamp-2 text-[11px]" style={{ color: "var(--text-muted)" }}>{sub}</p>}
     </div>
   );
   return href ? <Link href={href} className="block">{inner}</Link> : inner;

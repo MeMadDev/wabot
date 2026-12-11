@@ -63,7 +63,7 @@ export default function ReviewsOverview() {
         </div>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[320px_1fr]">
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[320px_1fr]">
         {/* QR card */}
         <div className="rounded-2xl p-5 flex flex-col items-center text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <div ref={qrWrap} className="rounded-xl bg-white p-4">
@@ -74,8 +74,8 @@ export default function ReviewsOverview() {
             )}
           </div>
           <div className="mt-4 flex w-full flex-col gap-2">
-            <button onClick={download} disabled={!landingUrl} className="rounded-xl px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Download QR (PNG)</button>
-            <button onClick={copy} disabled={!landingUrl} className="rounded-xl px-4 py-2.5 text-sm font-medium disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{copied ? "Copied ✓" : "Copy review link"}</button>
+            <button onClick={download} disabled={!landingUrl} className="btn btn-primary">Download QR (PNG)</button>
+            <button onClick={copy} disabled={!landingUrl} className="btn btn-secondary">{copied ? "Copied ✓" : "Copy review link"}</button>
           </div>
           {landingUrl && (
             <a href={landingUrl} target="_blank" rel="noreferrer" className="mt-3 break-all text-xs" style={{ color: "var(--text-muted)" }}>{landingUrl}</a>

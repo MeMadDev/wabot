@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { api, isWhatsAppConnected, primaryBot, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
+import { api, apiErrorText, isWhatsAppConnected, primaryBot, type ApiError, type BotConfig, type FoundProducts, type Template } from "@/lib/api";
 import { botHref, connectHref, invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
 import { supabase } from "@/lib/supabase";
 import TemplateEditor from "@/components/TemplateEditor";
@@ -194,7 +194,10 @@ export default function SetupWizard() {
     setStep((s) => s + 1);
   };
 
+  const createInFlight = useRef(false);
   const create = async () => {
+    if (createInFlight.current) return;
+    createInFlight.current = true;
     setCreating(true);
     setError(null);
     try {
@@ -205,8 +208,15 @@ export default function SetupWizard() {
       try { window.dispatchEvent(new Event("bots:updated")); } catch {}
       router.push(`/bots/${saved.id}/test`);
     } catch (e) {
-      setError((e as Error).message);
+      setError(apiErrorText(e));
       setCreating(false);
+      createInFlight.current = false;
+      // A double tap already created the bot: refresh the list so /setup points to it.
+      if ((e as ApiError).code === "bot_exists") {
+        invalidateConnectWhatsApp();
+        try { window.dispatchEvent(new Event("bots:updated")); } catch {}
+        api.listBots().then((bots) => setExistingBot(primaryBot(bots))).catch(() => {});
+      }
     }
   };
 
@@ -250,7 +260,7 @@ export default function SetupWizard() {
         {!isPet && (
           <p className="text-xs" style={{ color: "var(--text-muted)" }}>
             One WhatsApp number runs one bot, so most businesses need only this one.{" "}
-            <button type="button" onClick={() => setForceNew(true)} className="underline" style={{ color: "var(--text-secondary)" }}>
+            <button type="button" onClick={() => setForceNew(true)} className="inline-flex min-h-11 items-center underline sm:min-h-0" style={{ color: "var(--text-secondary)" }}>
               Set up another bot anyway
             </button>
           </p>

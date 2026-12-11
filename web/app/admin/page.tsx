@@ -1,237 +1,252 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { api, type BotConfig, type DashboardStats, type AdminWorkspaceDetail } from "@/lib/api";
+import { api, type AdminAttention, type AdminTrialRequest, type AdminUser, type AdminWorkspaceDetail, type AIHealth, type LogStats } from "@/lib/api";
+import { accessInputFor, accessSummary, type AccessKind } from "@/lib/adminStatus";
+import { BUSINESSES_HREF } from "@/lib/adminSearch";
+import { timeIST } from "@/lib/pets/format";
+import StatusBadge, { type StatusTone } from "@/components/StatusBadge";
+import AttentionList, { AttentionSkeleton, attentionRows } from "@/components/admin/AttentionList";
 
-function StatCard({
-  label,
-  value,
-  icon,
-  href,
-}: {
-  label: string;
-  value: number | string | undefined;
-  icon: React.ReactNode;
-  href?: string;
-}) {
-  const inner = (
-    <div
-      className="rounded-2xl p-5 flex items-start justify-between gap-3 transition-all hover:opacity-90"
-      style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-    >
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>{label}</p>
-        <p className="text-3xl font-bold" style={{ color: "var(--text-primary)" }}>
-          {value ?? "—"}
-        </p>
-      </div>
-      <div
-        className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
-        style={{ backgroundColor: "var(--bg-hover)" }}
-      >
-        {icon}
-      </div>
-    </div>
-  );
-  return href ? <Link href={href}>{inner}</Link> : inner;
+// Admin home, "Today" (ADMIN_UX_AUDIT §3.2): what needs the operator now, platform health,
+// and a few platform counts. Every source loads on its own; one failing never blanks the page.
+
+type Source<T> = { data: T | null; error: boolean; loading: boolean };
+const START = { data: null, error: false, loading: true };
+
+function useSource<T>(load: () => Promise<T>): [Source<T>, () => void] {
+  const [s, setS] = useState<Source<T>>(START);
+  const reload = useCallback(() => {
+    setS((p) => ({ ...p, loading: true, error: false }));
+    load()
+      .then((data) => setS({ data, error: false, loading: false }))
+      .catch(() => setS({ data: null, error: true, loading: false }));
+  }, [load]);
+  useEffect(reload, [reload]);
+  return [s, reload];
 }
 
-export default function AdminOverview() {
-  const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [bots, setBots] = useState<BotConfig[]>([]);
-  const [userCount, setUserCount] = useState<number | null>(null);
-  const [workspaces, setWorkspaces] = useState<AdminWorkspaceDetail[]>([]);
-  const [loading, setLoading] = useState(true);
+const loadUsers = () => api.adminListUsers().then((r) => r.users);
+const loadWorkspaces = () => api.adminListWorkspaces().then((r) => r.workspaces);
+const loadRequests = () => api.adminTrialRequests().then((r) => r.requests);
+const loadHealth = () => api.adminAIHealth();
+const loadLogStats = () => api.adminLogStats(24);
+const loadAttention = () => api.adminAttention();
 
-  useEffect(() => {
-    Promise.all([
-      api.dashboardStats().catch(() => null),
-      api.adminListBots().catch(() => [] as BotConfig[]),
-      api.adminListUsers().catch(() => null),
-      api.adminListWorkspaces().catch(() => null),
-    ]).then(([s, b, u, w]) => {
-      setStats(s);
-      setBots(b);
-      if (u) setUserCount(u.total);
-      if (w) setWorkspaces(w.workspaces);
-      setLoading(false);
-    });
-  }, []);
+const WEEK_MS = 7 * 86_400_000;
+const card = { backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" };
 
-  const activeBots = bots.filter((b) => !b.disabled).length;
-  const waActiveCount = workspaces.filter((w) => w.whatsapp_status === "active").length;
+function todayLabel() {
+  return new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "long", day: "numeric", month: "long" }).format(new Date());
+}
+
+function SourceError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="flex flex-col gap-2 rounded-xl px-4 py-3 sm:flex-row sm:items-center" style={{ backgroundColor: "var(--danger-soft)", border: "1px solid var(--danger-border)" }}>
+      <p className="flex-1 text-sm" style={{ color: "var(--text-primary)" }}>Couldn&apos;t load {what}.</p>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="min-h-11 rounded-lg px-3 text-xs font-semibold sm:min-h-8"
+        style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", color: "var(--text-primary)" }}
+      >
+        Try again
+      </button>
+    </div>
+  );
+}
+
+function aiState(h: AIHealth | null): { label: string; tone: StatusTone; failing: boolean } | null {
+  if (!h) return null;
+  if (!h.tracked || (!h.last_success && !h.last_failure)) return { label: "No data yet", tone: "muted", failing: false };
+  if (h.unavailable) {
+    const since = timeIST(h.last_success ?? h.last_failure ?? undefined);
+    return { label: since ? `Failing since ${since}` : "Failing", tone: "danger", failing: true };
+  }
+  return { label: "Working", tone: "success", failing: false };
+}
+
+function HealthRow({ label, children, href }: { label: string; children: React.ReactNode; href?: string }) {
+  const inner = (
+    <>
+      <span className="min-w-0 flex-1 text-sm" style={{ color: "var(--text-secondary)" }}>{label}</span>
+      <span className="shrink-0">{children}</span>
+    </>
+  );
+  const cls = "flex min-h-11 items-center gap-3 px-4 py-2";
+  return href ? (
+    <Link href={href} className={`${cls} transition-colors hover:bg-[var(--bg-hover)]`}>{inner}</Link>
+  ) : (
+    <div className={cls}>{inner}</div>
+  );
+}
+
+function HealthCard({
+  health,
+  stats,
+  onRetryHealth,
+  onRetryStats,
+}: {
+  health: Source<AIHealth>;
+  stats: Source<LogStats>;
+  onRetryHealth: () => void;
+  onRetryStats: () => void;
+}) {
+  const ai = aiState(health.data);
+  const red = !!ai?.failing;
+  const count = (n: number) => <StatusBadge tone={n > 0 ? "danger" : "success"}>{n.toLocaleString("en-IN")}</StatusBadge>;
+  const skel = <span className="inline-block h-4 w-12 rounded animate-pulse" style={{ backgroundColor: "var(--bg-hover)" }} />;
+  return (
+    <section
+      aria-labelledby="health-h"
+      className="overflow-hidden rounded-2xl"
+      style={red ? { backgroundColor: "var(--bg-card)", border: "1px solid var(--danger-border)" } : card}
+    >
+      <h2 id="health-h" className="px-4 pt-4 pb-2 text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Health</h2>
+      <div style={{ borderTop: "1px solid var(--border-soft)" }}>
+        {health.error ? (
+          <div className="p-3"><SourceError what="AI health" onRetry={onRetryHealth} /></div>
+        ) : (
+          <HealthRow label="AI replies" href="/admin/logs">{health.loading || !ai ? skel : <StatusBadge tone={ai.tone}>{ai.label}</StatusBadge>}</HealthRow>
+        )}
+        {stats.error ? (
+          <div className="p-3"><SourceError what="log counts" onRetry={onRetryStats} /></div>
+        ) : (
+          <>
+            <HealthRow label="WhatsApp sends failed (24 h)" href="/admin/logs">{stats.data ? count(stats.data.whatsapp_errors) : skel}</HealthRow>
+            <HealthRow label="API errors (24 h)" href="/admin/logs">{stats.data ? count(stats.data.request_errors) : skel}</HealthRow>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+type Fact = { label: string; value: number | null; href?: string };
+
+function PlatformCard({ facts }: { facts: Fact[] }) {
+  return (
+    <section aria-labelledby="platform-h" className="overflow-hidden rounded-2xl" style={card}>
+      <h2 id="platform-h" className="px-4 pt-4 pb-2 text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Platform</h2>
+      <dl style={{ borderTop: "1px solid var(--border-soft)" }}>
+        {facts.map((f) => {
+          const body = (
+            <>
+              <dt className="min-w-0 flex-1 text-sm" style={{ color: "var(--text-secondary)" }}>{f.label}</dt>
+              <dd className="text-sm font-semibold tabular-nums" style={{ color: "var(--text-primary)" }}>
+                {f.value == null ? "—" : f.value.toLocaleString("en-IN")}
+              </dd>
+            </>
+          );
+          const cls = "flex min-h-11 items-center gap-3 px-4 py-2";
+          return f.href ? (
+            <Link key={f.label} href={f.href} className={`${cls} transition-colors hover:bg-[var(--bg-hover)]`}>{body}</Link>
+          ) : (
+            <div key={f.label} className={cls}>{body}</div>
+          );
+        })}
+      </dl>
+    </section>
+  );
+}
+
+export default function AdminToday() {
+  const [users, reloadUsers] = useSource<AdminUser[]>(loadUsers);
+  const [workspaces, reloadWorkspaces] = useSource<AdminWorkspaceDetail[]>(loadWorkspaces);
+  const [requests, reloadRequests] = useSource<AdminTrialRequest[]>(loadRequests);
+  const [health, reloadHealth] = useSource<AIHealth>(loadHealth);
+  const [stats, reloadStats] = useSource<LogStats>(loadLogStats);
+  const [attention, reloadAttention] = useSource<AdminAttention>(loadAttention);
+
+  const reloadAll = () => {
+    reloadUsers();
+    reloadWorkspaces();
+    reloadRequests();
+    reloadAttention();
+  };
+
+  const listLoading = attention.loading && !attention.data;
+  const now = Date.now();
+  const rows = attentionRows(attention.data?.items ?? [], workspaces.data, now);
+  const failed = [
+    attention.error && { what: "what needs you", retry: reloadAttention },
+    users.error && { what: "businesses", retry: reloadUsers },
+    workspaces.error && { what: "workspaces and bots", retry: reloadWorkspaces },
+    requests.error && { what: "trial requests", retry: reloadRequests },
+  ].filter(Boolean) as { what: string; retry: () => void }[];
+
+  // Access per business, from the same rule as every admin list (lib/adminStatus).
+  const wsById = new Map((workspaces.data ?? []).map((w) => [w.id, w]));
+  const kinds: AccessKind[] | null =
+    users.data && workspaces.data
+      ? users.data.map((u) => accessSummary(accessInputFor(u, u.workspace_id ? wsById.get(u.workspace_id) : null), new Date(now)).kind)
+      : null;
+  const count = (k: AccessKind) => (kinds ? kinds.filter((x) => x === k).length : null);
+  const live = count("live");
+  const onTrial = count("trial");
+  const businesses = users.data?.length ?? null;
+  const waiting = requests.data?.length ?? null;
+  const thisWeek = users.data ? users.data.filter((u) => now - Date.parse(u.created_at) < WEEK_MS).length : null;
+
+  const sub = businesses == null
+    ? users.loading ? "Loading…" : ""
+    : [
+        `${businesses} business${businesses === 1 ? "" : "es"}`,
+        live != null && `${live} live`,
+        onTrial != null && `${onTrial} on a free trial`,
+      ].filter(Boolean).join(" · ");
+
+  const red = !!aiState(health.data)?.failing;
+  const healthCard = <HealthCard health={health} stats={stats} onRetryHealth={reloadHealth} onRetryStats={reloadStats} />;
+  const platform = (
+    <PlatformCard
+      facts={[
+        { label: "Live businesses", value: live, href: BUSINESSES_HREF },
+        { label: "On a free trial", value: onTrial, href: BUSINESSES_HREF },
+        { label: "Waiting on us", value: waiting, href: BUSINESSES_HREF },
+        { label: "Signed up this week", value: thisWeek, href: BUSINESSES_HREF },
+      ] satisfies Fact[]}
+    />
+  );
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-8 animate-fade-up">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Overview</h1>
-        <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>
-          {loading ? "Loading…" : `${userCount ?? 0} users · ${workspaces.length} workspaces · ${bots.length} bots`}
+    <div className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6 lg:p-8 animate-fade-up">
+      <header>
+        <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Today</h1>
+        <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+          {todayLabel()}
+          {sub && <> · {sub}</>}
         </p>
-      </div>
+      </header>
 
-      {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard
-          label="Total Users"
-          value={userCount ?? "—"}
-          href="/admin/users"
-          icon={
-            <svg className="w-5 h-5 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          }
-        />
-        <StatCard
-          label="Workspaces"
-          value={workspaces.length || "—"}
-          href="/admin/workspaces"
-          icon={
-            <svg className="w-5 h-5 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-          }
-        />
-        <StatCard
-          label="WA Active"
-          value={waActiveCount}
-          href="/admin/workspaces"
-          icon={
-            <svg className="w-5 h-5 text-emerald-400" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347m-5.421 7.403h-.004a9.87 9.87 0 01-5.031-1.378l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 01-1.51-5.26c.001-5.45 4.436-9.884 9.888-9.884 2.64 0 5.122 1.03 6.988 2.898a9.825 9.825 0 012.893 6.994c-.003 5.45-4.437 9.884-9.885 9.884m8.413-18.297A11.815 11.815 0 0012.05 0C5.495 0 .16 5.335.157 11.892c0 2.096.547 4.142 1.588 5.945L.057 24l6.305-1.654a11.882 11.882 0 005.683 1.448h.005c6.554 0 11.89-5.335 11.893-11.893a11.821 11.821 0 00-3.48-8.413z" />
-            </svg>
-          }
-        />
-        <StatCard
-          label="Conversations"
-          value={stats?.conversations}
-          icon={
-            <svg className="w-5 h-5 text-purple-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
-            </svg>
-          }
-        />
-      </div>
+      {red && <div className="lg:hidden">{healthCard}</div>}
 
-      {/* Quick links */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <Link
-          href="/admin/users"
-          className="rounded-2xl p-5 flex items-center gap-4 transition-all hover:opacity-90"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "rgba(59,130,246,0.12)" }}>
-            <svg className="w-6 h-6 text-blue-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold text-sm" style={{ color: "var(--text-primary)" }}>Users</p>
-            <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>Plans, notes, sign-in history</p>
-          </div>
-          <span style={{ color: "var(--brand)" }}>→</span>
-        </Link>
-
-        <Link
-          href="/admin/workspaces"
-          className="rounded-2xl p-5 flex items-center gap-4 transition-all hover:opacity-90"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "rgba(84, 72, 217,0.12)" }}>
-            <svg className="w-6 h-6 text-orange-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold text-sm" style={{ color: "var(--text-primary)" }}>Workspaces</p>
-            <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>Channel status, bots, subscriptions</p>
-          </div>
-          <span style={{ color: "var(--brand)" }}>→</span>
-        </Link>
-
-        <Link
-          href="/admin/bots"
-          className="rounded-2xl p-5 flex items-center gap-4 transition-all hover:opacity-90"
-          style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
-        >
-          <div className="w-12 h-12 rounded-xl flex items-center justify-center shrink-0" style={{ backgroundColor: "rgba(16,185,129,0.12)" }}>
-            <svg className="w-6 h-6 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10" />
-            </svg>
-          </div>
-          <div className="flex-1">
-            <p className="font-semibold text-sm" style={{ color: "var(--text-primary)" }}>All Bots</p>
-            <p className="text-xs mt-0.5" style={{ color: "var(--text-muted)" }}>Every bot across all workspaces</p>
-          </div>
-          <span style={{ color: "var(--brand)" }}>→</span>
-        </Link>
-      </div>
-
-      {/* All bots table */}
-      <section>
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>All bots on platform</h2>
-          <Link href="/admin/bots" className="text-xs font-medium" style={{ color: "var(--brand)" }}>View all →</Link>
-        </div>
-        <div
-          className="rounded-2xl overflow-x-auto"
-          style={{ border: "1px solid var(--border)" }}
-        >
-          {loading ? (
-            <p className="p-5 text-sm" style={{ color: "var(--text-muted)" }}>Loading…</p>
-          ) : bots.length === 0 ? (
-            <p className="p-5 text-sm" style={{ color: "var(--text-muted)" }}>No bots yet.</p>
+      <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
+        <section aria-labelledby="needs-h" className="min-w-0 space-y-3 lg:col-span-8">
+          <h2 id="needs-h" className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Needs you</h2>
+          {failed.map((f) => <SourceError key={f.what} what={f.what} onRetry={f.retry} />)}
+          {listLoading ? (
+            <AttentionSkeleton />
+          ) : rows.length === 0 ? (
+            !attention.error && (
+              <div className="rounded-2xl px-5 py-8 text-center" style={card}>
+                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>Nothing needs you right now.</p>
+                <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>
+                  New trial requests, trials ending and bots that stop replying show up here.
+                </p>
+              </div>
+            )
           ) : (
-            <table className="w-full min-w-[560px] text-sm">
-              <thead>
-                <tr style={{ borderBottom: "1px solid var(--border)", backgroundColor: "var(--bg-card-alt)" }}>
-                  {["Bot name", "Status", "Phone ID", "Actions"].map((h) => (
-                    <th key={h} className="px-4 py-3 text-left text-xs font-semibold uppercase tracking-wider" style={{ color: "var(--text-muted)" }}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bots.slice(0, 10).map((b, i) => (
-                  <tr
-                    key={b.id}
-                    style={{
-                      backgroundColor: i % 2 === 0 ? "var(--bg-card)" : "var(--bg-card-alt)",
-                      borderBottom: i < bots.length - 1 ? "1px solid var(--border-soft)" : undefined,
-                    }}
-                  >
-                    <td className="px-4 py-3 font-medium" style={{ color: "var(--text-primary)" }}>{b.name}</td>
-                    <td className="px-4 py-3">
-                      <span
-                        className="rounded-full text-[11px] font-semibold px-2.5 py-0.5"
-                        style={{
-                          backgroundColor: b.disabled ? "rgba(100,116,139,0.12)" : "rgba(16,185,129,0.12)",
-                          color: b.disabled ? "#94a3b8" : "#10b981",
-                        }}
-                      >
-                        {b.disabled ? "Disabled" : "Active"}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 font-mono text-xs" style={{ color: "var(--text-muted)" }}>
-                      {b.phone_number_id || "—"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <Link
-                        href={`/bots/${b.id}`}
-                        className="text-xs font-medium transition-colors"
-                        style={{ color: "var(--brand)" }}
-                      >
-                        Open →
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <AttentionList rows={rows} onChanged={reloadAll} />
           )}
-        </div>
-      </section>
+        </section>
+
+        <aside className="min-w-0 space-y-6 lg:col-span-4">
+          <div className={red ? "hidden lg:block" : undefined}>{healthCard}</div>
+          {platform}
+        </aside>
+      </div>
     </div>
   );
 }

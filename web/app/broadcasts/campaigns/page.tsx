@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import Modal from "@/components/Modal";
+import ModalSheet from "@/components/ModalSheet";
 import Alert from "@/components/Alert";
 import SendReviewModal from "@/components/broadcasts/SendReviewModal";
 import {
@@ -82,12 +82,12 @@ export default function Campaigns() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            <Link href="/broadcasts" className="hover:underline">Broadcasts</Link> · Campaigns
+            <Link href="/broadcasts" className="inline-flex min-h-11 items-center hover:underline sm:min-h-0">Broadcasts</Link> · Campaigns
           </p>
           <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Campaigns</h1>
           <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>Send an approved template to your opted-in contacts and track delivery.</p>
         </div>
-        <button onClick={() => setCreating(true)} className="rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90" style={{ backgroundColor: "var(--brand)" }}>New campaign</button>
+        <button onClick={() => setCreating(true)} className="min-h-11 w-full rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90 sm:min-h-10 sm:w-auto" style={{ backgroundColor: "var(--brand)" }}>New campaign</button>
       </div>
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
@@ -177,7 +177,7 @@ function CampaignCard({
               <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: tplMeta.bg, color: tplMeta.color }}>{tplMeta.label}</span>
             )}
           </div>
-          <div className="mt-1 font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
+          <div className="mt-1 break-all font-mono text-xs" style={{ color: "var(--text-muted)" }}>{c.template_name}</div>
           {smartAudience && (
             <div className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>Smart audience: <span className="font-semibold">{smartAudience}</span></div>
           )}
@@ -195,18 +195,18 @@ function CampaignCard({
         {c.status === "draft" && (
           awaitingApproval ? (
             <span
-              className="shrink-0 cursor-not-allowed rounded-lg px-3 py-1.5 text-xs font-semibold"
+              className="inline-flex min-h-11 shrink-0 cursor-not-allowed items-center rounded-lg px-3 py-1.5 text-xs font-semibold sm:min-h-9"
               style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)", border: "1px solid var(--border)" }}
               title="This message is waiting for WhatsApp to approve its template. You can send once it's approved."
             >
               Waiting for approval
             </span>
           ) : (
-            <button onClick={onSend} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white" style={{ backgroundColor: "var(--brand)" }}>Send</button>
+            <button onClick={onSend} className="min-h-11 shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white sm:min-h-9" style={{ backgroundColor: "var(--brand)" }}>Send</button>
           )
         )}
         {resumable && (
-          <button onClick={resume} disabled={busy} className="shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Resuming…" : "Resume"}</button>
+          <button onClick={resume} disabled={busy} className="min-h-11 shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-60 sm:min-h-9" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Resuming…" : "Resume"}</button>
         )}
       </div>
       {err && (
@@ -295,11 +295,19 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
   };
 
   return (
-    <Modal onClose={onClose} className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <div className="border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
-        <h2 className="text-base font-bold" style={{ color: "var(--text-primary)" }}>New campaign</h2>
-      </div>
-      <div className="flex-1 space-y-4 overflow-y-auto p-6">
+    <ModalSheet
+      title="New campaign"
+      onClose={onClose}
+      size="lg"
+      bodyClassName="space-y-4 px-5 py-4 sm:p-6"
+      footer={
+        <>
+          <button onClick={onClose} className="btn btn-ghost">Cancel</button>
+          <button onClick={() => create(false)} disabled={busy || !templateId} className="btn btn-secondary">Save draft</button>
+          <button onClick={() => create(true)} disabled={busy || !templateId || !audienceCount} className="btn btn-primary">{busy ? "Sending…" : "Send now"}</button>
+        </>
+      }
+    >
         {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
 
         {templates.length === 0 ? (
@@ -362,13 +370,7 @@ function NewCampaignModal({ onClose, onCreated }: { onClose: () => void; onCreat
             </div>
           </>
         )}
-      </div>
-      <div className="flex flex-wrap justify-end gap-2 border-t px-4 py-4 sm:px-6" style={{ borderColor: "var(--border)" }}>
-        <button onClick={onClose} className="rounded-lg px-4 py-2 text-sm font-medium" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Cancel</button>
-        <button onClick={() => create(false)} disabled={busy || !templateId} className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Save draft</button>
-        <button onClick={() => create(true)} disabled={busy || !templateId || !audienceCount} className="rounded-lg px-4 py-2 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>{busy ? "Sending…" : "Send now"}</button>
-      </div>
-    </Modal>
+    </ModalSheet>
   );
 }
 
@@ -451,17 +453,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const noReceipt = Math.max(0, delivered - read);
 
   return (
-    <Modal onClose={onClose} className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
-      <div className="flex items-center justify-between gap-3 border-b px-6 py-4" style={{ borderColor: "var(--border)" }}>
-        <h2 className="min-w-0 truncate text-base font-bold" style={{ color: "var(--text-primary)" }}>{c?.name || c?.template_name || "Campaign"}</h2>
-        <button onClick={onClose} aria-label="Close" className="-my-2 -mr-3 grid h-11 w-11 shrink-0 place-items-center rounded-lg transition-colors text-[var(--text-muted)] hover:text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M18 6 6 18" />
-            <path d="m6 6 12 12" />
-          </svg>
-        </button>
-      </div>
-      <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-6">
+    <ModalSheet title={c?.name || c?.template_name || "Campaign"} onClose={onClose} size="lg" bodyClassName="space-y-4 p-4 sm:p-6">
         {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
         {gone && <Alert variant="info" size="sm">{CAMPAIGN_NOT_IN_MODE}</Alert>}
         {data && c && !gone && (
@@ -567,8 +559,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
             )}
           </>
         )}
-      </div>
-    </Modal>
+    </ModalSheet>
   );
 }
 
