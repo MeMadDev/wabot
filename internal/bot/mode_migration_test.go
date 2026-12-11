@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/migrations"
 )
 
@@ -32,6 +33,9 @@ func TestModeSeparationMigrationLive(t *testing.T) {
 	}
 	m := openModeSepScratch(t, adminURL)
 	m.seedModeSep()
+	// Later files (0063 contract, ...) are recorded as applied so Migrate applies
+	// exactly 0062 here, as the first boot after S1 did on prod; 0063 has its own test.
+	m.recordAfter("0062")
 
 	// The real boot path: Migrate applies only 0062; a second Migrate skips it.
 	if err := m.s.Migrate(m.ctx); err != nil {
@@ -131,6 +135,42 @@ func openModeSepScratch(t *testing.T, adminURL string) *modeSepDB {
 		m.exec(`insert into schema_migrations (name, sha256) values ($1,$2)`, f.Name, hex.EncodeToString(sum[:]))
 	}
 	return m
+}
+
+// recordAfter records every migration whose name sorts after prefix as applied
+// (real hash, not executed), so Migrate skips it.
+func (m *modeSepDB) recordAfter(prefix string) {
+	m.t.Helper()
+	steps, err := migrations.All()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	for _, f := range steps {
+		if f.Name > prefix && !strings.HasPrefix(f.Name, prefix) {
+			sum := sha256.Sum256([]byte(f.SQL))
+			m.exec(`insert into schema_migrations (name, sha256) values ($1,$2)`, f.Name, hex.EncodeToString(sum[:]))
+		}
+	}
+}
+
+// applyRecorded runs the migration whose name starts with prefix and records it,
+// the way Migrate does (one Exec = one implicit transaction).
+func (m *modeSepDB) applyRecorded(prefix string) string {
+	m.t.Helper()
+	steps, err := migrations.All()
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	for _, f := range steps {
+		if strings.HasPrefix(f.Name, prefix) {
+			m.exec(f.SQL)
+			sum := sha256.Sum256([]byte(f.SQL))
+			m.exec(`insert into schema_migrations (name, sha256) values ($1,$2)`, f.Name, hex.EncodeToString(sum[:]))
+			return f.SQL
+		}
+	}
+	m.t.Fatalf("migration %s not embedded", prefix)
+	return ""
 }
 
 func (m *modeSepDB) exec(q string, args ...any) {
@@ -337,5 +377,189 @@ func (m *modeSepDB) assertOptOut() {
 	}
 	if pet != 1 || general != 0 {
 		m.t.Errorf("contact_opt_outs pet=%d general=%d, want 1 and 0", pet, general)
+	}
+}
+
+// ── 0063: the contract step ─────────────────────────────────────────────────────
+
+// Profiles / rows written by OLD code between 0062 and the S2a/S2b deploy.
+const (
+	msN = "a1000000-0000-0000-0000-000000000011" // Pets: old-code counter bill, no membership
+	msM = "a1000000-0000-0000-0000-000000000012" // Products: inbound to gen-bot, no membership
+	msZ = "a1000000-0000-0000-0000-000000000013" // Pets: no activity, no membership
+)
+
+// Migration 0063 (MODE_SEPARATION_SCHEMA §6): a DB at the post-0062 state with
+// deploy-gap rows, then the real Migrate applies 0063 (and anything after it);
+// checks the membership catch-up, the pet_pack re-stamp, the per-mode category
+// name, the dropped indexes and trigger, that counter bills are
+// still stamped pet_shop by the store, and that a raw re-apply changes nothing.
+func TestModeSeparationContractMigrationLive(t *testing.T) {
+	adminURL := os.Getenv("DATABASE_URL")
+	if adminURL == "" {
+		t.Skip("set DATABASE_URL (local test Postgres) to run")
+	}
+	m := openModeSepScratch(t, adminURL)
+	m.seedModeSep()
+	m.applyRecorded("0062_")
+	m.seedDeployGap()
+
+	if err := m.s.Migrate(m.ctx); err != nil {
+		t.Fatalf("Migrate (0063 first apply): %v", err)
+	}
+	if err := m.s.Migrate(m.ctx); err != nil {
+		t.Fatalf("Migrate (second boot): %v", err)
+	}
+
+	m.assertCatchUp()
+	m.assertContractSchema()
+	m.assertCategoryPerMode()
+	m.assertCounterBillStamp()
+
+	// A raw re-apply (as an edited file would re-run) changes no row.
+	var file string
+	steps, _ := migrations.All()
+	for _, f := range steps {
+		if strings.HasPrefix(f.Name, "0063_") {
+			file = f.SQL
+		}
+	}
+	m.exec(`update workspaces set vertical='pet_shop' where id=$1`, msGen)
+	before := m.stamps()
+	m.exec(file)
+	if after := m.stamps(); fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("re-applying 0063 changed rows:\nbefore %v\nafter  %v", before, after)
+	}
+}
+
+// seedDeployGap writes what old code wrote after 0062 and before S2a/S2b.
+func (m *modeSepDB) seedDeployGap() {
+	m.t.Helper()
+	m.exec(`insert into customer_profiles (id, workspace_id, phone_normalized) values
+	      ($1,$4,'910000000011'), ($2,$5,'910000000012'), ($3,$4,'910000000013')`, msN, msM, msZ, msPet, msGen)
+	m.exec(`insert into orders (workspace_id, source, customer_profile_id) values ($1,'counter',$2)`, msPet, msN) // trigger → pet_shop
+	m.exec(`insert into messages (bot_id, wa_id, direction, body, customer_profile_id) values ('gen-bot','910000000012','in','hi',$1)`, msM)
+	m.exec(`insert into marketing_templates (workspace_id, name, source) values ($1,'ss_pet_receipt','pet_pack'), ($1,'my_offer','manual')`, msPet)
+}
+
+func (m *modeSepDB) assertCatchUp() {
+	m.t.Helper()
+	got := m.stamps()
+	for k, v := range map[string]string{
+		"member:" + msN: "pet_shop", // old-code counter bill
+		"member:" + msM: "",         // wrote to a Products bot
+		"member:" + msZ: "",         // no evidence → Products
+		"member:" + msA: "pet_shop", // had a row: untouched (no '' added)
+		"member:" + msD: "|pet_shop",
+		"member:" + msK: "pet_shop",
+	} {
+		if got[k] != v {
+			m.t.Errorf("%s: vertical = %q, want %q", k, got[k], v)
+		}
+	}
+	rows, err := m.s.pool.Query(m.ctx, `select name || '=' || vertical from marketing_templates where workspace_id=$1 order by name`, msPet)
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	tpl, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		m.t.Fatal(err)
+	}
+	if fmt.Sprint(tpl) != "[my_offer= ss_pet_receipt=pet_shop]" {
+		m.t.Errorf("templates after 0063 = %v, want the pet_pack one re-stamped pet_shop only", tpl)
+	}
+}
+
+func (m *modeSepDB) assertContractSchema() {
+	m.t.Helper()
+	for name, want := range map[string]int{
+		"bots_one_per_mode_uq":             0, // §6 step 2 deferred (founder decision)
+		"bots_ws_vertical_idx":             1,
+		"categories_ws_vertical_name_uniq": 1,
+		"categories_ws_name_uniq":          0,
+		"bots_workspace_idx":               0,
+		"products_workspace_idx":           0,
+		"categories_ws_pos":                0,
+		"orders_workspace_idx":             1, // kept: cross-mode reads
+	} {
+		var n int
+		if err := m.s.pool.QueryRow(m.ctx, `select count(*) from pg_indexes where indexname=$1`, name).Scan(&n); err != nil {
+			m.t.Fatal(err)
+		}
+		if n != want {
+			m.t.Errorf("index %s: count %d, want %d", name, n, want)
+		}
+	}
+	var trig, fn int
+	if err := m.s.pool.QueryRow(m.ctx, `select
+	      (select count(*) from pg_trigger where tgname='orders_counter_vertical'),
+	      (select count(*) from pg_proc where proname='orders_counter_vertical')`).Scan(&trig, &fn); err != nil {
+		m.t.Fatal(err)
+	}
+	if trig != 0 || fn != 0 {
+		m.t.Errorf("orders_counter_vertical: trigger=%d function=%d, want both dropped", trig, fn)
+	}
+	// §6 step 6 is deliberately NOT in 0063: defaults stay until every insert names the column.
+	var defaults int
+	if err := m.s.pool.QueryRow(m.ctx, `select count(*) from information_schema.columns
+	      where column_name='vertical' and column_default is not null
+	        and table_name in ('bots','products','categories','orders','scheduled_messages','marketing_campaigns')`).Scan(&defaults); err != nil {
+		m.t.Fatal(err)
+	}
+	if defaults != 6 {
+		m.t.Errorf("vertical defaults present on %d of 6 tables, want 6 (step 6 not in 0063)", defaults)
+	}
+	// With the trigger gone, an insert that omits vertical is Products, even a counter one.
+	var v string
+	if err := m.s.pool.QueryRow(m.ctx, `insert into orders (workspace_id, source) values ($1,'counter') returning vertical`, msPet).Scan(&v); err != nil {
+		m.t.Fatal(err)
+	}
+	if v != "" {
+		m.t.Errorf("raw counter insert without vertical = %q, want '' (trigger dropped)", v)
+	}
+	m.exec(`delete from orders where workspace_id=$1 and source='counter' and customer_profile_id is null`, msPet)
+}
+
+func (m *modeSepDB) assertCategoryPerMode() {
+	m.t.Helper()
+	var genID string
+	if err := m.s.pool.QueryRow(m.ctx, `select id::text from categories where workspace_id=$1 and vertical='' and name='Food'`, msGen).Scan(&genID); err != nil {
+		m.t.Fatal(err)
+	}
+	pet, err := m.s.CreateCategory(msGen, VerticalPetShop, "food")
+	if err != nil {
+		m.t.Fatalf("same category name in the Pets mode: %v", err)
+	}
+	if pet.ID == genID {
+		m.t.Errorf("Pets 'food' returned the Products category %s", genID)
+	}
+	again, err := m.s.CreateCategory(msGen, VerticalPetShop, "FOOD")
+	if err != nil || again.ID != pet.ID {
+		m.t.Errorf("re-create in the same mode: id %s err %v, want %s (idempotent)", again.ID, err, pet.ID)
+	}
+	if err := m.s.DeleteCategory(msGen, VerticalPetShop, pet.ID); err != nil {
+		m.t.Fatal(err)
+	}
+}
+
+// The store stamps pet_shop itself (no trigger), even in a Products-active
+// workspace; its quick item lands in the Pets catalogue too.
+func (m *modeSepDB) assertCounterBillStamp() {
+	m.t.Helper()
+	in := CounterBillInput{OrderID: petshop.NewID(), IdempotencyKey: "contract-1", Phone: "910000000020", Name: "Asha",
+		Items:       []OrderItem{{ProductID: 0, Name: "Treats", Qty: 1, AmountEach: 15000, Price: "₹150", Kind: "product"}},
+		AmountPaise: 15000, Payment: petshop.PaymentCash}
+	b, _, err := m.s.CreateCounterBill(m.ctx, msGen, in)
+	if err != nil {
+		m.t.Fatalf("CreateCounterBill: %v", err)
+	}
+	var ov, pv string
+	if err := m.s.pool.QueryRow(m.ctx, `select o.vertical,
+	      (select p.vertical from products p where p.workspace_id=o.workspace_id and p.name='Treats')
+	      from orders o where o.id=$1`, b.Order.ID).Scan(&ov, &pv); err != nil {
+		m.t.Fatal(err)
+	}
+	if ov != VerticalPetShop || pv != VerticalPetShop {
+		m.t.Errorf("counter bill vertical=%q quick item vertical=%q, want pet_shop for both", ov, pv)
 	}
 }

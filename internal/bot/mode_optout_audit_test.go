@@ -113,6 +113,21 @@ func TestOptOutAuditTrail(t *testing.T) {
 		ev[1].action != optOutEventStaffResubscribe || ev[1].vertical != VerticalNone {
 		t.Fatalf("legacy split events = %+v", ev)
 	}
+
+	// D1: a re-subscribe that changes nothing (already back on, or never opted
+	// out) succeeds and appends no event.
+	if res, err := s.ResubscribeInMode(ctx, ws2, VerticalNone, "919811000202", "staff-2", "again"); err != nil || res != (ResubscribeResult{}) {
+		t.Fatalf("repeat re-subscribe = %+v, %v", res, err)
+	}
+	if ev := optOutEvents(t, s, ws2, "919811000202"); len(ev) != 2 {
+		t.Fatalf("a no-op re-subscribe appended events: %+v", ev)
+	}
+	if res, err := s.ResubscribeInMode(ctx, ws2, VerticalPetShop, "919811000299", "staff-2", "never stopped"); err != nil || res != (ResubscribeResult{}) {
+		t.Fatalf("never-opted-out re-subscribe = %+v, %v", res, err)
+	}
+	if ev := optOutEvents(t, s, ws2, "919811000299"); len(ev) != 0 {
+		t.Fatalf("a never-opted-out re-subscribe appended events: %+v", ev)
+	}
 }
 
 // B8: a STOP that is the sender's first message makes them a contact of the
@@ -206,4 +221,36 @@ func TestMergeCarriesOptOuts(t *testing.T) {
 		{"pets reminder", VerticalPetShop, VerticalPetShop, true},
 		{"products broadcast", VerticalNone, VerticalNone, true},
 	})
+}
+
+// A STOP to one mode never writes the shared contact row when it is already
+// linked: its updated_at (shown on the other mode's Contacts) stays put.
+func TestStopLeavesLinkedContactUntouched(t *testing.T) {
+	s := knowledgeTestStore(t)
+	ctx := context.Background()
+	ws, _ := verticalFixture(t, s, "919811000501")
+	const phone = "919811000502"
+	if _, err := s.UpsertMarketingContact(ws, VerticalNone, marketing.Contact{Phone: phone, Name: "Asha gen",
+		OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceManual}); err != nil {
+		t.Fatal(err)
+	}
+	stamp := func() (string, bool) {
+		var at string
+		var linked bool
+		if err := s.pool.QueryRow(ctx, `select updated_at::text, customer_profile_id is not null from marketing_contacts
+			 where workspace_id=$1 and phone=$2`, ws, phone).Scan(&at, &linked); err != nil {
+			t.Fatal(err)
+		}
+		return at, linked
+	}
+	before, linked := stamp()
+	if !linked {
+		t.Fatal("fixture contact is not linked to a profile")
+	}
+	if _, err := s.RecordModeOptOut(ctx, ws, VerticalPetShop, phone, ""); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := stamp(); after != before {
+		t.Fatalf("a Pets STOP rewrote the Products contact: updated_at %s -> %s", before, after)
+	}
 }

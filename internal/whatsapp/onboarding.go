@@ -121,6 +121,38 @@ func PhoneNumberBelongsToWABA(ctx context.Context, wabaID, phoneNumberID, token 
 	return false, nil
 }
 
+// ErrNumberNotVerified: the pasted token could not read the phone number.
+var ErrNumberNotVerified = errors.New("couldn't verify this number with WhatsApp")
+
+// VerifyTokenReadsNumber proves an access token controls phoneNumberID:
+// GET /{phone_number_id}?fields=id with that token must answer 2xx with the
+// same id. Anything else (Meta refusal, network error, another id) fails closed
+// with an error wrapping ErrNumberNotVerified; the wrapped detail (status or
+// cause, never the token or Meta's message) is for server logs only.
+func VerifyTokenReadsNumber(ctx context.Context, phoneNumberID, token string) error {
+	u := fmt.Sprintf("https://graph.facebook.com/%s/%s?fields=id", graphAPIVersion, url.PathEscape(phoneNumberID))
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return fmt.Errorf("%w: build request", ErrNumberNotVerified)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := onboardingClient().Do(req)
+	if err != nil {
+		return fmt.Errorf("%w: graph request failed", ErrNumberNotVerified)
+	}
+	defer res.Body.Close()
+	if res.StatusCode/100 != 2 {
+		return fmt.Errorf("%w: graph status %d", ErrNumberNotVerified, res.StatusCode)
+	}
+	var out struct {
+		ID string `json:"id"`
+	}
+	if json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&out) != nil || out.ID != phoneNumberID {
+		return fmt.Errorf("%w: graph answered another id", ErrNumberNotVerified)
+	}
+	return nil
+}
+
 // RegisterPhone registers a phone number for the Cloud API with a 6-digit 2-step
 // PIN. Required to send from a freshly-onboarded number. Safe to call repeatedly;
 // the caller treats failure as non-fatal (the number may already be registered).

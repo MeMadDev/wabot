@@ -77,6 +77,10 @@ type Provider interface {
 	// paid cycle (the customer keeps the period they've already paid for). The
 	// subscription.cancelled/completed webhook fires when it actually ends.
 	CancelSubscription(ctx context.Context, subscriptionID string) error
+	// CancelSubscriptionNow cancels a recurring subscription immediately: no
+	// further charge is taken. A subscription that has already ended (cancelled,
+	// completed or expired) counts as cancelled, so a retry is safe.
+	CancelSubscriptionNow(ctx context.Context, subscriptionID string) error
 }
 
 // New returns the provider for the given id. Unknown ids fall back to the dummy

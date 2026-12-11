@@ -3,7 +3,6 @@ package httpapi
 import (
 	"context"
 	"net/http"
-	"strings"
 	"testing"
 
 	"github.com/memaddev/wabot/internal/bot"
@@ -42,8 +41,10 @@ func TestPetActivateRefusedWithProductsData(t *testing.T) {
 			t.Fatalf("%s: status = %d %+v, want can_activate false", kind, w.Code, st)
 		}
 		w = petCall(s, ws, http.MethodPost, "/pet/activate", nil)
-		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"code":"`+petCodeAdminSwitch+`"`) {
-			t.Fatalf("%s: activate = %d %s, want 409 %s", kind, w.Code, w.Body, petCodeAdminSwitch)
+		var body struct{ Error, Code string }
+		decodeInto(t, w, &body)
+		if w.Code != http.StatusConflict || body.Code != petCodeAdminSwitch || body.Error != petMsgAdminSwitch {
+			t.Fatalf("%s: activate = %d %+v, want 409 %s with the owner-facing message", kind, w.Code, body, petCodeAdminSwitch)
 		}
 		if got, err := pg.GetWorkspace(ws); err != nil || got.Vertical != bot.VerticalNone {
 			t.Fatalf("%s: vertical after refused activate = %q, %v", kind, got.Vertical, err)

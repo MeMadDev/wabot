@@ -39,7 +39,16 @@ type Status string
 const (
 	StatusLive       Status = "live"
 	StatusComingSoon Status = "coming_soon"
+	// StatusHidden: not shown anywhere and not sold; its price is never published.
+	StatusHidden Status = "hidden"
 )
+
+// PricePublic reports whether p's prices may be served to the public
+// (unauthenticated) price book: never for a hidden product, and never for
+// SmartSeller Pets, whose price is not published (founder ruling 2026-12-10).
+func PricePublic(p Product) bool {
+	return p.Status != StatusHidden && p.SKU != PetShop
+}
 
 // Product is one row of the price book. JSON tags are REQUIRED — the CRM reads
 // snake_case (sku/name/monthly_paise/...); without them the API would emit Go's

@@ -99,7 +99,8 @@ func botHasPriceTokens(b *Bot) bool {
 }
 
 // RenderPriceTokens fills {{price.<sku>.<field>}} from the price book. An unknown
-// product/field or a plan that isn't offered renders as "" (never a raw token).
+// product/field, a plan that isn't offered, or a product whose price is not public
+// (products.PricePublic: hidden, or SmartSeller Pets) renders as "" (never a raw token).
 func RenderPriceTokens(text string, book []products.Product) string {
 	if !strings.Contains(text, priceTokenMarker) {
 		return text
@@ -112,7 +113,7 @@ func RenderPriceTokens(text string, book []products.Product) string {
 				prod = &book[i]
 			}
 		}
-		if prod == nil {
+		if prod == nil || !products.PricePublic(*prod) {
 			return ""
 		}
 		var paise int64

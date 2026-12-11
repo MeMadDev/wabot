@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -70,10 +69,16 @@ func (s *Server) priceBook() []products.Product {
 	return products.Defaults
 }
 
-// getProducts serves GET /api/plans — the per-product price book
-// (workspace-independent). NOT /api/products, which is the shared catalogue.
-func (s *Server) getProducts(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"products": s.priceBook()})
+// getProducts serves GET /api/plans — the per-product price book. NOT
+// /api/products, which is the shared catalogue. A platform admin sees every
+// price; an owner sees the public prices plus those of products the workspace
+// holds (any state), so a Pets workspace still sees its own plan.
+func (s *Server) getProducts(w http.ResponseWriter, r *http.Request) {
+	book := s.priceBook()
+	if !isAdminFromCtx(r.Context()) {
+		book = ownerPriceBook(book, s.heldProducts(workspaceFromCtx(r.Context())))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"products": book})
 }
 
 // Public price-book guardrails. The data is PUBLIC (the same prices render on the
@@ -98,7 +103,7 @@ func (s *Server) publicPlans(w http.ResponseWriter, r *http.Request) {
 	}
 	plansCacheMu.Lock()
 	if plansCache == nil || time.Since(plansCacheAt) > plansCacheTTL {
-		plansCache = s.priceBook()
+		plansCache = publicPriceBook(s.priceBook())
 		plansCacheAt = time.Now()
 	}
 	book := plansCache
@@ -118,7 +123,7 @@ func (s *Server) getWorkspaceProducts(w http.ResponseWriter, r *http.Request) {
 	}
 	ents, err := es.Entitlements(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load your products", err)
 		return
 	}
 	if ents == nil {
@@ -150,7 +155,7 @@ func (s *Server) addWorkspaceProducts(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := es.SeedTestEntitlements(wsID, skus); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't add the products", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -210,12 +215,16 @@ func (s *Server) adminSetPrice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	status := products.Status(body.Status)
-	if status != products.StatusLive && status != products.StatusComingSoon && status != "hidden" {
+	if status != products.StatusLive && status != products.StatusComingSoon && status != products.StatusHidden {
 		status = products.StatusLive
+	}
+	if status == products.StatusLive && next.MonthlyPaise == 0 && next.QuarterlyPaise == 0 && next.AnnualPaise == 0 {
+		writeErr(w, http.StatusBadRequest, errorString("set at least one price before making this product live: a live product with no price can't be bought"))
+		return
 	}
 	next.Status = status
 	if err := es.SetPrice(next); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't save the price", err)
 		return
 	}
 	// One edit, every surface: drop the cached price book (website + Meera re-read it).
@@ -235,9 +244,13 @@ func (s *Server) adminGetWorkspaceProducts(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusServiceUnavailable, errorString("entitlements require Postgres — set DATABASE_URL"))
 		return
 	}
-	ents, err := es.Entitlements(chi.URLParam(r, "wsID"))
+	wsID := chi.URLParam(r, "wsID")
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
+	ents, err := es.Entitlements(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load the workspace's products", err)
 		return
 	}
 	if ents == nil {
@@ -253,80 +266,19 @@ func (s *Server) adminWorkspaceBilling(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errorString("requires Postgres"))
 		return
 	}
-	recs, err := es.BillingHistory(chi.URLParam(r, "wsID"))
+	wsID := chi.URLParam(r, "wsID")
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
+	recs, err := es.BillingHistory(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load the billing history", err)
 		return
 	}
 	if recs == nil {
 		recs = []products.BillingRecord{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"events": recs})
-}
-
-// PUT /api/admin/workspaces/{wsID}/products/{sku}
-// body {state, period?, current_period_end?}. An empty/"none" state revokes (deletes)
-// the row. Every change is logged to billing_events as an admin adjustment.
-func (s *Server) adminSetWorkspaceProduct(w http.ResponseWriter, r *http.Request) {
-	es, ok := s.entitlementStore()
-	if !ok {
-		writeErr(w, http.StatusServiceUnavailable, errorString("entitlements require Postgres — set DATABASE_URL"))
-		return
-	}
-	wsID := chi.URLParam(r, "wsID")
-	sku := products.SKU(chi.URLParam(r, "sku"))
-	if !products.Valid(sku) {
-		writeErr(w, http.StatusBadRequest, errorString("unknown product"))
-		return
-	}
-	var body struct {
-		State            string `json:"state"`
-		Period           string `json:"period"`
-		CurrentPeriodEnd string `json:"current_period_end"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	if body.State == "" || body.State == "none" {
-		if err := es.RemoveEntitlement(wsID, sku); err != nil {
-			s.adminEntitlementErr(w, wsID, sku, err)
-			return
-		}
-		_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment"})
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-	state := products.State(body.State)
-	switch state {
-	case products.StateTest, products.StateActive, products.StatePastDue, products.StateCanceled:
-	default:
-		writeErr(w, http.StatusBadRequest, errorString("invalid state"))
-		return
-	}
-	if !products.AdminGrantPeriod(body.Period) {
-		writeErr(w, http.StatusBadRequest, errorString("invalid period: use none, monthly, quarterly or yearly (trials have their own control)"))
-		return
-	}
-	if err := es.AdjustEntitlement(wsID, products.Entitlement{
-		SKU: sku, State: state, Period: body.Period, CurrentPeriodEnd: body.CurrentPeriodEnd,
-	}); err != nil {
-		s.adminEntitlementErr(w, wsID, sku, err)
-		return
-	}
-	_ = es.LogBilling(wsID, products.BillingEvent{SKU: sku, Kind: "adjustment", Period: body.Period})
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// adminEntitlementErr answers a failed admin entitlement write: 404 for an
-// unknown workspace, otherwise a generic 500 (the DB error is logged, never echoed).
-func (s *Server) adminEntitlementErr(w http.ResponseWriter, wsID string, sku products.SKU, err error) {
-	if errors.Is(err, products.ErrWorkspaceNotFound) {
-		writeErr(w, http.StatusNotFound, errorString("workspace not found"))
-		return
-	}
-	s.log.Error("admin set workspace product", "ws", wsID, "sku", sku, "error", err)
-	writeErr(w, http.StatusInternalServerError, errorString("couldn't update the product"))
 }
 
 // validatePrice keeps the price book coherent: no negatives, whole rupees, and a

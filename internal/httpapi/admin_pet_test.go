@@ -65,11 +65,12 @@ func TestAdminWorkspacePet(t *testing.T) {
 		}
 	}
 
-	// A workspace outside pet mode: 200, vertical "", zeros, every prerequisite listed.
+	// A workspace outside pet mode: 200, vertical "", zeros, every prerequisite
+	// listed; the active mode itself is not a blocker (sends follow the Pets bot).
 	plain := petWorkspace(t, pg, false)
 	rec := adminGet(t, h, path(plain), admin)
 	got := view(plain)
-	wantBlockers := []string{scheduler.ReasonVerticalOff, petshop.ReceiptSkipNotLive, petshop.ReceiptSkipWANotLive,
+	wantBlockers := []string{petshop.ReceiptSkipNotLive, petshop.ReceiptSkipWANotLive,
 		petshop.ReceiptSkipNotConnected, petshop.ReceiptSkipShopName, petshop.ReceiptSkipNoTemplate}
 	if got.Vertical != "" || got.PetTools != "" || got.Granted || got.Live || got.WhatsAppPlanLive || got.WhatsAppConnected ||
 		got.ShopNameSet || got.ReceiptsReady || got.ReceiptTemplate != petshop.FeatureNotSubmitted ||
@@ -83,7 +84,7 @@ func TestAdminWorkspacePet(t *testing.T) {
 	// The trial shop: granted but not live, nothing connected yet.
 	got = view(shop)
 	if got.Vertical != bot.VerticalPetShop || got.PetTools != string(products.StateTest) || !got.Granted || got.Live ||
-		got.ReceiptsReady || !slices.Equal(got.Blockers, wantBlockers[1:]) {
+		got.ReceiptsReady || !slices.Equal(got.Blockers, wantBlockers) {
 		t.Fatalf("trial shop = %+v", got)
 	}
 
@@ -97,6 +98,13 @@ func TestAdminWorkspacePet(t *testing.T) {
 		got.ReceiptTemplate != petshop.FeatureReady || !got.ReceiptsReady || len(got.Blockers) != 0 {
 		t.Fatalf("ready shop = %+v", got)
 	}
+	// The admin switched the shop back to Products: the Pets bot still sends
+	// receipts, so nothing is blocked.
+	setMode(t, pg, shop, bot.VerticalNone)
+	if got = view(shop); got.Vertical != bot.VerticalNone || !got.ReceiptsReady || len(got.Blockers) != 0 {
+		t.Fatalf("ready shop in Products mode = %+v", got)
+	}
+	setMode(t, pg, shop, bot.VerticalPetShop)
 
 	// The week: bills by receipt outcome, pets, customers and reminder consents.
 	sent := petStoreBill(t, pg, shop, "919820066601", "", true)

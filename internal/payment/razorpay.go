@@ -7,9 +7,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"time"
 )
 
@@ -138,9 +140,30 @@ func (r Razorpay) VerifySubscription(_ context.Context, payload map[string]any) 
 // cycle (cancel_at_cycle_end: 1), so the customer keeps the period they've paid
 // for. Razorpay fires subscription.cancelled/completed when it actually ends.
 func (r Razorpay) CancelSubscription(ctx context.Context, subscriptionID string) error {
-	body, _ := json.Marshal(map[string]any{"cancel_at_cycle_end": 1})
-	url := "https://api.razorpay.com/v1/subscriptions/" + subscriptionID + "/cancel"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	return r.cancelSubscription(ctx, subscriptionID, true)
+}
+
+// CancelSubscriptionNow cancels the subscription immediately (cancel_at_cycle_end:
+// 0). When Razorpay refuses, the subscription is read back: one that has already
+// ended is not an error, so an admin revoke can be retried.
+func (r Razorpay) CancelSubscriptionNow(ctx context.Context, subscriptionID string) error {
+	err := r.cancelSubscription(ctx, subscriptionID, false)
+	if err == nil {
+		return nil
+	}
+	if status, serr := r.subscriptionStatus(ctx, subscriptionID); serr == nil && subscriptionEnded(status) {
+		return nil
+	}
+	return err
+}
+
+func (r Razorpay) cancelSubscription(ctx context.Context, subscriptionID string, atCycleEnd bool) error {
+	flag := 0
+	if atCycleEnd {
+		flag = 1
+	}
+	body, _ := json.Marshal(map[string]any{"cancel_at_cycle_end": flag})
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, subscriptionURL(subscriptionID)+"/cancel", bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -156,6 +179,46 @@ func (r Razorpay) CancelSubscription(ctx context.Context, subscriptionID string)
 		return fmt.Errorf("razorpay cancel subscription failed (%d): %s", resp.StatusCode, snippet(raw))
 	}
 	return nil
+}
+
+// subscriptionStatus reads a subscription's Razorpay status
+// (created|authenticated|active|pending|halted|cancelled|completed|expired).
+func (r Razorpay) subscriptionStatus(ctx context.Context, subscriptionID string) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, subscriptionURL(subscriptionID), nil)
+	if err != nil {
+		return "", err
+	}
+	req.SetBasicAuth(r.keyID, r.keySecret)
+	resp, err := r.httpc.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode/100 != 2 {
+		return "", fmt.Errorf("razorpay fetch subscription failed (%d): %s", resp.StatusCode, snippet(raw))
+	}
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil || out.Status == "" {
+		return "", errors.New("razorpay: unexpected fetch subscription response")
+	}
+	return out.Status, nil
+}
+
+// subscriptionEnded reports whether a Razorpay subscription status is final:
+// no further charge can be taken on it.
+func subscriptionEnded(status string) bool {
+	switch status {
+	case "cancelled", "completed", "expired":
+		return true
+	}
+	return false
+}
+
+func subscriptionURL(subscriptionID string) string {
+	return "https://api.razorpay.com/v1/subscriptions/" + url.PathEscape(subscriptionID)
 }
 
 // postID POSTs a JSON body to a Razorpay endpoint (basic auth) and returns the

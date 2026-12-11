@@ -182,10 +182,20 @@ func TestModePetNeverReturnsGeneral(t *testing.T) {
 	if w := modeDo(t, h, http.MethodPost, "/api/products", map[string]any{"name": "Cat litter", "price": "₹299", "active": true}); w.Code != http.StatusOK {
 		t.Fatalf("create product in Pets = %d %s", w.Code, w.Body)
 	}
-	// Expand phase (0062): the old workspace-wide unique still refuses a category
-	// name the other mode holds, as a clear 409 (never the other mode's row).
-	if w := modeDo(t, h, http.MethodPost, "/api/categories", map[string]any{"name": "Rooms gen"}); w.Code != http.StatusConflict {
-		t.Errorf("category name held by Products, created in Pets = %d %s, want 409", w.Code, w.Body)
+	// Contract step (0063): a category name the other mode holds is allowed once
+	// per mode — a new Pets row, never the Products one.
+	w = modeDo(t, h, http.MethodPost, "/api/categories", map[string]any{"name": "Rooms gen"})
+	var petCat struct{ ID, Name string }
+	decodeInto(t, w, &petCat)
+	genCats, _ := pg.ListCategories(wsID, bot.VerticalNone)
+	genCatID := ""
+	for _, c := range genCats {
+		if c.Name == "Rooms gen" {
+			genCatID = c.ID
+		}
+	}
+	if w.Code != http.StatusOK || petCat.ID == "" || genCatID == "" || petCat.ID == genCatID {
+		t.Errorf("category name held by Products, created in Pets = %d %s (Products id %q), want 200 with a new id", w.Code, w.Body, genCatID)
 	}
 	if list, _ := pg.ListProductsByWorkspace(wsID, bot.VerticalPetShop); len(list) != 3 {
 		t.Errorf("Pets catalogue = %d products, want 3", len(list))

@@ -16,6 +16,7 @@ import (
 
 	"github.com/MicahParks/keyfunc/v3"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/config"
@@ -69,6 +70,7 @@ func main() {
 		log.Error("open store", "error", err)
 		os.Exit(1)
 	}
+	logsPool := openLogsPool(cfg, botStore, log)
 
 	// Resume-after-restart (wa-golive-blockers item 5): a broadcast worker killed
 	// mid-send leaves its campaign stuck in 'sending'. Flip those to 'partial' at
@@ -356,10 +358,34 @@ func main() {
 	} else if err != nil {
 		log.Warn("shutdown grace expired with tasks still running (broadcasts resume via Resume)")
 	}
+	if logsPool != nil {
+		logsPool.Close()
+	}
 	if pg, ok := botStore.(*bot.PostgresStore); ok {
 		pg.Close()
 	}
 	log.Info("shutdown complete")
+}
+
+// openLogsPool gives Ask-AI its own pool that logs in as the log-only role when
+// LOGS_DATABASE_URL is set. On failure it logs (never the URL) and returns nil:
+// Ask-AI then answers 503 on Render and keeps the SET ROLE logs_reader path only in local dev.
+func openLogsPool(cfg config.Config, store bot.Store, log *slog.Logger) *pgxpool.Pool {
+	pg, ok := store.(*bot.PostgresStore)
+	if cfg.LogsDatabaseURL == "" || !ok {
+		log.Info("ask-ai logs pool", "dedicated", false)
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	pool, err := bot.OpenLogsPool(ctx, cfg.LogsDatabaseURL)
+	if err != nil {
+		log.Error("ask-ai logs pool: LOGS_DATABASE_URL unusable; Ask-AI is off on Render (local dev falls back to SET ROLE)", "error", err)
+		return nil
+	}
+	pg.UseLogsPool(pool)
+	log.Info("ask-ai logs pool", "dedicated", true)
+	return pool
 }
 
 // openStore selects Postgres when DATABASE_URL is set (migrating the schema and

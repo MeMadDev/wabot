@@ -161,16 +161,28 @@ PRODUCTS — extract the real products/services into "products". Each:
 Include EVERY distinct product/service you find, with its real price. These power the
 catalogue and product cards. Use only facts in the content — do not fabricate.`
 
+// businessTypeHint is the one line a mode adds to the generator's and the
+// prompt improver's user message (MODE_SEPARATION_PLAN §5): Pets names the pet
+// shop type so its playbook line is used; Products mode adds nothing (the type
+// is inferred from the content). No extra LLM call.
+func businessTypeHint(vertical string) string {
+	if vertical == VerticalPetShop {
+		return "BUSINESS TYPE: pet shop\n\n"
+	}
+	return ""
+}
+
 // GenerateBotConfig scrapes nothing itself; it takes already-scraped content and
-// asks the LLM to draft a BotConfig (name + system prompt + templates). Invalid
-// templates are dropped (not fatal). ID/PhoneNumberID are left for the caller.
-func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.Result) (BotConfig, error) {
+// asks the LLM to draft a BotConfig (name + system prompt + templates) for a bot
+// of the mode vertical. Invalid templates are dropped (not fatal).
+// ID/PhoneNumberID are left for the caller.
+func GenerateBotConfig(ctx context.Context, provider llm.Provider, site *scrape.Result, vertical string) (BotConfig, error) {
 	var imgs string
 	if len(site.Images) > 0 {
 		imgs = "\n\nIMAGE URLs available (use real ones in image templates):\n" + strings.Join(site.Images, "\n")
 	}
-	userMsg := fmt.Sprintf("BUSINESS WEBSITE: %s\nTITLE: %s\n\nCONTENT:\n%s%s",
-		site.URL, site.Title, site.Text, imgs)
+	userMsg := fmt.Sprintf("%sBUSINESS WEBSITE: %s\nTITLE: %s\n\nCONTENT:\n%s%s",
+		businessTypeHint(vertical), site.URL, site.Title, site.Text, imgs)
 
 	cfg, _, err := generateConfigJSON(ctx, provider, configMetaPrompt, userMsg)
 	if err != nil {

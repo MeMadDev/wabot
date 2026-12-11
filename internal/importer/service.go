@@ -201,6 +201,7 @@ func (s *Service) Get(workspaceID, id string) (Job, error) {
 		job.Preview = nil
 		job.Candidates = nil
 	}
+	job.Skipped = SkippedFromWarnings(job.Warnings)
 	return job, nil
 }
 
@@ -363,15 +364,15 @@ func (s *Service) runImport(job Job) {
 			job.Warnings = append(job.Warnings, Warning{Code: WarnUnkeyedRow,
 				Message: fmt.Sprintf("%q has no stable source id — re-importing may duplicate it", p.Name)})
 		}
-		if err := s.store.UpsertImportedProduct(job.WorkspaceID, job.ID, job.Source, *p); err != nil {
+		switch err := s.store.UpsertImportedProduct(job.WorkspaceID, job.ID, job.Source, *p); {
+		case errors.Is(err, ErrInOtherMode): // counted as skipped by Get, from this warning
+			job.Warnings = append(job.Warnings, Warning{Code: WarnInOtherMode,
+				Message: fmt.Sprintf("%q is already imported in your other mode, so it was skipped", p.Name)})
+		case err != nil:
 			job.Failed++
-			msg := fmt.Sprintf("%q could not be saved", p.Name)
-			if errors.Is(err, ErrInOtherMode) {
-				msg = fmt.Sprintf("%q is already imported in your other mode", p.Name)
-			}
-			job.Warnings = append(job.Warnings, Warning{Code: WarnRowFailed, Message: msg})
+			job.Warnings = append(job.Warnings, Warning{Code: WarnRowFailed, Message: fmt.Sprintf("%q could not be saved", p.Name)})
 			s.log.Warn("import: upsert failed", "job", job.ID, "source_id", p.SourceID, "error", err)
-		} else {
+		default:
 			job.Imported++
 		}
 		if (i+1)%10 == 0 {

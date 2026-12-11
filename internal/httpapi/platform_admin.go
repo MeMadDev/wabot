@@ -23,6 +23,8 @@ func (s *Server) platformAdminRoutes(r chi.Router) {
 		r.Get("/users", s.platformListUsers)
 		r.Put("/users/{uid}/plan", s.platformUpdatePlan)
 		r.Get("/bots", s.platformListBots)
+		r.Put("/bots/{id}/disabled", s.adminSetBotDisabled)
+		r.Get("/attention", s.adminAttention)
 		r.Get("/workspaces", s.platformListWorkspaces)
 		// Remove workspaces whose owner was deleted from auth.users (leftover
 		// orphans → "—" rows on the bots list). Cascades to their bots + content.
@@ -165,8 +167,9 @@ func (s *Server) platformListWorkspaces(w http.ResponseWriter, r *http.Request) 
 		details = []bot.AdminWorkspaceDetail{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"workspaces": details,
-		"total":      len(details),
+		"workspaces":    details,
+		"total":         len(details),
+		"plan_enforced": bot.EnforceWhatsAppPlan,
 	})
 }
 
@@ -183,8 +186,7 @@ func (s *Server) adminResetWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wsID := chi.URLParam(r, "wsID")
-	if wsID == "" {
-		writeErr(w, http.StatusBadRequest, errorString("workspace id required"))
+	if !s.adminWorkspaceFound(w, r, wsID) {
 		return
 	}
 	if err := rs.ResetWorkspace(r.Context(), wsID); err != nil {

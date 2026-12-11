@@ -49,24 +49,26 @@ func (s *Server) workspace(wsID string) (bot.Workspace, bool) {
 	return w, true
 }
 
-// verticalIndustry is the checklist a workspace's vertical implies ("" for the
-// generic product): a pet shop gets the pet-shop checklist without picking it.
-func (s *Server) verticalIndustry(wsID string) string {
-	if w, ok := s.workspace(wsID); ok && w.Vertical == bot.VerticalPetShop {
+// verticalIndustry is the checklist a bot's mode implies ("" for Products
+// mode): a Pets bot gets the pet-shop checklist without picking it. The bot's
+// own mode, never the workspace's active one (a Products bot stays generic
+// while the workspace shows Pets).
+func verticalIndustry(vertical string) string {
+	if vertical == bot.VerticalPetShop {
 		return knowledge.IndustryPetShop
 	}
 	return ""
 }
 
 // checklistFor is the bot's "common details" checklist: the owner-picked type,
-// else the workspace vertical's, else one guessed from the bot. The Teach page
-// and Meera's teach tool both read it, so they always agree.
-func (s *Server) checklistFor(wsID, botID, botName, instructions string, facts []knowledge.Fact) knowledge.Checklist {
+// else the bot mode's, else one guessed from the bot. The Teach page and
+// Meera's teach tool both read it, so they always agree.
+func (s *Server) checklistFor(wsID string, b bot.BotConfig, facts []knowledge.Fact) knowledge.Checklist {
 	chosen := ""
 	if bt, ok := s.store.(businessTypeStore); ok {
-		chosen, _ = bt.BotBusinessType(wsID, botID)
+		chosen, _ = bt.BotBusinessType(wsID, b.ID)
 	}
-	return knowledge.BuildChecklistWithDefault(chosen, s.verticalIndustry(wsID), botName, instructions, facts)
+	return knowledge.BuildChecklistWithDefault(chosen, verticalIndustry(b.Vertical), b.Name, b.SystemPrompt, facts)
 }
 
 func (s *Server) knowledgeRoutes(r chi.Router) {
@@ -79,43 +81,43 @@ func (s *Server) knowledgeRoutes(r chi.Router) {
 	r.Put("/bots/{id}/knowledge/business-type", s.setKnowledgeBusinessType)
 }
 
-// knowledgeCtx resolves the store + a bot in the caller's workspace, writing the
-// error response itself when either is missing (ok=false → handler returns).
-func (s *Server) knowledgeCtx(w http.ResponseWriter, r *http.Request) (knowledge.Store, string, string, bool) {
+// knowledgeCtx resolves the store + a bot in the caller's workspace and active
+// mode, writing the error response itself when either is missing (ok=false →
+// handler returns).
+func (s *Server) knowledgeCtx(w http.ResponseWriter, r *http.Request) (knowledge.Store, string, bot.BotConfig, bool) {
 	ks, ok := s.store.(knowledge.Store)
 	if !ok {
 		writeErr(w, http.StatusNotImplemented, errors.New("teach your bot requires postgres"))
-		return nil, "", "", false
+		return nil, "", bot.BotConfig{}, false
 	}
 	wsID := workspaceFromCtx(r.Context())
 	if wsID == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("no workspace"))
-		return nil, "", "", false
+		return nil, "", bot.BotConfig{}, false
 	}
 	cfg, ok := s.requireBotInWorkspace(w, r)
 	if !ok {
-		return nil, "", "", false
+		return nil, "", bot.BotConfig{}, false
 	}
-	return ks, wsID, cfg.ID, true
+	return ks, wsID, cfg, true
 }
 
 func (s *Server) getKnowledge(w http.ResponseWriter, r *http.Request) {
-	ks, wsID, botID, ok := s.knowledgeCtx(w, r)
+	ks, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
-	cfg, _ := s.store.GetInWorkspace(botID, wsID)
-	facts, err := ks.ListFacts(wsID, botID)
+	facts, err := ks.ListFacts(wsID, cfg.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	questions, err := ks.ListUnanswered(wsID, botID, knowledge.StatusOpen, 50)
+	questions, err := ks.ListUnanswered(wsID, cfg.ID, knowledge.StatusOpen, 50)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	openCount, err := ks.OpenUnansweredCount(wsID, botID)
+	openCount, err := ks.OpenUnansweredCount(wsID, cfg.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -123,7 +125,7 @@ func (s *Server) getKnowledge(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"facts":          facts,
 		"questions":      questions,
-		"checklist":      s.checklistFor(wsID, botID, cfg.Name, cfg.SystemPrompt, facts),
+		"checklist":      s.checklistFor(wsID, cfg, facts),
 		"max_facts":      knowledge.MaxFacts,
 		"open_questions": openCount,
 		// New questions stop being captured at the cap — the CRM asks the owner
@@ -168,7 +170,7 @@ func pathInt(r *http.Request, name string) (int64, bool) {
 }
 
 func (s *Server) saveKnowledgeFact(w http.ResponseWriter, r *http.Request) {
-	ks, wsID, botID, ok := s.knowledgeCtx(w, r)
+	ks, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
@@ -185,7 +187,7 @@ func (s *Server) saveKnowledgeFact(w http.ResponseWriter, r *http.Request) {
 		}
 		f.ID = id
 	}
-	saved, err := ks.SaveFact(wsID, botID, f)
+	saved, err := ks.SaveFact(wsID, cfg.ID, f)
 	if err != nil {
 		writeKnowledgeErr(w, err)
 		return
@@ -194,7 +196,7 @@ func (s *Server) saveKnowledgeFact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) deleteKnowledgeFact(w http.ResponseWriter, r *http.Request) {
-	ks, wsID, botID, ok := s.knowledgeCtx(w, r)
+	ks, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
@@ -203,7 +205,7 @@ func (s *Server) deleteKnowledgeFact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("invalid id"))
 		return
 	}
-	if err := ks.DeleteFact(wsID, botID, id); err != nil {
+	if err := ks.DeleteFact(wsID, cfg.ID, id); err != nil {
 		writeKnowledgeErr(w, err)
 		return
 	}
@@ -211,7 +213,7 @@ func (s *Server) deleteKnowledgeFact(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) answerKnowledgeQuestion(w http.ResponseWriter, r *http.Request) {
-	ks, wsID, botID, ok := s.knowledgeCtx(w, r)
+	ks, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
@@ -229,7 +231,7 @@ func (s *Server) answerKnowledgeQuestion(w http.ResponseWriter, r *http.Request)
 	body.Question = stripUnsafeField(body.Question)
 	if strings.TrimSpace(body.Question) == "" {
 		// No detail name sent: fall back to a cleaned, capped form of the question.
-		q, err := ks.GetUnanswered(wsID, botID, qid)
+		q, err := ks.GetUnanswered(wsID, cfg.ID, qid)
 		if err != nil {
 			writeKnowledgeErr(w, err)
 			return
@@ -243,7 +245,7 @@ func (s *Server) answerKnowledgeQuestion(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	saved, err := ks.AnswerQuestion(wsID, botID, qid, f)
+	saved, err := ks.AnswerQuestion(wsID, cfg.ID, qid, f)
 	if err != nil {
 		writeKnowledgeErr(w, err)
 		return
@@ -252,7 +254,7 @@ func (s *Server) answerKnowledgeQuestion(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) dismissKnowledgeQuestion(w http.ResponseWriter, r *http.Request) {
-	ks, wsID, botID, ok := s.knowledgeCtx(w, r)
+	ks, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
@@ -261,7 +263,7 @@ func (s *Server) dismissKnowledgeQuestion(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, errors.New("invalid id"))
 		return
 	}
-	if err := ks.SetQuestionStatus(wsID, botID, qid, knowledge.StatusDismissed); err != nil {
+	if err := ks.SetQuestionStatus(wsID, cfg.ID, qid, knowledge.StatusDismissed); err != nil {
 		writeKnowledgeErr(w, err)
 		return
 	}
@@ -269,7 +271,7 @@ func (s *Server) dismissKnowledgeQuestion(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) setKnowledgeBusinessType(w http.ResponseWriter, r *http.Request) {
-	_, wsID, botID, ok := s.knowledgeCtx(w, r)
+	_, wsID, cfg, ok := s.knowledgeCtx(w, r)
 	if !ok {
 		return
 	}
@@ -286,7 +288,7 @@ func (s *Server) setKnowledgeBusinessType(w http.ResponseWriter, r *http.Request
 		writeErr(w, http.StatusBadRequest, errors.New("pick a business type from the list"))
 		return
 	}
-	if err := bt.SetBotBusinessType(wsID, botID, body.BusinessType); err != nil {
+	if err := bt.SetBotBusinessType(wsID, cfg.ID, body.BusinessType); err != nil {
 		writeKnowledgeErr(w, err)
 		return
 	}

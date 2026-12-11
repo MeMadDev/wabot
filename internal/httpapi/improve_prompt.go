@@ -91,6 +91,7 @@ func (s *Server) improvePrompt(w http.ResponseWriter, r *http.Request) {
 		BusinessName:  body.BusinessName,
 		DraftPrompt:   body.DraftPrompt,
 		ChangeRequest: body.ChangeRequest,
+		Vertical:      modeFromCtx(r.Context()),
 	})
 	if err != nil {
 		// Don't echo the raw upstream LLM error (vendor/model/status) to the client;

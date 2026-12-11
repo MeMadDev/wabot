@@ -153,7 +153,8 @@ type Bot struct {
 	Name          string
 	PhoneNumberID string
 	Model         string // optional per-bot model override (advisory; Phase 0 uses global)
-	Disabled      bool   // when true, the bot ignores inbound messages
+	Disabled      bool   // the owner turned the bot off
+	AdminPaused   bool   // a platform admin paused the bot (independent of Disabled)
 
 	SystemPrompt  string     // loaded from prompt.txt
 	Templates     []Template // loaded from templates.yaml
@@ -163,12 +164,17 @@ type Bot struct {
 	Vertical      string     // the bot's mode: its catalogue and vertical reply rules (see BotConfig.Vertical)
 }
 
+// Silenced reports whether the bot ignores inbound messages: the owner turned
+// it off or an admin paused it.
+func (b *Bot) Silenced() bool { return b.Disabled || b.AdminPaused }
+
 // botMeta mirrors bot.yaml. Disabled defaults to false (active) when omitted.
 type botMeta struct {
 	Name          string `yaml:"name"`
 	PhoneNumberID string `yaml:"phone_number_id"`
 	Model         string `yaml:"model"`
 	Disabled      bool   `yaml:"disabled,omitempty"`
+	AdminPaused   bool   `yaml:"admin_paused,omitempty"`
 	SelfServe     bool   `yaml:"self_serve,omitempty"`
 }
 
@@ -189,6 +195,7 @@ func (c BotConfig) toBot() *Bot {
 		PhoneNumberID: c.PhoneNumberID,
 		Model:         c.Model,
 		Disabled:      c.Disabled,
+		AdminPaused:   c.AdminPaused,
 		SystemPrompt:  c.SystemPrompt,
 		Templates:     c.Templates,
 		PublicEnabled: c.PublicEnabled,

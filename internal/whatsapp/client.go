@@ -223,11 +223,13 @@ func (c *Client) SendText(ctx context.Context, phoneNumberID, to, body string) (
 }
 
 // VerifySignature checks the X-Hub-Signature-256 header against the raw request
-// body using the Meta app secret. Returns true when valid (or when no secret is
-// configured, to ease local testing).
+// body using the Meta app secret. Returns true only when valid: with no secret
+// configured nothing verifies (fail closed), so a local webhook test needs
+// WHATSAPP_APP_SECRET and a signed body. config.Load refuses to boot on Render
+// without the secret.
 func VerifySignature(appSecret string, body []byte, signatureHeader string) bool {
 	if appSecret == "" {
-		return true // dev convenience when app secret isn't set yet
+		return false
 	}
 	const prefix = "sha256="
 	if !strings.HasPrefix(signatureHeader, prefix) {

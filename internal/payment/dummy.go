@@ -55,3 +55,6 @@ func (Dummy) VerifySubscription(_ context.Context, payload map[string]any) (Resu
 
 // CancelSubscription is a no-op for the sandbox (no real mandate to cancel).
 func (Dummy) CancelSubscription(_ context.Context, _ string) error { return nil }
+
+// CancelSubscriptionNow is a no-op for the sandbox.
+func (Dummy) CancelSubscriptionNow(_ context.Context, _ string) error { return nil }

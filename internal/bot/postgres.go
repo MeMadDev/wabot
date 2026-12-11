@@ -170,7 +170,7 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 	}
 	// Store NULL (not '') for a number-less bot so the partial unique index lets
 	// many of them coexist; nullif maps the empty string to NULL.
-	_, err = s.pool.Exec(context.Background(),
+	tag, err := s.pool.Exec(context.Background(),
 		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number)
 		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''))
 		 on conflict (id) do update set
@@ -179,13 +179,14 @@ func (s *PostgresStore) Save(cfg BotConfig) (BotConfig, error) {
 		   system_prompt=excluded.system_prompt, templates=excluded.templates,
 		   access_token=coalesce(nullif($8,''), bots.access_token),
 		   public_enabled=excluded.public_enabled,
-		   whatsapp_number=nullif($10,'')`,
+		   whatsapp_number=nullif($10,'')
+		 where `+keepPausedNumberSQL,
 		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber)
 	if err != nil {
-		if isUniqueViolation(err) {
-			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
-		}
-		return BotConfig{}, err
+		return BotConfig{}, numberTaken(err)
+	}
+	if tag.RowsAffected() == 0 {
+		return BotConfig{}, ErrAdminPaused
 	}
 	// Never echo the secret back; reflect connection state instead.
 	if cfg.AccessToken != "" {
@@ -214,8 +215,7 @@ func (s *PostgresStore) Delete(id string) error {
 	if !validID.MatchString(id) {
 		return fmt.Errorf("invalid bot id %q", id)
 	}
-	_, err := s.pool.Exec(context.Background(), `delete from bots where id=$1`, id)
-	return err
+	return s.deleteBotUnlessPaused(`id=$1`, id)
 }
 
 // ── Workspace-scoped bot CRUD ─────────────────────────────────────────────────
@@ -261,25 +261,10 @@ func (s *PostgresStore) GetInWorkspace(id, wsID string) (BotConfig, error) {
 // cfg.Vertical is stamped on insert only: a bot belongs to one mode for life, so
 // an update never changes bots.vertical. An existing id is updated only when it is
 // this workspace's bot in the same mode; any other match writes nothing and
-// returns ErrBotIDTaken (never a silent success).
+// returns ErrBotIDTaken (never a silent success). An admin-paused bot keeps its
+// number: a change (clearing included) writes nothing and returns ErrAdminPaused.
 func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, error) {
-	if err := validateConfig(&cfg); err != nil {
-		return BotConfig{}, err
-	}
-	tpl, err := json.Marshal(cfg.Templates)
-	if err != nil {
-		return BotConfig{}, err
-	}
-	var encToken string
-	if cfg.AccessToken != "" {
-		encToken, err = encryptSecret(cfg.AccessToken)
-		if err != nil {
-			return BotConfig{}, err
-		}
-	}
-	tag, err := s.pool.Exec(context.Background(),
-		`insert into bots (id,name,phone_number_id,model,disabled,system_prompt,templates,access_token,public_enabled,whatsapp_number,workspace_id,vertical)
-		 values ($1,$2,nullif($3,''),$4,$5,$6,$7,nullif($8,''),$9,nullif($10,''),$11,$12)
+	saved, err := s.writeBot(cfg, wsID, `
 		 on conflict (id) do update set
 		   name=excluded.name, phone_number_id=excluded.phone_number_id,
 		   model=excluded.model, disabled=excluded.disabled,
@@ -288,22 +273,16 @@ func (s *PostgresStore) SaveInWorkspace(cfg BotConfig, wsID string) (BotConfig, 
 		   public_enabled=excluded.public_enabled,
 		   whatsapp_number=nullif($10,''),
 		   workspace_id=coalesce(bots.workspace_id, excluded.workspace_id)
-		 where (bots.workspace_id is null or bots.workspace_id = $11) and bots.vertical = $12`,
-		cfg.ID, cfg.Name, cfg.PhoneNumberID, cfg.Model, cfg.Disabled, cfg.SystemPrompt, tpl, encToken, cfg.PublicEnabled, cfg.WhatsAppNumber, wsID, cfg.Vertical)
-	if err != nil {
-		if isUniqueViolation(err) {
-			return BotConfig{}, fmt.Errorf("phone_number_id %q already used by another bot", cfg.PhoneNumberID)
+		 where (bots.workspace_id is null or bots.workspace_id = $11) and bots.vertical = $12
+		   and `+keepPausedNumberSQL)
+	if errors.Is(err, ErrBotIDTaken) {
+		if paused, perr := s.pausedNumberChange(cfg.ID, wsID, cfg.Vertical, cfg.PhoneNumberID); perr != nil {
+			return BotConfig{}, perr
+		} else if paused {
+			return BotConfig{}, ErrAdminPaused
 		}
-		return BotConfig{}, err
 	}
-	if tag.RowsAffected() == 0 {
-		return BotConfig{}, ErrBotIDTaken
-	}
-	if cfg.AccessToken != "" {
-		cfg.WhatsAppConnected = true
-	}
-	cfg.AccessToken = ""
-	return cfg, nil
+	return saved, err
 }
 
 // BotVerticalForNumber returns the mode of this workspace's bot bound to
@@ -323,9 +302,7 @@ func (s *PostgresStore) DeleteInWorkspace(id, wsID string) error {
 	if !validID.MatchString(id) {
 		return fmt.Errorf("invalid bot id %q", id)
 	}
-	_, err := s.pool.Exec(context.Background(),
-		`delete from bots where id=$1 and workspace_id=$2`, id, wsID)
-	return err
+	return s.deleteBotUnlessPaused(`id=$1 and workspace_id=$2`, id, wsID)
 }
 
 // ── WorkspaceStore implementation ─────────────────────────────────────────────
@@ -438,8 +415,14 @@ func (s *PostgresStore) ListWorkspaces() ([]Workspace, error) {
 // ListAdminWorkspaces returns all workspaces with their owner email, bots,
 // and computed channel statuses. Used exclusively by the platform admin panel.
 func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspaceDetail, error) {
+	return listAdminWorkspaces(ctx, s.pool, time.Now())
+}
+
+// listAdminWorkspaces runs a fixed number of queries on q, whatever the
+// workspace count (no per-row lookups).
+func listAdminWorkspaces(ctx context.Context, q adminQuerier, now time.Time) ([]AdminWorkspaceDetail, error) {
 	// 1. All workspaces + owner email.
-	wsRows, err := s.pool.Query(ctx, `
+	wsRows, err := q.Query(ctx, `
 		SELECT w.id, w.owner_id, u.email, w.name, w.plan, w.vertical, w.created_at
 		FROM workspaces w
 		JOIN auth.users u ON u.id = w.owner_id
@@ -469,7 +452,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 	// Website status per workspace (Website pillar is live): a published site →
 	// "active", an unpublished draft → "draft", none → "not_connected".
-	if siteRows, err := s.pool.Query(ctx, `select workspace_id::text, published from website_config`); err == nil {
+	if siteRows, err := q.Query(ctx, `select workspace_id::text, published from website_config`); err == nil {
 		for siteRows.Next() {
 			var wsid string
 			var published bool
@@ -488,7 +471,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 
 	// Instagram status per workspace (Instagram pillar is live): a connection row
 	// with a bound account id in active state → "active", otherwise "not_connected".
-	if igRows, err := s.pool.Query(ctx, `select workspace_id::text, ig_account_id, status from instagram_connections`); err == nil {
+	if igRows, err := q.Query(ctx, `select workspace_id::text, ig_account_id, status from instagram_connections`); err == nil {
 		for igRows.Next() {
 			var wsid, igAccountID, status string
 			if igRows.Scan(&wsid, &igAccountID, &status) == nil {
@@ -501,7 +484,7 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 	}
 
 	// 2. All bots (workspace_id included via scanBot).
-	botRows, err := s.pool.Query(ctx,
+	botRows, err := q.Query(ctx,
 		`select `+botColumns+`
 		 from bots order by id`)
 	if err != nil {
@@ -532,16 +515,16 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 			details[i].Bots = []BotConfig{}
 		}
 
-		hasActiveWA := false    // phone set AND bot not disabled
+		hasActiveWA := false    // phone set AND bot not silenced
 		hasConnectedWA := false // phone set (any state)
 		activeCount := 0
 		for _, b := range bots {
-			if !b.Disabled {
+			if !b.Silenced() {
 				activeCount++
 			}
 			if b.PhoneNumberID != "" {
 				hasConnectedWA = true
-				if !b.Disabled {
+				if !b.Silenced() {
 					hasActiveWA = true
 				}
 			}
@@ -558,6 +541,9 @@ func (s *PostgresStore) ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspa
 		}
 	}
 
+	if err := addAdminAccess(ctx, q, details, wsIndex, now); err != nil {
+		return nil, err
+	}
 	return details, nil
 }
 
@@ -570,7 +556,7 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID, vertical string) (Dashbo
 	var st DashboardStats
 
 	_ = s.pool.QueryRow(ctx,
-		`select count(*), count(*) filter (where not disabled) from bots where workspace_id=$1 and vertical=$2`, wsID, vertical).
+		`select count(*), count(*) filter (where not disabled and not admin_paused) from bots where workspace_id=$1 and vertical=$2`, wsID, vertical).
 		Scan(&st.Bots, &st.ActiveBots)
 
 	_ = s.pool.QueryRow(ctx,
@@ -649,16 +635,16 @@ func (s *PostgresStore) AggregateStatsByWorkspace(wsID, vertical string) (Dashbo
 //
 //	id, name, phone_number_id, model, disabled, system_prompt, templates,
 //	whatsapp_connected (bool expr), public_enabled, whatsapp_number, workspace_id,
-//	self_serve, vertical
+//	self_serve, vertical, admin_paused
 //
 // botColumns is that list; every bot SELECT uses it.
-const botColumns = `id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve,vertical`
+const botColumns = `id,name,coalesce(phone_number_id,''),model,disabled,system_prompt,templates,(access_token is not null or phone_number_id is not null),public_enabled,coalesce(whatsapp_number,''),coalesce(workspace_id::text,''),self_serve,vertical,admin_paused`
 
 func scanBot(row pgx.Row) (BotConfig, error) {
 	var cfg BotConfig
 	var tpl []byte
 	if err := row.Scan(&cfg.ID, &cfg.Name, &cfg.PhoneNumberID, &cfg.Model, &cfg.Disabled,
-		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID, &cfg.SelfServe, &cfg.Vertical); err != nil {
+		&cfg.SystemPrompt, &tpl, &cfg.WhatsAppConnected, &cfg.PublicEnabled, &cfg.WhatsAppNumber, &cfg.WorkspaceID, &cfg.SelfServe, &cfg.Vertical, &cfg.AdminPaused); err != nil {
 		return BotConfig{}, err
 	}
 	if len(tpl) > 0 {
@@ -972,7 +958,7 @@ func (s *PostgresStore) AggregateStats() (DashboardStats, error) {
 	ctx := context.Background()
 	var st DashboardStats
 	_ = s.pool.QueryRow(ctx,
-		`select count(*), count(*) filter (where not disabled) from bots`).Scan(&st.Bots, &st.ActiveBots)
+		`select count(*), count(*) filter (where not disabled and not admin_paused) from bots`).Scan(&st.Bots, &st.ActiveBots)
 	_ = s.pool.QueryRow(ctx,
 		`select count(distinct (bot_id, wa_id)) from messages`).Scan(&st.Conversations)
 	_ = s.pool.QueryRow(ctx,

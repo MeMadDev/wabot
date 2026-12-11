@@ -3,6 +3,7 @@ package importer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -28,7 +29,9 @@ type memStore struct {
 	upserts int
 	byKey   map[string]ImportedProduct
 	unkeyed []ImportedProduct
-	names   []string // existing catalogue names (CatalogueNames — the scan dupe flag)
+	names   []string        // existing catalogue names (CatalogueNames — the scan dupe flag)
+	other   map[string]bool // source ids already imported into the other mode (ErrInOtherMode)
+	broken  map[string]bool // source ids whose upsert fails
 }
 
 func newMemStore() *memStore {
@@ -90,6 +93,12 @@ func (m *memStore) UpsertImportedProduct(ws, _ string, source Platform, p Import
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.upserts++
+	if m.other[p.SourceID] {
+		return ErrInOtherMode
+	}
+	if m.broken[p.SourceID] {
+		return errors.New("boom")
+	}
 	if p.SourceID == "" {
 		m.unkeyed = append(m.unkeyed, p)
 		return nil
@@ -221,6 +230,38 @@ func TestURLImportFlow(t *testing.T) {
 	got, err := svc.Get("ws1", job.ID)
 	if err != nil || got.Preview != nil {
 		t.Fatalf("post-done Get: %+v, %v", got, err)
+	}
+}
+
+// A row already imported into the other mode is reported as skipped, not as a
+// failure; a real save error still counts as failed.
+func TestOtherModeRowIsSkippedNotFailed(t *testing.T) {
+	srv := storeServer(t, "INR")
+	defer srv.Close()
+	store := newMemStore()
+	store.other = map[string]bool{"11": true}
+	svc := testService(t, store, srv)
+	job, err := svc.StartURL(context.Background(), "ws1", srv.URL)
+	if err != nil {
+		t.Fatalf("StartURL: %v", err)
+	}
+	waitStatus(t, store, "ws1", job.ID, StatusPreviewReady)
+	store.mu.Lock()
+	store.broken = map[string]bool{"22": true}
+	store.mu.Unlock()
+	if _, err := svc.Confirm("ws1", job.ID, ConfirmRequest{}); err != nil {
+		t.Fatalf("Confirm: %v", err)
+	}
+	waitStatus(t, store, "ws1", job.ID, StatusDone)
+	done, err := svc.Get("ws1", job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Imported != 0 || done.Skipped != 1 || done.Failed != 1 {
+		t.Fatalf("counters = imported %d skipped %d failed %d, want 0/1/1", done.Imported, done.Skipped, done.Failed)
+	}
+	if !done.HasWarning(WarnInOtherMode) || !done.HasWarning(WarnRowFailed) {
+		t.Fatalf("warnings = %+v", done.Warnings)
 	}
 }
 

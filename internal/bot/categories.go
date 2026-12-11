@@ -27,9 +27,9 @@ type CategoryStore interface {
 	ReorderCategories(wsID, vertical string, ids []string) error
 }
 
-// ErrCategoryNameTaken: another category already has this name. Until the
-// contract migration (0063) drops the old workspace-wide unique index
-// (categories_ws_name_uniq), that includes a category of the workspace's other mode.
+// ErrCategoryNameTaken: another category of the same mode already has this name
+// (a rename onto it). Since migration 0063 dropped the workspace-wide unique
+// (categories_ws_name_uniq), the same name in another mode is allowed.
 var ErrCategoryNameTaken = errors.New("a category with this name already exists")
 
 var _ CategoryStore = (*PostgresStore)(nil)
@@ -66,8 +66,8 @@ func (s *PostgresStore) ListCategories(wsID, vertical string) ([]Category, error
 // name within the mode (case-insensitive): re-creating an existing name returns
 // the existing row. The arbiter is the per-mode unique index (0062,
 // categories_ws_vertical_name_uniq), so a name held by the OTHER mode is never
-// returned or renamed; while the old workspace-wide index still exists that case
-// is a unique violation, reported as ErrCategoryNameTaken.
+// returned or renamed: it is a separate category of that mode (0063 dropped the
+// old workspace-wide unique). A unique violation is reported as ErrCategoryNameTaken.
 func (s *PostgresStore) CreateCategory(wsID, vertical, name string) (Category, error) {
 	name = cleanCategoryName(name)
 	if name == "" {

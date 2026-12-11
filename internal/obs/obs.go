@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -280,15 +279,6 @@ func (w *Writer) run() {
 // BodyCap is the max stored size of any captured request/response body. The full
 // body is still read (so it can be forwarded); only the STORED copy is truncated.
 const BodyCap = 8 * 1024
-
-// secretRe masks values of obviously-sensitive JSON keys so stored bodies never
-// leak credentials (tokens, secrets, passwords, signatures, api keys).
-var secretRe = regexp.MustCompile(`(?i)"([^"]*(?:token|secret|password|signature|api[_-]?key|authorization)[^"]*)"\s*:\s*"[^"]*"`)
-
-// Redact masks sensitive values in a (likely JSON) body string.
-func Redact(s string) string {
-	return secretRe.ReplaceAllString(s, `"$1":"[redacted]"`)
-}
 
 // CapBody truncates to BodyCap. Redaction is deliberately NOT done here — it runs
 // later in the background consumer (Writer.run), keeping the request hot path to

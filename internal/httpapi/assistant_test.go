@@ -176,8 +176,9 @@ func TestAssistantPetShopFromWorkspace(t *testing.T) {
 	}
 }
 
-// Meera's teach tool reads the same checklist as the Teach page: a pet-mode
-// workspace gets the pet-shop list even when the bot's name suggests another type.
+// Meera's teach tool reads the same checklist as the Teach page, from the
+// BOT's mode: a Pets bot gets the pet-shop list even when its name suggests
+// another type; a Products bot in a workspace now showing Pets stays generic.
 func TestAssistantTeachToolUsesVerticalChecklist(t *testing.T) {
 	url := os.Getenv("DATABASE_URL")
 	if url == "" {
@@ -196,18 +197,23 @@ func TestAssistantTeachToolUsesVerticalChecklist(t *testing.T) {
 	if err := pg.SetWorkspaceVertical(ctx, ws.ID, bot.VerticalPetShop); err != nil {
 		t.Fatal(err)
 	}
-	b, err := pg.SaveInWorkspace(bot.BotConfig{ID: "itest-teach-" + ws.ID[:8], Name: "Sharma General Store", SystemPrompt: "x"}, ws.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
 	s := &Server{store: pg, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	out, err := s.toolUnanswered(ws.ID, bot.VerticalNone)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := s.checklistFor(ws.ID, b.ID, b.Name, b.SystemPrompt, nil)
-	got := out.(map[string]any)["business_type"]
-	if want.Industry != knowledge.IndustryPetShop || got != want.Label {
-		t.Fatalf("teach tool business_type = %v, Teach page = %s (%s); want the pet shop checklist in both", got, want.Label, want.Industry)
+	for _, c := range []struct {
+		vertical, id string
+		pet          bool
+	}{{bot.VerticalPetShop, "itest-teach-p-", true}, {bot.VerticalNone, "itest-teach-g-", false}} {
+		b, err := pg.SaveInWorkspace(bot.BotConfig{ID: c.id + ws.ID[:8], Name: "Sharma General Store", SystemPrompt: "x", Vertical: c.vertical}, ws.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := s.toolUnanswered(ws.ID, c.vertical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := s.checklistFor(ws.ID, b, nil)
+		got := out.(map[string]any)["business_type"]
+		if (want.Industry == knowledge.IndustryPetShop) != c.pet || got != want.Label {
+			t.Fatalf("%q bot: teach tool business_type = %v, Teach page = %s (%s); want pet=%v in both", c.vertical, got, want.Label, want.Industry, c.pet)
+		}
 	}
 }

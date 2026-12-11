@@ -19,6 +19,9 @@ type ImproveInput struct {
 	BusinessName  string
 	DraftPrompt   string
 	ChangeRequest string
+	// Vertical is the active mode the bot is for (server-side, never the
+	// client's): it adds the business-type hint line.
+	Vertical string
 }
 
 // ImproveResult is the model-agnostic result. In config mode SuggestedTemplates is
@@ -53,6 +56,7 @@ func ImprovePrompt(ctx context.Context, provider llm.Provider, in ImproveInput) 
 // raw description; config mode feeds the current prompt + the requested change.
 func buildImproveUserMsg(in ImproveInput, configMode bool) string {
 	var b strings.Builder
+	b.WriteString(businessTypeHint(in.Vertical))
 	if name := strings.TrimSpace(in.BusinessName); name != "" {
 		fmt.Fprintf(&b, "BUSINESS NAME: %s\n\n", name)
 	}

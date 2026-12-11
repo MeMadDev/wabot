@@ -3,6 +3,7 @@ package config
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -88,6 +89,12 @@ type Config struct {
 	// DatabaseURL, when set, switches storage to Postgres (Supabase). Empty =>
 	// file-backed storage under BotsDir.
 	DatabaseURL string
+
+	// LogsDatabaseURL (LOGS_DATABASE_URL, optional) logs in as the dedicated
+	// Ask-AI role that can read only the log tables (RUNBOOK "Ask-AI logs
+	// login"). Empty => Ask-AI falls back to SET ROLE logs_reader. A credential:
+	// never log it.
+	LogsDatabaseURL string
 
 	// SupabaseURL (e.g. https://<ref>.supabase.co) requires a valid Supabase
 	// Auth JWT on the management API (/api/*), verified against the project's
@@ -198,6 +205,7 @@ func Load() (Config, error) {
 		WebsiteCritique: !strings.EqualFold(strings.TrimSpace(os.Getenv("WEBSITE_CRITIQUE")), "off"),
 		BotsDir:         getenv("BOTS_DIR", "bots"),
 		DatabaseURL:     os.Getenv("DATABASE_URL"),
+		LogsDatabaseURL: strings.TrimSpace(os.Getenv("LOGS_DATABASE_URL")),
 		SupabaseURL:     strings.TrimRight(os.Getenv("SUPABASE_URL"), "/"),
 		AdminOrigin:     os.Getenv("ADMIN_CORS_ORIGIN"),
 
@@ -222,6 +230,9 @@ func Load() (Config, error) {
 		c.InboundConcurrency = DefaultInboundConcurrency
 	}
 	if err := c.resolveAuthMode(); err != nil {
+		return Config{}, err
+	}
+	if err := c.checkRenderProfile(); err != nil {
 		return Config{}, err
 	}
 
@@ -271,6 +282,25 @@ func (c *Config) resolveAuthMode() error {
 		return fmt.Errorf("AUTH_DISABLED=dev is not allowed on Render: set SUPABASE_URL")
 	}
 	c.AuthDisabled = true
+	return nil
+}
+
+// checkRenderProfile holds the production (Render) boot profile. Without
+// WHATSAPP_APP_SECRET no webhook signature verifies, so the server refuses to
+// start. An empty ADMIN_CORS_ORIGIN means "Access-Control-Allow-Origin: *": logged
+// as an ERROR, not refused, because production answered "*" on 2026-12-11, so a
+// refusal would stop the live deploy until the variable is set on Render.
+func (c *Config) checkRenderProfile() error {
+	if os.Getenv("RENDER") == "" {
+		return nil // local development keeps its defaults
+	}
+	if strings.TrimSpace(c.AppSecret) == "" {
+		return fmt.Errorf("WHATSAPP_APP_SECRET is not set: refusing to start on Render without webhook signature verification")
+	}
+	if strings.TrimSpace(c.AdminOrigin) == "" {
+		slog.Error("ADMIN_CORS_ORIGIN is not set on Render: the API answers Access-Control-Allow-Origin * " +
+			"(set it to the CRM origin, e.g. https://app.smartseller.in)")
+	}
 	return nil
 }
 

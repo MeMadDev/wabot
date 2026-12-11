@@ -234,13 +234,14 @@ func (p *Processor) UpdateStatus(waMessageID, status, reason string) {
 }
 
 // GenerateConfig scrapes a business URL and drafts a bot config (name, prompt,
-// templates) using the LLM. The result is a draft for the user to review/save.
-func (p *Processor) GenerateConfig(ctx context.Context, url string) (BotConfig, error) {
+// templates) for a bot of the mode vertical using the LLM. The result is a
+// draft for the user to review/save.
+func (p *Processor) GenerateConfig(ctx context.Context, url, vertical string) (BotConfig, error) {
 	site, err := scrape.Site(ctx, url)
 	if err != nil {
 		return BotConfig{}, err
 	}
-	return GenerateBotConfig(ctx, p.llm, site)
+	return GenerateBotConfig(ctx, p.llm, site, vertical)
 }
 
 // ErrChannelNotReplyable is returned by ManualReply when the conversation peer is
@@ -283,7 +284,7 @@ func (p *Processor) ManualReply(ctx context.Context, botID, phoneNumberID, to, t
 	// the human. Best-effort: the reply already succeeded, so a pause-write failure
 	// is logged, not surfaced (the workspace's auto-resume window clears it regardless).
 	if err := p.convos.SetPaused(botID, to, true); err != nil {
-		p.log.Error("pause on manual reply failed", "bot", botID, "to", to, "error", err)
+		p.log.Error("pause on manual reply failed", "bot", botID, "to", phoneTail(to), "error", err)
 	}
 	return nil
 }
@@ -345,7 +346,7 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, botID, phoneNumberID, 
 	p.convos.RecordOutboundMedia(botID, to, body, wamid, ChannelWhatsApp, kind, url, filename, mime, size)
 	p.convos.SetHandled(botID, to)
 	if err := p.convos.SetPaused(botID, to, true); err != nil {
-		p.log.Error("pause on manual media reply failed", "bot", botID, "to", to, "error", err)
+		p.log.Error("pause on manual media reply failed", "bot", botID, "to", phoneTail(to), "error", err)
 	}
 	return nil
 }
@@ -386,7 +387,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 			if id, uerr := p.sender.UploadMediaFromURL(ctx, token, msg.PhoneNumberID, m.ImageLink); uerr == nil {
 				m.ImageLink, m.ImageID = "", id
 			} else {
-				p.log.Warn("media upload failed, sending caption as text", "error", uerr, "url", m.ImageLink, "to", msg.From)
+				p.log.Warn("media upload failed, sending caption as text", "error", uerr, "url", m.ImageLink, "to", phoneTail(msg.From))
 				if strings.TrimSpace(m.ImageCaption) != "" {
 					m = outbound.Text(m.ImageCaption)
 				}
@@ -416,8 +417,8 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 // (Handle) and a future Instagram adapter both call this.
 func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) {
 	start := time.Now()
-	if b.Disabled {
-		p.log.Info("bot disabled, ignoring message", "bot", b.Name, "channel", channel, "from", in.SenderID)
+	if b.Silenced() {
+		p.log.Info("bot disabled, ignoring message", "bot", b.Name, "admin_paused", b.AdminPaused, "channel", channel, "from", phoneTail(in.SenderID))
 		return
 	}
 
@@ -430,7 +431,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// Dedupe provider retries: a redelivered message has the same id, so we skip
 	// re-processing (otherwise the user gets duplicate replies).
 	if !p.convos.RecordInbound(b.ID, in.SenderID, in.Body, in.MessageID, channel, campaignID) {
-		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "channel", channel, "from", in.SenderID, "msgid", in.MessageID)
+		p.log.Info("duplicate inbound, skipping", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID), "msgid", in.MessageID)
 		return
 	}
 
@@ -470,7 +471,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 	// doesn't depend on the plan.
 	if gateErr != nil {
 		p.convos.Flag(b.ID, in.SenderID, "enquiry", notAnsweredNote(gateErr)+" "+staffNote("", in.Body), "", campaignID)
-		p.log.Warn("not replying: whatsapp plan gate", "bot", b.Name, "from", in.SenderID, "reason", gateErr.Error())
+		p.log.Warn("not replying: whatsapp plan gate", "bot", b.Name, "from", phoneTail(in.SenderID), "reason", gateErr.Error())
 		return
 	}
 
@@ -500,7 +501,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 
 	replies, source, aiErr := p.reply(ctx, b, in)
 	if len(replies) == 0 {
-		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "channel", channel, "from", in.SenderID)
+		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID))
 		return
 	}
 
@@ -527,7 +528,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		msgID, err := send(ctx, m)
 		if err != nil {
 			// One bad part shouldn't abort the rest (e.g. a transient send error).
-			p.log.Error("send failed", "error", err, "channel", channel, "type", m.Type, "to", in.SenderID)
+			p.log.Error("send failed", "error", err, "channel", channel, "type", m.Type, "to", phoneTail(in.SenderID))
 			continue
 		}
 		// Store each sent message individually with its upstream id so delivery/read
@@ -535,7 +536,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		p.convos.RecordOutbound(b.ID, in.SenderID, transcript([]outbound.Message{m}), msgID, channel)
 		types = append(types, string(m.Type))
 	}
-	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", in.SenderID, "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID), "source", source, "types", types, "ms", time.Since(start).Milliseconds())
 }
 
 // resolveCustomerName folds a WhatsApp push name into the spine profile
@@ -625,11 +626,11 @@ func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, 
 	p.convos.Flag(b.ID, in.SenderID, "enquiry", "Customer sent a "+in.MediaKind, "", campaignID)
 	ack := fmt.Sprintf(mediaAckTemplate, in.MediaKind)
 	if msgID, err := send(ctx, outbound.Text(ack)); err != nil {
-		p.log.Error("media ack send failed", "error", err, "channel", channel, "to", in.SenderID)
+		p.log.Error("media ack send failed", "error", err, "channel", channel, "to", phoneTail(in.SenderID))
 	} else {
 		p.convos.RecordOutbound(b.ID, in.SenderID, ack, msgID, channel)
 	}
-	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", in.SenderID)
+	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", phoneTail(in.SenderID))
 	return true
 }
 
@@ -651,10 +652,10 @@ func (p *Processor) catalogueMoreGate(ctx context.Context, b *Bot, in Inbound, c
 		return false // catalogue emptied since the list was sent — let the LLM reply
 	}
 	if msgID, err := send(ctx, page); err != nil {
-		p.log.Error("catalogue page send failed", "error", err, "channel", channel, "to", in.SenderID)
+		p.log.Error("catalogue page send failed", "error", err, "channel", channel, "to", phoneTail(in.SenderID))
 	} else {
 		p.convos.RecordOutbound(b.ID, in.SenderID, transcript([]outbound.Message{page}), msgID, channel)
-		p.log.Info("catalogue page sent", "bot", b.Name, "channel", channel, "from", in.SenderID, "offset", offset, "category", category)
+		p.log.Info("catalogue page sent", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID), "offset", offset, "category", category)
 	}
 	return true
 }
@@ -689,14 +690,14 @@ func (p *Processor) pauseGate(b *Bot, in Inbound, channel, campaignID string) bo
 		if err := p.convos.SetPaused(b.ID, in.SenderID, false); err != nil {
 			p.log.Error("auto-resume failed, replying anyway", "bot", b.Name, "error", err)
 		}
-		p.log.Info("conversation pause expired, auto-resuming", "bot", b.Name, "from", in.SenderID)
+		p.log.Info("conversation pause expired, auto-resuming", "bot", b.Name, "from", phoneTail(in.SenderID))
 		return false
 	}
 	// Still paused: surface the new message for the human who owns the thread and
 	// stay silent (the LLM is never called). The campaign stamp still lands —
 	// intent stays "" so the contact counts as Replied, not a Lead.
 	p.convos.Flag(b.ID, in.SenderID, "enquiry", staffNote("", in.Body), "", campaignID)
-	p.log.Info("conversation paused, bot staying silent", "bot", b.Name, "from", in.SenderID)
+	p.log.Info("conversation paused, bot staying silent", "bot", b.Name, "from", phoneTail(in.SenderID))
 	return true
 }
 

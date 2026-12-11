@@ -11,7 +11,6 @@ import (
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/products"
-	"github.com/memaddev/wabot/internal/scheduler"
 	"github.com/memaddev/wabot/internal/trial"
 )
 
@@ -60,8 +59,9 @@ type adminPetJSON struct {
 	TemplateSynced  bool   `json:"template_synced"` // read from Meta on this call
 	ShopNameSet     bool   `json:"shop_name_set"`
 	ReceiptsReady   bool   `json:"receipts_ready"`
-	// Blockers are receipt reason codes (petshop.ReceiptSkip*, plus
-	// scheduler.ReasonVerticalOff), in the order the owner should fix them.
+	// Blockers are receipt reason codes (petshop.ReceiptSkip*), in the order the
+	// owner should fix them. The active mode is not one: receipts and reminders
+	// send from the Pets bot's number whichever mode the CRM shows (Vertical).
 	Blockers  []string           `json:"blockers"`
 	Last7Days adminPetWeekJSON   `json:"last_7_days"`
 	Totals    adminPetCountsJSON `json:"totals"`
@@ -184,7 +184,6 @@ func (rd adminPetReadiness) view(wsID string, since time.Time) adminPetJSON {
 		blocked bool
 		reason  string
 	}{
-		{rd.pilot.Vertical != bot.VerticalPetShop, scheduler.ReasonVerticalOff},
 		{!out.Live, petshop.ReceiptSkipNotLive},
 		{rd.planSkip != "", rd.planSkip},
 		{!rd.connected, petshop.ReceiptSkipNotConnected},

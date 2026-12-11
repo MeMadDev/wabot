@@ -147,9 +147,79 @@ type AdminWorkspaceDetail struct {
 	WebsiteStatus   string `json:"website_status"`   // not_connected | draft | active
 	InstagramStatus string `json:"instagram_status"` // not_connected | active (derived from instagram_connections)
 	MarketingStatus string `json:"marketing_status"` // always "premium"
+
+	// Access and activity (ADMIN_UX_AUDIT B1), filled by addAdminAccess.
+	Entitlements []AdminEntitlement `json:"entitlements"`
+	// WhatsAppLive: real WhatsApp messages may flow (the go-live rule: a live
+	// row for any products.Satisfies(whatsapp) SKU). Usage.Blocked still stops
+	// replies at the limit.
+	WhatsAppLive bool       `json:"whatsapp_live"`
+	Usage        AdminUsage `json:"usage"`
+	// LastActiveAt is the later of the last inbound customer message and the
+	// owner's last sign-in; nil when neither ever happened.
+	LastActiveAt      *time.Time         `json:"last_active_at"`
+	OwnerLastSignInAt *time.Time         `json:"owner_last_sign_in_at"`
+	LastInboundAt     *time.Time         `json:"last_inbound_at"`
+	BoundNumbers      []AdminBoundNumber `json:"bound_numbers"`
+	// LiveNumbers are the dialable numbers that answer customers right now:
+	// bound, not disabled, WhatsApp live and not at the message limit.
+	LiveNumbers []string `json:"live_numbers"`
+}
+
+// AdminEntitlement is one workspace_products row as the admin lists it.
+type AdminEntitlement struct {
+	SKU    string `json:"sku"`
+	State  string `json:"state"`
+	Period string `json:"period"`
+	// EndsAt is current_period_end; nil = no end date.
+	EndsAt            *time.Time `json:"ends_at"`
+	CancelAtPeriodEnd bool       `json:"cancel_at_period_end"`
+	// Source: EntitlementSourcePaid | EntitlementSourceTrial | EntitlementSourceAdmin,
+	// or "" for a self-seeded pillar still in test (nothing granted yet).
+	Source string `json:"source"`
+}
+
+// AdminEntitlement.Source values.
+const (
+	EntitlementSourcePaid  = "paid"  // a Razorpay subscription or order is linked
+	EntitlementSourceTrial = "trial" // period = products.PeriodTrial
+	EntitlementSourceAdmin = "admin" // granted with no payment behind it
+)
+
+// AdminUsage is the workspace's WhatsApp allowance this IST month.
+type AdminUsage struct {
+	Month    string `json:"month"` // YYYY-MM
+	Used     int    `json:"used"`
+	Included int    `json:"included"`
+	Extra    int    `json:"extra"`
+	Limit    int    `json:"limit"`
+	// Blocked: the go-live gate refuses the next send because the limit is used up.
+	Blocked bool `json:"blocked"`
+}
+
+// AdminBoundNumber is one bot bound to a WhatsApp number.
+type AdminBoundNumber struct {
+	BotID          string `json:"bot_id"`
+	BotName        string `json:"bot_name"`
+	Vertical       string `json:"vertical"` // the bot's mode: "" Products, "pet_shop" Pets
+	PhoneNumberID  string `json:"phone_number_id"`
+	WhatsAppNumber string `json:"whatsapp_number"` // dialable, "" when not recorded
+	Disabled       bool   `json:"disabled"`        // the owner turned the bot off
+	AdminPaused    bool   `json:"admin_paused"`    // a platform admin paused the bot
 }
 
 // AdminWorkspaceStore exposes the admin-only workspace listing.
 type AdminWorkspaceStore interface {
 	ListAdminWorkspaces(ctx context.Context) ([]AdminWorkspaceDetail, error)
+}
+
+// AdminAttentionStore builds the operator's "needs you" list (B2).
+type AdminAttentionStore interface {
+	AdminAttention(ctx context.Context) ([]AttentionItem, error)
+}
+
+// BotDisabler pauses or resumes any bot, across workspaces (platform admin, B3).
+// ErrNotFound for an unknown id.
+type BotDisabler interface {
+	SetBotDisabled(ctx context.Context, id string, disabled bool) (BotConfig, error)
 }

@@ -129,7 +129,7 @@ func (s *Server) firstActiveBotID(wsID string) string {
 		return ""
 	}
 	for _, b := range bots {
-		if !b.Disabled {
+		if !b.Silenced() {
 			return b.ID
 		}
 	}

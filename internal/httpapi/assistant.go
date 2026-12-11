@@ -239,7 +239,7 @@ func (s *Server) toolSetupStatus(wsID, mode string) (any, error) {
 		return out, nil
 	}
 	info := map[string]any{
-		"name": b.Name, "enabled": !b.Disabled, "whatsapp_connected": b.PhoneNumberID != "",
+		"name": b.Name, "enabled": !b.Silenced(), "whatsapp_connected": b.PhoneNumberID != "",
 		"quick_reply_templates": len(b.Templates), "website_chat_widget_on": b.PublicEnabled,
 	}
 	if d, err := s.store.GetBotWithDraft(botID, wsID); err == nil {
@@ -262,6 +262,8 @@ func (s *Server) toolSetupStatus(wsID, mode string) (any, error) {
 		out["next_step"] = "go live on /billing (real customers get no reply until then)"
 	case b.PhoneNumberID == "":
 		out["next_step"] = "connect the WhatsApp number in Configuration"
+	case b.AdminPaused:
+		out["next_step"] = "SmartSeller paused this bot; contact support"
 	case b.Disabled:
 		out["next_step"] = "enable the bot on its overview page"
 	default:
@@ -451,7 +453,7 @@ func (s *Server) toolUnanswered(wsID, mode string) (any, error) {
 	for _, x := range qs {
 		open = append(open, q{x.Question, x.Count, x.LastAskedAt})
 	}
-	cl := s.checklistFor(wsID, botID, b.Name, b.SystemPrompt, facts)
+	cl := s.checklistFor(wsID, *b, facts)
 	var missing []string
 	for _, it := range cl.Items {
 		if !it.Covered && len(missing) < 6 {

@@ -95,6 +95,10 @@ const (
 	petCodeNotPetShop       = "not_pet_shop"
 )
 
+// petMsgAdminSwitch is the owner-facing line for petCodeAdminSwitch (the web
+// shows it as-is after a Pets-landing signup into a Products workspace).
+const petMsgAdminSwitch = "Your account already has a WhatsApp bot, products or orders, so it can't switch to SmartSeller Pets by itself. Ask SmartSeller support to switch it for you. Nothing is deleted."
+
 const petMaxBody = 64 << 10
 
 func petErr(w http.ResponseWriter, status int, code, msg string) {
@@ -319,7 +323,7 @@ func (s *Server) petActivate(w http.ResponseWriter, r *http.Request) {
 		petNotFound(w)
 		return
 	case errors.Is(err, bot.ErrHasProductsData):
-		petErr(w, http.StatusConflict, petCodeAdminSwitch, "Ask SmartSeller to switch your workspace to Pets")
+		petErr(w, http.StatusConflict, petCodeAdminSwitch, petMsgAdminSwitch)
 		return
 	case err != nil:
 		s.petInternal(w, err)

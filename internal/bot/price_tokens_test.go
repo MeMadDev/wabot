@@ -74,3 +74,22 @@ func TestProductTermMath(t *testing.T) {
 		t.Fatalf("saving: %d", w.SavingPaise("yearly"))
 	}
 }
+
+// A product whose price is not public (hidden, or SmartSeller Pets) never
+// reaches a bot reply or Meera through a price token.
+func TestRenderPriceTokensWithholdsUnpublishedPrices(t *testing.T) {
+	book := []products.Product{
+		{SKU: products.WhatsApp, MonthlyPaise: 99900, Status: products.StatusLive},
+		{SKU: products.PetShop, MonthlyPaise: 99900, QuarterlyPaise: 249900, AnnualPaise: 899900, Status: products.StatusLive},
+		{SKU: products.Reviews, MonthlyPaise: 9900, Status: products.StatusHidden},
+	}
+	for in, want := range map[string]string{
+		"{{price.pet_shop.monthly}}|{{price.pet_shop.yearly_pm}}": "|",
+		"{{price.reviews.monthly}}":                               "",
+		"{{price.whatsapp.monthly}}":                              "₹999",
+	} {
+		if got := RenderPriceTokens(in, book); got != want {
+			t.Errorf("RenderPriceTokens(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

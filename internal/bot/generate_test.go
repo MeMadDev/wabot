@@ -17,13 +17,15 @@ type scriptedProvider struct {
 	responses []string
 	tokens    []int
 	calls     int
+	users     []string // each GenerateJSON user message, in order
 }
 
 func (s *scriptedProvider) Generate(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
 	return s.next()
 }
 
-func (s *scriptedProvider) GenerateJSON(_ context.Context, _ string, _ []llm.Message, _ string) (string, int, error) {
+func (s *scriptedProvider) GenerateJSON(_ context.Context, _ string, _ []llm.Message, user string) (string, int, error) {
+	s.users = append(s.users, user)
 	return s.next()
 }
 

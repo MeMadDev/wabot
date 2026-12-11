@@ -124,7 +124,9 @@ func (s *PostgresStore) RecordModeOptOut(ctx context.Context, wsID, vertical, ph
 
 // stopContactTx gives a STOP sender a profile tagged with the mode and a linked
 // marketing contact (created opt-in unknown if missing; an existing contact is
-// left as it is). The per-mode STOP itself is the opt-out.
+// only linked to the profile when it has no link yet — never otherwise written,
+// so a STOP to one mode does not bump another mode's contact row). The per-mode
+// STOP itself is the opt-out.
 func stopContactTx(ctx context.Context, tx pgx.Tx, wsID, vertical, phone string) error {
 	// No channel added: the profile is shared by every mode, and the inbound
 	// path records the WhatsApp channel when the sender writes to a bot.
@@ -139,7 +141,8 @@ func stopContactTx(ctx context.Context, tx pgx.Tx, wsID, vertical, phone string)
 		insert into marketing_contacts (workspace_id, phone, opt_in_status, opt_in_source, customer_profile_id)
 		values ($1, $2, $3, $4, $5)
 		on conflict (workspace_id, phone) do update
-		   set customer_profile_id = coalesce(marketing_contacts.customer_profile_id, excluded.customer_profile_id)`,
+		   set customer_profile_id = excluded.customer_profile_id
+		 where marketing_contacts.customer_profile_id is null`,
 		wsID, phone, string(marketing.OptInUnknown), marketing.SourceWhatsApp, p.ID)
 	return err
 }
@@ -187,7 +190,8 @@ type ResubscribeResult struct {
 // actor is the signed-in staff user (required: the audit row names who did it),
 // reason what they typed. Every change is appended to contact_optout_events in
 // the same transaction: one staff_resubscribe row, plus one legacy_split row per
-// mode that received a legacy_split opt-out (reason = what was lifted).
+// mode that received a legacy_split opt-out (reason = what was lifted). A
+// customer who was not opted out of the mode changes nothing and gets no row.
 func (s *PostgresStore) ResubscribeInMode(ctx context.Context, wsID, vertical, phone, actor, reason string) (ResubscribeResult, error) {
 	var res ResubscribeResult
 	if strings.TrimSpace(actor) == "" {
@@ -206,6 +210,9 @@ func (s *PostgresStore) ResubscribeInMode(ctx context.Context, wsID, vertical, p
 	res.ModeCleared = tag.RowsAffected() > 0
 	if res.LegacySplit, err = splitLegacyOptOut(ctx, tx, wsID, vertical, phone, actor); err != nil {
 		return res, err
+	}
+	if !res.ModeCleared && !res.LegacySplit {
+		return res, nil // nothing to turn back on: no audit row, no change
 	}
 	if err := recordOptOutEvent(ctx, tx, optOutEvent{ws: wsID, vertical: vertical, phone: phone,
 		action: optOutEventStaffResubscribe, source: marketing.SourceManual, actor: actor, reason: reason}); err != nil {

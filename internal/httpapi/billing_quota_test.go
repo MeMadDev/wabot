@@ -42,7 +42,10 @@ func (f *fakeRazorpay) CreateSubscription(context.Context, payment.Subscription)
 func (f *fakeRazorpay) VerifySubscription(context.Context, map[string]any) (payment.Result, error) {
 	return payment.Result{Paid: true}, nil
 }
-func (f *fakeRazorpay) CancelSubscription(context.Context, string) error { return nil }
+func (f *fakeRazorpay) CancelSubscription(context.Context, string) error    { return nil }
+func (f *fakeRazorpay) CancelSubscriptionNow(context.Context, string) error { return nil }
+
+var _ payment.Provider = (*fakeRazorpay)(nil)
 
 const testWebhookSecret = "whsec_test"
 

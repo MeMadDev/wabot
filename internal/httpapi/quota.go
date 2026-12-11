@@ -298,6 +298,9 @@ func (s *Server) adminAddMessages(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wsID := chi.URLParam(r, "wsID")
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
 	var body struct {
 		Messages int `json:"messages"`
 	}
@@ -308,7 +311,7 @@ func (s *Server) adminAddMessages(w http.ResponseWriter, r *http.Request) {
 	ref := fmt.Sprintf("admin_%s_%d", wsID, time.Now().UnixNano())
 	if _, err := q.AddMessagePack(wsID, body.Messages, 0, "admin", ref); err != nil {
 		s.log.Error("admin add messages failed", "workspace", wsID, "error", err)
-		writeErr(w, http.StatusInternalServerError, errorString("couldn't add messages (does the workspace exist?)"))
+		writeErr(w, http.StatusInternalServerError, errorString("couldn't add messages"))
 		return
 	}
 	if es, ok := s.entitlementStore(); ok {
@@ -320,7 +323,11 @@ func (s *Server) adminAddMessages(w http.ResponseWriter, r *http.Request) {
 
 // GET /api/admin/workspaces/{wsID}/usage — a workspace's WhatsApp usage (admin view).
 func (s *Server) adminWorkspaceUsage(w http.ResponseWriter, r *http.Request) {
-	v, err := s.usageViewFor(chi.URLParam(r, "wsID"))
+	wsID := chi.URLParam(r, "wsID")
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
+	v, err := s.usageViewFor(wsID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, errorString("couldn't load usage"))
 		return

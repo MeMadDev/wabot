@@ -61,6 +61,7 @@ const (
 	WarnImages      = "images"       // one or more images failed to re-host
 	WarnPrice       = "price"        // a price failed deterministic parsing (row imports without one)
 	WarnRowFailed   = "row_failed"   // a row errored during upsert (others continue)
+	WarnInOtherMode = "other_mode"   // row already imported into the workspace's other mode — skipped, not failed
 	WarnRowStatus   = "row_status"   // CSV row not "active" on the source platform
 	WarnUnkeyedRow  = "unkeyed_row"  // row lacks a stable source id — re-import may duplicate it
 	WarnImageBudget = "image_budget" // job image/byte budget exhausted — remaining images skipped
@@ -69,6 +70,18 @@ const (
 	WarnAIExtracted = "ai_extracted" // a page's fields came from AI extraction (no structured data) — verify
 	WarnScanFile    = "scan_file"    // an uploaded scan file could not be read (skipped; others continue)
 )
+
+// SkippedFromWarnings counts the rows a job skipped on purpose (one
+// WarnInOtherMode warning each).
+func SkippedFromWarnings(ws []Warning) int {
+	n := 0
+	for _, w := range ws {
+		if w.Code == WarnInOtherMode {
+			n++
+		}
+	}
+	return n
+}
 
 // CurrencyKeep is the explicit user decision to import non-INR numerals as-is
 // (₹135 stays 135 — never FX-converted; research §7 risk 2).
@@ -127,6 +140,7 @@ type Job struct {
 	Total       int               `json:"total"`
 	Imported    int               `json:"imported"`
 	Failed      int               `json:"failed"`
+	Skipped     int               `json:"skipped"` // rows left alone on purpose; set only by Service.Get (SkippedFromWarnings), no column
 	Warnings    []Warning         `json:"warnings"`
 	Checkpoint  int               `json:"-"` // last fully-fetched source page (diagnostics/resume)
 	Preview     []ImportedProduct `json:"preview,omitempty"`

@@ -2,6 +2,7 @@ package bot
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/memaddev/wabot/internal/outbound"
@@ -65,13 +66,11 @@ func TestStartClearsOnlyThatMode(t *testing.T) {
 	}
 }
 
-// START from someone with no STOP for the mode (a new customer, or a legacy
-// all-mode opt-out) is a normal message: not handled here, nothing sent.
-func TestStartWithoutModeStopFallsThrough(t *testing.T) {
-	p, optOut, sent, send := keywordProcessor(t)
-	optOut.status[optOut.key("ws-1", "919876543210")] = "opted_out"
+// START from someone who is not opted out of the mode (a new customer) is a
+// normal message: not handled here, nothing sent.
+func TestStartWithoutOptOutFallsThrough(t *testing.T) {
+	p, _, sent, send := keywordProcessor(t)
 	for _, in := range []Inbound{
-		{SenderID: "919876543210", Body: "start", MessageID: "d"},
 		{SenderID: "919800000000", Body: "subscribe", MessageID: "e"},
 		{SenderID: "919800000000", Body: "start", MessageID: "f", Interactive: true},
 	} {
@@ -84,16 +83,51 @@ func TestStartWithoutModeStopFallsThrough(t *testing.T) {
 	}
 }
 
-// START that clears the mode's STOP while a legacy all-mode opt-out still
-// blocks sends no "you're subscribed" (it would be untrue).
-func TestStartNoAckWhileLegacyBlocks(t *testing.T) {
-	p, optOut, sent, send := keywordProcessor(t)
-	optOut.status[optOut.key("ws-1", "919876543210")] = "opted_out"
-	optOut.modes[optOut.modeKey("ws-1", VerticalPetShop, "919876543210")] = true
-	if p.handleStartKeyword(context.Background(), modeBot(VerticalPetShop), Inbound{SenderID: "919876543210", Body: "start", MessageID: "g"}, ChannelWhatsApp, send) {
-		t.Fatal("START handled as re-subscribed while the legacy opt-out still blocks")
+// D3: START from a legacy all-mode opt-out (with or without a STOP for the
+// mode as well) gets the fixed "ask the shop" line, never "you're subscribed",
+// and never an AI reply (panicProvider).
+func TestStartWhileLegacyBlocks(t *testing.T) {
+	for _, modeStop := range []bool{false, true} {
+		p, optOut, sent, send := keywordProcessor(t)
+		optOut.status[optOut.key("ws-1", "919876543210")] = "opted_out"
+		if modeStop {
+			optOut.modes[optOut.modeKey("ws-1", VerticalPetShop, "919876543210")] = true
+		}
+		if !p.handleStartKeyword(context.Background(), modeBot(VerticalPetShop), Inbound{SenderID: "919876543210", Body: "start", MessageID: "g"}, ChannelWhatsApp, send) {
+			t.Fatalf("modeStop=%v: legacy START fell through to a normal reply", modeStop)
+		}
+		if len(*sent) != 1 || (*sent)[0].Body != optInLegacyBlocked {
+			t.Fatalf("modeStop=%v: sends = %+v, want the legacy line", modeStop, *sent)
+		}
+		if optOut.status[optOut.key("ws-1", "919876543210")] != "opted_out" {
+			t.Fatalf("modeStop=%v: START lifted the legacy opt-out", modeStop)
+		}
 	}
-	if len(*sent) != 0 {
-		t.Fatalf("sends = %+v, want no confirmation", *sent)
+}
+
+// D4: the STOP acknowledgement names what that mode's STOP stops.
+func TestStopConfirmIsModeAware(t *testing.T) {
+	for _, c := range []struct{ vertical, want string }{
+		{VerticalNone, optOutConfirmProducts},
+		{VerticalPetShop, optOutConfirmPets},
+	} {
+		p, _, sent, send := keywordProcessor(t)
+		p.HandleInbound(context.Background(), modeBot(c.vertical), Inbound{SenderID: "919876543210", Body: "STOP", MessageID: "s"}, ChannelWhatsApp, send)
+		if len(*sent) != 1 || (*sent)[0].Body != c.want {
+			t.Fatalf("mode %q: sends = %+v, want %q", c.vertical, *sent, c.want)
+		}
+	}
+	if !strings.Contains(optOutConfirmPets, "receipts") || !strings.Contains(optOutConfirmPets, "reminders") ||
+		strings.Contains(optOutConfirmProducts, "receipts") || strings.Contains(optOutConfirmProducts, "reminders") {
+		t.Fatal("STOP copy does not match what each mode's STOP suppresses")
+	}
+}
+
+// S5: STOP/START logs carry only the last 4 digits of the sender.
+func TestPhoneTail(t *testing.T) {
+	for in, want := range map[string]string{"+91 98765 43210": "…3210", "919876543210": "…3210", "12": "…", "": "…"} {
+		if got := phoneTail(in); got != want {
+			t.Errorf("phoneTail(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

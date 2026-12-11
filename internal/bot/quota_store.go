@@ -260,7 +260,7 @@ func (s *PostgresStore) BillingIntent(razorpayID string) (BillingIntent, error) 
 func (s *PostgresStore) UnlivenedConnectedBots() ([]string, error) {
 	rows, err := s.pool.Query(context.Background(),
 		`select b.id from bots b
-		  where b.phone_number_id is not null and not b.disabled
+		  where b.phone_number_id is not null and not b.disabled and not b.admin_paused
 		    and not exists (select 1 from workspace_products wp
 		                     where wp.workspace_id=b.workspace_id and wp.state in ('active','past_due')
 		                       and wp.sku = any($1))

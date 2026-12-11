@@ -14,16 +14,25 @@ import (
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
+// Silenced reports whether the bot ignores inbound messages: the owner turned
+// it off (Disabled) or an admin paused it (AdminPaused).
+func (c BotConfig) Silenced() bool { return c.Disabled || c.AdminPaused }
+
 // BotConfig is the JSON-friendly, editable representation of a bot used by the
 // management API. ID is the folder slug under the bots directory.
 type BotConfig struct {
-	ID            string     `json:"id"`
-	Name          string     `json:"name"`
-	PhoneNumberID string     `json:"phone_number_id"`
-	Model         string     `json:"model"`
-	Disabled      bool       `json:"disabled"`
-	SystemPrompt  string     `json:"system_prompt"`
-	Templates     []Template `json:"templates"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	PhoneNumberID string `json:"phone_number_id"`
+	Model         string `json:"model"`
+	Disabled      bool   `json:"disabled"`
+	// AdminPaused: a platform admin paused this bot (migration 0067). Independent
+	// of Disabled (the owner's own on/off): only the admin pause endpoint sets or
+	// clears it, and while set the bot's number can't change and the bot can't be
+	// deleted. Read-only over the owner API. See Silenced.
+	AdminPaused  bool       `json:"admin_paused,omitempty"`
+	SystemPrompt string     `json:"system_prompt"`
+	Templates    []Template `json:"templates"`
 	// Products carries what AI generation extracted from a site — an OUTPUT the
 	// API maps into an import-preview job, never a write path: no save endpoint
 	// reads it and Save never persists it (the Products page + import review own
@@ -189,6 +198,7 @@ func (s *FileStore) Get(id string) (BotConfig, error) {
 		PhoneNumberID: meta.PhoneNumberID,
 		Model:         meta.Model,
 		Disabled:      meta.Disabled,
+		AdminPaused:   meta.AdminPaused,
 		SelfServe:     meta.SelfServe,
 		SystemPrompt:  string(promptRaw),
 	}
@@ -301,7 +311,7 @@ func (s *FileStore) Save(cfg BotConfig) (BotConfig, error) {
 		return BotConfig{}, err
 	}
 
-	meta := botMeta{Name: cfg.Name, PhoneNumberID: cfg.PhoneNumberID, Model: cfg.Model, Disabled: cfg.Disabled, SelfServe: cfg.SelfServe}
+	meta := botMeta{Name: cfg.Name, PhoneNumberID: cfg.PhoneNumberID, Model: cfg.Model, Disabled: cfg.Disabled, AdminPaused: cfg.AdminPaused, SelfServe: cfg.SelfServe}
 	metaRaw, err := yaml.Marshal(meta)
 	if err != nil {
 		return BotConfig{}, err

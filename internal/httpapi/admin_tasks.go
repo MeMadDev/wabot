@@ -29,7 +29,7 @@ func (s *Server) adminListTasks(w http.ResponseWriter, r *http.Request) {
 	}
 	tasks, err := ts.ListTasks(r.Context())
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load the tasks", err)
 		return
 	}
 	if tasks == nil {
@@ -83,7 +83,7 @@ func (s *Server) adminCreateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	created, err := ts.CreateTask(r.Context(), t)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't create the task", err)
 		return
 	}
 	writeJSON(w, http.StatusOK, created)
@@ -110,8 +110,11 @@ func (s *Server) adminUpdateTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if !s.adminTaskFound(w, r, id) {
+		return
+	}
 	if err := ts.UpdateTask(r.Context(), id, t); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't update the task", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -129,8 +132,11 @@ func (s *Server) adminDeleteTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("id required"))
 		return
 	}
+	if !s.adminTaskFound(w, r, id) {
+		return
+	}
 	if err := ts.DeleteTask(r.Context(), id); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't delete the task", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

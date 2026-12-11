@@ -277,9 +277,12 @@ func (s *Server) adminGetReputation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("unavailable"))
 		return
 	}
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
 	cfg, err := rs.GetReputationConfig(wsID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		s.serverErr(w, "couldn't load the reputation settings", err)
 		return
 	}
 	reviewURL, urlErr := reputation.WriteReviewURL(cfg)
@@ -288,7 +291,11 @@ func (s *Server) adminGetReputation(w http.ResponseWriter, r *http.Request) {
 
 // adminSaveReputation lets a platform admin customise any client's config.
 func (s *Server) adminSaveReputation(w http.ResponseWriter, r *http.Request) {
-	s.saveReputationConfigFor(w, r, chi.URLParam(r, "wsID"))
+	wsID := chi.URLParam(r, "wsID")
+	if !s.adminWorkspaceFound(w, r, wsID) {
+		return
+	}
+	s.saveReputationConfigFor(w, r, wsID)
 }
 
 // publishedTestimonials returns owner-approved review texts for the

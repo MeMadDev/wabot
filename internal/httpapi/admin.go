@@ -18,6 +18,7 @@ import (
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
+	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
 // adminRoutes mounts the management API. Routes are split into two groups:
@@ -271,19 +272,22 @@ func writeBotInOtherMode(w http.ResponseWriter) {
 	writeJSON(w, http.StatusNotFound, map[string]string{"error": "bot not found", "code": codeBotInOtherMode})
 }
 
-// botHasStoredToken reports whether a per-bot WhatsApp token is already persisted for
-// this bot. Used by the number-change ownership guard: the read-only WhatsAppConnected
-// flag can't answer this (it's true on a phone number alone), so we consult the token
-// store directly. In file/dev mode (no token store) this is always false.
-func (s *Server) botHasStoredToken(botID string) bool {
+// storedBotToken returns this bot's decrypted per-bot WhatsApp token, "" when
+// it has none, the store has no token support (file/dev mode), or it can't be
+// read (logged): the caller then refuses the number change.
+func (s *Server) storedBotToken(botID string) string {
 	ts, ok := s.store.(interface {
 		BotAccessToken(string) (string, error)
 	})
 	if !ok {
-		return false
+		return ""
 	}
 	tok, err := ts.BotAccessToken(botID)
-	return err == nil && tok != ""
+	if err != nil {
+		s.log.Error("load stored bot token failed", "bot", botID, "error", err)
+		return ""
+	}
+	return tok
 }
 
 // Products are the shared, workspace-owned catalogue (Phase F.5). Handlers
@@ -556,7 +560,7 @@ func (s *Server) generateBot(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	cfg, err := s.processor.GenerateConfig(ctx, body.URL)
+	cfg, err := s.processor.GenerateConfig(ctx, body.URL, modeFromCtx(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -1184,14 +1188,20 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Ownership guard: binding a NEW/changed WhatsApp number with no ownership proof
-	// would ride the shared global System-User token — a cross-tenant hijack shape.
-	// Legit manual connect always pastes a token alongside the number, and one-click
-	// Connect proves WABA ownership; so reject a number change carrying neither a
-	// per-bot token in this request nor an already-stored one. Leaves untouched: normal
-	// edits (same number), ES-onboarded bots (same number, no token), and manual
-	// connect (number + pasted token).
-	if cfg.PhoneNumberID != "" && !strings.HasPrefix(cfg.PhoneNumberID, "REPLACE_") &&
-		cfg.PhoneNumberID != storedPhoneNumberID && cfg.AccessToken == "" && !s.botHasStoredToken(cfg.ID) {
+	// would ride the shared global System-User token — a cross-tenant hijack shape
+	// (squatting an unbound number, misrouting its inbound webhooks). One-click
+	// Connect proves WABA ownership. Every other number change must prove control
+	// of the NEW number: the pasted token, else this existing bot's stored token,
+	// must read that number at Meta (checked below, after the go-live gate). No
+	// usable token = refused. Leaves untouched: normal edits (same number).
+	isCreate := chi.URLParam(r, "id") == ""
+	numberChange := cfg.PhoneNumberID != "" && !strings.HasPrefix(cfg.PhoneNumberID, "REPLACE_") &&
+		cfg.PhoneNumberID != storedPhoneNumberID
+	proofToken := cfg.AccessToken
+	if numberChange && proofToken == "" && !isCreate {
+		proofToken = s.storedBotToken(cfg.ID)
+	}
+	if numberChange && proofToken == "" {
 		writeErr(w, http.StatusBadRequest, errors.New("to change your WhatsApp number, use one-click Connect WhatsApp"))
 		return
 	}
@@ -1204,14 +1214,31 @@ func (s *Server) saveBot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if numberChange {
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		err := whatsapp.VerifyTokenReadsNumber(ctx, cfg.PhoneNumberID, proofToken)
+		cancel()
+		if err != nil {
+			s.log.Warn("bot number change refused: token cannot read the number", "bot", cfg.ID,
+				"pasted_token", cfg.AccessToken != "", "error", err)
+			writeErr(w, http.StatusBadRequest, whatsapp.ErrNumberNotVerified)
+			return
+		}
+	}
 	var saved bot.BotConfig
 	var err error
-	if workspaceID != "" {
-		saved, err = s.store.SaveInWorkspace(cfg, workspaceID)
-	} else {
+	switch {
+	case workspaceID == "":
 		saved, err = s.store.Save(cfg)
+	case isCreate:
+		saved, err = s.createBotInWorkspace(cfg, workspaceID)
+	default:
+		saved, err = s.store.SaveInWorkspace(cfg, workspaceID)
 	}
-	if errors.Is(err, bot.ErrBotIDTaken) {
+	if writeBotExists(w, err) {
+		return
+	}
+	if errors.Is(err, bot.ErrBotIDTaken) || errors.Is(err, bot.ErrAdminPaused) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	}
@@ -1245,6 +1272,10 @@ func (s *Server) deleteBot(w http.ResponseWriter, r *http.Request) {
 		err = s.store.DeleteInWorkspace(chi.URLParam(r, "id"), workspaceID)
 	} else {
 		err = s.store.Delete(chi.URLParam(r, "id"))
+	}
+	if errors.Is(err, bot.ErrAdminPaused) {
+		writeErr(w, http.StatusConflict, err)
+		return
 	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)

@@ -59,7 +59,7 @@ func (s *Server) logInbound(next http.Handler, w http.ResponseWriter, r *http.Re
 	// Capture the request body + tee the response body (redacted, capped).
 	var reqBody string
 	var respCap *obs.CapWriter
-	if s.captureBodies {
+	if s.captureBodies && !noBodyCapturePath(r.URL.Path) {
 		reqBody = captureBody(r)
 		respCap = &obs.CapWriter{}
 		ww.Tee(respCap)
@@ -128,19 +128,33 @@ func sourceFromPath(path string) string {
 	}
 }
 
-// captureBody reads the request body (so the handler still sees it), and returns
-// a size-capped, redacted copy for the log. Binary content-types are skipped.
+// noBodyCapturePath lists routes whose bodies are not stored: the log viewer
+// (its responses are other rows' bodies) and the admin users list (PII).
+func noBodyCapturePath(path string) bool {
+	return strings.HasPrefix(path, "/api/admin/logs/") || path == "/api/admin/users" ||
+		strings.HasPrefix(path, "/api/admin/users/")
+}
+
+// captureBody returns a copy of the first obs.BodyCap bytes of the request body
+// for the log. The handler still reads the whole body: the captured prefix is
+// put back in front of the unread remainder. Binary content-types are skipped.
 func captureBody(r *http.Request) string {
-	if r.Body == nil || !obs.CaptureContentType(r.Header.Get("Content-Type")) {
+	if r.Body == nil || r.Body == http.NoBody || !obs.CaptureContentType(r.Header.Get("Content-Type")) {
 		return ""
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20)) // 1 MB safety read
-	_ = r.Body.Close()
-	r.Body = io.NopCloser(bytes.NewReader(raw)) // restore for the handler
+	prefix, err := io.ReadAll(io.LimitReader(r.Body, obs.BodyCap))
+	r.Body = prefixedBody{Reader: io.MultiReader(bytes.NewReader(prefix), r.Body), Closer: r.Body}
 	if err != nil {
 		return ""
 	}
-	return obs.CapBody(raw)
+	return obs.CapBody(prefix)
+}
+
+// prefixedBody replays a read prefix, then the rest of the original body; Close
+// closes the original.
+type prefixedBody struct {
+	io.Reader
+	io.Closer
 }
 
 func trim(s string, n int) string {

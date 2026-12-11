@@ -122,4 +122,14 @@ func TestEmbeddedSignupRequiresWhatsAppEntitlement(t *testing.T) {
 	if !entitledFlag() {
 		t.Fatal("config reported entitled=false after the grant")
 	}
+
+	// A bot id that is not this workspace's fails fast: 404, Meta never contacted.
+	before := blocker.calls.Load()
+	r := withWS(httptest.NewRequest(http.MethodPost, "/api/whatsapp/embedded-signup",
+		strings.NewReader(`{"code":"c","waba_id":"w","phone_number_id":"p","bot_id":"no-such-bot"}`)))
+	rec := httptest.NewRecorder()
+	s.embeddedSignup(rec, r)
+	if rec.Code != http.StatusNotFound || blocker.calls.Load() != before {
+		t.Fatalf("unknown bot_id = %d with %d Meta calls, want 404 and none", rec.Code, blocker.calls.Load()-before)
+	}
 }
