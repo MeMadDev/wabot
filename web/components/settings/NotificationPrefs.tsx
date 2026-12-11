@@ -5,21 +5,13 @@
 // dividers and a description per row.
 
 import { useEffect, useRef, useState } from "react";
-import type { NotifyEvent, NotifyPreview, NotifySettings } from "@/lib/api";
+import type { NotifyPreview, NotifySettings } from "@/lib/api";
+import { NOTIFY_EVENTS } from "@/lib/notify";
 import SelectDropdown, { type SelectOption } from "@/components/SelectDropdown";
 import { minutesLabel } from "@/components/pwa/when";
 
 export type Editable = Omit<NotifySettings, "updated_at">;
 type Change = (patch: Partial<Editable>) => void;
-
-const EVENTS: { key: NotifyEvent; label: string; desc: string }[] = [
-  { key: "waiting", label: "A customer is waiting for you", desc: "The bot couldn't answer, they sent a photo or voice note, or they wrote while you'd taken over the chat." },
-  { key: "order", label: "New order from a chat", desc: "Someone placed an order on WhatsApp." },
-  { key: "hot_lead", label: "Hot lead", desc: "Someone is ready to buy." },
-  { key: "complaint", label: "Complaint", desc: "A customer is unhappy." },
-  { key: "bot_stopped", label: "Your bot stopped replying", desc: "Messages used up or plan not live. At most once a day." },
-  { key: "every_message", label: "Every customer message", desc: "A ping for each new message. Most shops keep this off." },
-];
 
 const QUIET_STEP = 30;
 const QUIET_SAVE_DELAY_MS = 600;
@@ -62,7 +54,7 @@ export function EventSwitches({ settings, change, hint }: { settings: NotifySett
     <div className="space-y-1 pt-4" style={divider}>
       <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Ping me when</p>
       <div>
-        {EVENTS.map((e, i) => (
+        {NOTIFY_EVENTS.map((e, i) => (
           <SwitchRow
             key={e.key}
             label={e.label}

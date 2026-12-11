@@ -8,6 +8,7 @@ import { api, type ApiError } from "@/lib/api";
 import { BrandMark } from "@/components/Logo";
 import AdminSearch from "@/components/admin/AdminSearch";
 import { BUSINESSES_HREF } from "@/lib/adminSearch";
+import { capBadge } from "@/lib/nav";
 
 /* ── Per-section icons ─────────────────────────────────────────────────────── */
 function IOverview() {
@@ -99,7 +100,7 @@ function CountBadge({ count }: { count: number }) {
       style={{ backgroundColor: "var(--warn-soft)", color: "var(--warn)", border: "1px solid var(--warn-border)" }}
       title={`${count} free-trial ${count === 1 ? "request" : "requests"} waiting`}
     >
-      {count > 99 ? "99+" : count}
+      {capBadge(count)}
       <span className="sr-only"> free-trial {count === 1 ? "request" : "requests"} waiting</span>
     </span>
   );

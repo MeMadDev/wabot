@@ -27,7 +27,7 @@ stack), `web/components/Modal.tsx` (`sheet` mode), `web/components/Alert.tsx`,
 | G5 | **Home-screen icon is broken as it stands.** `web/app/apple-icon.png` (1024 px) has an opaque off-white frame around an already-rounded square (corner pixel `(255,254,252,255)`, checked). On an iPhone it would show as a small purple square inside a white tile. | §7.2: full-bleed icon set. | S3 owns `web/app/apple-icon.png` (replace) and `web/public/icons/**` |
 | G6 | **Viewport + theme colour** (`viewportFit: "cover"`, `themeColor`, iOS status bar style) are set in the root layout. | §7.1. | S3 owns the `viewport` export and the two `<meta>` lines in `web/app/layout.tsx` |
 | G7 | **New tokens** for the tab bar, badges and AA-safe brand text in dark mode. | §1. | S3 owns a new block at the end of `web/app/globals.css` (additive, no edits to existing values) |
-| G8 | **Tab list for products mode differs from the plan** (Home replaces Orders). Not a founder ruling (D1–D8 do not cover tabs). | §5.1. | pm-tech-lead confirms; S4 acceptance (2) wording changes |
+| G8 | **Tab list for products mode differs from the plan** (Home replaces Orders). Not a founder ruling (D1–D8 do not cover tabs). | §5.1. | **Confirmed by pm-tech-lead 2026-12-11** (decisions LOG) |
 
 ### 0a. Where this spec and `MOBILE_UI_AUDIT.md` §4 differ (pm-tech-lead picks; my call in bold)
 
@@ -358,7 +358,7 @@ Unread count (`GET /api/notifications?limit=0` or a `unread` field) is fetched o
 | Customers | `PET_CUSTOMERS` | starts with | `IconPawPrint` | — |
 | More | drawer | as products | `IconMore` | as products |
 
-**Why Home instead of Orders (G8, needs pm-tech-lead's yes):** the installed app opens at
+**Why Home instead of Orders (G8, confirmed by pm-tech-lead 2026-12-11):** the installed app opens at
 `start_url` `/`, which is the Dashboard; with the plan's list the app would open on a screen with no
 active tab. Phase 1 sells WhatsApp AI, so orders arrive through Leads first; `/orders` stays one tap
 away as the first item in More. Pet mode already starts on a tab (Today). If pm-tech-lead keeps the
@@ -543,7 +543,7 @@ What the lock screen shows above the title: Android installed "SmartSeller"; And
 4. Visible focus ring on every tab, row and button by keyboard; bell sheet and iPhone sheet trap focus and return it.
 
 **Bottom tabs (S4):**
-5. At 360/390/414: products tabs read Home · Inbox · Leads · Customers · More (or the plan's list if G8 is refused); pet tabs Today · Bill · Inbox · Customers · More; labels on one line, none truncated.
+5. At 360/390/414: products tabs read Home · Inbox · Leads · Customers · More; pet tabs Today · Bill · Inbox · Customers · More; labels on one line, none truncated.
 6. Open a chat thread at 360 px: tabs gone, composer on the bottom edge; back to the list: tabs back.
 7. Focus a text field (search on Customers): tabs hide; blur: they return.
 8. Pet `/pet/bill` at 360 px (tools granted): Send bar sits on top of the tabs, not under them; nothing floats over the Send bar.

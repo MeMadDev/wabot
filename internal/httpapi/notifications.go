@@ -51,6 +51,7 @@ func (s *Server) notificationRoutes(r chi.Router) {
 	r.Get("/settings", s.getNotificationSettings)
 	r.Put("/settings", s.putNotificationSettings)
 	r.Post("/devices", s.addNotificationDevice)
+	r.Delete("/devices", s.deleteAllNotificationDevices)
 	r.Delete("/devices/{id}", s.deleteNotificationDevice)
 	r.Post("/test", s.sendTestNotification)
 }
@@ -249,6 +250,22 @@ func (s *Server) deleteNotificationDevice(w http.ResponseWriter, r *http.Request
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteAllNotificationDevices is DELETE /api/notifications/devices: the
+// caller's own devices in this workspace (after a password reset).
+func (s *Server) deleteAllNotificationDevices(w http.ResponseWriter, r *http.Request) {
+	ws, user, ok := s.notifyCaller(w, r)
+	if !ok {
+		return
+	}
+	n, err := s.notifyStore.DeleteOwnerSubscriptions(r.Context(), ws, user)
+	if err != nil {
+		s.notifyErr(w, "couldn't remove the notification devices", err)
+		return
+	}
+	s.log.Info("notify: owner removed all devices", "workspace", ws, "removed", n)
+	writeJSON(w, http.StatusOK, map[string]int64{"removed": n})
 }
 
 func (s *Server) sendTestNotification(w http.ResponseWriter, r *http.Request) {

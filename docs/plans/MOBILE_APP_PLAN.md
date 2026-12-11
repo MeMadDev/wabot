@@ -32,7 +32,7 @@ Exact lines for `docs/kb/decisions/LOG.md` once you answer are in §11.
    our Go backend with zero LLM tokens.
 2. Notify on **"needs you" events**, all of which already pass through one function
    (`ConvoLog.Flag`), so the hook is a single wrapper, not edits across the reply path.
-3. Give the app a **phone-first shell** (bottom tabs: Inbox, Leads, Orders, Customers, More; pet
+3. Give the app a **phone-first shell** (bottom tabs: Home, Inbox, Leads, Customers, More, with Orders first in More (G8, pm-tech-lead 2026-12-11); pet
    mode: Today, Bill, Inbox, Customers, More) over the screens we already have. No second screen
    for anything that exists (R3).
 4. The owner controls it in **Settings → Notifications**; the admin can see and reset it on

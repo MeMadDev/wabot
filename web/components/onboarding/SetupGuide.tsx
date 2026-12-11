@@ -9,11 +9,10 @@
 // it changes nothing about the existing screens.
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import Modal from "@/components/Modal";
-import { FLOAT_BOTTOM_CLS, floatHideCls, FLOATING_PROPS, PET_PILL_LG_CLS, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
-import { usePathname } from "next/navigation";
-import { PET_HOME } from "@/lib/pets";
+import { FLOAT_BOTTOM_CLS, floatHideCls, FLOATING_PROPS, PET_PILL_LG_CLS, SETUP_CHIP_SLOT_ID, SETUP_PILL_ID, useHideOnScrollDown } from "@/lib/floating";
 import VideoModal from "@/components/onboarding/VideoModal";
 import { useOnboarding, type GuideStep } from "@/lib/onboarding/useOnboarding";
 import {
@@ -52,24 +51,28 @@ export default function SetupGuide() {
 
   const nextStep = steps.find((s) => !s.done);
   const scrollHidden = useHideOnScrollDown();
-  // Pet mode: on phones and tablets only Today shows the pill; from lg it sits beside Ask Meera.
-  const pathname = usePathname();
-  const petCls = isPet ? `${pathname === PET_HOME ? "" : "max-lg:hidden"} ${PET_PILL_LG_CLS}` : "";
+  // Below lg the guide is a chip in the mobile top bar (the bottom edge belongs to the tabs);
+  // the floating pill is lg+ only, beside Ask Meera in pet mode.
+  const petCls = isPet ? PET_PILL_LG_CLS : "";
+  const [chipSlot, setChipSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => setChipSlot(document.getElementById(SETUP_CHIP_SLOT_ID)), []);
+  const showLauncher = loaded && total > 0 && !allDone && !hidden;
+  const openGuide = () => {
+    refresh();
+    setOpen(true);
+  };
 
   return (
     <>
       {/* Floating pill — disappears for good once every step is complete (or hidden) */}
-      {loaded && total > 0 && !allDone && !hidden && (
+      {showLauncher && (
         <button
           type="button"
           id={SETUP_PILL_ID}
           {...FLOATING_PROPS}
           aria-label="Setup guide"
-          onClick={() => {
-            refresh();
-            setOpen(true);
-          }}
-          className={`fixed right-4 z-[35] inline-flex h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${FLOAT_BOTTOM_CLS} ${petCls} ${floatHideCls(scrollHidden)}`}
+          onClick={openGuide}
+          className={`fixed right-4 z-[35] max-lg:hidden inline-flex h-11 items-center gap-2 rounded-full pl-3.5 pr-3 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pr-4 ${FLOAT_BOTTOM_CLS} ${petCls} ${floatHideCls(scrollHidden)}`}
           style={{ backgroundColor: "var(--brand)" }}
         >
           <PlayIcon className="h-3.5 w-3.5" />
@@ -79,6 +82,23 @@ export default function SetupGuide() {
           </span>
         </button>
       )}
+
+      {showLauncher &&
+        chipSlot &&
+        createPortal(
+          <button
+            type="button"
+            onClick={openGuide}
+            aria-label={`Setup guide, ${doneCount} of ${total} done`}
+            className="-my-1 inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/10"
+          >
+            <ProgressRing done={doneCount} total={total} />
+            <span className="tabular-nums">
+              {doneCount}/{total}
+            </span>
+          </button>,
+          chipSlot,
+        )}
 
       {/* Slide-over checklist */}
       {open && (
@@ -297,6 +317,18 @@ function WelcomeModal({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </Modal>
+  );
+}
+
+/** A 20px ring that fills with the share of steps done (white on the dark top bar). */
+function ProgressRing({ done, total }: { done: number; total: number }) {
+  const r = 8;
+  const c = 2 * Math.PI * r;
+  return (
+    <svg aria-hidden viewBox="0 0 20 20" className="h-5 w-5 -rotate-90">
+      <circle cx="10" cy="10" r={r} fill="none" stroke="currentColor" strokeOpacity={0.25} strokeWidth={2.5} />
+      <circle cx="10" cy="10" r={r} fill="none" stroke="currentColor" strokeWidth={2.5} strokeLinecap="round" strokeDasharray={c} strokeDashoffset={c * (1 - done / total)} />
+    </svg>
   );
 }
 

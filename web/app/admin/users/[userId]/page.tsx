@@ -17,6 +17,7 @@ import {
 } from "@/lib/api";
 import { PET_SHOP_SKU } from "@/lib/products";
 import WhatsAppUsageCard from "@/components/admin/WhatsAppUsageCard";
+import NotificationsCard from "@/components/admin/NotificationsCard";
 import { PetWeekSummary } from "@/components/admin/PetPilotHealth";
 import { ActionButton, Card, CopyId, LoadError, Skeleton } from "@/components/admin/adminUi";
 import AccessCard from "@/components/admin/business/AccessCard";
@@ -351,6 +352,7 @@ export default function AdminBusinessPage() {
                 ) : (
                   <Skeleton rows={2} />
                 )}
+                <NotificationsCard workspaceId={workspace.id} ownerEmail={user.email} />
                 <BotsCard workspaceLive={waLive} bots={bots} onBotChange={setBot} />
               </>
             )}

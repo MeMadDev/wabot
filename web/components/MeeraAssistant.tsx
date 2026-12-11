@@ -43,7 +43,7 @@ export default function MeeraAssistant() {
   const [busy, setBusy] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  // The pet mobile top bar opens Meera from its own button.
+  // The mobile top bar (below lg) opens Meera from its own button.
   useEffect(() => {
     const show = () => setOpen(true);
     window.addEventListener(OPEN_MEERA_EVENT, show);
@@ -99,11 +99,10 @@ export default function MeeraAssistant() {
           className={`fixed z-[36] flex h-11 items-center gap-2 rounded-full px-2.5 text-sm font-semibold text-white shadow-lg transition-all duration-200 hover:opacity-90 sm:pl-3 sm:pr-4 ${
             isPet
               ? PET_MEERA_CLS
-              : `right-4 ${FLOAT_BOTTOM_CLS} ${FLOAT_ABOVE_PILL_CLS} [body:has(#setup-guide-pill)_&]:right-[6.75rem] sm:[body:has(#setup-guide-pill)_&]:right-4`
+              : `max-lg:hidden right-4 ${FLOAT_BOTTOM_CLS} ${FLOAT_ABOVE_PILL_CLS}`
           } ${floatHideCls(scrollHidden)}`}
-          // Standard CRM: bottom-right on every page, beside the Setup guide pill on phones
-          // (one compact row), above it from sm up (#setup-guide-pill = SETUP_PILL_ID).
-          // Pet mode: lg+ only, beside the pill (below lg it lives in the mobile top bar).
+          // lg+ only (below lg it lives in the mobile top bar). Standard CRM: bottom-right,
+          // above the Setup guide pill (#setup-guide-pill = SETUP_PILL_ID). Pet mode: beside it.
           style={{ backgroundColor: "var(--brand)" }}
         >
           <span aria-hidden className="grid h-6 w-6 place-items-center rounded-full bg-white/20 text-sm">M</span>

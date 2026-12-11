@@ -157,7 +157,7 @@ export function PetToast({ text, onDone }: { text: string; onDone: () => void })
   }, [text, onDone]);
   // Portalled like Modal: a page's fade-up transform would otherwise trap `fixed`.
   return createPortal(
-    <div className="pointer-events-none fixed inset-x-0 bottom-6 z-[90] flex justify-center px-4" role="status" aria-live="polite">
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--tabbar-h,0px)+1.5rem)] z-[90] flex justify-center px-4" role="status" aria-live="polite">
       <p
         className="pet-toast-in pointer-events-auto max-w-md rounded-full px-5 py-3 text-sm font-semibold shadow-lg"
         style={{ backgroundColor: "var(--slate)", color: "var(--bg-card)" }}

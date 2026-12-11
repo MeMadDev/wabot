@@ -604,20 +604,11 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 /* The light-theme `main .text-white` remap must not grey out a primary button's label. */
 [data-theme="light"] main .btn-primary { color: #fff; }
 
-/* ── Floating UI (Ask Meera + Setup guide) — MOBILE_UI_AUDIT §1.2 ─────────────
-   Contract: every floating launcher carries `data-floating`. Under lg (below 1024px) they
-   are hidden while
-     • any element with `data-float-hide` is in the DOM (full-screen chat thread, test chat:
-       put the attribute on the view's root), or
-     • a text field (input, textarea, select, contenteditable) has focus, so the on-screen
-       keyboard + a bottom composer are never covered.
-   Bottom-pinned bars that stay on screen keep using useFloatDock (lib/floating.ts). */
+/* ── Full-screen views below lg — MOBILE_UI_AUDIT §1.2 ───────────────────────
+   A full-screen view (chat thread, test chat) carries `data-float-hide` on its root. Below lg
+   the floating launchers live in the top bar, so the attribute only hides the bottom tabs
+   (below) and drops <main>'s bottom padding. */
 @media (max-width: 1023px) {
-  body:has([data-float-hide]) [data-floating],
-  body:has(:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="color"]), textarea, select, [contenteditable="true"]):focus) [data-floating] {
-    display: none !important;
-  }
-  /* A full-screen view needs no room reserved for the hidden launchers. */
   body:has([data-float-hide]) main[data-shell-main] { padding-bottom: 0; }
 }
 
@@ -645,4 +636,19 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   --switch-on:    var(--brand-text);
   --badge-danger: #C01F2F;
   --badge-brand:  #C93812;
+}
+
+/* ── Phone bottom tabs (MOBILE_APP_UI_SPEC §5.3) ──────────────────────────────
+   BottomTabs (components/mobile/) sets `data-tabbar` on <html> while mounted and `data-kbd`
+   while a text field has focus. --tabbar-h is the bar's height while it shows, else 0;
+   everything that docks at the bottom adds it. A full-screen view (`data-float-hide`) hides
+   the bar. */
+:root { --tabbar-h: 0px; }
+@media (max-width: 1023px) {
+  /* 56px tabs + the 1px top border + the home-indicator inset. */
+  html[data-tabbar] { --tabbar-h: calc(57px + env(safe-area-inset-bottom)); }
+  html[data-tabbar][data-kbd],
+  html[data-tabbar]:has([data-float-hide]) { --tabbar-h: 0px; }
+  html[data-kbd] [data-tabbar-root],
+  html:has([data-float-hide]) [data-tabbar-root] { display: none; }
 }

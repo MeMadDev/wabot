@@ -20,13 +20,28 @@ type SidebarState = {
   // vs toggle a section). It is NOT used for rendering — visual show/hide stays
   // CSS-driven (lg:) so SSR and first paint never mismatch.
   isDesktop: boolean;
+  /** What the Sidebar already loads, shared with the phone tabs (one fetch per page). */
+  shellData: ShellData;
+  setShellData: (d: ShellData) => void;
 };
+
+/** The primary bot, its counts and the WhatsApp lock, as the Sidebar loaded them. */
+export type ShellData = {
+  botId?: string;
+  needsReply: number;
+  hotLeads: number;
+  /** Entitlements loaded and WhatsApp is not owned: its links go to /billing. */
+  whatsappLocked: boolean;
+};
+
+const EMPTY_SHELL: ShellData = { needsReply: 0, hotLeads: 0, whatsappLocked: false };
 
 const Ctx = createContext<SidebarState | null>(null);
 
 const STORAGE_KEY = "od-sidebar-collapsed";
 
-/** DOM id of the mobile top bar's hamburger: the drawer returns focus to it on close. */
+/** DOM id of the button that opens the phone drawer (the bottom tabs' More): the drawer
+ *  returns focus to it on close. */
 export const MENU_BUTTON_ID = "crm-menu-button";
 
 export function useSidebar(): SidebarState {
@@ -39,6 +54,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(false);
+  const [shellData, setShellData] = useState<ShellData>(EMPTY_SHELL);
   const pathname = usePathname();
 
   // Restore the persisted desktop collapse preference once on mount.
@@ -81,7 +97,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <Ctx.Provider value={{ collapsed, toggleCollapsed, expand, mobileOpen, setMobileOpen, isDesktop }}>
+    <Ctx.Provider value={{ collapsed, toggleCollapsed, expand, mobileOpen, setMobileOpen, isDesktop, shellData, setShellData }}>
       {children}
     </Ctx.Provider>
   );

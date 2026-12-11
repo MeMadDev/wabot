@@ -501,3 +501,49 @@ func TestAdminNotificationRoutes(t *testing.T) {
 		t.Fatalf("devices left after remove all: %d", len(subs))
 	}
 }
+
+// DELETE /api/notifications/devices removes the caller's devices only: another
+// user's device in the same workspace and another workspace's device stay.
+func TestNotificationRemoveAllDevices(t *testing.T) {
+	e := newNotifyEnv(t)
+	ctx := context.Background()
+	for i := 0; i < 2; i++ {
+		b, _ := deviceBody(t, fmt.Sprintf("https://fcm.googleapis.com/fcm/send/all-%d-%s", i, e.userA))
+		wantCode(t, e.do(t, e.tokA, http.MethodPost, "/api/notifications/devices", b), http.StatusCreated, "register A")
+	}
+	bBody, _ := deviceBody(t, "https://fcm.googleapis.com/fcm/send/all-b-"+e.userA)
+	wantCode(t, e.do(t, e.tokB, http.MethodPost, "/api/notifications/devices", bBody), http.StatusCreated, "register B")
+	if _, err := e.pg.Pool().Exec(ctx, `insert into push_subscriptions (workspace_id, user_id, endpoint, p256dh, auth)
+		values ($1::uuid, $2::uuid, $3, 'k', 'a')`, e.wsA, randomTestUUID(t), "https://fcm.googleapis.com/fcm/send/all-other-"+e.userA); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := e.do(t, e.tokA, http.MethodDelete, "/api/notifications/devices", "")
+	wantCode(t, rec, http.StatusOK, "remove all")
+	if strings.TrimSpace(rec.Body.String()) != `{"removed":2}` {
+		t.Fatalf("remove all body: %s", rec.Body)
+	}
+	if subs, _ := e.st.ListSubscriptions(ctx, e.wsA); len(subs) != 1 || subs[0].UserID == e.userA {
+		t.Fatalf("workspace A after remove all: %+v (want only the other user's device)", subs)
+	}
+	if subs, _ := e.st.ListSubscriptions(ctx, e.wsB); len(subs) != 1 {
+		t.Fatalf("workspace B lost its device: %+v", subs)
+	}
+	rec = e.do(t, e.tokA, http.MethodDelete, "/api/notifications/devices", "")
+	wantCode(t, rec, http.StatusOK, "remove all twice")
+	if strings.TrimSpace(rec.Body.String()) != `{"removed":0}` {
+		t.Fatalf("second remove all body: %s", rec.Body)
+	}
+	wantCode(t, e.do(t, "", http.MethodDelete, "/api/notifications/devices", ""), http.StatusUnauthorized, "no token")
+}
+
+func TestNotificationRemoveAllDevicesNoStore(t *testing.T) {
+	s := &Server{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx := context.WithValue(context.Background(), ctxKeyWorkspace, "00000000-0000-4000-8000-0000000000aa")
+	ctx = context.WithValue(ctx, ctxKeyOwner, "00000000-0000-4000-8000-0000000000bb")
+	rec := httptest.NewRecorder()
+	s.deleteAllNotificationDevices(rec, httptest.NewRequest(http.MethodDelete, "/api/notifications/devices", nil).WithContext(ctx))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no Postgres = %d, want 503", rec.Code)
+	}
+}

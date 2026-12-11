@@ -423,3 +423,47 @@ func TestPGUnreadAndMarkRead(t *testing.T) {
 		t.Fatalf("rejected calls changed rows: unread = %d", n)
 	}
 }
+
+// An owner's "remove all" takes only their own devices in that workspace; each
+// other row differs from the caller on exactly one key.
+func TestPGDeleteOwnerSubscriptions(t *testing.T) {
+	s, pool := pgStore(t)
+	ctx := context.Background()
+	ws, owner, _ := seedWorkspace(t, pool)
+	ws2, _, _ := seedWorkspace(t, pool)
+	stranger := uuidv4()
+	insert := func(ws, user, tag string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `insert into push_subscriptions (workspace_id, user_id, endpoint, p256dh, auth)
+			values ($1::uuid, $2::uuid, $3, 'k', 'a')`, ws, user, "https://fcm.googleapis.com/fcm/send/"+tag+"-"+uuidv4()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	insert(ws, owner, "mine")
+	insert(ws, owner, "mine")
+	insert(ws, stranger, "same-ws-other-user")
+	insert(ws2, owner, "same-user-other-ws")
+
+	if n, err := s.DeleteOwnerSubscriptions(ctx, ws, owner); err != nil || n != 2 {
+		t.Fatalf("delete owner = %d %v, want 2", n, err)
+	}
+	var left []string
+	rows, _ := pool.Query(ctx, `select workspace_id::text || '/' || user_id::text from push_subscriptions
+		where workspace_id in ($1::uuid, $2::uuid) order by 1`, ws, ws2)
+	for rows.Next() {
+		var k string
+		_ = rows.Scan(&k)
+		left = append(left, k)
+	}
+	rows.Close()
+	want := map[string]bool{ws + "/" + stranger: true, ws2 + "/" + owner: true}
+	if len(left) != 2 || !want[left[0]] || !want[left[1]] {
+		t.Fatalf("rows left = %v, want the other user's and the other workspace's", left)
+	}
+	if n, err := s.DeleteOwnerSubscriptions(ctx, ws, owner); err != nil || n != 0 {
+		t.Fatalf("second delete = %d %v, want 0", n, err)
+	}
+	if _, err := s.DeleteOwnerSubscriptions(ctx, ws, "not-a-uuid"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("bad user id err = %v", err)
+	}
+}

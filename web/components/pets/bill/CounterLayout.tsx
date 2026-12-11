@@ -73,7 +73,7 @@ export function WideLayout(s: CounterSlots) {
   const footRef = useRef<HTMLDivElement>(null);
   useFloatDock(footRef);
   return (
-    <div className="grid h-[calc(100dvh-53px)] grid-cols-[1fr_340px] lg:h-dvh xl:grid-cols-[1fr_400px]">
+    <div className="grid h-[calc(100dvh-53px-var(--tabbar-h,0px))] grid-cols-[1fr_340px] lg:h-dvh xl:grid-cols-[1fr_400px]">
       <div className="min-h-0 space-y-5 overflow-y-auto p-6 lg:p-8">
         <Header />
         {s.strip}
@@ -130,10 +130,10 @@ export function NarrowLayout({ showLines, ...s }: CounterSlots & { showLines: bo
   useFloatDock(dockRef);
 
   return (
-    // Pads for the fixed dock plus the floating buttons that sit above it (one row on
-    // phones, a stack of two from sm up).
+    // Pads for the fixed dock, which sits on top of the phone bottom tabs (--tabbar-h), plus a
+    // little air (the floating buttons live in the top bar below lg).
     <div
-      className="space-y-4 p-4 pb-[calc(var(--dock-h)_+_5rem)] sm:pb-[calc(var(--dock-h)_+_8rem)]"
+      className="space-y-4 p-4 pb-[calc(var(--dock-h)_+_var(--tabbar-h,0px)_+_1.5rem)]"
       style={{ "--dock-h": `${dockH}px` } as React.CSSProperties}
     >
       <Header />
@@ -159,11 +159,11 @@ export function NarrowLayout({ showLines, ...s }: CounterSlots & { showLines: bo
           {s.language}
         </section>
       </div>
-      <div ref={dockRef} className="fixed inset-x-0 bottom-0 z-30">
+      <div ref={dockRef} className="fixed inset-x-0 bottom-(--tabbar-h) z-30">
         {s.toast && <div className="px-4 pb-2">{s.toast}</div>}
         <div
           className="pet-shadow-float px-4 pt-3"
-          style={{ backgroundColor: "var(--bg-card)", borderTop: "1px solid var(--border)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}
+          style={{ backgroundColor: "var(--bg-card)", borderTop: "1px solid var(--border)", paddingBottom: "max(0.75rem, calc(env(safe-area-inset-bottom) - var(--tabbar-h, 0px)))" }}
         >
           {s.sendBar}
         </div>

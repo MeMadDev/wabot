@@ -102,6 +102,7 @@ export default function ResetPassword() {
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [devicesNote, setDevicesNote] = useState(false);
   // The emailed link carries no query; forgot-password left a short-lived look hint.
   const [vertical, setVertical] = useState<Vertical | null>(null);
   // Read before the first paint so neither look flashes into the other.
@@ -145,7 +146,7 @@ export default function ResetPassword() {
     }
     // Sign out everywhere so any session that may have been compromised ends too. First,
     // while the session still exists, every phone stops getting this account's pings.
-    await removeAllDevices();
+    const devicesRemoved = await removeAllDevices();
     const { error: signOutError } = await supabase.auth.signOut();
     if (signOutError) {
       setBusy(false);
@@ -153,6 +154,12 @@ export default function ResetPassword() {
       return;
     }
     rememberResetVertical(null);
+    if (!devicesRemoved) {
+      // Stay here so the owner reads the note; the login link below continues.
+      setBusy(false);
+      setDevicesNote(true);
+      return;
+    }
     router.replace(authHref("/login?reset=1", vertical));
   };
 
@@ -187,7 +194,19 @@ export default function ResetPassword() {
           </div>
         )}
 
-        {state === "ready" && (
+        {state === "ready" && devicesNote && (
+          <div className="space-y-4 text-center">
+            <h1 className="text-xl font-bold" style={authFgStyle}>Password changed</h1>
+            <AuthNotice variant="error">
+              We couldn&apos;t switch off notifications on your other phones. Remove them in Settings → Notifications.
+            </AuthNotice>
+            <Link href={authHref("/login?reset=1", vertical)} className={`block text-center ${authPrimaryButtonClass}`} style={brandFillStyle}>
+              {pets ? "Log in" : "Sign in"}
+            </Link>
+          </div>
+        )}
+
+        {state === "ready" && !devicesNote && (
           <>
             <div className="text-center">
               <h1 className="text-xl font-bold" style={authFgStyle}>Set a new password</h1>

@@ -28,6 +28,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · Web save-on-change cards: check optimistic saves for concurrency (a late response or a failure's revert to `before` overwrites a newer toggle); grep `role="listbox"` / `role="switch"` before accepting another house dropdown or switch (4 dropdown + 5 switch copies existed); a module-level poll store must bump its request counter on stop() or a late reply refills it after sign-out · mobile S3 review · active
 
+- 2026-12-11 · A best-effort client call turned into a user-facing failure warning (true/false): list which statuses mean "nothing to do" (503 feature off, 405/404 from a backend older than the Vercel deploy) vs real failure; a web mirror of a Go const or event list (MAX_FAILURES, PING_SWITCHES vs settings EVENTS) goes in lib/, exported once · mobile S5 + reset-devices review · active
+
+- 2026-12-11 · When a change hides every element a CSS contract targets (all `[data-floating]` became `max-lg:hidden`), the contract's rule and any new opt-out value (`data-float-hide="keep-tabs"`) are dead: grep the selector's consumers. focusin/focusout keyboard flags must also clear on focusin of a NON-editable (a removed input fires no focusout in Safari/Firefox). Web build in scratch: Turbopack rejects a symlinked node_modules, use `cp -al` · mobile S4 tabs review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

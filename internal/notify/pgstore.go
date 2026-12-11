@@ -240,6 +240,20 @@ func (s *PGStore) DeleteAllSubscriptions(ctx context.Context, workspaceID string
 	return tag.RowsAffected(), nil
 }
 
+// DeleteOwnerSubscriptions removes every device this user registered in this
+// workspace (owner "sign out my other phones"); other users and workspaces are
+// untouched.
+func (s *PGStore) DeleteOwnerSubscriptions(ctx context.Context, workspaceID, userID string) (int64, error) {
+	if !ids.ValidUUID(workspaceID) || !ids.ValidUUID(userID) {
+		return 0, ErrNotFound
+	}
+	tag, err := s.pool.Exec(ctx, `delete from push_subscriptions where workspace_id = $1::uuid and user_id = $2::uuid`, workspaceID, userID)
+	if err != nil {
+		return 0, fmt.Errorf("notify: delete owner subscriptions: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // MarkSendSuccess records a delivered push and clears the failure streak.
 func (s *PGStore) MarkSendSuccess(ctx context.Context, id string) error {
 	_, err := s.pool.Exec(ctx, `update push_subscriptions set last_success_at = now(), fail_count = 0 where id = $1::uuid`, id)

@@ -2077,6 +2077,14 @@ export const api = {
       method: "PUT",
       body: JSON.stringify({ disabled }),
     }),
+  // Admin: the owner's push notifications (MOBILE_APP_PLAN S5). GET 503 = not available yet.
+  adminWorkspaceNotifications: (wsID: string) =>
+    req<AdminNotifications>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/notifications`),
+  adminRemoveNotificationDevices: (wsID: string) =>
+    req<{ removed: number }>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/notifications/devices`, { method: "DELETE" }),
+  /** 200 {sent} | 422 no working device | 429 | 503 switched off. */
+  adminSendTestNotification: (wsID: string) =>
+    req<{ sent: number }>(`/api/admin/workspaces/${encodeURIComponent(wsID)}/notifications/test`, { method: "POST" }),
   // Wipe a workspace's content (bots/products/website/orders/…) — keeps the
   // workspace, subscription entitlements, and billing history. Platform admin only.
   adminResetWorkspace: (wsID: string) =>
@@ -2971,6 +2979,8 @@ export const notifyApi = {
     req<NotifyDevice>("/api/notifications/devices", { method: "POST", body: JSON.stringify(sub) }),
   removeDevice: (id: string) =>
     req<void>(`/api/notifications/devices/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  /** Every device of the signed-in owner in this workspace (password reset). 200 {removed}. */
+  removeAllDevices: () => req<{ removed: number }>("/api/notifications/devices", { method: "DELETE" }),
   /** 200 {sent} | 422 no live device | 429 | 503 switched off. */
   sendTest: () => req<{ sent: number }>("/api/notifications/test", { method: "POST" }),
   list: (limit: number) =>
@@ -2979,3 +2989,25 @@ export const notifyApi = {
   markRead: (ids?: string[]) =>
     req<{ marked: number }>("/api/notifications/read", { method: "POST", body: ids ? JSON.stringify({ ids }) : undefined }),
 };
+
+/** One of the owner's notifications as the admin sees it: no title, text, chat or link. */
+export interface AdminNotificationRow {
+  event: string;
+  created_at: string;
+  pushed_at: string | null;
+  suppressed_reason?: string;
+  read_at: string | null;
+}
+
+/** GET /api/admin/workspaces/{wsID}/notifications (internal/httpapi/notifications_admin.go). */
+export interface AdminNotifications {
+  /** false = switched off platform-wide (NOTIFY_ENABLED off or VAPID keys missing). */
+  enabled: boolean;
+  settings: NotifySettings;
+  devices: NotifyDevice[];
+  /** The last 20, newest first. */
+  recent: AdminNotificationRow[];
+  /** Per event, over `recent`. */
+  recent_counts: Record<string, number>;
+  unread: number;
+}

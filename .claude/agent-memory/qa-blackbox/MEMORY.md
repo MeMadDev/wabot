@@ -24,6 +24,9 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · To drive model-dependent paths (order/complaint/hot-lead flags) black-box without a key: `go build -overlay` with a copy of `internal/llm/gemini.go` whose `defaultGeminiBase` points at a local node fake returning scripted `{"messages":[...notify...]}`; no repo edit. A dead key only exercises the fallback path · S2b push QA · active
 - 2026-12-11 · Never change the settings under test while a timed check is pending (a `reset:true` and a quiet-off edit spoiled two quiet-hours summary runs); use a separate persona per timed check · S2b push QA · active
 
+- 2026-12-11 · Playwright UI probes: the CRM `<html>` scrolls SMOOTHLY, so `scrollTo(0,big)` + 300 ms reads mid-scroll positions; always `scrollTo({top, behavior:"instant"})`. Keyboard-order checks need ~300 ms between Tabs (the tab bar hides 150 ms after a text field blurs, fast Tabs skip it). Both gave false defects first · S4 bottom-tabs QA · active
+- 2026-12-11 · A `sticky` element inside `<main class="overflow-y-auto">` that never scrolls (document scrolls) never sticks; check the scroll-container ancestor before trusting a "sticky bar" class change · S4 bot-settings publish bar · active
+
 ## My usual mistakes (max 5)
 - Walking only the owner's path; the operator (admin) path is where the missing admin control hid.
 - Testing handlers in-process and calling it done: no real cross-origin browser request.

@@ -87,6 +87,55 @@ export const NAV: Record<NavConfig, NavEntry[]> = {
   pet_shop: PET_SHOP,
 };
 
+/** A phone bottom tab (MOBILE_APP_UI_SPEC §5.1). The tabs are shortcuts into the menu above;
+ *  "More" opens the same drawer, so there is no second menu to keep in sync. */
+export type MobileTabKey = "home" | "inbox" | "leads" | "customers" | "pet_today" | "pet_bill" | "pet_customers" | "more";
+
+export type MobileTab = {
+  key: MobileTabKey;
+  label: string;
+  /** A fixed route. Absent on bot tabs (`bot`) and on More (opens the drawer). */
+  href?: string;
+  /** The primary bot's page: /bots/{id}/{bot}. No bot yet → /setup; WhatsApp locked → /billing. */
+  bot?: "chats" | "orders";
+  /** Active only on the exact path (otherwise on the path and its children). */
+  exact?: boolean;
+  /** Extra path prefixes that also make the tab active. */
+  activePrefix?: string[];
+  /** A count from the dashboard stats shown on the icon. */
+  badge?: "needs_reply" | "hot_leads";
+};
+
+/** A tab's route and match rule, taken from the menu item it shortcuts to. */
+function fromMenu(menu: NavEntry[], key: NavItemKey): Pick<MobileTab, "href" | "exact"> {
+  const e = menu.find((x): x is NavItemEntry => x.key === key);
+  return { href: e?.href, exact: e?.exact };
+}
+
+export const MOBILE_TABS: Record<NavConfig, MobileTab[]> = {
+  standard: [
+    { key: "home", label: "Home", ...fromMenu(STANDARD, "dashboard") },
+    { key: "inbox", label: "Inbox", bot: "chats", badge: "needs_reply" },
+    { key: "leads", label: "Leads", bot: "orders", badge: "hot_leads" },
+    { key: "customers", label: "Customers", ...fromMenu(STANDARD, "customers") },
+    { key: "more", label: "More" },
+  ],
+  pet_shop: [
+    { key: "pet_today", label: "Today", ...fromMenu(PET_SHOP, "pet_today") },
+    { key: "pet_bill", label: "Bill", ...fromMenu(PET_SHOP, "pet_bill") },
+    { key: "inbox", label: "Inbox", bot: "chats", activePrefix: ["/bots/", "/broadcasts"], badge: "needs_reply" },
+    { key: "pet_customers", label: "Customers", ...fromMenu(PET_SHOP, "pet_customers") },
+    { key: "more", label: "More" },
+  ],
+};
+
+/** A menu or tab count badge, capped so a busy inbox never widens the pill. */
+export const capBadge = (n: number): string => (n > 99 ? "99+" : String(n));
+/** What the needs-reply badge means, for its tooltip and screen readers. */
+export const needsReplyLabel = (n: number): string => `${n} ${n === 1 ? "chat needs" : "chats need"} a reply`;
+/** What the hot-leads badge means, for its tooltip and screen readers. */
+export const hotLeadsLabel = (n: number): string => `${n} hot ${n === 1 ? "lead" : "leads"} waiting`;
+
 /** A menu item's label by its href in a menu ("/billing" → "Billing" in pet mode,
  *  "Subscriptions" in the standard CRM). Page headers and tab titles read it from here. */
 export function navLabel(config: NavConfig, href: string): string | undefined {

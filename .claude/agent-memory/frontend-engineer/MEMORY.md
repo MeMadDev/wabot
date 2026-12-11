@@ -13,6 +13,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - undated · Commit messages carry no co-author or AI footer · founder rejected a commit for it · active
 - 2026-12 (week of 12-07) · A check that cannot run is reported `BLOCKED: <reason>`, never passed and never skipped silently · a live eval could not run because the local `GEMINI_API_KEY` was the rotated dead key · active
 
+- 2026-12-11 · Desktop-unchanged claims: build a baseline in the same private copy (`git show HEAD:web/<f>` over the owned files), screenshot the same routes, pixel-diff with PIL; only live clocks may differ · S4 tabs: 12/15 identical, 3 diffs were the inbox "You're replying · 13h 21m" countdown · active
+
 ## My usual mistakes (max 5)
 - Building against an endpoint without one real browser call to the real backend.
 - Typing a price or a pricing sentence into a component instead of importing the constant.
@@ -37,3 +39,4 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - A private build copy: a symlinked `node_modules` breaks Turbopack ("points out of the filesystem root"); use `cp -Rc` (APFS clone, near-zero disk) and delete it with `.next` after (2026-12-11).
 - Web push locally: `AUTH_DISABLED=dev` leaves no owner id (owner-scoped routes answer 401); run the server with `SUPABASE_URL` at the scratchpad JWKS stub (`scratchpad/jwks/jwksrv <tokens.json>`, :8094) and seed `sb-127-auth-token`. Chrome for Testing subscribes at `jmt17.google.com` (not `fcm.googleapis.com`) and never shows a real FCM push: prove the worker with CDP `ServiceWorker.deliverPushMessage` + a synthetic `NotificationEvent`, where `client.focus()` throws without a real tap, so never let focus gate navigation (2026-12-11, mobile S3).
 - A same-origin path guard must reject every char <= 0x20 and every backslash before `new URL()`: URL parsing strips tab/newline, so `"/\t/evil.com"` became `//evil.com` past a `startsWith("//")` check. One helper (`web/lib/appPath.ts`) + its `sw.js` twin, proven by a vector script (2026-12-11, S3 security FIX-FIRST).
+- A long list (20 rows) rendered as stacked label/value mini-cards at 390 px is a wall: use one line per row (title over time, badge right) and keep mini-cards for short lists; and an equal-width `table-fixed` wraps status pills into two lines, use auto layout (2026-12-11, S5 admin notifications card, seen only in screenshots).

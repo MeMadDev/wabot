@@ -6,7 +6,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, primaryBot, type BotConfig } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
-import { BOT_SETTINGS_LABEL, NAV, type NavItemEntry, type NavItemKey } from "@/lib/nav";
+import { BOT_SETTINGS_LABEL, capBadge, hotLeadsLabel, NAV, needsReplyLabel, type NavItemEntry, type NavItemKey } from "@/lib/nav";
 import { invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
 import { PET_BILL } from "@/lib/pets";
 import { clearVerticalCache, isLightOnly, readCachedVertical, savedTheme, THEME_KEY } from "@/lib/vertical";
@@ -46,7 +46,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1
 /* ── Main Sidebar ─────────────────────────────────────────────────────────── */
 export default function Sidebar() {
   const router = useRouter();
-  const { collapsed, toggleCollapsed, expand, mobileOpen, setMobileOpen, isDesktop } = useSidebar();
+  const { collapsed, toggleCollapsed, expand, mobileOpen, setMobileOpen, isDesktop, setShellData } = useSidebar();
   const { vertical, isPet, granted, loading: verticalLoading } = useVertical();
   const [email, setEmail] = useState<string | null>(null);
   const [bot, setBot] = useState<BotConfig | null>(null);
@@ -141,7 +141,7 @@ export default function Sidebar() {
   }, [pathname, bot, loadBots]);
 
   // Mobile drawer (below lg): focus moves in, Tab stays inside, Esc closes, and focus
-  // returns to the hamburger on close.
+  // returns to the bottom tabs' More button on close.
   const asideRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
@@ -193,9 +193,13 @@ export default function Sidebar() {
   const locked = (sku: string) => owned !== null && !owned.has(sku);
   // Pet tools lock until SmartSeller switches them on (the page itself offers the free trial).
   const toolLocked = isPet && !verticalLoading && !granted;
-  // Cap a sidebar count badge so a busy inbox never blows out the pill's width.
-  const capBadge = (n: number) => (n > 99 ? "99+" : String(n));
   const navConfig = vertical ?? "standard";
+
+  // The phone bottom tabs read these instead of fetching them again.
+  const whatsappLocked = locked("whatsapp");
+  useEffect(() => {
+    setShellData({ botId, needsReply, hotLeads, whatsappLocked });
+  }, [botId, needsReply, hotLeads, whatsappLocked, setShellData]);
 
   const Mark = isPet ? <PetMark className="h-8 w-8" /> : <BrandMark className="h-8 w-8 shrink-0" />;
 
@@ -257,7 +261,7 @@ export default function Sidebar() {
           href={`/bots/${botId}/chats`}
           label="Conversations"
           badge={needsReply > 0 ? capBadge(needsReply) : undefined}
-          badgeTitle={needsReply > 0 ? `${needsReply} ${needsReply === 1 ? "chat needs" : "chats need"} a reply` : undefined}
+          badgeTitle={needsReply > 0 ? needsReplyLabel(needsReply) : undefined}
         />
       );
       const leads = botId && (
@@ -265,7 +269,7 @@ export default function Sidebar() {
           href={`/bots/${botId}/orders`}
           label="Leads"
           badge={hotLeads > 0 ? capBadge(hotLeads) : undefined}
-          badgeTitle={hotLeads > 0 ? `${hotLeads} hot ${hotLeads === 1 ? "lead" : "leads"} waiting` : undefined}
+          badgeTitle={hotLeads > 0 ? hotLeadsLabel(hotLeads) : undefined}
           badgeTone="danger"
         />
       );
@@ -357,12 +361,14 @@ export default function Sidebar() {
     pet_reminders: (e) => petItem(e, <IconBell />),
   };
 
+  // Below lg the closed drawer is also invisible (after its slide), so its links leave the
+  // Tab order and the accessibility tree.
   return (
     <aside
       ref={asideRef}
-      className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto flex h-screen supports-[height:100dvh]:h-dvh shrink-0 flex-col ${isPet ? "overflow-hidden" : "overflow-y-auto"} transition-[transform,width] duration-200 ease-out w-72 ${
+      className={`fixed lg:sticky top-0 left-0 z-50 lg:z-auto flex h-screen supports-[height:100dvh]:h-dvh shrink-0 flex-col ${isPet ? "overflow-hidden" : "overflow-y-auto"} transition-[transform,width,visibility] duration-200 ease-out w-72 ${
         collapsed ? "lg:w-[76px]" : "lg:w-60"
-      } ${mobileOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"}${isPet ? " on-ink" : ""}`}
+      } ${mobileOpen ? "translate-x-0" : "-translate-x-full max-lg:invisible lg:translate-x-0"}${isPet ? " on-ink" : ""}`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderRight: "1px solid rgba(255,255,255,0.06)" }}
     >
       {/* Logo + collapse / close controls */}

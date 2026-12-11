@@ -14,6 +14,7 @@ import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import Modal from "@/components/Modal";
 import { useVertical } from "@/components/VerticalProvider";
 import { useFloatDock } from "@/lib/floating";
+import { useSidebar } from "@/components/SidebarContext";
 import AdminPausedNote from "../AdminPaused";
 
 const inputCls = "min-h-11 w-full rounded-xl px-3 py-2.5 text-sm focus:outline-none transition-all";
@@ -338,6 +339,7 @@ export default function EditBot() {
   // The bot settings page is long: the publish bar stays pinned, and the floating buttons
   // sit above it while it shows.
   useFloatDock(publishBarRef, !!live && draftDiffersFromLive);
+  const { collapsed } = useSidebar();
 
   if (error && !live)
     return <p className="text-sm" style={{ color: "var(--danger)" }}>{error}</p>;
@@ -364,7 +366,8 @@ export default function EditBot() {
 
   return (
     <>
-      <div className="space-y-6 pb-28">
+      {/* While the publish bar shows, the page ends clear of it (--float-dock = its height). */}
+      <div className={`space-y-6 ${draftDiffersFromLive ? "pb-[calc(var(--float-dock,0px)+1.5rem)]" : "pb-28"}`}>
         {/* Descriptive header — no global save (each zone owns its own verb). */}
         <div>
           <h2 className="text-lg font-bold" style={{ color: "var(--text-primary)" }}>Bot configuration</h2>
@@ -573,16 +576,21 @@ export default function EditBot() {
         </div>
       </div>
 
-      {/* Sticky action bar — only while the draft differs from live. */}
+      {/* Pinned action bar — only while the draft differs from live. Fixed to the viewport
+          (the document scrolls, not <main>, so sticky never pinned): above the phone tabs,
+          and from lg over the content column (sidebar width + the layout's 2rem padding,
+          centred at the layout's max width less that padding: max-w-5xl or PET_PAGE_WIDTH). */}
       {draftDiffersFromLive && (
         <div
           ref={publishBarRef}
-          className="sticky bottom-0 z-30 rounded-2xl p-3 sm:px-4"
+          className={`fixed bottom-[calc(var(--tabbar-h,0px)+0.75rem)] left-4 right-4 z-30 rounded-2xl p-3 sm:left-6 sm:right-6 sm:px-4 lg:right-8 lg:mx-auto ${isPet ? "lg:max-w-[71rem]" : "lg:max-w-[60rem]"} ${
+            collapsed ? "lg:left-[calc(76px+2rem)]" : "lg:left-[calc(15rem+2rem)]"
+          }`}
           style={{
             backgroundColor: "var(--bg-card)",
             border: "1px solid var(--border)",
             boxShadow: "0 -6px 20px rgba(0,0,0,0.16)",
-            paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))",
+            paddingBottom: "max(0.75rem, calc(env(safe-area-inset-bottom) - var(--tabbar-h, 0px)))",
           }}
         >
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

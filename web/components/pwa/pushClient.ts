@@ -253,18 +253,23 @@ export async function forgetThisBrowser(): Promise<void> {
   await sub?.unsubscribe().catch(() => false);
 }
 
+const NOTHING_TO_REMOVE = [404, 405, 503];
+
 /**
- * Before a sign-out of every session (password reset): delete ALL the owner's devices
- * while the session still exists, then drop this browser's subscription. Never throws;
- * capped so a slow API cannot hold up the reset.
+ * Before a sign-out of every session (password reset): delete ALL the owner's devices in
+ * one call while the session still exists, then drop this browser's subscription. Never
+ * throws; capped so a slow API cannot hold up the reset. false = a network error, another
+ * 5xx or the cap, so other phones may still get pings.
  */
-export async function removeAllDevices(): Promise<void> {
-  const work = (async () => {
-    const view = await notifyApi.settings().catch(() => null);
-    await Promise.all((view?.devices ?? []).map((d) => notifyApi.removeDevice(d.id).catch(() => {})));
-  })();
-  await Promise.race([work, new Promise((r) => setTimeout(r, SIGN_OUT_CAP_MS))]);
+export async function removeAllDevices(): Promise<boolean> {
+  const work = notifyApi.removeAllDevices().then(
+    () => true,
+    // 404/405 = a server without this route yet, 503 = notifications unavailable: nothing to remove.
+    (e) => NOTHING_TO_REMOVE.includes((e as ApiError).status ?? 0),
+  );
+  const removed = await Promise.race([work, new Promise<boolean>((r) => setTimeout(() => r(false), SIGN_OUT_CAP_MS))]);
   await forgetThisBrowser();
+  return removed;
 }
 
 /** Forget this device locally (after the owner removed it from the list). */

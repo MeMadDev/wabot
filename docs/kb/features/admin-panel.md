@@ -26,6 +26,7 @@ Grant / Revoke and the Overview is a snapshot.
 | Put them in pet mode, start / extend / end a trial | same → **Pet shop** tab (or Access → **Set up as a pet shop…** on a non-pet shop) | `docs/kb/features/pet-mode.md` |
 | See their usage, give more messages | same → **WhatsApp** tab | type an amount (1–50,000) → **Add…** → confirm; can't be taken back |
 | Pause / resume a customer's bot | same → WhatsApp → Bots | **Pause replies** / **Resume replies**, both confirmed (also on `/admin/bots`); B3 (a 409 shows the server text + "Nothing changed.") |
+| Check a shop's push notifications (devices, last 20 pings, why one was held) | same → WhatsApp → **Notifications** card | **Send a test to the owner's phones**; **Remove all devices…** → confirm (lost or sold phone). `web/components/admin/NotificationsCard.tsx`, `internal/httpapi/notifications_admin.go` |
 | See what they paid | same → **Payments** | read-only |
 | Keep a note on a shop | same → **Notes** | Admin notes + Save notes |
 | Wipe their test content | same → Notes → Danger zone | type the email to confirm |

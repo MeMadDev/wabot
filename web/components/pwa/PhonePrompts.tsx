@@ -108,11 +108,10 @@ export default function PhonePrompts() {
 
 function Frame({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    // data-float-hide: Ask Meera and the Setup guide step aside while the card is up (globals.css).
+    // Docks on top of the bottom tabs (--tabbar-h) or, without them, clear of the home indicator.
     <section
       aria-label={label}
-      data-float-hide
-      className="pet-toast-in fixed bottom-[calc(var(--tabbar-h,0px)+12px+env(safe-area-inset-bottom))] left-[calc(12px+env(safe-area-inset-left))] right-[calc(12px+env(safe-area-inset-right))] z-[35] rounded-2xl p-4 sm:left-auto sm:w-[400px]"
+      className="pet-toast-in fixed bottom-[calc(max(var(--tabbar-h,0px),env(safe-area-inset-bottom))+12px)] left-[calc(12px+env(safe-area-inset-left))] right-[calc(12px+env(safe-area-inset-right))] z-[35] rounded-2xl p-4 sm:left-auto sm:w-[400px]"
       style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)", boxShadow: "0 8px 24px rgba(0,0,0,.12)" }}
     >
       <div className="flex gap-3">

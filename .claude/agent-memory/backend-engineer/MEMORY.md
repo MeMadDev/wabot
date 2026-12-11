@@ -50,6 +50,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · A scope-isolation fixture must differ from the caller on ONE key at a time (same user + other workspace, then other user + same workspace); a row that differs on both survives dropping either filter · notifications MarkRead: dropping `workspace_id=$2` survived until a same-user other-workspace row was added · active
 
+- 2026-12-11 · Check a ticket's premise against the code before "fixing" a status: the 401→400 "verify" change named the Razorpay WEBHOOKS (server-to-server, never called by the CRM); the CRM's verify endpoints already answered 400. Stop and ask instead of doing it: the orchestrator had the change reverted as needless · ticket 506b149f · active
+
 ## My usual mistakes (max 5)
 - Shipping an endpoint for an operator step with no screen ticket behind it.
 - Adding routes without running `TestPreflightEveryRoute`, or swapping `answerPreflight` for `r.Options`.

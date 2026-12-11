@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
@@ -14,15 +13,14 @@ import MeeraAssistant from "@/components/MeeraAssistant";
 import SetupGuide from "@/components/onboarding/SetupGuide";
 import NotificationBell from "@/components/pwa/NotificationBell";
 import PwaBoot from "@/components/pwa/PwaBoot";
-import { OPEN_MEERA_EVENT, useFullHeightPage } from "@/lib/floating";
+import BottomTabs from "@/components/mobile/BottomTabs";
+import { OPEN_MEERA_EVENT, SETUP_CHIP_SLOT_ID, useFullHeightPage } from "@/lib/floating";
 import { usePageTitle } from "@/lib/pageTitle";
-import { MENU_BUTTON_ID, SidebarProvider, useSidebar } from "@/components/SidebarContext";
+import { SidebarProvider, useSidebar } from "@/components/SidebarContext";
 import { BrandMark } from "@/components/Logo";
 import AdminShell from "@/components/AdminShell";
 import { VerticalProvider, useVertical } from "@/components/VerticalProvider";
 import { PetMark, PetWordmark } from "@/components/pets/PetMark";
-import { IconReceipt } from "@/components/pets/PetIcons";
-import { PET_BILL } from "@/lib/pets";
 import {
   ADMIN_PREFIX,
   AUTH_PATHS,
@@ -109,12 +107,12 @@ function Shell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <MobileTopBar />
-        {/* Bottom padding = the floating Ask Meera / Setup guide stack, so it never covers
-            the end of a page (the counter bill pads its own panes: it is full height). */}
-        {/* Pet mode keeps the two buttons on one row (or in the top bar), so one row of room. */}
+        {/* Bottom padding: below lg the bottom tabs (--tabbar-h); from lg the floating Ask
+            Meera / Setup guide stack, so it never covers the end of a page (the counter bill
+            pads its own panes: it is full height). Pet mode keeps the two buttons on one row. */}
         {/* data-shell-main: globals.css drops the bottom padding under lg while a full-screen
-            view (data-float-hide) hides the floating buttons. */}
-        <main data-shell-main className={`min-w-0 flex-1 overflow-y-auto ${fullHeight ? "" : isPet ? "pb-20" : "pb-20 sm:has-[#setup-guide-pill]:pb-32"}`}>
+            view (data-float-hide) is open. */}
+        <main data-shell-main className={`min-w-0 flex-1 overflow-y-auto ${fullHeight ? "" : isPet ? `${PHONE_MAIN_PAD} lg:pb-20` : `${PHONE_MAIN_PAD} lg:pb-20 lg:has-[#setup-guide-pill]:pb-32`}`}>
           <AuthGuard>
             <ProductBootstrap />
             <VerticalBootstrap />
@@ -129,75 +127,54 @@ function Shell({ children }: { children: React.ReactNode }) {
           </AuthGuard>
         </main>
       </div>
+      <BottomTabs />
     </div>
   );
 }
 
-// MobileTopBar shows only below lg — a hamburger to open the drawer + the brand. Its top
-// padding clears the notch / status bar (viewport-fit=cover, app/layout.tsx).
-// Pet mode: the SmartSeller Pets lockup + a compact "New bill" pill (App. B §2.4).
+/** Below lg <main> clears the bottom tabs plus a little air. */
+const PHONE_MAIN_PAD = "max-lg:pb-[calc(var(--tabbar-h,0px)+1.5rem)]";
+
+// MobileTopBar shows only below lg: the brand, then the Setup guide chip (portalled in by
+// SetupGuide while steps remain), Ask Meera and the bell (MOBILE_APP_UI_SPEC §5.6). The menu
+// opens from the bottom tabs' More. Its top padding clears the notch / status bar
+// (viewport-fit=cover, app/layout.tsx); side padding clears landscape insets.
 function MobileTopBar() {
-  const { setMobileOpen } = useSidebar();
-  const { isPet, granted } = useVertical();
-  const pathname = usePathname();
-  // Not on the bill itself.
-  const showNewBill = isPet && granted && pathname !== PET_BILL;
+  const { isPet } = useVertical();
   return (
     <header
-      className={`sticky top-0 z-30 flex items-center gap-3 px-4 lg:hidden ${
+      className={`sticky top-0 z-30 flex items-center gap-2 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] lg:hidden ${
         isPet ? "pb-2 pt-[max(0.5rem,env(safe-area-inset-top))] on-ink" : "pb-3 pt-[max(0.75rem,env(safe-area-inset-top))]"
       }`}
       style={{ backgroundColor: "var(--bg-sidebar)", borderBottom: "1px solid rgba(255,255,255,0.06)" }}
     >
-      {/* h-11/w-11 = 44px tap target; -m-1 absorbs the extra 8px so the top bar's
-          height and the icon's visual position are exactly as before. */}
-      <button
-        id={MENU_BUTTON_ID}
-        onClick={() => setMobileOpen(true)}
-        aria-label="Open menu"
-        className="-m-1 grid h-11 w-11 shrink-0 place-items-center rounded-lg text-slate-300 transition-colors hover:bg-white/5"
-      >
-        <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-        </svg>
-      </button>
       {isPet ? (
         <div className="flex min-w-0 items-center gap-2">
           <PetMark className="h-7 w-7" />
-          {/* Wordmark from 430px: below that Meera + New bill + the bell leave no room. */}
+          {/* Wordmark from 430px: below that the chip, Meera and the bell leave no room. */}
           <PetWordmark className="text-sm max-[429px]:hidden" />
         </div>
       ) : (
-        <div data-shell-vertical="standard" className="flex items-center gap-2">
+        <div data-shell-vertical="standard" className="flex min-w-0 items-center gap-2">
           <BrandMark className="h-7 w-7" />
-          <span className="text-sm font-bold text-white" style={{ letterSpacing: "-0.02em" }}>
+          <span className="text-sm font-bold text-white max-[389px]:hidden" style={{ letterSpacing: "-0.02em" }}>
             SmartSeller
           </span>
         </div>
       )}
-      {isPet && (
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new Event(OPEN_MEERA_EVENT))}
-          aria-label="Ask Meera for help"
-          className="-my-1 ml-auto grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-colors hover:bg-white/10"
-        >
-          <span aria-hidden className="grid h-7 w-7 place-items-center rounded-full text-sm font-semibold" style={{ backgroundColor: "var(--brand)" }}>
-            M
-          </span>
-        </button>
-      )}
-      {showNewBill && (
-        <Link
-          href={PET_BILL}
-          aria-label="New bill"
-          className="pet-btn-primary -my-1 inline-flex h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-sm font-semibold max-[359px]:px-3"
-        >
-          <IconReceipt className="h-4 w-4" />
-          <span className="max-[359px]:hidden">New bill</span>
-        </Link>
-      )}
-      <div className={isPet ? "-mr-1" : "-mr-1 ml-auto"}>
+      <div id={SETUP_CHIP_SLOT_ID} className="ml-auto flex items-center" />
+      {/* h-11/w-11 = 44px tap targets; -my-1 keeps the bar's height as before. */}
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new Event(OPEN_MEERA_EVENT))}
+        aria-label="Ask Meera for help"
+        className="-my-1 grid h-11 w-11 shrink-0 place-items-center rounded-full text-white transition-colors hover:bg-white/10"
+      >
+        <span aria-hidden className="grid h-7 w-7 place-items-center rounded-full text-sm font-semibold" style={{ backgroundColor: "var(--brand)" }}>
+          M
+        </span>
+      </button>
+      <div className="-mr-1">
         <NotificationBell placement="bar" />
       </div>
     </header>
