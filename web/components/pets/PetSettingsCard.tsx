@@ -2,58 +2,15 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { useConnectWhatsAppHref } from "@/lib/connectWhatsApp";
 import Alert from "@/components/Alert";
 import type { ApiError } from "@/lib/api";
-import {
-  getPetTemplates,
-  getSendWindow,
-  saveSendWindow,
-  submitPetTemplates,
-  type PetFeatureState,
-  type PetTemplate,
-  type PetTemplates,
-  type SendWindow,
-} from "@/lib/petApi";
+import { getPetTemplates, getSendWindow, saveSendWindow, type PetTemplates, type SendWindow } from "@/lib/petApi";
 import { ToneChip } from "./ui";
-import { CONNECT_WHATSAPP, type ReceiptTone } from "@/lib/pets/receipt";
-import { NETWORK_ERROR, PILOT_STARTS } from "@/lib/pets";
+import { FEATURE, RECEIPTS_LABEL, receiptState } from "@/lib/pets/templates";
+import { NETWORK_ERROR, PET_AUTO_HREF } from "@/lib/pets";
 
-// Settings → pet shop (granted pet mode only; App. A (e) "load-bearing"): the WhatsApp
-// message pack (no approved receipt template = no receipts) with "Submit for WhatsApp
-// approval", and the reminders send window.
-
-const FEATURE: Record<PetFeatureState, { label: string; tone: ReceiptTone }> = {
-  ready: { label: "Ready", tone: "success" },
-  waiting_for_approval: { label: "Waiting for WhatsApp approval", tone: "neutral" },
-  rejected: { label: "Not approved", tone: "danger" },
-  not_submitted: { label: "Not submitted", tone: "warn" },
-  not_available: { label: "Coming later", tone: "neutral" },
-};
-
-const PURPOSE_LABEL: Record<string, string> = {
-  receipt: "Counter bill receipts",
-  refill_due: "Refill reminders",
-  grooming_confirmed: "Grooming booking confirmations",
-  grooming_day_before: "Grooming day-before reminders",
-  grooming_due: "Grooming due reminders",
-  care_due: "Vaccination & care reminders",
-};
-/** Reminder purposes: "not_available" until their slice ships — one "Coming later" row, never submitted. */
-const LATER_PURPOSES = ["refill_due", "grooming_confirmed", "grooming_day_before", "grooming_due", "care_due"];
-
-/** The server's per-template submit errors are fixed lines (PET_API "POST /templates/submit"). */
-const META_UNREACHABLE = "couldn't reach whatsapp";
-
-/** One per-template failure → owner copy. Meta unreachable has no cooldown ("try again
- *  now"); "didn't accept" / "submitted recently" wait 10 minutes. */
-function templateFailure(t: PetTemplate): { text: string; retryNow: boolean } {
-  const what = PURPOSE_LABEL[t.purpose] ?? "a message";
-  const e = (t.error ?? "").toLowerCase();
-  if (e.startsWith(META_UNREACHABLE)) return { text: "Couldn't reach WhatsApp. Try again now.", retryNow: true };
-  if (e.startsWith("submitted recently")) return { text: `'${what}' was submitted a moment ago. Try again in a few minutes.`, retryNow: false };
-  return { text: `WhatsApp didn't accept '${what}'. Try again later.`, retryNow: false };
-}
+// Settings → pet shop (granted pet mode only): the receipt message's status with a link to
+// Message templates (where it is submitted), and the reminders send window.
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
@@ -84,35 +41,18 @@ function Select({ label, value, onChange, children }: { label: string; value: st
   );
 }
 
-function submitErrorCopy(e: ApiError): { text: string; connect?: boolean } {
-  switch (e.code) {
-    case "pet_shop_not_live":
-      return { text: PILOT_STARTS };
-    case "whatsapp_not_connected":
-      return { text: "Connect your WhatsApp number first.", connect: true };
-    case "unavailable":
-      return { text: "Not available right now. Please try again later." };
-    default:
-      return { text: e.status ? e.message : NETWORK_ERROR };
-  }
-}
-
-export default function PetSettingsCard({ live }: { live: boolean }) {
+export default function PetSettingsCard() {
   return (
     <>
-      <ReceiptsPack live={live} />
+      <ReceiptsStatus />
       <SendWindowCard />
     </>
   );
 }
 
-function ReceiptsPack({ live }: { live: boolean }) {
+function ReceiptsStatus() {
   const [data, setData] = useState<PetTemplates | null>(null);
   const [loadErr, setLoadErr] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<ReturnType<typeof submitErrorCopy> | null>(null);
-  const connectHref = useConnectWhatsAppHref();
-  const [result, setResult] = useState<PetTemplate[] | null>(null);
 
   const load = useCallback(() => {
     setLoadErr(false);
@@ -122,136 +62,32 @@ function ReceiptsPack({ live }: { live: boolean }) {
   }, []);
   useEffect(load, [load]);
 
-  // Arriving from a "Turn on receipts" link (/settings#pet-receipts): scroll once it renders.
-  useEffect(() => {
-    if (data && window.location.hash === "#pet-receipts") document.getElementById("pet-receipts")?.scrollIntoView({ block: "start" });
-  }, [data]);
-
-  const toSubmit = (data?.templates ?? []).filter((t) => t.purpose === "receipt" && (t.status === "not_submitted" || t.status === "rejected")).length;
-
-  const submit = async () => {
-    setBusy(true);
-    setErr(null);
-    setResult(null);
-    try {
-      const r = await submitPetTemplates(["en", "hinglish"]);
-      setResult(r.templates);
-      load();
-    } catch (e) {
-      setErr(submitErrorCopy(e as ApiError));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const failures = (result ?? []).filter((t) => t.error).map(templateFailure);
-  // One line per distinct message ("Couldn't reach WhatsApp" for several reads once).
-  const failureLines = [...new Set(failures.map((f) => f.text))];
-  const receipt = data?.features.receipt;
-  const laterStates = LATER_PURPOSES.map((k) => (data?.features as Record<string, PetFeatureState | undefined> | undefined)?.[k] ?? "not_available");
-  const laterReady = laterStates.filter((x) => x === "ready").length;
-  const laterWaiting = laterStates.filter((x) => x === "waiting_for_approval").length;
+  const receipt = receiptState(data);
+  const toSubmit = receipt === "not_submitted" || receipt === "rejected";
 
   return (
-    <section id="pet-receipts" className="scroll-mt-6 rounded-2xl p-5 space-y-4" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
+    <section className="rounded-2xl p-5 space-y-3" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
       <div>
         <h2 className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>WhatsApp receipts</h2>
         <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
           WhatsApp checks your receipt message once before it can go out. Until it&apos;s approved, bills still save but no receipt is sent.
         </p>
       </div>
-
       {loadErr ? (
         <Alert variant="error" size="sm" action={{ label: "Try again", onClick: load }}>
           Couldn&apos;t load your message status.
         </Alert>
       ) : !data ? (
-        <div className="space-y-2" aria-busy="true">
-          <div className="skeleton-line h-10 w-full" />
-          <div className="skeleton-line h-10 w-full" />
-        </div>
+        <div className="skeleton-line h-10 w-full" aria-busy="true" />
       ) : (
-        <>
-          {!data.connected && (
-            <Alert variant="warning" size="sm" action={{ label: "Connect WhatsApp", href: connectHref }}>
-              Connect your WhatsApp number to send receipts.
-            </Alert>
-          )}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5" style={{ border: "1px solid var(--border)" }}>
-            <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>
-              {PURPOSE_LABEL.receipt}
-              {(() => {
-                const rej = data.templates.find((t) => t.purpose === "receipt" && t.status === "rejected" && t.reject_reason);
-                return rej ? (
-                  <span className="block text-xs font-normal" style={{ color: "var(--text-muted)" }}>
-                    WhatsApp said: {rej.reject_reason!.toLowerCase().replace(/_/g, " ")}
-                  </span>
-                ) : null;
-              })()}
-            </span>
-            <ToneChip tone={FEATURE[receipt ?? "not_submitted"].tone}>{FEATURE[receipt ?? "not_submitted"].label}</ToneChip>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2.5" style={{ border: "1px solid var(--border-soft)" }}>
-            <span className="text-sm" style={{ color: "var(--text-secondary)" }}>
-              Reminder messages
-              <span className="block text-xs" style={{ color: "var(--text-muted)" }}>
-                Refills, grooming and vaccination
-                {laterReady ? ` · ${laterReady} ready` : ""}
-                {laterWaiting ? ` · ${laterWaiting} waiting for WhatsApp` : ""}
-              </span>
-            </span>
-            <ToneChip tone={FEATURE.not_available.tone}>{FEATURE.not_available.label}</ToneChip>
-          </div>
-          {!data.synced && data.connected && (
-            <p className="text-xs" style={{ color: "var(--text-muted)" }}>Showing the last status we have — WhatsApp is checked at most once a minute.</p>
-          )}
-
-          {err && (
-            <Alert variant="error" size="sm" action={err.connect ? { label: CONNECT_WHATSAPP.label, href: connectHref } : undefined}>
-              {err.text}
-            </Alert>
-          )}
-          {result && failures.length === 0 && (
-            <Alert variant="success" size="sm">Sent to WhatsApp for approval. It usually takes a few minutes to a day.</Alert>
-          )}
-          {failureLines.length > 0 && (
-            <Alert variant="warning" size="sm">
-              {failureLines.map((t) => (
-                <span key={t} className="block">{t}</span>
-              ))}
-            </Alert>
-          )}
-
-          {toSubmit > 0 ? (
-            <div className="space-y-2">
-              <button
-                type="button"
-                onClick={submit}
-                disabled={busy || !data.connected || !live}
-                className="pet-btn-primary min-h-11 rounded-xl px-4 py-2.5 text-sm font-semibold"
-              >
-                {busy ? "Submitting…" : failures.some((f) => f.retryNow) ? "Try again" : receipt === "rejected" ? "Submit again for WhatsApp approval" : "Submit for WhatsApp approval"}
-              </button>
-              {!live ? (
-                <p className="text-xs" style={{ color: "var(--text-muted)" }}>{PILOT_STARTS}</p>
-              ) : (
-                !data.connected && (
-                  <p className="text-xs" style={{ color: "var(--text-muted)" }}>
-                    Connect WhatsApp first.{" "}
-                    <Link href={connectHref} className="inline-flex min-h-11 items-center font-semibold underline" style={{ color: "var(--link)" }}>
-                      {CONNECT_WHATSAPP.label}
-                    </Link>
-                  </p>
-                )
-              )}
-            </div>
-          ) : (
-            receipt !== "ready" && (
-              <p className="text-xs" style={{ color: "var(--text-muted)" }}>Everything is with WhatsApp. We&apos;ll use the receipt as soon as it&apos;s approved.</p>
-            )
-          )}
-        </>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{RECEIPTS_LABEL}</span>
+          <ToneChip tone={FEATURE[receipt].tone}>{FEATURE[receipt].label}</ToneChip>
+        </div>
       )}
+      <Link href={PET_AUTO_HREF} className="inline-flex min-h-11 items-center text-sm font-semibold underline" style={{ color: "var(--link)" }}>
+        {data && toSubmit ? "Submit on Message templates →" : "Message templates →"}
+      </Link>
     </section>
   );
 }

@@ -16,8 +16,16 @@ import {
   type TemplateButton,
   type ButtonType,
   type HeaderFormat,
+  type ApiError,
 } from "@/lib/api";
 import { connectOrSetupHref } from "@/lib/connectWhatsApp";
+import { useVertical } from "@/components/VerticalProvider";
+import PageHeader from "@/components/PageHeader";
+import MetaBillingNote from "@/components/MetaBillingNote";
+import { PET_TEMPLATE_STATUS } from "@/lib/pets/templates";
+import PetTemplateSamples from "@/components/pets/PetTemplateSamples";
+import PetAutoMessages from "@/components/pets/PetAutoMessages";
+import { getPetTemplateSamples, type PetTemplateSample } from "@/lib/petApi";
 
 /* ── limits (mirror the Go validator / Meta) ──────────────────────────────── */
 const LIMITS = { header: 60, body: 1024, footer: 60, buttonText: 25, totalButtons: 10, url: 2, phone: 1, copy: 1, quick: 10 };
@@ -86,9 +94,23 @@ function bodyError(body: string): string | null {
   return null;
 }
 
-function StatusBadge({ s }: { s: TemplateStatus }) {
+const PET_TEMPLATES_SUB = "WhatsApp needs an approved message to reach a customer after 24 hours, or to message first.";
+
+/** The builder's starting values: a Brain handoff (`?prefill=`) or a pet sample. */
+type Prefill = { body?: string; name?: string; category?: TemplateCategory; language?: string; samples?: string[]; sampleLabels?: string[] };
+
+/** A row of a platform pack (the pet receipt and reminders). */
+const isPackRow = (t: MarketingTemplate) => t.source === "pet_pack";
+
+/** Row Submit: `.fab` is the token-restyled action pill (filled --brand in products, the
+ *  white outlined pill in pet mode, where "Create template" stays the one filled button). */
+const ROW_SUBMIT = "fab disabled:opacity-50";
+
+/** `pet`: the pet status words (lib/pets/templates.ts), the same on samples and rows. */
+function StatusBadge({ s, pet }: { s: TemplateStatus; pet?: boolean }) {
   const m = STATUS_META[s] ?? STATUS_META.draft;
-  return <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>{m.label}</span>;
+  const label = pet ? (PET_TEMPLATE_STATUS[s] ?? PET_TEMPLATE_STATUS.draft).label : m.label;
+  return <span className="inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: m.bg, color: m.color }}>{label}</span>;
 }
 
 export default function Templates() {
@@ -102,10 +124,33 @@ export default function Templates() {
   const [botId, setBotId] = useState<string | null>(null);
   // Prefill (BRAIN_V2 S3): the Daily Brief's "template_needed" handoff lands here with
   // ?prefill=<message> (+ optional ?suggest_name) → open the builder seeded with the text.
-  const [prefill, setPrefill] = useState<{ body?: string; name?: string } | null>(null);
+  const [prefill, setPrefill] = useState<Prefill | null>(null);
   // Open (Brain campaign loop): the "Draft it for me" handoff lands here with
   // ?open=<template_id> → open the EDIT modal on that existing template once it loads.
   const [openId, setOpenId] = useState<string | null>(null);
+  // Pet mode (granted): sample drafts + the automatic messages above the owner's own list.
+  const { isPet, granted, live } = useVertical();
+  const petSections = isPet && granted;
+  const [samples, setSamples] = useState<PetTemplateSample[] | null>(null);
+  const [samplesErr, setSamplesErr] = useState(false);
+  const loadSamples = () => {
+    setSamplesErr(false);
+    getPetTemplateSamples().then((r) => setSamples(r.samples ?? [])).catch(() => setSamplesErr(true));
+  };
+  useEffect(() => {
+    if (petSections) loadSamples();
+  }, [petSections]);
+  const reviewSample = (x: PetTemplateSample) => {
+    setPrefill({
+      body: x.body,
+      name: x.name,
+      category: x.category,
+      language: x.language,
+      samples: x.variables.map((v) => v.sample),
+      sampleLabels: x.variables.map((v) => v.label),
+    });
+    setCreating(true);
+  };
 
   const load = () => {
     api.listTemplates().then(setTemplates).catch((e) => setError(e.message));
@@ -147,27 +192,51 @@ export default function Templates() {
   };
   const remove = async (t: MarketingTemplate) => {
     if (!confirm(`Delete template "${t.name}"?`)) return;
-    try { await api.deleteTemplate(t.id); load(); } catch (e) { alert((e as Error).message); }
+    try {
+      await api.deleteTemplate(t.id);
+      load();
+    } catch (e) {
+      const x = e as ApiError;
+      // 404 = already deleted (another tab, a sync): drop the row, nothing to report.
+      if (x.status === 404) {
+        setTemplates((p) => p?.filter((r) => r.id !== t.id) ?? p);
+        load();
+      } else if (x.code === "template_managed") setError(x.message);
+      else alert(x.message);
+    }
   };
 
-  const all = templates ?? [];
+  // Pack rows are SmartSeller's: listed under Automatic messages, never here, never
+  // deletable (the server answers 409 template_managed).
+  const all = (templates ?? []).filter((t) => !isPackRow(t));
   const needsWaba = conn && conn.connected && !conn.waba_id;
+
+  const headerActions = (
+    <div className="flex w-full gap-2 sm:w-auto">
+      <button onClick={sync} disabled={busy} className="min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 sm:min-h-10 sm:flex-none" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{busy ? (isPet ? "Refreshing…" : "Syncing…") : isPet ? "Refresh status" : "Sync status"}</button>
+      <button onClick={() => setCreating(true)} className="btn-primary min-h-11 flex-1 whitespace-nowrap rounded-xl px-4 py-2 text-sm font-semibold sm:min-h-10 sm:flex-none">Create template</button>
+    </div>
+  );
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
-            <Link href="/broadcasts" className="inline-flex min-h-11 items-center hover:underline sm:min-h-0">Broadcasts</Link> · Templates
-          </p>
-          <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Message templates</h1>
-          <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>WhatsApp requires an approved template to message customers outside a live chat.</p>
+      {isPet ? (
+        <>
+          <PageHeader eyebrow="WhatsApp" title="Message templates" sub={PET_TEMPLATES_SUB} actions={headerActions} />
+          <MetaBillingNote variant="calm" />
+        </>
+      ) : (
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-wider mb-1" style={{ color: "var(--text-muted)" }}>
+              <Link href="/broadcasts" className="inline-flex min-h-11 items-center hover:underline sm:min-h-0">Broadcasts</Link> · Templates
+            </p>
+            <h1 className="text-2xl font-bold" style={{ color: "var(--text-primary)" }}>Message templates</h1>
+            <p className="text-sm mt-1" style={{ color: "var(--text-muted)" }}>WhatsApp requires an approved template to message customers outside a live chat.</p>
+          </div>
+          {headerActions}
         </div>
-        <div className="flex w-full gap-2 sm:w-auto">
-          <button onClick={sync} disabled={busy} className="min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold disabled:opacity-50 sm:min-h-10 sm:flex-none" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>{busy ? "Syncing…" : "Sync status"}</button>
-          <button onClick={() => setCreating(true)} className="min-h-11 flex-1 rounded-xl px-4 py-2 text-sm font-semibold text-white hover:opacity-90 sm:min-h-10 sm:flex-none" style={{ backgroundColor: "var(--brand)" }}>Create template</button>
-        </div>
-      </div>
+      )}
 
       {error && <Alert variant="error" dismissible onDismiss={() => setError(null)}>{error}</Alert>}
       {conn && !conn.connected && (
@@ -177,12 +246,25 @@ export default function Templates() {
       )}
       {needsWaba && <WabaConnect onSaved={setConn} />}
 
-      {templates && all.length === 0 && (
+      {petSections && (
+        <>
+          <PetTemplateSamples samples={samples} loadErr={samplesErr} onRetry={loadSamples} templates={templates} onReview={reviewSample} />
+          <PetAutoMessages live={live} scrollReady={(samples !== null || samplesErr) && templates !== null} />
+          <div>
+            <h2 className="text-base font-semibold" style={{ color: "var(--text-primary)" }}>Your templates</h2>
+            <p className="mt-1 text-sm" style={{ color: "var(--text-muted)" }}>Templates you saved or wrote yourself.</p>
+          </div>
+        </>
+      )}
+
+      {templates && all.length === 0 && (petSections ? (
+        <p className="text-sm" style={{ color: "var(--text-muted)" }}>Nothing here yet. Review a sample above, or tap Create template to write your own.</p>
+      ) : (
         <div className="rounded-2xl p-10 text-center" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>
           <p className="text-sm font-medium mb-1" style={{ color: "var(--text-primary)" }}>No templates yet</p>
           <p className="text-sm" style={{ color: "var(--text-muted)" }}>Build one and submit it to WhatsApp for approval.</p>
         </div>
-      )}
+      ))}
 
       <div className="space-y-2.5">
         {all.map((t) => (
@@ -191,20 +273,20 @@ export default function Templates() {
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="min-w-0 break-all font-mono text-sm font-semibold" style={{ color: "var(--text-primary)" }}>{t.name}</span>
-                  <StatusBadge s={t.meta_status} />
+                  <StatusBadge s={t.meta_status} pet={isPet} />
                   <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium capitalize" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-muted)" }}>{t.category}</span>
                   {t.header_format === "image" && <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>🖼 image</span>}
                   {!!t.buttons?.length && <span className="text-[10px]" style={{ color: "var(--text-muted)" }}>{t.buttons.length} button{t.buttons.length === 1 ? "" : "s"}</span>}
                 </div>
                 <p className="mt-1.5 text-sm whitespace-pre-wrap break-words" style={{ color: "var(--text-secondary)" }}>{t.body}</p>
-                {t.meta_status === "rejected" && t.meta_reject_reason && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>Rejected: {t.meta_reject_reason}</p>}
+                {t.meta_status === "rejected" && t.meta_reject_reason && <p className="mt-1 text-xs" style={{ color: "var(--danger)" }}>{isPet ? "WhatsApp said" : "Rejected"}: {t.meta_reject_reason}</p>}
               </div>
               {/* sm+: inline actions. Phone: one ⋮ menu (Edit / Submit stay as buttons below). */}
               <div className="hidden shrink-0 items-center gap-1.5 sm:flex">
                 {(t.meta_status === "draft" || t.meta_status === "rejected") && (
                   <>
                     <button onClick={() => setEditing(t)} className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Edit</button>
-                    <button onClick={() => submit(t)} disabled={busy} className="min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
+                    <button onClick={() => submit(t)} disabled={busy} className={`min-h-9 rounded-lg px-3 py-1.5 text-xs font-semibold ${ROW_SUBMIT}`}>Submit</button>
                   </>
                 )}
                 <button onClick={() => remove(t)} className="min-h-9 rounded-lg px-2.5 py-1.5 text-xs font-medium" style={{ color: "var(--danger)" }}>Delete</button>
@@ -218,7 +300,7 @@ export default function Templates() {
             {(t.meta_status === "draft" || t.meta_status === "rejected") && (
               <div className="mt-3 flex gap-2 sm:hidden">
                 <button onClick={() => setEditing(t)} className="min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}>Edit</button>
-                <button onClick={() => submit(t)} disabled={busy} className="min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold text-white disabled:opacity-50" style={{ backgroundColor: "var(--brand)" }}>Submit</button>
+                <button onClick={() => submit(t)} disabled={busy} className={`min-h-11 flex-1 rounded-xl px-3 text-sm font-semibold ${ROW_SUBMIT}`}>Submit</button>
               </div>
             )}
           </div>
@@ -258,17 +340,17 @@ function WabaConnect({ onSaved }: { onSaved: (c: MarketingConnection) => void })
 }
 
 /* ── The builder ──────────────────────────────────────────────────────────── */
-function BuilderModal({ template, prefill, onClose, onSaved }: { template?: MarketingTemplate | null; prefill?: { body?: string; name?: string } | null; onClose: () => void; onSaved: () => void }) {
+function BuilderModal({ template, prefill, onClose, onSaved }: { template?: MarketingTemplate | null; prefill?: Prefill | null; onClose: () => void; onSaved: () => void }) {
   const [name, setName] = useState(template?.name ?? prefill?.name ?? "");
-  const [category, setCategory] = useState<TemplateCategory>(template?.category ?? "marketing");
-  const [language, setLanguage] = useState(template?.language ?? "en");
+  const [category, setCategory] = useState<TemplateCategory>(template?.category ?? prefill?.category ?? "marketing");
+  const [language, setLanguage] = useState(template?.language ?? prefill?.language ?? "en");
   const [headerFormat, setHeaderFormat] = useState<HeaderFormat>(template?.header_format ?? "");
   const [headerText, setHeaderText] = useState(template?.header ?? "");
   const [headerSample, setHeaderSample] = useState(template?.header_sample ?? "");
   const [headerMediaURL, setHeaderMediaURL] = useState(template?.header_media_url ?? "");
   const [body, setBody] = useState(template?.body ?? prefill?.body ?? "");
   const [footer, setFooter] = useState(template?.footer ?? "");
-  const [samples, setSamples] = useState<string[]>(template?.variable_samples ?? []);
+  const [samples, setSamples] = useState<string[]>(template?.variable_samples ?? prefill?.samples ?? []);
   const [buttons, setButtons] = useState<TemplateButton[]>(template?.buttons ?? []);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -401,7 +483,7 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
             {samples.map((val, i) => (
               <div key={i} className="flex items-center gap-2">
                 <span className="font-mono text-xs shrink-0" style={{ color: "var(--text-muted)" }}>{`{{${i + 1}}}`}</span>
-                <input value={val} onChange={(e) => setSamples((p) => p.map((v, j) => (j === i ? e.target.value : v)))} placeholder={`example for {{${i + 1}}}`} style={inputStyle} />
+                <input value={val} onChange={(e) => setSamples((p) => p.map((v, j) => (j === i ? e.target.value : v)))} placeholder={prefill?.sampleLabels?.[i] ?? `example for {{${i + 1}}}`} style={inputStyle} />
               </div>
             ))}
           </div>

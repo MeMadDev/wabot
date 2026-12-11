@@ -118,7 +118,7 @@ function DurationDropdown({
 }
 
 export default function Settings() {
-  const { isPet, granted, live, vertical } = useVertical();
+  const { isPet, granted, vertical } = useVertical();
   const [email, setEmail] = useState<string | null>(null);
   const [workspace, setWorkspace] = useState<Workspace | null>(null);
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
@@ -266,7 +266,7 @@ export default function Settings() {
       {!isPet && <NotificationSettingsCard />}
 
       {/* Pet shop: receipts template pack + reminder hours (granted pet mode only) */}
-      {isPet && granted && <PetSettingsCard live={live} />}
+      {isPet && granted && <PetSettingsCard />}
       {isPet && <NotificationSettingsCard />}
       {isPet && (
         <section className="rounded-2xl p-5 space-y-2" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}>

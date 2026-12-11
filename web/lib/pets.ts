@@ -32,6 +32,11 @@ export const PET_PAGE_WIDTH = "max-w-[1200px]";
 export const PET_BILL = "/pet/bill";
 export const PET_CUSTOMERS = "/pet/customers";
 export const PET_REMINDERS = "/pet/reminders";
+/** Pet mode's templates screen: the shared /broadcasts/templates page with pet sections. */
+export const PET_TEMPLATES = "/broadcasts/templates";
+/** Its "Automatic messages" section (receipt submit), the target of every receipt setup link. */
+export const PET_AUTO_ANCHOR = "pet-auto";
+export const PET_AUTO_HREF = `${PET_TEMPLATES}#${PET_AUTO_ANCHOR}`;
 
 // ── Shared pet-screen copy (one constant each) ────────────────────────────────
 /** Any pet call that never got an answer (offline, timeout). */

@@ -2,7 +2,13 @@
 // entry through a renderer keyed by `key`; the item markup lives there, the order + labels
 // live here. STANDARD must stay exactly today's menu — a non-pet workspace sees no change.
 import type { Vertical } from "./vertical";
-import { PET_BILL, PET_CUSTOMERS, PET_HOME, PET_REMINDERS } from "./pets";
+import { PET_BILL, PET_CUSTOMERS, PET_HOME, PET_REMINDERS, PET_TEMPLATES } from "./pets";
+
+export { PET_TEMPLATES };
+
+/** Routes that light the pet WhatsApp inbox (sidebar item and phone Inbox tab): the bot's
+ *  pages only. /broadcasts is not here: pets reach templates through their own item. */
+export const PET_INBOX_PREFIXES = ["/bots/"];
 
 /** Keys of the menu's real items (rendered by Sidebar's renderer map). */
 export type NavItemKey =
@@ -25,7 +31,8 @@ export type NavItemKey =
   | "pet_today"
   | "pet_bill"
   | "pet_customers"
-  | "pet_reminders";
+  | "pet_reminders"
+  | "pet_templates";
 
 /** A menu item. `href` is absent for collapsible sections (website, reviews, whatsapp, …). */
 export type NavItemEntry = {
@@ -72,6 +79,7 @@ const PET_SHOP: NavEntry[] = [
   { key: "pet_reminders", label: "Reminders", href: PET_REMINDERS, tool: true },
   { key: "heading", label: "WhatsApp" },
   { key: "whatsapp", label: "WhatsApp inbox" },
+  { key: "pet_templates", label: "Message templates", href: PET_TEMPLATES },
   { key: "heading", label: "Shop" },
   { key: "products", label: "Products", href: "/products", exact: true },
   { key: "orders", label: "Orders", href: "/orders", exact: true },
@@ -123,7 +131,7 @@ export const MOBILE_TABS: Record<NavConfig, MobileTab[]> = {
   pet_shop: [
     { key: "pet_today", label: "Today", ...fromMenu(PET_SHOP, "pet_today") },
     { key: "pet_bill", label: "Bill", ...fromMenu(PET_SHOP, "pet_bill") },
-    { key: "inbox", label: "Inbox", bot: "chats", activePrefix: ["/bots/", "/broadcasts"], badge: "needs_reply" },
+    { key: "inbox", label: "Inbox", bot: "chats", activePrefix: PET_INBOX_PREFIXES, badge: "needs_reply" },
     { key: "pet_customers", label: "Customers", ...fromMenu(PET_SHOP, "pet_customers") },
     { key: "more", label: "More" },
   ],

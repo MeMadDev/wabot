@@ -54,7 +54,7 @@ export function IncludedList({ items, tone = "default", collapsible = false }: {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           className="mt-1 min-h-11 self-start text-left text-sm font-semibold"
-          style={{ color: tone === "light" ? "#fff" : "var(--brand)" }}
+          style={{ color: tone === "light" ? "#fff" : "var(--link)" }}
         >
           {open ? "Show less" : `See everything included (+${items.length - COLLAPSED_COUNT} more)`}
         </button>

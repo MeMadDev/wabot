@@ -178,7 +178,7 @@ func (s *Server) saveCheckoutIntent(w http.ResponseWriter, in bot.BillingIntent)
 
 // msgPlanChangedDuringCancel: a cancel whose row moved to another plan
 // (a payment applied) while Razorpay was cancelling.
-const msgPlanChangedDuringCancel = "Your plan changed while we were cancelling it. Refresh Subscriptions to see your current plan."
+const msgPlanChangedDuringCancel = "Your plan changed while we were cancelling it. Refresh this page to see your current plan."
 
 // cancelFlagStore marks the owner's cancel at the cycle end on the row still
 // linked to the subscription (bot.PostgresStore).
@@ -201,7 +201,7 @@ const (
 	// billingVerifyTimeout bounds one verify: the gateway signature check
 	// (payment client timeout) plus applying the plan (planApplyTimeout).
 	billingVerifyTimeout = 45 * time.Second
-	msgVerifyTooMany     = "Too many payment checks at once — please wait a minute and refresh Subscriptions."
+	msgVerifyTooMany     = "Too many payment checks at once — please wait a minute and refresh this page."
 )
 
 // billingVerifyRL: verifies per workspace per minute. An owner sends one per

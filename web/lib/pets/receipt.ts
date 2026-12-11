@@ -5,6 +5,7 @@
 // internal/scheduler/worker.go (Reason* constants).
 import type { Bill, BillReceipt, ReceiptStatus } from "@/lib/petApi";
 import { timeIST } from "./format";
+import { PET_AUTO_HREF } from "@/lib/pets";
 
 export type ReceiptTone = "neutral" | "success" | "warn" | "danger";
 
@@ -54,7 +55,6 @@ export type ReasonCopy = { copy: string; action?: ReceiptAction };
 const SHOP_DAILY_RECEIPTS = 500;
 const PHONE_DAILY_RECEIPTS = 5;
 const STALE_HOURS = 6;
-const SETTINGS_RECEIPTS = "/settings#pet-receipts";
 
 const GO_LIVE: ReceiptAction = { label: "Go live", href: "/billing" };
 /** Where every "connect your number" message points (receipts and the consent ask). */
@@ -79,7 +79,7 @@ export const RECEIPT_REASONS: Record<string, ReasonCopy> = {
   shop_name_missing: { copy: "Add your shop name so receipts can go out. Bill saved.", action: { label: "Add shop name", href: "/settings" } },
   template_not_approved: {
     copy: "WhatsApp is still approving your receipt message. Bill saved.",
-    action: { label: "Check status", href: SETTINGS_RECEIPTS },
+    action: { label: "Check status", href: PET_AUTO_HREF },
   },
   receipt_cap: { copy: `Your shop has sent ${SHOP_DAILY_RECEIPTS} receipts today — that's the daily limit. Receipts start again tomorrow. Bill saved.` },
   [ZERO_TOTAL]: { copy: "Free bill — no receipt sent." },
@@ -97,7 +97,7 @@ export const RECEIPT_REASONS: Record<string, ReasonCopy> = {
   vertical_off: { copy: "Receipts stopped because pet tools are off for your shop. Bill saved." },
   template_unavailable: {
     copy: "Your receipt message isn't approved on WhatsApp right now. Bill saved.",
-    action: { label: "Check status", href: SETTINGS_RECEIPTS },
+    action: { label: "Check status", href: PET_AUTO_HREF },
   },
   no_phone: { copy: "There was no number to send the receipt to. Bill saved." },
   interrupted: { copy: "We couldn't confirm this receipt went out, so we didn't try again. It may have reached them. Bill saved." },
@@ -187,7 +187,7 @@ export const SETUP_COPY = {
   submit: "Send the receipt message to WhatsApp for approval once. It takes a minute.",
   shopNameTitle: "Add your shop name",
   shopName: "It prints on every WhatsApp receipt. Receipts can't go out without it.",
-  settingsHref: SETTINGS_RECEIPTS,
+  setupHref: PET_AUTO_HREF,
 } as const;
 
 /** A live bill whose receipt isn't on its way (the "didn't go out" rule). */

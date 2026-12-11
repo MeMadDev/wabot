@@ -6,9 +6,13 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { api, isWhatsAppConnected, type ApiError, type ConversationSummary, type Product } from "@/lib/api";
 import { connectHref } from "@/lib/connectWhatsApp";
+import { fireInboxUpdated } from "@/lib/inboxEvents";
 import { formatPrice } from "@/lib/money";
 import { contactPrimaryLabel, identifierLabel, isInstagramId, isWebId } from "@/lib/customerDisplay";
 import Alert from "@/components/Alert";
+import { ClosedWindowComposer } from "@/components/chats/TemplateSendSheet";
+import { useReplyWindow } from "@/components/chats/useReplyWindow";
+import { isDesktopWidth, useThreadUrl } from "@/components/chats/useThreadUrl";
 import { useVertical } from "@/components/VerticalProvider";
 import WatchHowChip from "@/components/onboarding/WatchHowChip";
 import OverflowMenu from "@/components/OverflowMenu";
@@ -223,30 +227,27 @@ export default function Conversations() {
   const [toggling, setToggling] = useState(false);
   const [systemChip, setSystemChip] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  // Past WhatsApp's 24-hour window the composer becomes "Send a template".
+  const replyWindow = useReplyWindow(id, active);
   // Below lg an open thread is a full-screen view (its own back, keyboard-safe composer).
   const belowLg = useBelowLg();
   const phoneThread = belowLg && !!active && !fullScreen;
   const replyRef = useRef<HTMLTextAreaElement>(null);
   useAutoGrow(replyRef, reply);
 
-  // Deep-link support: a dashboard action like "1 customer waiting for a reply" lands
-  // here with ?needs=1 so the list opens already filtered to who needs a reply; the
-  // Instagram pillar links here with ?source=instagram to pre-select that channel. The
-  // Daily Brief inbox lane (BRAIN_V2 S3) adds ?reply=<drafted text> → seed the reply box
-  // (editable, never auto-sent; shows once a conversation is open). The Leads inbox
-  // links with ?wa=<contact> to open that customer's thread directly.
-  useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      if (params.get("needs") === "1") setNeedsOnly(true);
-      const s = params.get("source");
-      if (s === "whatsapp" || s === "web" || s === "instagram") setSource(s);
-      const rep = params.get("reply");
-      if (rep) setReply(rep);
-      const wa = params.get("wa");
-      if (wa) setActive(wa);
-    } catch {}
-  }, []);
+  // Deep links (?needs=1, ?source=, ?reply=, ?wa=): see useThreadUrl.
+  const { openThread, closeThread } = useThreadUrl({
+    active,
+    setActive,
+    onNeeds: () => setNeedsOnly(true),
+    onSource: setSource,
+    onReply: setReply,
+    onOpenedElsewhere: (waId, alreadyOpen) => {
+      if (alreadyOpen) void loadMessages(waId).then(replyWindow.refresh);
+      else setActive(waId);
+      loadConvos();
+    },
+  });
 
   // Close the insert picker on outside click.
   useEffect(() => {
@@ -269,37 +270,6 @@ export default function Conversations() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [picker, fullScreen, lightbox]);
-
-  // Phone thread history: opening a thread below lg pushes `?wa=` so the hardware / browser
-  // back button returns to the list; going back (or forward) re-reads it.
-  useEffect(() => {
-    const onPop = () => {
-      if (window.matchMedia("(min-width: 1024px)").matches) return;
-      setActive(new URLSearchParams(window.location.search).get("wa"));
-    };
-    window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
-  const openThread = (waId: string) => {
-    setActive(waId);
-    if (isDesktop()) return;
-    const url = new URL(window.location.href);
-    url.searchParams.set("wa", waId);
-    window.history.pushState({ ssThread: true }, "", url.toString());
-  };
-
-  const closeThread = () => {
-    if (window.history.state?.ssThread) {
-      window.history.back();
-      return;
-    }
-    // Opened from a deep link: no entry of ours to pop, so drop `?wa=` in place.
-    const url = new URL(window.location.href);
-    url.searchParams.delete("wa");
-    window.history.replaceState(null, "", url.toString());
-    setActive(null);
-  };
 
   useEffect(() => {
     api.getBot(id)
@@ -325,18 +295,12 @@ export default function Conversations() {
   };
 
   // Desktop (lg+) shows list + thread side by side, so auto-opening the first
-  // conversation is helpful there. On mobile the list is hidden once a chat is
-  // active, so auto-selecting would land owners inside a thread instead of on
-  // their inbox — never auto-select below lg. Window-guarded for SSR safety;
-  // re-checked on every load so refreshes never re-select on mobile either.
-  const isDesktop = () =>
-    typeof window !== "undefined" && window.matchMedia("(min-width: 1024px)").matches;
-
+  // conversation is helpful there; below lg it would land owners inside a thread.
   const loadConvos = () =>
     api.listConversations(id)
       .then((c) => {
         setConvos(c);
-        setActive((cur) => cur ?? (c.length > 0 && isDesktop() ? c[0].wa_id : null));
+        setActive((cur) => cur ?? (c.length > 0 && isDesktopWidth() ? c[0].wa_id : null));
       })
       .catch((e) => setError(e.message));
 
@@ -356,7 +320,10 @@ export default function Conversations() {
     setError(null);
     try {
       await loadConvos();
-      if (active) await loadMessages(active);
+      if (active) {
+        replyWindow.refresh();
+        await loadMessages(active);
+      }
     } finally {
       setRefreshing(false);
     }
@@ -475,9 +442,11 @@ export default function Conversations() {
       setMessages((ms) => ms.map((m) => (m.localId === localId ? { ...real, localId } : m)));
       revokeUrl(pend.url);
       pendingMediaRef.current.delete(localId);
+      fireInboxUpdated();
       loadConvos();
     } catch (e) {
       const msg = friendlyMediaError(e);
+      if ((e as ApiError).code === "window_closed") replyWindow.markClosed();
       setMessages((ms) =>
         ms.map((m) => (m.localId === localId ? { ...m, pending: false, status: "failed", error_reason: msg } : m)),
       );
@@ -514,9 +483,14 @@ export default function Conversations() {
       await api.replyConversation(id, active, reply.trim());
       setReply("");
       setNeedsConnect(false);
+      fireInboxUpdated();
       await loadMessages(active);
       await loadConvos();
     } catch (e) {
+      if ((e as ApiError).code === "window_closed") {
+        replyWindow.markClosed();
+        return;
+      }
       setNeedsConnect((e as ApiError).code === "whatsapp_not_connected");
       setError((e as Error).message);
     } finally {
@@ -998,7 +972,7 @@ export default function Conversations() {
 
                 {/* Phone: the page's 24h note is behind the overlay, so a closed reply
                     window is said here, once, under the header. */}
-                {phoneThread && canReply(active) && !inWindow && messages.length > 0 && (
+                {phoneThread && canReply(active) && !inWindow && !replyWindow.closed && messages.length > 0 && (
                   <p
                     className="px-4 py-1.5 text-[11px]"
                     style={{ backgroundColor: "var(--wa-chat-panel)", color: "var(--wa-chat-text-2)", borderTop: "1px solid var(--border-soft)" }}
@@ -1031,7 +1005,7 @@ export default function Conversations() {
                             const media = !!m.media_type;
                             const isImage = m.media_type === "image";
                             const failed = out && m.status === "failed";
-                            const retry = failed && media && m.localId ? () => runMediaSend(m.localId!) : undefined;
+                            const retry = failed && media && m.localId && !replyWindow.closed ? () => runMediaSend(m.localId!) : undefined;
                             const openImg =
                               isImage && m.media_url && !m.pending && !failed ? () => setLightbox(m.media_url!) : undefined;
                             const clickable = retry ?? openImg;
@@ -1083,7 +1057,16 @@ export default function Conversations() {
                 {/* Composer — WhatsApp bar (+ quick replies / products, pill input,
                     round send button) for two-way WhatsApp threads; a calm read-only
                     info bar for web/Instagram, which we can't message back from here. */}
-                {canReply(active) ? (
+                {replyWindow.closed ? (
+                  <ClosedWindowComposer
+                    key={active}
+                    botId={id}
+                    waId={active}
+                    replyWindow={replyWindow}
+                    onSent={(m) => { setMessages((ms) => [...ms, m]); loadConvos(); }}
+                    safeBottom={phoneThread || fullScreen}
+                  />
+                ) : canReply(active) ? (
                 <div ref={pickerRef} className="relative">
                   {picker && (
                     <div

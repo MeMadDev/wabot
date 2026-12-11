@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/ids"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/products"
@@ -380,6 +381,9 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, saved)
 }
 
+// codeTemplateManaged: the template belongs to a platform pack (source pet_pack).
+const codeTemplateManaged = "template_managed"
+
 func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -387,8 +391,27 @@ func (s *Server) deleteTemplate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, errorString("marketing requires Postgres — set DATABASE_URL"))
 		return
 	}
-	if err := ms.DeleteMarketingTemplate(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id")); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+	mode, id := modeFromCtx(r.Context()), chi.URLParam(r, "id")
+	// Platform pack rows (the pet receipt and reminders) are SmartSeller's: the
+	// scheduler sends them by name, so deleting one would stop those messages.
+	// A failed read is "not found" (404), so a pack row is never deleted blind.
+	if !ids.ValidUUID(id) {
+		writeErr(w, http.StatusNotFound, errorString("template not found"))
+		return
+	}
+	t, err := ms.GetMarketingTemplate(wsID, mode, id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, errorString("template not found"))
+		return
+	}
+	if t.Source == marketing.SourcePetPack {
+		writeJSON(w, http.StatusConflict, map[string]string{"code": codeTemplateManaged,
+			"error": "SmartSeller manages this template for your automatic messages, so it can't be deleted."})
+		return
+	}
+	if err := ms.DeleteMarketingTemplate(wsID, mode, id); err != nil {
+		s.log.Error("delete template failed", "workspace", wsID, "template", id, "error", err)
+		writeErr(w, http.StatusInternalServerError, errorString("couldn't delete the template — please try again"))
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

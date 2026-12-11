@@ -13,6 +13,7 @@ import StatusBadge, { GRANTED_STATE, type StatusTone } from "@/components/Status
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { TERM_LABEL, termTotal, type Term } from "@/lib/pricing";
 import { PACK_CHOICES, buyMessagePacks } from "@/lib/messagePacks";
+import { isRefundOwed } from "@/lib/billingLedger";
 
 // "My subscription" — the top of /billing: what the workspace has bought (dates,
 // amounts, renewal), this month's WhatsApp messages, add-a-pack, and history.
@@ -74,7 +75,7 @@ function PaymentsOff() {
   return (
     <p className="rounded-xl px-3 py-2.5 text-sm" style={{ backgroundColor: "var(--info-soft)", border: "1px solid var(--info-border)", color: "var(--text-secondary)" }}>
       Online payment isn&apos;t enabled yet — email{" "}
-      <a href={`mailto:${SUPPORT_EMAIL}?subject=SmartSeller%20subscription`} className="font-semibold underline" style={{ color: "var(--brand)" }}>
+      <a href={`mailto:${SUPPORT_EMAIL}?subject=SmartSeller%20subscription`} className="font-semibold underline" style={{ color: "var(--link)" }}>
         {SUPPORT_EMAIL}
       </a>{" "}
       and we&apos;ll set it up for you.
@@ -124,7 +125,10 @@ function PlanCard({
       : "Plan";
 
   const endLabel = s.admin_granted ? "Ends" : !live ? "Ended on" : autoRenews ? "Renews on" : s.state === "past_due" ? "Was due on" : "Ends on";
-  const renewLabel = !live || s.state === "past_due" || (!monthly && !s.admin_granted) ? "Renew" : "Change plan";
+  const renew = !live || s.state === "past_due" || (!monthly && !s.admin_granted);
+  // Pet mode keeps one filled button per screen (PET_CALM_UI_SPEC §1.2): "Change plan" only
+  // scrolls to the plans, so it is outlined there; "Renew" stays the primary.
+  const filled = renew || !isPet;
 
   return (
     <Card>
@@ -171,10 +175,10 @@ function PlanCard({
         {!s.admin_granted && (
           <button
             onClick={onChangePlan}
-            className="min-h-11 rounded-xl px-4 text-sm font-semibold text-white transition-all hover:opacity-90"
-            style={{ backgroundColor: "var(--brand)" }}
+            className={`min-h-11 rounded-xl px-4 text-sm font-semibold transition-all ${filled ? "text-white hover:opacity-90" : "hover:bg-[var(--bg-hover)]"}`}
+            style={filled ? { backgroundColor: "var(--brand)" } : { color: "var(--text-primary)", border: "1px solid var(--border)" }}
           >
-            {renewLabel}
+            {renew ? "Renew" : "Change plan"}
           </button>
         )}
         {canCancel && canBuy && (
@@ -190,7 +194,7 @@ function PlanCard({
         <Link
           href={manageHref}
           className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold transition-all hover:bg-[var(--bg-hover)]"
-          style={{ color: "var(--brand)" }}
+          style={{ color: "var(--link)" }}
         >
           Manage →
         </Link>
@@ -239,7 +243,7 @@ function PetsPlanCard({ s, manageHref }: { s: SubscriptionDetail; manageHref: st
           <Link
             href={manageHref}
             className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-semibold transition-all hover:bg-[var(--bg-hover)]"
-            style={{ color: "var(--brand)" }}
+            style={{ color: "var(--link)" }}
           >
             Manage →
           </Link>
@@ -281,7 +285,7 @@ function DailyBars({ month, daily }: { month: string; daily: BillingOverview["da
               className="flex-1 rounded-t-[3px]"
               style={{
                 height: n > 0 ? `${Math.max(6, (n / max) * 100)}%` : "2px",
-                backgroundColor: n > 0 ? (isToday ? "var(--brand)" : "var(--brand-glow)") : future ? "transparent" : "var(--border)",
+                backgroundColor: n > 0 ? (isToday ? "var(--usage-bar-today)" : "var(--usage-bar)") : future ? "transparent" : "var(--border)",
                 opacity: n > 0 && !isToday ? 0.85 : 1,
               }}
             />
@@ -305,7 +309,7 @@ function UsageCard({ usage, daily, notLiveHint }: { usage: WhatsAppUsage; daily:
   const pct = Math.min(100, Math.round((usage.used / limit) * 100));
   const full = usage.remaining <= 0;
   const tone: Tone = !usage.live ? "muted" : full ? "danger" : pct >= 80 ? "warn" : "success";
-  const barColor = full ? "var(--danger)" : pct >= 80 ? "var(--warn)" : "var(--brand)";
+  const barColor = full ? "var(--danger)" : pct >= 80 ? "var(--warn)" : "var(--usage-fill)";
   const [y, m] = usage.month.split("-").map(Number);
   const resets = new Date(y, m, 1); // 1st of next month (IST month)
   const monthName = new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long" });
@@ -464,6 +468,12 @@ function paymentTitle(r: BillingRecord) {
   return `${productName(r.sku)}${term}${r.kind === "renewal" ? " renewal" : ""}`;
 }
 
+function paymentBadge(r: BillingRecord) {
+  if (isRefundOwed(r)) return <Badge tone="warn">Refund due</Badge>;
+  if (r.kind === "refund") return <Badge tone="muted">Refunded</Badge>;
+  return <Badge tone="success">Paid</Badge>;
+}
+
 function History({ overview }: { overview: BillingOverview }) {
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -477,9 +487,9 @@ function History({ overview }: { overview: BillingOverview }) {
               <Row
                 key={`${r.created_at}-${i}`}
                 title={paymentTitle(r)}
-                sub={fmtDate(r.created_at)}
+                sub={isRefundOwed(r) ? `${fmtDate(r.created_at)} · not applied, contact SmartSeller about this payment` : fmtDate(r.created_at)}
                 amount={r.kind === "refund" ? `−${rupees(r.amount_paise)}` : rupees(r.amount_paise)}
-                badge={<Badge tone={r.kind === "refund" ? "muted" : "success"}>{r.kind === "refund" ? "Refunded" : "Paid"}</Badge>}
+                badge={paymentBadge(r)}
               />
             ))}
           </ul>

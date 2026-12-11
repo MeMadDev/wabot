@@ -420,6 +420,29 @@ export function submitPetTemplates(variants: ("en" | "hinglish")[] = ["en"]): Pr
   return req<{ templates: PetTemplate[] }>("/api/pet/templates/submit", { method: "POST", body: JSON.stringify({ variants }) });
 }
 
+/** One body variable of a sample: {{index}}, what it stands for, and an example value. */
+export interface PetSampleVariable {
+  index: number;
+  label: string;
+  sample: string;
+}
+
+/** A ready-made owner template draft (no buttons) the owner reviews in the template builder. */
+export interface PetTemplateSample {
+  name: string;
+  purpose: string;
+  variant: "en" | "hinglish";
+  category: "utility" | "marketing";
+  language: string;
+  body: string;
+  variables: PetSampleVariable[];
+}
+
+/** GET /templates/samples — static drafts, English then Hinglish per purpose. */
+export function getPetTemplateSamples(): Promise<{ samples: PetTemplateSample[] }> {
+  return req<{ samples: PetTemplateSample[] }>("/api/pet/templates/samples");
+}
+
 /** Minutes after midnight IST, [open, close); closed_day 0 = Sunday … 6, null = open daily. */
 export interface SendWindow {
   open_minute: number;

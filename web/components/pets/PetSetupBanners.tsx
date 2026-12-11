@@ -108,15 +108,15 @@ export default function PetSetupBanners({
     } else if (setup.connected && setup.receipt && setup.receipt !== "ready") {
       banners.push(
         setup.receipt === "waiting_for_approval" ? (
-          <Alert key="tpl" variant="info" title={C.approvingTitle} action={{ label: "See status", href: C.settingsHref }}>
+          <Alert key="tpl" variant="info" title={C.approvingTitle} action={{ label: "See status", href: C.setupHref }}>
             {C.approving}
           </Alert>
         ) : setup.receipt === "rejected" ? (
-          <Alert key="tpl" variant="warning" title={C.rejectedTitle} action={{ label: "Submit again", href: C.settingsHref }}>
+          <Alert key="tpl" variant="warning" title={C.rejectedTitle} action={{ label: "Submit again", href: C.setupHref }}>
             {C.rejected}
           </Alert>
         ) : (
-          <Alert key="tpl" variant="warning" title={C.submitTitle} action={{ label: "Submit for approval", href: C.settingsHref }}>
+          <Alert key="tpl" variant="warning" title={C.submitTitle} action={{ label: "Submit for approval", href: C.setupHref }}>
             {C.submit}
           </Alert>
         ),

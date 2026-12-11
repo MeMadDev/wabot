@@ -83,6 +83,9 @@ func (s *Server) adminRoutes(r chi.Router) {
 		r.Get("/bots/{id}/conversations", s.listConversations)
 		r.Get("/bots/{id}/conversations/{waId}", s.conversationMessages)
 		r.Post("/bots/{id}/conversations/{waId}/reply", s.replyConversation)
+		// Approved templates for a chat past the 24-hour window (conversation_templates.go).
+		r.Get("/bots/{id}/conversations/{waId}/templates", s.conversationTemplates)
+		r.Post("/bots/{id}/conversations/{waId}/template", s.sendConversationTemplate)
 		// Staff send an image (JPEG/PNG ≤5MB) or a PDF (≤16MB) from the panel. Multipart;
 		// everything is re-validated server-side (the client's type/size hints are UX only).
 		r.Post("/bots/{id}/conversations/{waId}/media", s.replyConversationMedia)
@@ -809,6 +812,9 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
+	if s.refuseManualSend(w, cfg, waID) {
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 	if err := s.processor.ManualReply(ctx, cfg.ID, cfg.PhoneNumberID, waID, body.Text); err != nil {
@@ -821,6 +827,14 @@ func (s *Server) replyConversation(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, bot.ErrWhatsAppNotConnected) {
 			writeWhatsAppNotConnected(w)
+			return
+		}
+		if errors.Is(err, bot.ErrBotAdminPaused) {
+			writeBotPaused(w)
+			return
+		}
+		if errors.Is(err, bot.ErrNoWorkspace) {
+			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 		if writeSendGateErr(w, err) {
@@ -860,6 +874,9 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 	wsID := workspaceFromCtx(r.Context())
 	waID := chi.URLParam(r, "waId")
 
+	if s.refuseManualSend(w, cfg, waID) {
+		return
+	}
 	if !mediaReplyRL.allow(wsID) {
 		writeErr(w, http.StatusTooManyRequests, errors.New("too many media sends — try again in a minute"))
 		return
@@ -932,6 +949,14 @@ func (s *Server) replyConversationMedia(w http.ResponseWriter, r *http.Request) 
 		}
 		if errors.Is(err, bot.ErrWhatsAppNotConnected) {
 			writeWhatsAppNotConnected(w)
+			return
+		}
+		if errors.Is(err, bot.ErrBotAdminPaused) {
+			writeBotPaused(w)
+			return
+		}
+		if errors.Is(err, bot.ErrNoWorkspace) {
+			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 		if writeSendGateErr(w, err) {

@@ -6,15 +6,16 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { api, primaryBot, type BotConfig } from "@/lib/api";
 import { deriveOwned } from "@/lib/entitlements";
-import { BOT_SETTINGS_LABEL, capBadge, hotLeadsLabel, NAV, needsReplyLabel, type NavItemEntry, type NavItemKey } from "@/lib/nav";
+import { BOT_SETTINGS_LABEL, capBadge, hotLeadsLabel, NAV, needsReplyLabel, PET_INBOX_PREFIXES, type NavItemEntry, type NavItemKey } from "@/lib/nav";
 import { invalidateConnectWhatsApp } from "@/lib/connectWhatsApp";
-import { PET_BILL } from "@/lib/pets";
+import { PET_BILL, PET_HOME } from "@/lib/pets";
+import { onInboxUpdated } from "@/lib/inboxEvents";
 import { clearVerticalCache, isLightOnly, readCachedVertical, savedTheme, THEME_KEY } from "@/lib/vertical";
 import { MENU_BUTTON_ID, useSidebar } from "@/components/SidebarContext";
 import { useVertical } from "@/components/VerticalProvider";
 import { BrandMark } from "@/components/Logo";
 import { PetMark, PetWordmark } from "@/components/pets/PetMark";
-import { IconBell, IconPawPrint, IconReceipt, IconToday } from "@/components/pets/PetIcons";
+import { IconBell, IconPawPrint, IconPencil, IconReceipt, IconToday } from "@/components/pets/PetIcons";
 import { NavItem, NavSection, SubNavItem } from "@/components/nav/NavItems";
 import NotificationBell from "@/components/pwa/NotificationBell";
 import { turnOffThisDevice } from "@/components/pwa/pushClient";
@@ -41,6 +42,7 @@ import {
   IconWhatsApp,
 } from "@/components/nav/NavIcons";
 
+const STATS_DEBOUNCE_MS = 300;
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /* ── Main Sidebar ─────────────────────────────────────────────────────────── */
@@ -99,10 +101,6 @@ export default function Sidebar() {
       setEmail(session?.user?.email ?? null)
     );
     loadBots();
-    api.dashboardStats().then((s) => {
-      setNeedsReply(s.needs_reply ?? 0);
-      setHotLeads(s.hot_leads ?? 0);
-    }).catch(() => {});
     api.adminMe().then((me) => setIsAdmin(me.is_admin)).catch(() => {});
     loadOwned();
     // Re-fetch entitlements when they change (seed at signup / paid go-live), and the
@@ -124,6 +122,41 @@ export default function Sidebar() {
     };
   }, [loadOwned, loadBots, onModeChange]);
 
+  // Needs-reply / hot-lead counts (sidebar + phone bottom tabs). Refetched when the inbox
+  // changes (reply, photo, template, Mark handled), on a push, when the tab comes back and
+  // on navigation into the inbox or pet pages. Debounced; only the latest answer lands.
+  const statsTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const statsCall = useRef(0);
+  const refreshStats = useCallback(() => {
+    clearTimeout(statsTimer.current);
+    statsTimer.current = setTimeout(() => {
+      const call = ++statsCall.current;
+      api.dashboardStats().then((s) => {
+        if (call !== statsCall.current) return;
+        setNeedsReply(s.needs_reply ?? 0);
+        setHotLeads(s.hot_leads ?? 0);
+      }).catch(() => {});
+    }, STATS_DEBOUNCE_MS);
+  }, []);
+  useEffect(() => {
+    refreshStats();
+    const offInbox = onInboxUpdated(refreshStats);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") refreshStats();
+    };
+    const onSwMessage = (e: MessageEvent) => {
+      if (e.data?.type === "push") refreshStats();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    navigator.serviceWorker?.addEventListener("message", onSwMessage);
+    return () => {
+      offInbox();
+      document.removeEventListener("visibilitychange", onVisible);
+      navigator.serviceWorker?.removeEventListener("message", onSwMessage);
+      clearTimeout(statsTimer.current);
+    };
+  }, [refreshStats]);
+
   // The mode can also change without that event (a later status refresh, e.g. on
   // "entitlements:updated", reports another mode): re-list when the known mode changes.
   const seenVertical = useRef<typeof vertical | undefined>(undefined);
@@ -139,6 +172,9 @@ export default function Sidebar() {
   useEffect(() => {
     if (!bot && pathname.startsWith("/bots/")) loadBots();
   }, [pathname, bot, loadBots]);
+  useEffect(() => {
+    if (pathname.startsWith("/bots/") || pathname === PET_HOME || pathname.startsWith(`${PET_HOME}/`)) refreshStats();
+  }, [pathname, refreshStats]);
 
   // Mobile drawer (below lg): focus moves in, Tab stays inside, Esc closes, and focus
   // returns to the bottom tabs' More button on close.
@@ -285,7 +321,7 @@ export default function Sidebar() {
             badge={needsReply > 0 ? capBadge(needsReply) : undefined}
             locked={locked("whatsapp")}
             lockedHref="/billing"
-            activePrefix={["/bots", "/broadcasts"]}
+            activePrefix={PET_INBOX_PREFIXES}
           />
         );
       }
@@ -359,6 +395,7 @@ export default function Sidebar() {
     pet_bill: (e) => petItem(e, <IconReceipt />),
     pet_customers: (e) => petItem(e, <IconPawPrint />),
     pet_reminders: (e) => petItem(e, <IconBell />),
+    pet_templates: (e) => <NavItem href={e.href!} icon={<IconPencil />} label={e.label} locked={locked("whatsapp")} lockedHref="/billing" />,
   };
 
   // Below lg the closed drawer is also invisible (after its slide), so its links leave the

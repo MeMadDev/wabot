@@ -160,6 +160,7 @@ func (s *Server) petRoutes(r chi.Router) {
 		r.Get("/settings/send-window", s.petGetSendWindow)
 		r.Put("/settings/send-window", s.petPutSendWindow)
 		r.Get("/templates", s.petListTemplates)
+		r.Get("/templates/samples", s.petTemplateSamples)
 		r.Post("/templates/submit", s.petSubmitTemplates)
 	})
 }

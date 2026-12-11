@@ -38,6 +38,7 @@ import { accessSummary, modeChip, problemChip, shopName as shopNameOf, toAdminEn
 import { dateIST } from "@/lib/pets/format";
 import { agoLabel, attentionRows, sortAttention, type AttentionRow } from "@/components/admin/AttentionList";
 import { PET_VERTICAL } from "@/lib/vertical";
+import { refundsOwed, refundsOwedLabel } from "@/lib/billingLedger";
 
 // Admin: one business (ADMIN_UX_AUDIT §3.4). A summary header that answers "what state is
 // this shop in?", then tabs. Every action a customer feels asks first (ConfirmRow) and
@@ -170,6 +171,7 @@ export default function AdminBusinessPage() {
   const access = accessSummary(chipInput);
   const problem = problemChip(chipInput);
   const mode = modeChip(vertical);
+  const owed = refundsOwed(billing);
 
   const tabs: Tab[] = useMemo(
     () => (["overview", "access", "whatsapp", ...(petRelevant ? ["pet-shop" as Tab] : []), "payments", "notes"] as Tab[]),
@@ -261,6 +263,11 @@ export default function AdminBusinessPage() {
               {workspace && <StatusBadge tone={mode.tone}>{mode.label}</StatusBadge>}
               {workspace && <StatusBadge tone={access.tone}>{access.label}</StatusBadge>}
               {problem && <StatusBadge tone={problem.tone}>{problem.label}</StatusBadge>}
+              {owed > 0 && (
+                <button type="button" onClick={() => setTab("payments")} className="rounded-full" aria-label={`${refundsOwedLabel(owed)}: open Payments`}>
+                  <StatusBadge tone="warn">{refundsOwedLabel(owed)}</StatusBadge>
+                </button>
+              )}
             </div>
             <p className="mt-1 text-[13px] leading-relaxed" style={{ color: "var(--text-muted)" }}>
               <span className="break-all">{user.email}</span>

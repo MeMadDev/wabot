@@ -7,6 +7,7 @@ import Alert from "@/components/Alert";
 import ConvertOrderModal from "@/components/orders/ConvertOrderModal";
 import { api, isWhatsAppConnected, type BotEvent } from "@/lib/api";
 import { contactPrimaryLabel } from "@/lib/customerDisplay";
+import { fireInboxUpdated } from "@/lib/inboxEvents";
 import { dateTimeIST } from "@/lib/pets/format";
 
 /* ── types ──────────────────────────────────────────────────────────────── */
@@ -422,6 +423,7 @@ export default function Orders() {
     const results = await Promise.allSettled(ids.map((eid) => api.handleEvent(id, eid)));
     const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
     if (failed) setError((failed.reason as Error)?.message ?? "Couldn't mark every lead handled");
+    if (results.some((r) => r.status === "fulfilled")) fireInboxUpdated();
     load();
   };
 

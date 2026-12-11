@@ -38,7 +38,7 @@ submit; (d) reminders out of the window must use templates.
 3. Today card "Open inbox" (`WhatsAppCard.tsx:105`) lacks `?needs=1`.
 4. Known, not fixed here: badge counts every bot of the mode (waits on one-bot-per-mode decision).
 
-## Slices (no migration; 0069 stays free; zero LLM)
+## Slices (no migration; zero LLM)
 **S2 backend (parallel with S1)**
 - Window guard: `replyConversation` / `replyConversationMedia` → 409 `{"code":"window_closed"}` when
   the last inbound on this bot's number is ≥ 24 h old (`InWindowPhones`), checked before upload,
@@ -118,7 +118,7 @@ Reminder producers + submitting the reminder pack (PETSHOP_PLAN slices 3–4; ne
 routing first) · templates with quick-reply buttons in chat · prefilling customer/pet names ·
 admin template view · products-mode samples.
 
-## Founder decisions to confirm, then log
+## Founder decisions (confirmed 2026-12-11, logged in docs/kb/decisions/LOG.md)
 1. Outside 24 h the inbox sends approved templates only; free text is refused before any send.
 2. Sending a template from a chat marks it handled and pauses the AI on that chat.
 3. Pet reminder templates are submitted only when reminders ship.

@@ -102,7 +102,7 @@ export default function WhatsAppCard() {
             </Link>
           )}
           <div>
-            <CardButton href={`${botHref(state.botId)}/chats`}>Open inbox</CardButton>
+            <CardButton href={`${botHref(state.botId)}/chats${state.needsReply > 0 ? "?needs=1" : ""}`}>Open inbox</CardButton>
           </div>
         </>
       )}

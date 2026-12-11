@@ -299,3 +299,9 @@ func (s *Server) petSubmitTemplates(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"templates": results})
 }
+
+// GET /api/pet/templates/samples — the static sample drafts the owner can review
+// and submit from the template builder (no DB, no Meta call).
+func (s *Server) petTemplateSamples(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"samples": petshop.Samples()})
+}

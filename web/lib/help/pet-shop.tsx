@@ -196,9 +196,9 @@ export const articles: HelpArticle[] = [
         body: (
           <>
             <P>
-              WhatsApp checks your receipt message once before it can go out. Open <strong>Settings</strong> →{" "}
-              <strong>WhatsApp receipts</strong> and tap <strong>Submit for WhatsApp approval</strong>. Until it is
-              approved, bills still save but no receipt is sent.
+              WhatsApp checks your receipt message once before it can go out. Open <strong>Message templates</strong>{" "}
+              in the menu, find <strong>Automatic messages</strong> and tap <strong>Submit for WhatsApp approval</strong>.
+              Until it is approved, bills still save but no receipt is sent. Settings shows its status too.
             </P>
             <P>Receipts also need your shop name in Settings — it prints on every receipt.</P>
           </>
@@ -214,7 +214,7 @@ export const articles: HelpArticle[] = [
               ["WhatsApp isn't live on your account yet", "Ask for a free trial from Billing — it includes WhatsApp replies."],
               ["This month's WhatsApp messages are used up", "Add messages from Billing."],
               ["Connect your WhatsApp number to send receipts", "Connect WhatsApp from setup."],
-              ["WhatsApp is still approving your receipt message", "Wait for approval. Check its status in Settings."],
+              ["WhatsApp is still approving your receipt message", "Wait for approval. Check its status in Message templates."],
               ["Add your shop name so receipts can go out", "Add your shop name in Settings."],
               ["Receipts go only to Indian mobile numbers", "Check the number: 10 digits starting with 6–9."],
               ["This customer has stopped WhatsApp messages", "Nothing to fix — they chose this. The bill is saved."],
@@ -245,7 +245,65 @@ export const articles: HelpArticle[] = [
         ),
       },
     ],
-    related: ["send-a-counter-bill", "reminders-and-consent"],
+    related: ["send-a-counter-bill", "reminders-and-consent", "pet-message-templates"],
+  },
+  {
+    slug: "pet-message-templates",
+    category: "pet-shop",
+    title: "Message templates",
+    summary: "Ready-made messages to review and send to WhatsApp for approval, and the messages SmartSeller sends for you.",
+    keywords: "template templates sample samples approval approve submit 24 hours hinglish utility marketing receipt automatic draft",
+    sections: [
+      {
+        id: "why-templates",
+        title: "Why WhatsApp needs templates",
+        body: (
+          <P>
+            When a customer has not written to you in the last 24 hours, WhatsApp only lets you send a message it has
+            approved in advance: a template. WhatsApp (Meta) charges a small fee for each template message, paid from
+            your WhatsApp account, not to SmartSeller.
+          </P>
+        ),
+      },
+      {
+        id: "use-a-sample",
+        title: "Start from a pet shop sample",
+        body: (
+          <Steps>
+            <Step title="Open Message templates">It is in the menu, under WhatsApp.</Step>
+            <Step title="Pick a sample">Order ready, Appointment confirmed, Grooming reminder, Vaccination due or Refill reminder. Choose English or Hinglish.</Step>
+            <Step title="Review">Tap <strong>Review</strong>. Change the wording if you like. Keep the example values: WhatsApp reads them when it checks the message.</Step>
+            <Step title="Send for approval">Tap <strong>Save &amp; submit</strong>, or <strong>Save draft</strong> to finish later. It then shows under Your templates.</Step>
+          </Steps>
+        ),
+      },
+      {
+        id: "utility-or-marketing",
+        title: "Utility or marketing",
+        body: (
+          <P>
+            Updates about an order, a booking or a pet&apos;s care are <strong>utility</strong>. A message that invites the
+            customer to buy again, like the refill reminder, is <strong>marketing</strong>: that is WhatsApp&apos;s rule, and
+            WhatsApp can change the category when it checks the message.
+          </P>
+        ),
+      },
+      {
+        id: "automatic-messages",
+        title: "Automatic messages",
+        body: (
+          <>
+            <P>
+              SmartSeller writes the counter bill receipt for you. Submit it once under <strong>Automatic messages</strong>;
+              you can&apos;t edit or delete it. Reminder messages show <strong>Coming soon</strong>: they are not sent for
+              approval yet.
+            </P>
+            <Tip>WhatsApp usually approves a message within a few minutes, sometimes up to a day. Tap <strong>Sync status</strong> to check.</Tip>
+          </>
+        ),
+      },
+    ],
+    related: ["whatsapp-receipts-for-bills", "reminders-and-consent"],
   },
   {
     slug: "customers-and-pets",

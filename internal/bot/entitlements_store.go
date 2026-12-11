@@ -362,7 +362,7 @@ func (s *PostgresStore) LogBilling(workspaceID string, ev products.BillingEvent)
 // BillingHistory returns a workspace's ledger newest-first (admin view).
 func (s *PostgresStore) BillingHistory(workspaceID string) ([]products.BillingRecord, error) {
 	rows, err := s.db().Query(context.Background(),
-		`select sku, kind, amount_paise, period, created_at
+		`select sku, kind, amount_paise, period, created_at, razorpay_ref
 		   from billing_events where workspace_id=$1 order by created_at desc limit 100`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -372,7 +372,7 @@ func (s *PostgresStore) BillingHistory(workspaceID string) ([]products.BillingRe
 	for rows.Next() {
 		var r products.BillingRecord
 		var at time.Time
-		if err := rows.Scan(&r.SKU, &r.Kind, &r.AmountPaise, &r.Period, &at); err != nil {
+		if err := rows.Scan(&r.SKU, &r.Kind, &r.AmountPaise, &r.Period, &at, &r.RazorpayRef); err != nil {
 			return nil, err
 		}
 		r.CreatedAt = at.Format(time.RFC3339)

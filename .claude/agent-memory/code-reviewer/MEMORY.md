@@ -40,6 +40,12 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 
 - 2026-12-11 · Billing: when apply (PaidSet/paidTermOutlasts) refuses a purchase the checkout guard allowed, the owner is charged then refunded: compare the two predicates case by case and probe the gap with a throwaway test in an rsync'd scratch tree (quarterly-over-yearly passed checkout, 409 at verify). A gateway side effect inside a DB tx (cancel + ledger row) makes "recorded whatever happens next" comments false · billing round 5 review · active
 
+- 2026-12-11 · A new staff-send path in bot (ManualTemplate) tends to copy sendMetered + the RecordOutbound/SetHandled/SetPaused tail instead of sharing it (3rd copy); pure template rules (shape/param checks) put in internal/bot are unreachable from scheduler (bot imports scheduler) — they belong in internal/marketing. Also grep `GetMarketingTemplate` before accepting a list-and-loop lookup · pet-templates S2 review · active
+
+- 2026-12-11 · Template UI: `web/components/broadcasts/TemplatePreview.tsx` is THE shared `{{n}}` preview (4 consumers); grep `\{\{` in web/ before accepting another renderer. A "late reply" guard that adds a 2nd counter ref (closedAtCall) beside a request counter is usually replaceable by bumping the counter. A web copy of a Go refusal message (OPTED_OUT_TEXT) where the plan says "server text" is R1 · pet-templates S1+S3 review · active
+
+- 2026-12-11 · Web "until the API exposes it" scaffolding: grep the Go struct before accepting a local `X & { field?: … }` type or a cast — razorpay_ref (BillingRecord) and source (MarketingTemplate) were already in Go JSON, so the web needed the field in api.ts, not LedgerRecord/isPackRow casts + "not in this response" copy. After a list filter (`all = rows.filter(!isPackRow)`), per-row `!isPackRow` guards are dead · S4 pet templates + billing calm review · active
+
 ## My usual mistakes (max 5)
 - Reviewing from the builder's summary instead of the brief and the diff.
 - Passing a diff whose gates I did not run myself.

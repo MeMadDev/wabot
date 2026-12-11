@@ -368,6 +368,13 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   --seg-on-bg:       var(--brand);                   /* the "on" option of a segment / sub-tab */
   --seg-on-fg:       #fff;
   --seg-on-shadow:   0 1px 2px rgba(0, 0, 0, 0.15);
+  /* /billing: the period toggle's "on" option and its save pill; the WhatsApp usage meter and daily bars. */
+  --period-on-shadow:  none;
+  --period-save-on-bg: rgba(255, 255, 255, 0.2);
+  --period-save-on-fg: #fff;
+  --usage-fill:        var(--brand);
+  --usage-bar:         var(--brand-glow);
+  --usage-bar-today:   var(--brand);
   /* Floating pills (Ask Meera, Setup guide): `.fab` + `.fab-chip`, defined below. */
   --fab-bg:          var(--brand);
   --fab-fg:          #fff;
@@ -463,6 +470,12 @@ h1, h2, h3 { letter-spacing: -0.02em; }
   --seg-on-bg:       var(--bg-card);
   --seg-on-fg:       var(--text-primary);
   --seg-on-shadow:   0 1px 2px rgba(28, 27, 31, 0.10), inset 0 0 0 1px var(--border);
+  --period-on-shadow:  var(--seg-on-shadow);
+  --period-save-on-bg: var(--success-soft);
+  --period-save-on-fg: var(--success);
+  --usage-fill:        var(--text-secondary);
+  --usage-bar:         var(--input-border);
+  --usage-bar-today:   var(--text-primary);
   --fab-bg:          var(--bg-card);
   --fab-fg:          var(--text-primary);
   --fab-hover-bg:    var(--bg-hover);

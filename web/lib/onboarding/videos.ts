@@ -6,6 +6,8 @@
 // and "Watch how" chips simply don't render, and the welcome modal doesn't
 // auto-open. Filling in an ID lights that step up everywhere — no other change.
 
+import { PET_AUTO_HREF } from "@/lib/pets";
+
 export type OnboardingStepId =
   | "dashboard"
   | "assistant"
@@ -125,7 +127,7 @@ export const PET_ONBOARDING_STEPS: OnboardingStep[] = [
     blurb: "WhatsApp checks it once. Then every bill sends a receipt.",
     youtubeId: "",
     duration: "",
-    deepLink: "/settings#pet-receipts",
+    deepLink: PET_AUTO_HREF,
   },
   {
     id: "pet_first_bill",

@@ -256,6 +256,9 @@ type BillingRecord struct {
 	AmountPaise int64  `json:"amount_paise"`
 	Period      string `json:"period"`
 	CreatedAt   string `json:"created_at"`
+	// RazorpayRef is the gateway id the row is about (a payment id; a
+	// subscription id or an internal note on adjustments). Never a secret.
+	RazorpayRef string `json:"razorpay_ref,omitempty"`
 }
 
 // Store is the persistence surface for the price book + per-workspace

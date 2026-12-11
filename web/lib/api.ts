@@ -372,6 +372,12 @@ export interface ContactImportResult {
 
 export type TemplateStatus = "draft" | "pending" | "approved" | "rejected";
 export type TemplateCategory = "marketing" | "utility" | "authentication";
+/** How a template category reads to an owner. */
+export const TEMPLATE_CATEGORY_LABEL: Record<TemplateCategory, string> = {
+  marketing: "Marketing",
+  utility: "Utility",
+  authentication: "Authentication",
+};
 
 export type ButtonType = "quick_reply" | "url" | "phone_number" | "copy_code";
 export type HeaderFormat = "" | "text" | "image" | "video" | "document";
@@ -402,6 +408,8 @@ export interface MarketingTemplate {
   meta_template_name?: string;
   meta_status: TemplateStatus;
   meta_reject_reason?: string;
+  /** Set on templates SmartSeller manages for the pet pack (receipts); never owner-edited. */
+  source?: "pet_pack";
   created_at: string;
   updated_at: string;
 }
@@ -592,6 +600,37 @@ export interface MediaSendError extends Error {
   code?: string;
 }
 
+// The approved templates a closed chat can be sent (GET .../conversations/{waId}/templates).
+// in_window = the 24-hour reply window is open (free-form replies allowed); connected =
+// the bot has a WhatsApp number; pending / rejected count the mode's other templates.
+export interface InboxTemplateVar {
+  index: number;
+  label: string;
+  sample: string;
+}
+export interface InboxTemplate {
+  id: string;
+  name: string;
+  category: string;
+  language: string;
+  /** Static text header, "" when none. */
+  header: string;
+  body: string;
+  footer: string;
+  buttons: TemplateButton[];
+  variables: InboxTemplateVar[];
+}
+export interface ConversationTemplates {
+  in_window: boolean;
+  opted_out: boolean;
+  /** The server's words for an opted-out customer (present when opted_out). */
+  opted_out_message?: string;
+  connected: boolean;
+  templates: InboxTemplate[];
+  pending: number;
+  rejected: number;
+}
+
 // PauseState is the per-conversation auto-reply switch. bot_paused = a human took
 // over (the AI won't auto-reply here); paused_at (RFC3339) anchors the fixed-12h
 // auto-resume. Returned by setConversationPause and carried on the thread envelope.
@@ -703,10 +742,11 @@ export type BillingOverview = {
 // BillingRecord is one ledger entry (admin view).
 export interface BillingRecord {
   sku: string;
-  kind: string; // purchase | renewal | refund | adjustment
+  kind: string; // purchase | renewal | refund | refund_owed | adjustment
   amount_paise: number;
   period: string;
   created_at: string;
+  razorpay_ref?: string; // the Razorpay payment id (set on refund_owed rows)
 }
 
 // TestMessage is one rendered reply from the in-app test chat.
@@ -1632,6 +1672,15 @@ export const api = {
     req<void>(`/api/bots/${botId}/conversations/${waId}/reply`, {
       method: "POST",
       body: JSON.stringify({ text }),
+    }),
+  conversationTemplates: (botId: string, waId: string) =>
+    req<ConversationTemplates>(`/api/bots/${botId}/conversations/${waId}/templates`),
+  /** Send an approved template into a chat (works outside the 24-hour window). 200 = the
+   *  stored outbound message; refusals carry `code` (params_invalid, opted_out, …). */
+  sendConversationTemplate: (botId: string, waId: string, templateId: string, params: string[]) =>
+    req<StoredMessage>(`/api/bots/${botId}/conversations/${waId}/template`, {
+      method: "POST",
+      body: JSON.stringify({ template_id: templateId, params }),
     }),
   // Upload + send a file (image/document) in one call. Returns a StoredMessage for the
   // optimistic bubble. On failure throws a MediaSendError carrying `.status` (HTTP) and
