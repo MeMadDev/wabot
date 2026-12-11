@@ -27,8 +27,9 @@ const maxParamSpaces = 4
 // InboxTemplateShape reports whether t's shape can be sent from a chat, whatever
 // its review state: an owner template (never a platform pack row, whose keys the
 // scheduler owns), not authentication, filled by body values alone
-// (ParameterFree), and without quick-reply buttons (the webhook drops a tap on
-// an owner template's button, so the customer's answer would be lost).
+// (ParameterFree), and with only link or call buttons (inboxButtonType). A
+// quick-reply button is refused: the send sets no payload, so the tap could not
+// be told apart from typed text.
 func InboxTemplateShape(t Template) bool {
 	if t.Source == SourcePetPack || IsPlatformName(t.Name) || IsPlatformName(t.MetaName()) {
 		return false
@@ -37,11 +38,19 @@ func InboxTemplateShape(t Template) bool {
 		return false
 	}
 	for _, b := range t.Buttons {
-		if b.Type == ButtonQuickReply {
+		if !inboxButtonType(b.Type) {
 			return false
 		}
 	}
 	return true
+}
+
+// inboxButtonType is the allow-list of button types a chat send carries: a
+// static link (ParameterFree refuses a dynamic one) or a call button. Anything
+// else, including Meta's upper-case "QUICK_REPLY" or a type added later, is
+// refused.
+func inboxButtonType(typ string) bool {
+	return typ == ButtonURL || typ == ButtonPhone
 }
 
 // InboxSendable reports whether t may be sent from a chat now: approved by Meta

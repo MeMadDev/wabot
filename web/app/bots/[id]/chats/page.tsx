@@ -63,7 +63,7 @@ function listTime(iso: string): string {
   const yest = new Date(now);
   yest.setDate(now.getDate() - 1);
   if (sameDay(d, yest)) return "Yesterday";
-  return d.toLocaleDateString([], { day: "2-digit", month: "2-digit", year: "2-digit" });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 // Date-separator chip label between day groups in the thread.
@@ -195,6 +195,7 @@ export default function Conversations() {
   const [active, setActive] = useState<string | null>(null);
   const [messages, setMessages] = useState<ThreadMessage[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [listFailed, setListFailed] = useState(false);
   // Set when a send was refused because this bot has no WhatsApp number yet — the
   // error banner then carries a "Connect WhatsApp" link to Configuration.
   const [needsConnect, setNeedsConnect] = useState(false);
@@ -301,9 +302,10 @@ export default function Conversations() {
     api.listConversations(id)
       .then((c) => {
         setConvos(c);
+        setListFailed(false);
         setActive((cur) => cur ?? (c.length > 0 && isDesktopWidth() ? c[0].wa_id : null));
       })
-      .catch((e) => setError(e.message));
+      .catch(() => setListFailed(true));
 
   const loadMessages = (waId: string) =>
     api.conversationMessages(id, waId)
@@ -580,13 +582,22 @@ export default function Conversations() {
     </span>
   );
 
+  // Counts for the filter chips.
+  const waCount = (convos ?? []).filter((c) => channelOf(c.wa_id) === "whatsapp").length;
+  const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
+  const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
+  // The channel segment only appears once there is more than WhatsApp to tell apart
+  // (pet shops never see it); a ?source= the hidden segment can't show falls back to All.
+  const showChannels = webCount > 0 || igCount > 0;
+  const shownSource = showChannels ? source : "all";
+
   const q = query.trim().toLowerCase();
   // Match the identifier normalized on both sides (strip spaces/"+") so typing
   // what's actually on screen — a formatted "+91 98765 43210" — matches the raw
   // digit id it's rendered from, in addition to matching against the name.
   const qDigits = q.replace(/[\s+]/g, "");
   const visibleConvos = (convos ?? [])
-    .filter((c) => (source === "all" ? true : channelOf(c.wa_id) === source))
+    .filter((c) => (shownSource === "all" ? true : channelOf(c.wa_id) === shownSource))
     .filter((c) => !needsOnly || c.needs_attention) // "Needs reply" actually filters now
     .filter((c) => {
       if (!q) return true;
@@ -599,10 +610,6 @@ export default function Conversations() {
     })
     .sort((a, b) => new Date(b.last_at).getTime() - new Date(a.last_at).getTime());
 
-  // Counts for the filter chips.
-  const waCount = (convos ?? []).filter((c) => channelOf(c.wa_id) === "whatsapp").length;
-  const webCount = (convos ?? []).filter((c) => isWeb(c.wa_id)).length;
-  const igCount = (convos ?? []).filter((c) => isInstagram(c.wa_id)).length;
   const needsCount = (convos ?? []).filter((c) => c.needs_attention).length;
   // The open thread's own summary row, so the header can show the saved name
   // (the messages/pause fetch doesn't carry it).
@@ -624,6 +631,11 @@ export default function Conversations() {
   return (
     <div className="space-y-4">
       <WatchHowChip step="inbox" />
+      {listFailed && (
+        <Alert variant="error" title="Couldn't load your chats." action={{ label: "Try again", onClick: () => void loadConvos() }}>
+          Check your internet and try again.
+        </Alert>
+      )}
       {error && (
         <Alert
           variant="error"
@@ -740,7 +752,7 @@ export default function Conversations() {
                 </button>
               </div>
               {/* Channel — segmented control (the two kinds of customer) */}
-              <div className="flex gap-0.5 rounded-xl p-0.5" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+              {showChannels && <div className="flex gap-0.5 rounded-xl p-0.5" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
                 {([
                   ["all", "All", convos?.length ?? 0],
                   ["whatsapp", "WhatsApp", waCount],
@@ -749,7 +761,7 @@ export default function Conversations() {
                   // control identical for WhatsApp-only workspaces (and the Meta reviewer).
                   ...(igCount > 0 ? [["instagram", "Instagram", igCount] as const] : []),
                 ] as const).map(([key, label, count]) => {
-                  const on = source === key;
+                  const on = shownSource === key;
                   return (
                     <button
                       key={key}
@@ -765,7 +777,7 @@ export default function Conversations() {
                     </button>
                   );
                 })}
-              </div>
+              </div>}
               {/* Needs reply — a real filter toggle (not a sort) */}
               <button
                 type="button"

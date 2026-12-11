@@ -18,12 +18,17 @@ func TestInboxTemplateShape(t *testing.T) {
 		t.Fatal("plain approved template refused")
 	}
 	for name, tpl := range map[string]Template{
-		"pack source":    mk(func(t *Template) { t.Source = SourcePetPack }),
-		"platform name":  mk(func(t *Template) { t.Name = "ss_pet_receipt" }),
-		"platform meta":  mk(func(t *Template) { t.MetaTemplateName = "ss_pet_receipt" }),
-		"authentication": mk(func(t *Template) { t.Category = CategoryAuthentication }),
-		"media header":   mk(func(t *Template) { t.HeaderFormat, t.HeaderMediaURL = HeaderImage, "https://x/a.jpg" }),
-		"quick reply":    mk(func(t *Template) { t.Buttons = []TemplateButton{{Type: ButtonQuickReply, Text: "Yes"}} }),
+		"pack source":      mk(func(t *Template) { t.Source = SourcePetPack }),
+		"platform name":    mk(func(t *Template) { t.Name = "ss_pet_receipt" }),
+		"platform meta":    mk(func(t *Template) { t.MetaTemplateName = "ss_pet_receipt" }),
+		"authentication":   mk(func(t *Template) { t.Category = CategoryAuthentication }),
+		"media header":     mk(func(t *Template) { t.HeaderFormat, t.HeaderMediaURL = HeaderImage, "https://x/a.jpg" }),
+		"quick reply":      mk(func(t *Template) { t.Buttons = []TemplateButton{{Type: ButtonQuickReply, Text: "Yes"}} }),
+		"meta quick reply": mk(func(t *Template) { t.Buttons = []TemplateButton{{Type: "QUICK_REPLY", Text: "Yes"}} }),
+		"url then quick reply": mk(func(t *Template) {
+			t.Buttons = []TemplateButton{{Type: ButtonURL, Text: "Open", URL: "https://x/a"}, {Type: ButtonQuickReply, Text: "Yes"}}
+		}),
+		"unknown button": mk(func(t *Template) { t.Buttons = []TemplateButton{{Type: "flow", Text: "Book"}} }),
 		"dynamic url": mk(func(t *Template) {
 			t.Buttons = []TemplateButton{{Type: ButtonURL, Text: "Open", URL: "https://x/{{1}}", URLExample: "a"}}
 		}),
@@ -37,6 +42,12 @@ func TestInboxTemplateShape(t *testing.T) {
 	staticURL := mk(func(t *Template) { t.Buttons = []TemplateButton{{Type: ButtonURL, Text: "Open", URL: "https://x/a"}} })
 	if !InboxSendable(staticURL) {
 		t.Error("a static URL button must stay sendable")
+	}
+	call := mk(func(t *Template) {
+		t.Buttons = []TemplateButton{{Type: ButtonPhone, Text: "Call", PhoneNumber: "+919800000000"}}
+	})
+	if !InboxSendable(call) {
+		t.Error("a call button must stay sendable")
 	}
 }
 

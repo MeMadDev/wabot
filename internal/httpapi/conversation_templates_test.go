@@ -3,6 +3,8 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -250,12 +252,22 @@ func TestConversationTemplatesListDB(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.InWindow || got.OptedOut || got.OptedOutMessage != "" || !got.Connected || got.Pending != 1 || got.Rejected != 1 {
+	if got.InWindow || got.OptedOut || got.OptedOutMessage != "" || !got.Connected || got.Pending != 1 || got.Rejected != 1 ||
+		!got.HasConversation || got.NoConversationMessage != "" {
 		t.Errorf("state = %+v", got)
 	}
 	if len(got.Templates) != 1 || got.Templates[0].ID != f.petTpl || len(got.Templates[0].Variables) != 1 ||
 		got.Templates[0].Variables[0].Sample != "Asha" {
 		t.Errorf("templates = %+v, want only the Pets owner template", got.Templates)
+	}
+
+	w = modeDo(t, f.h, http.MethodGet, f.chat("919811100039")+"/templates", nil)
+	var walkIn inboxTemplates
+	if err := json.Unmarshal(w.Body.Bytes(), &walkIn); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("walk-in list = %d %s", w.Code, w.Body)
+	}
+	if walkIn.HasConversation || walkIn.NoConversationMessage != msgNoConversation || len(walkIn.Templates) != 1 {
+		t.Errorf("a number that never messaged: %+v", walkIn)
 	}
 
 	w = modeDo(t, f.h, http.MethodGet, f.chat("web:sess-1")+"/templates", nil)
@@ -410,7 +422,22 @@ func TestSendConversationTemplateRefusalsDB(t *testing.T) {
 	f.graph.mu.Lock()
 	f.graph.errBody = `{"error":{"message":"(#131049) This message was not delivered to maintain healthy ecosystem engagement.","code":131049}}`
 	f.graph.mu.Unlock()
-	assertCode(t, "131049", post(ok), http.StatusConflict, codeMarketingLimit)
+	w = post(ok)
+	assertCode(t, "131049", w, http.StatusConflict, codeMarketingLimit)
+	if !strings.Contains(w.Body.String(), msgPerUserLimit) {
+		t.Errorf("131049 on a utility template = %s, want the neutral sentence", w.Body)
+	}
+	for _, c := range []struct{ body, code string }{
+		{`{"error":{"message":"(#131026) Message Undeliverable.","code":131026}}`, codeUndeliverable},
+		{`{"error":{"message":"(#132001) Template name does not exist in the translation","code":132001}}`, codeTemplateMissing},
+		{`{"error":{"message":"Error validating access token: Session has expired","type":"OAuthException","code":190}}`, codeWhatsAppToken},
+		{`{"error":{"message":"(#131047) Re-engagement message","code":131047}}`, codeWindowRefused},
+	} {
+		f.graph.mu.Lock()
+		f.graph.errBody = c.body
+		f.graph.mu.Unlock()
+		assertCode(t, c.code, post(ok), http.StatusConflict, c.code)
+	}
 	f.graph.mu.Lock()
 	f.graph.errBody = `{"error":{"message":"(#100) Invalid parameter secret-internal","code":100}}`
 	f.graph.mu.Unlock()
@@ -445,5 +472,46 @@ func TestToInboxTemplateHeader(t *testing.T) {
 	raw, _ := json.Marshal(toInboxTemplate(ownerTpl("x")))
 	if !strings.Contains(string(raw), `"header":""`) {
 		t.Errorf("header key missing from %s", raw)
+	}
+}
+
+// Each Meta refusal a retry can't fix gets its own code and sentence; the
+// per-user limit names marketing only for a marketing template; anything else
+// stays the retryable 502.
+func TestWriteMetaSendErr(t *testing.T) {
+	s := &Server{log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	apiErr := func(status int, msg, userMsg string) error {
+		return &whatsapp.APIError{Status: status, Message: msg, UserMsg: userMsg}
+	}
+	for _, c := range []struct {
+		name, category string
+		err            error
+		status         int
+		code, msg      string
+	}{
+		{"undeliverable", marketing.CategoryUtility, apiErr(400, "(#131026) Message Undeliverable.", ""), http.StatusConflict, codeUndeliverable, msgUndeliverable},
+		{"template missing", marketing.CategoryUtility, apiErr(404, "(#132001) Template name does not exist in the translation", ""), http.StatusConflict, codeTemplateMissing, msgTemplateMissing},
+		{"token 401", marketing.CategoryUtility, apiErr(401, "Authentication Error", ""), http.StatusConflict, codeWhatsAppToken, msgWhatsAppToken},
+		{"token 400", marketing.CategoryUtility, apiErr(400, "Invalid OAuth access token - Cannot parse access token", ""), http.StatusConflict, codeWhatsAppToken, msgWhatsAppToken},
+		{"re-engagement", marketing.CategoryUtility, apiErr(400, "(#131047) Re-engagement message", ""), http.StatusConflict, codeWindowRefused, msgWindowRefused},
+		{"code only in user msg", marketing.CategoryUtility, apiErr(400, "Bad request", "(#131026) Message Undeliverable."), http.StatusConflict, codeUndeliverable, msgUndeliverable},
+		{"limit, utility", marketing.CategoryUtility, apiErr(400, "(#131049) healthy ecosystem engagement", "Not delivered"), http.StatusConflict, codeMarketingLimit, msgPerUserLimit},
+		{"limit, marketing", marketing.CategoryMarketing, apiErr(400, "(#131049) healthy ecosystem engagement", "Not delivered"), http.StatusConflict, codeMarketingLimit, msgMarketingLimit},
+		{"other meta error", marketing.CategoryUtility, apiErr(400, "(#100) Invalid parameter", ""), http.StatusBadGateway, codeTemplateSendFailed, msgTemplateSendFailed},
+		{"meta outage", marketing.CategoryUtility, apiErr(500, "An unknown error occurred", ""), http.StatusBadGateway, codeTemplateSendFailed, msgTemplateSendFailed},
+		{"not a meta error", marketing.CategoryUtility, errors.New("dial tcp: timeout"), http.StatusBadGateway, codeTemplateSendFailed, msgTemplateSendFailed},
+	} {
+		w := httptest.NewRecorder()
+		s.writeMetaSendErr(w, bot.BotConfig{ID: "b1"}, c.category, fmt.Errorf("send: %w", c.err))
+		var body map[string]string
+		_ = json.Unmarshal(w.Body.Bytes(), &body)
+		if w.Code != c.status || body["code"] != c.code || body["message"] != c.msg {
+			t.Errorf("%s = %d %v, want %d %s %q", c.name, w.Code, body, c.status, c.code, c.msg)
+		}
+	}
+	w := httptest.NewRecorder()
+	writePerUserLimit(w, marketing.CategoryMarketing)
+	if !strings.Contains(w.Body.String(), "marketing") {
+		t.Errorf("marketing limit = %s", w.Body)
 	}
 }

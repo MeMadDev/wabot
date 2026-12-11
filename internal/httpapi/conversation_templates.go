@@ -6,12 +6,16 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/marketing"
+	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
 // The 24-hour window in the inbox (PET_TEMPLATES_PLAN S2). Outside it WhatsApp
@@ -28,6 +32,11 @@ const (
 	codeMarketingLimit      = "marketing_limit"
 	codeTemplateSendFailed  = "send_failed"
 	codeInvalidRequest      = "invalid_request"
+	// Meta refusals that sending again won't fix.
+	codeUndeliverable   = "undeliverable"
+	codeTemplateMissing = "template_missing"
+	codeWhatsAppToken   = "whatsapp_token_invalid"
+	codeWindowRefused   = "window_refused"
 )
 
 const (
@@ -39,6 +48,11 @@ const (
 	msgOptOutCheckFailed   = "Couldn't check this customer's WhatsApp preferences — please try again."
 	msgTemplateNotSendable = "This template can't be sent from a chat. Pick an approved template from the list."
 	msgMarketingLimit      = "WhatsApp held back this marketing message to limit how many this customer gets. Try again later, or send a utility template."
+	msgPerUserLimit        = "WhatsApp held back this message to limit how many business messages this customer gets. Try again later."
+	msgUndeliverable       = "WhatsApp couldn't deliver to this number: it may not be on WhatsApp, or the customer may need to update the app. Sending again won't help."
+	msgTemplateMissing     = "WhatsApp no longer has this template in this language: it may have been deleted or renamed in Meta. Pick another template."
+	msgWhatsAppToken       = "WhatsApp refused this number's access, so nothing can be sent from it until it is reconnected. Contact support."
+	msgWindowRefused       = "WhatsApp refused this message because the customer last wrote more than 24 hours ago. Wait for them to message you again."
 	msgTemplateSendFailed  = "Couldn't send the template just now — please try again."
 	msgTemplateLookup      = "Couldn't load your templates — please try again."
 	msgTemplateRateLimited = "Too many template sends — try again in a minute."
@@ -127,11 +141,17 @@ type inboxTemplates struct {
 	InWindow bool `json:"in_window"`
 	OptedOut bool `json:"opted_out"`
 	// OptedOutMessage is the sentence the chat shows when OptedOut ("" otherwise).
-	OptedOutMessage string          `json:"opted_out_message,omitempty"`
-	Connected       bool            `json:"connected"`
-	Templates       []inboxTemplate `json:"templates"`
-	Pending         int             `json:"pending"`
-	Rejected        int             `json:"rejected"`
+	OptedOutMessage string `json:"opted_out_message,omitempty"`
+	// HasConversation: the customer has messaged this bot's number, so a
+	// template may be sent (a walk-in who never wrote can't be); false when the
+	// bot has no number. NoConversationMessage is the sentence the chat shows
+	// when a connected chat has no conversation ("" otherwise).
+	HasConversation       bool            `json:"has_conversation"`
+	NoConversationMessage string          `json:"no_conversation_message,omitempty"`
+	Connected             bool            `json:"connected"`
+	Templates             []inboxTemplate `json:"templates"`
+	Pending               int             `json:"pending"`
+	Rejected              int             `json:"rejected"`
 }
 
 func toInboxTemplate(t marketing.Template) inboxTemplate {
@@ -186,6 +206,14 @@ func (s *Server) conversationTemplates(w http.ResponseWriter, r *http.Request) {
 			s.log.Error("reply window check failed", "bot", cfg.ID, "error", err)
 			writeErr(w, http.StatusInternalServerError, errorString(msgWindowCheckFailed))
 			return
+		}
+		if out.HasConversation, err = s.hasConversation(cfg, waID); err != nil {
+			s.log.Error("inbound lookup for inbox templates failed", "bot", cfg.ID, "error", err)
+			writeErr(w, http.StatusInternalServerError, errorString(msgTemplateLookup))
+			return
+		}
+		if !out.HasConversation {
+			out.NoConversationMessage = msgNoConversation
 		}
 	}
 	if out.OptedOut, err = s.processor.OptedOutOfMode(r.Context(), cfg.WorkspaceID, cfg.Vertical, waID); err != nil {
@@ -274,7 +302,11 @@ func (s *Server) sendConversationTemplate(w http.ResponseWriter, r *http.Request
 	defer cancel()
 	text, err := s.processor.ManualTemplate(ctx, send)
 	if err != nil {
-		s.writeTemplateSendErr(w, cfg, waID, err)
+		category := ""
+		if send.Template != nil {
+			category = send.Template.Category
+		}
+		s.writeTemplateSendErr(w, cfg, waID, category, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, bot.StoredMessage{
@@ -282,8 +314,9 @@ func (s *Server) sendConversationTemplate(w http.ResponseWriter, r *http.Request
 	})
 }
 
-// writeTemplateSendErr maps a ManualTemplate refusal to its status and code.
-func (s *Server) writeTemplateSendErr(w http.ResponseWriter, cfg bot.BotConfig, waID string, err error) {
+// writeTemplateSendErr maps a ManualTemplate refusal to its status and code;
+// category is the template's, for the per-user limit's wording.
+func (s *Server) writeTemplateSendErr(w http.ResponseWriter, cfg bot.BotConfig, waID, category string, err error) {
 	var pe *marketing.TemplateParamsError
 	switch {
 	case errors.Is(err, bot.ErrChannelNotReplyable):
@@ -307,9 +340,73 @@ func (s *Server) writeTemplateSendErr(w http.ResponseWriter, cfg bot.BotConfig, 
 		writeChatCode(w, http.StatusBadRequest, codeParamsInvalid, "Check the values: "+pe.Reason+".")
 	case writeSendGateErr(w, err):
 	case errors.Is(err, bot.ErrMarketingLimit):
-		writeChatCode(w, http.StatusConflict, codeMarketingLimit, msgMarketingLimit)
+		writePerUserLimit(w, category)
 	default:
-		s.log.Warn("inbox template send failed", "bot", cfg.ID, "error", err)
+		s.writeMetaSendErr(w, cfg, category, err)
+	}
+}
+
+// Meta error codes a template send can fail with that sending again won't fix.
+const (
+	metaCodeTokenInvalid    = 190
+	metaCodeUndeliverable   = 131026
+	metaCodeReengagement    = 131047
+	metaCodePerUserLimit    = 131049
+	metaCodeTemplateMissing = 132001
+)
+
+// metaCodeRe reads the "(#131026)" prefix Meta puts on error.message.
+var metaCodeRe = regexp.MustCompile(`\(#(\d+)\)`)
+
+// metaSendCode returns Meta's error code for a refused send (0 when unknown or
+// not a Meta refusal). An access-token failure carries no "(#190)" prefix, so
+// a 401 or an "access token" message reads as 190.
+func metaSendCode(err error) int {
+	var ae *whatsapp.APIError
+	if !errors.As(err, &ae) {
+		return 0
+	}
+	for _, text := range []string{ae.Message, ae.UserMsg} {
+		if m := metaCodeRe.FindStringSubmatch(text); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			return n
+		}
+	}
+	if ae.Status == http.StatusUnauthorized || strings.Contains(strings.ToLower(ae.Message), "access token") {
+		return metaCodeTokenInvalid
+	}
+	return 0
+}
+
+// writePerUserLimit answers Meta's per-user limit (131049) in the template's
+// own terms: only a marketing template is told to try a utility one.
+func writePerUserLimit(w http.ResponseWriter, category string) {
+	msg := msgPerUserLimit
+	if category == marketing.CategoryMarketing {
+		msg = msgMarketingLimit
+	}
+	writeChatCode(w, http.StatusConflict, codeMarketingLimit, msg)
+}
+
+// writeMetaSendErr maps a failed Meta send: a refusal that a retry can't fix
+// gets its own code and sentence, anything else the retryable 502. Meta's own
+// text is logged, never shown.
+func (s *Server) writeMetaSendErr(w http.ResponseWriter, cfg bot.BotConfig, category string, err error) {
+	code := metaSendCode(err)
+	s.log.Warn("inbox template send failed", "bot", cfg.ID, "meta_code", code, "error", err)
+	switch code {
+	case metaCodeUndeliverable:
+		writeChatCode(w, http.StatusConflict, codeUndeliverable, msgUndeliverable)
+	case metaCodeTemplateMissing:
+		writeChatCode(w, http.StatusConflict, codeTemplateMissing, msgTemplateMissing)
+	case metaCodeTokenInvalid:
+		s.log.Error("whatsapp token refused on an inbox template send", "bot", cfg.ID)
+		writeChatCode(w, http.StatusConflict, codeWhatsAppToken, msgWhatsAppToken)
+	case metaCodeReengagement:
+		writeChatCode(w, http.StatusConflict, codeWindowRefused, msgWindowRefused)
+	case metaCodePerUserLimit:
+		writePerUserLimit(w, category)
+	default:
 		writeChatCode(w, http.StatusBadGateway, codeTemplateSendFailed, msgTemplateSendFailed)
 	}
 }
