@@ -76,6 +76,15 @@ const (
 	optOutEventLegacySplit      = "legacy_split"
 )
 
+// The Pets reminders-consent side of the customer's STOP / START (founder
+// 2026-12-11), recorded as extra stop / start events next to the opt-out ones.
+const (
+	optOutSourceCustomerStop  = "customer_stop"                     // STOP turned off a granted reminders consent
+	optOutSourceCustomerStart = string(consent.SourceCustomerStart) // START turned it back on
+	remindersRevokedByStop    = "reminders consent turned off (it was on)"
+	remindersRestoredByStart  = "reminders consent turned back on (STOP had turned it off)"
+)
+
 // optOutEvent is one append-only contact_optout_events row.
 type optOutEvent struct {
 	ws, vertical, phone, action, source string
@@ -148,7 +157,9 @@ func stopContactTx(ctx context.Context, tx pgx.Tx, wsID, vertical, phone string)
 }
 
 // ClearModeOptOut removes one mode's STOP for the phone (the customer's START
-// to botID's number) with its audit row. removed=false when there was none. The
+// to botID's number) with its audit row and, for Pets, turns back on the
+// reminders consent that STOP turned off (restoreRemindersOnStartTx), in one
+// transaction. removed=false when there was none (nothing changes then). The
 // legacy all-mode flag is never touched here.
 func (s *PostgresStore) ClearModeOptOut(ctx context.Context, wsID, vertical, phone, botID string) (bool, error) {
 	tx, err := s.pool.Begin(ctx)
@@ -165,7 +176,46 @@ func (s *PostgresStore) ClearModeOptOut(ctx context.Context, wsID, vertical, pho
 		action: optOutEventStart, source: marketing.OptOutSourceStartKeyword, botID: botID}); err != nil {
 		return false, err
 	}
+	if err := restoreRemindersOnStartTx(ctx, tx, wsID, vertical, phone, botID); err != nil {
+		return false, err
+	}
 	return true, tx.Commit(ctx)
+}
+
+// restoreRemindersOnStartTx is the Pets side of the customer's START (founder
+// 2026-12-11), run inside ClearModeOptOut's transaction after the mode's STOP was
+// removed: the 'reminders' consent goes back to granted (source customer_start)
+// only when STOP is what turned it off. The proof is both the row (revoked,
+// source stop_keyword: its latest change was a STOP) and a customer_stop event
+// written by that same revoke (created_at >= captured_at; a revoke and its event
+// share one transaction's now()). A never-asked customer has no row, a customer's
+// own "Stop reminders" keeps source customer_tap, and a stop_keyword row written
+// before this rule (when STOP also wrote a revoke for never-asked customers) has
+// no such event: none of them is turned on. A restore appends a customer_start
+// event. Other modes are a no-op.
+func restoreRemindersOnStartTx(ctx context.Context, tx pgx.Tx, wsID, vertical, phone, botID string) error {
+	if vertical != VerticalPetShop {
+		return nil
+	}
+	tag, err := tx.Exec(ctx, `
+		update contact_consents cc set status=$4, source=$5, captured_by='', captured_at=now()
+		  from customer_profiles cp
+		 where cp.workspace_id=$1 and cp.phone_normalized=$2
+		   and cc.workspace_id=$1 and cc.customer_profile_id=cp.id and cc.category=$3
+		   and cc.status=$6 and cc.source=$7
+		   and exists (select 1 from contact_optout_events e
+		                where e.workspace_id=$1 and e.vertical=$8 and e.phone=$2
+		                  and e.action=$9 and e.source=$10 and e.created_at >= cc.captured_at)`,
+		wsID, phone, consent.CategoryReminders, string(consent.StatusGranted), string(consent.SourceCustomerStart),
+		string(consent.StatusRevoked), string(consent.SourceStopKeyword), vertical, optOutEventStop, optOutSourceCustomerStop)
+	if err != nil {
+		return fmt.Errorf("restore reminders consent: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	return recordOptOutEvent(ctx, tx, optOutEvent{ws: wsID, vertical: vertical, phone: phone,
+		action: optOutEventStart, source: optOutSourceCustomerStart, reason: remindersRestoredByStart, botID: botID})
 }
 
 // ResubscribeResult reports what a staff re-subscribe changed.

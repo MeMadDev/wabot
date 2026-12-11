@@ -72,16 +72,26 @@ func (s *PostgresStore) RecordScheduledFailure(ctx context.Context, wamid, reaso
 
 // RevokeOnWhatsAppOptOut is the Pets side of a WhatsApp STOP typed to a Pets
 // number (vertical = the receiving bot's mode; any other mode is a no-op): it
-// revokes the customer's 'reminders' consent (source stop_keyword, so only the
-// customer can grant it again) and cancels their OPEN scheduled messages of that
-// mode. The STOP itself is the contact_opt_outs row (RecordModeOptOut), so no
-// workspace-wide 'whatsapp' revoke is written. Returns how many rows changed.
+// turns off the customer's 'reminders' consent ONLY when it is granted (source
+// stop_keyword, so only the customer can grant it again) and cancels their OPEN
+// scheduled messages of that mode. A never-asked customer gets no consent row and
+// a customer's own "Stop reminders" keeps its source, so the customer's START
+// (restoreRemindersOnStartTx) can tell "STOP turned it off" from either. Each
+// revoke appends a customer_stop event in the same transaction: that event is the
+// START's proof. The STOP itself is the contact_opt_outs row (RecordModeOptOut),
+// so no workspace-wide 'whatsapp' revoke is written. Returns how many scheduled
+// messages were cancelled.
 func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, vertical, phone string) (int, error) {
 	if vertical != VerticalPetShop {
 		return 0, nil
 	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // no-op after Commit
 	var profileID string
-	err := s.pool.QueryRow(ctx,
+	err = tx.QueryRow(ctx,
 		`select id::text from customer_profiles where workspace_id=$1 and phone_normalized=$2`,
 		wsID, phone).Scan(&profileID)
 	if isMissing(err) {
@@ -90,13 +100,26 @@ func (s *PostgresStore) RevokeOnWhatsAppOptOut(ctx context.Context, wsID, vertic
 	if err != nil {
 		return 0, err
 	}
-	_, n, err := s.SetConsent(ctx, consent.Consent{WorkspaceID: wsID, CustomerProfileID: profileID,
-		Category: consent.CategoryReminders, Status: consent.StatusRevoked, Source: consent.SourceStopKeyword})
+	tag, err := tx.Exec(ctx, `
+		update contact_consents set status=$4, source=$5, captured_by='', captured_at=now()
+		 where workspace_id=$1 and customer_profile_id=$2 and category=$3 and status=$6`,
+		wsID, profileID, consent.CategoryReminders, string(consent.StatusRevoked),
+		string(consent.SourceStopKeyword), string(consent.StatusGranted))
 	if err != nil {
 		return 0, fmt.Errorf("revoke reminders consent: %w", err)
 	}
-	m, err := s.CancelScheduledByCustomer(ctx, wsID, profileID, vertical, "", scheduler.ReasonOptedOut)
-	return n + m, err
+	if tag.RowsAffected() > 0 {
+		if err := recordOptOutEvent(ctx, tx, optOutEvent{ws: wsID, vertical: vertical, phone: phone,
+			action: optOutEventStop, source: optOutSourceCustomerStop, reason: remindersRevokedByStop}); err != nil {
+			return 0, err
+		}
+	}
+	n, err := cancelOpen(ctx, tx, `workspace_id=$2 and customer_profile_id=$3 and vertical=$4`,
+		scheduler.ReasonOptedOut, wsID, profileID, vertical)
+	if err != nil {
+		return 0, err
+	}
+	return n, tx.Commit(ctx)
 }
 
 // GetSendWindow returns the workspace's send window (the default when unset).

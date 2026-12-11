@@ -81,6 +81,7 @@ export function consentStatusLine(c: ConsentFacts): { text: string; on: boolean 
   if (r?.status === "granted") {
     if (r.source === "customer_tap") return { on: true, text: `On — they tapped "Yes, remind me"${at}` };
     if (r.source === "counter_verbal") return { on: true, text: `On — you noted a yes at the counter${at}` };
+    if (r.source === "customer_start") return { on: true, text: `On — they texted START${at}` };
     return { on: true, text: `On${on ? ` since ${on}` : ""}` };
   }
   if (r?.status === "revoked") {

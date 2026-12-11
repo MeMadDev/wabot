@@ -78,9 +78,10 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 
 // handleStartKeyword re-subscribes a sender who STOPped this number's mode and
 // now texts a START keyword: their STOP for the mode is removed and confirmed
-// once. A legacy all-mode opt-out (before modes existed) is not lifted by START:
-// the sender is told, with a fixed line, to ask the shop (staff re-subscribe
-// from the CRM). Returns false (normal reply) for anyone who is not opted out of
+// once; on a Pets number the reminders consent that STOP turned off comes back
+// on too (ClearModeOptOut, founder 2026-12-11). A legacy all-mode opt-out
+// (before modes existed) is not lifted by START: the sender is told, with a
+// fixed line, to ask the shop (staff re-subscribe from the CRM). Returns false (normal reply) for anyone who is not opted out of
 // the mode — a new customer's "start" is a normal message — and on any error.
 func (p *Processor) handleStartKeyword(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender) bool {
 	if channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {

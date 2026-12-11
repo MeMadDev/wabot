@@ -55,9 +55,14 @@ const (
 	SourceStopKeyword Source = "stop_keyword"
 	// SourceOwner: the owner changed it from the CRM.
 	SourceOwner Source = "owner"
+	// SourceCustomerStart: the customer texted START after a STOP, which turned
+	// back on the reminders consent that STOP had turned off (founder
+	// 2026-12-11). Written only by the START handler's store (bot
+	// ClearModeOptOut), never through SetConsent, so it is not in Known.
+	SourceCustomerStart Source = "customer_start"
 )
 
-// Known reports whether src is an allowed source.
+// Known reports whether src is an allowed SetConsent source.
 func (src Source) Known() bool {
 	switch src {
 	case SourceCustomerTap, SourceCounterVerbal, SourceStopKeyword, SourceOwner:

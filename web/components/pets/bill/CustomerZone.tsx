@@ -34,7 +34,8 @@ function remindersLine(c: PetCustomer): string | null {
   const r = c.reminders;
   if (r?.status !== "granted") return null;
   const on = dayMonth(r.captured_at);
-  const who = r.source === "customer_tap" ? "they tapped Yes" : "you noted a yes";
+  const who =
+    r.source === "customer_tap" ? "they tapped Yes" : r.source === "customer_start" ? "they texted START" : "you noted a yes";
   return `Reminders: On · ${who}${on ? ` on ${on}` : ""}`;
 }
 

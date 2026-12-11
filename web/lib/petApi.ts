@@ -157,7 +157,7 @@ export interface Pet {
 }
 
 export type RemindersStatus = "granted" | "revoked" | "not_asked";
-export type ConsentSource = "customer_tap" | "counter_verbal" | "stop_keyword" | "owner";
+export type ConsentSource = "customer_tap" | "counter_verbal" | "stop_keyword" | "customer_start" | "owner";
 
 export interface RemindersConsent {
   status: RemindersStatus;

@@ -355,6 +355,10 @@ export const articles: HelpArticle[] = [
               Ask and the counter yes are hidden for them, to respect their choice.
             </P>
             <P>
+              If a customer who typed STOP later types START, the reminders their STOP turned off come back on.
+              Reminders they turned off with a tap, or never agreed to, stay off.
+            </P>
+            <P>
               If they stopped WhatsApp messages from your shop altogether, no reminders or receipts go to them.
             </P>
             <P>
