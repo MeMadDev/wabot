@@ -1,0 +1,18 @@
+---
+name: mutation-testing-lessons
+description: How to write tests that kill mutants: fixtures, overlays, build-fail mutants, backstops
+metadata:
+  type: feedback
+---
+
+Format: date · lesson · why (evidence) · status. Moved from MEMORY.md on 2026-12-12 to keep the index small.
+
+- 2026-12-11 · A DB test's fixture must set the very values the check looks for: migrated `product_pricing` already has `website` hidden at ₹0, so a "hidden price not published" test passed with the filter removed. Mutation-check every new filter test · admin-qa D6 · active
+- 2026-12-11 · A mutation check must count build failures too: a mutant that leaves a var or import unused does not compile and shows "0 failing tests" like a survivor; mutate so it still compiles (`&& false`), and give overlapping guards a test only that guard catches · Ask-AI round 3: guards A/B/J first read as survivors (2 compile errors, 1 real overlap) · active
+- 2026-12-11 · A test whose expectation calls the function under test (`want := !noBodyCapturePath(p)`) survives every mutation of that function: hard-code the expected paths/values; and when validation moves into the store, fixtures with dummy keys must be written by raw SQL, not weakened validation · S2b fix round: new key check broke 4 fixtures; old requestlog test could not catch a missing no-capture path · active
+- 2026-12-11 · A scope-isolation fixture must differ from the caller on ONE key at a time (same user + other workspace, then other user + same workspace); a row that differs on both survives dropping either filter · notifications MarkRead: dropping `workspace_id=$2` survived until a same-user other-workspace row was added · active
+- 2026-12-11 · A backstop guard behind an exactly-once mark is unreachable for new rows, so its mutant survives every new-flow test: test it on the state it exists for (rows written before the mark column, e.g. `applied_at` null) · billing fix round: `PlanSuperseded`'s ledger-cancel check survived until a pre-0069 fixture · active
+- 2026-12-11 · A transaction that calls a helper store method must bind that method to the tx (`s.inTx(tx)` store with a NIL pool, so a missed method panics instead of taking a 2nd connection); prove it with N workspaces > pool size in parallel, not N calls of one workspace (a per-workspace gate hides the wedge). And `if err := f(); err != nil && false` still RUNS f: a mutant must remove the call · billing round 5: M1 wedged 30 s as intended; my first advisory-lock mutant survived for that reason · active
+- 2026-12-12 · Mutation-check without touching the shared tree: copy the file, mutate the copy, run `go test -overlay <json>` (and merge with QA's overlay json to prove their eval fails on the mutant); and when a test's 'blocked' example fails, compute whether the rule actually allows it (₹66,150 = 20×+1× a price is a legal sum) before loosening code · D1 price guard: 8 mutants killed this way, 2 of my own blocked fixtures were wrong · active
+- 2026-12-12 · After a context reset, never trust "tests added" from the summary: grep the test file for the new cases before mutation runs. A guard that sits behind another guard (sharedByOther before the exact-first rank) needs a fixture that only it can catch · round 4: the D3 langdetect cases were missing from disk; 6 of 20 mutants survived until I added the cases and a crowd-out fixture with distinct partial names · active
+- 2026-12-12 · A derived count that de-duplicates across runs ("skipped, never otherwise attempted") needs a fixture for each kind of later row (sent AND failed): a `<> 'skipped'` → `= 'sent'` mutant survived until a skip-then-Meta-error resume case was added · ticket d2507ad1 campaign skipped_count · active

@@ -16,6 +16,10 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · When an accent token is recoloured to a neutral, check every place it sits ON INK or as a dot (rail unread dot #3A3741 on ink = 1.6:1, invisible) and every shared card that passes `var(--brand)` as a per-card accent prop (bot Overview ManageCard) · pet-calm review · active
 - 2026-12-11 · Hover readings from a Playwright `isMobile` context miss Tailwind v4 `hover:` (wrapped in `@media (hover:hover)`); use a desktop context for hover checks · pet-calm review · active
 
+- 2026-12-12 · When the client names a thing in plain words ("Blank 2 in the message"), grep the Go error that refuses the same thing: the server 400 said "the header {{1}}" under a form that said "Greeting at the top"; also check the form shows the template body with the SAME numbering as the rows · campaign blanks review · active
+
+- 2026-12-12 · A deep-link CTA's verb must be the FILLED primary where it lands (paywall "Request free trial" landed on a Pets row where that button was outlined and a buyable ₹999 "Go live" was the only filled one); also grep server error strings for a trailing "Contact support." before adding a link with the same words · pet paywall review b9be6d89 · active
+
 ## My usual mistakes (max 5)
 - Specifying only the customer-visible screens and skipping the admin ones (request → grant → expiry).
 - Putting an example ₹ amount for a SmartSeller plan into a spec.
@@ -30,4 +34,8 @@ one in, one out. No product facts here: those live in `docs/kb/`. Seeded 2026-12
 - 2026-12-11 · "Too bright" is mostly a token ROLE problem, not a hex problem: count accent uses per screen at 1280 (pet /pet had 9 coral items: links, badges, FAB, duplicate CTA); to re-skin a shared screen for one vertical without touching products, add a new `:root` token whose default equals today's products value and override it only in the vertical block · pet calm spec · active
 - 2026-12-11 · Read the API's label fields before judging copy: server `label:"{{n}}"` surfaced as "Value for {{1}}" in the send sheet; builder screenshots can catch a mid-transition state (Send looked disabled), so re-run the one interaction yourself · pet-templates-calm review · active
 - 2026-12-11 · A shared page reused for a vertical inherits shared action labels ("Refresh Subscriptions" on a page titled Billing); grep every label that names a page against `navLabel` · pet billing review · active
+- 2026-12-12 · In a full audit, run every list screen with the API forced to 500 and to empty, not only the happy mock: the error states were the weakest layer (raw "internal error", no retry, dashboard calm "all caught up" over failed data); also feed a missing price-book row (Billing fell open to a buyable "₹0/mo" All-Access) · full CRM UI audit · active
+- 2026-12-12 · Audit harness hygiene: full-page PNGs at DPR 2 for ~220 jobs filled a near-full disk mid-run (ENOSPC); use JPEG q45, a TAG per pass (a re-run overwrote results.json), and mock `/api/notifications/settings` (a `[]` fallback crashed /settings to "This page couldn't load") · full CRM UI audit · active
+- 2026-12-12 · Tablet tap targets: the codebase's `min-h-11 sm:min-h-0` / `h-11 sm:h-9` pattern drops controls to 29–36 px from 640 to 1023 px; measure at 768 separately from 375 · full CRM UI audit · active
 - 2026-12-10 · Header type scale: compare the h1 class on vertical-owned pages vs shared pages side by side · pet pages 32px display + mono eyebrow, shared pages 24px · active
+- 2026-12-12 · Builder harnesses count "filled primary" only in the scenario they wrote (owner with an active plan); re-run the TEST-state and Phase-1 price book (All-Access coming_soon) yourself: /billing had See plans + Go live both filled, and desktop still showed 4 tall coming-soon cards whose footer named the hidden All-Access · ui-audit fixes review · active
