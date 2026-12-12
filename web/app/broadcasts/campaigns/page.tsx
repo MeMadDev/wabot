@@ -29,6 +29,14 @@ const STATUS_META: Record<CampaignStatus, { label: string; color: string; bg: st
   partial: { label: "Partially sent", color: "var(--warn)", bg: "var(--warn-soft)" },
 };
 
+// A finished run in which every contact was skipped reached nobody: say so, not "Sent".
+const NOTHING_SENT = { label: "Nothing sent", color: "var(--text-secondary)", bg: "var(--bg-hover)" };
+function statusMeta(c: Campaign) {
+  const reachedNobody = c.sent_count === 0 && c.failed_count === 0 && (c.skipped_count ?? 0) > 0;
+  if (reachedNobody && (c.status === "done" || c.status === "failed")) return NOTHING_SENT;
+  return STATUS_META[c.status] ?? STATUS_META.draft;
+}
+
 // The wired template's approval state, shown as a chip on a draft campaign (reuses the
 // STATUS_META chip pattern). A Brain-drafted campaign starts on a not-yet-approved
 // template; "approved" is the only state that unlocks Send.
@@ -146,7 +154,7 @@ function CampaignCard({
 }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const m = STATUS_META[c.status] ?? STATUS_META.draft;
+  const m = statusMeta(c);
   const resumable = c.status === "partial" || c.status === "failed";
   // A smart-audience (Brain-wired) campaign shows its segment instead of a tag list.
   const smartAudience = segmentTitle(c.audience?.segment);
@@ -186,7 +194,7 @@ function CampaignCard({
           )}
           {c.status !== "draft" && (
             <div className="mt-1.5 text-xs" style={{ color: "var(--text-muted)" }}>
-              <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span> of {c.total_count}
+              <span style={{ color: "var(--success)" }}>{c.delivered_count} delivered</span> · {c.sent_count} sent · {c.read_count} read · <span style={{ color: c.failed_count ? "var(--danger)" : "var(--text-muted)" }}>{c.failed_count} failed</span>{(c.skipped_count ?? 0) > 0 && ` · ${c.skipped_count} skipped`} of {c.total_count}
             </div>
           )}
           {block && (
@@ -232,6 +240,7 @@ function Progress({ c }: { c: Campaign }) {
         <div style={{ width: `${pct(c.delivered_count)}%`, backgroundColor: "var(--success)" }} />
         <div style={{ width: `${pct(c.sent_count - c.delivered_count)}%`, backgroundColor: "var(--info)" }} />
         <div style={{ width: `${pct(c.failed_count)}%`, backgroundColor: "var(--danger)" }} />
+        {(c.skipped_count ?? 0) > 0 && <div style={{ width: `${pct(c.skipped_count ?? 0)}%`, backgroundColor: "var(--text-muted)" }} />}
       </div>
     </div>
   );
@@ -239,7 +248,7 @@ function Progress({ c }: { c: Campaign }) {
 
 /* ── Detail ───────────────────────────────────────────────────────────────── */
 const SEND_COLOR: Record<string, string> = {
-  queued: "var(--text-muted)", sent: "var(--info)", delivered: "var(--success)", read: "var(--success)", failed: "var(--danger)",
+  queued: "var(--text-muted)", sent: "var(--info)", delivered: "var(--success)", read: "var(--success)", failed: "var(--danger)", skipped: "var(--text-secondary)",
 };
 
 const fmtNum = (n: number) => n.toLocaleString("en-IN");
@@ -299,13 +308,15 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   };
 
   const c = data?.campaign;
-  const m = c ? STATUS_META[c.status] ?? STATUS_META.draft : STATUS_META.draft;
+  const m = c ? statusMeta(c) : STATUS_META.draft;
   const a = analytics;
   const total = a?.total ?? c?.total_count ?? 0;
   const sent = a?.sent ?? c?.sent_count ?? 0;
   const delivered = a?.delivered ?? c?.delivered_count ?? 0;
   const read = a?.read ?? c?.read_count ?? 0;
   const failed = a?.failed ?? c?.failed_count ?? 0;
+  // Refused before WhatsApp was called (Review's "will be skipped"); never part of failed.
+  const skipped = a?.skipped ?? c?.skipped_count ?? 0;
   // Missing replied/leads (endpoint absent, fetch failed, or dated) = pre-attribution.
   const attributed = a != null && a.replies_tracked_from == null && a.replied != null && a.leads != null;
   const replied = attributed ? a?.replied ?? null : null;
@@ -314,6 +325,10 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
   const showRows = !!c && c.status !== "draft" && total > 0;
   const failedHeavy = showRows && total >= 10 && failed / total >= 0.2;
   const noReceipt = Math.max(0, delivered - read);
+  // Skipped recipients first, so the reasons the funnel points to sit at the top.
+  const sends = data?.sends.some((x) => x.status === "skipped")
+    ? [...data.sends.filter((x) => x.status === "skipped"), ...data.sends.filter((x) => x.status !== "skipped")]
+    : data?.sends ?? [];
 
   return (
     <ModalSheet title={c?.name || c?.template_name || "Campaign"} onClose={onClose} size="lg" bodyClassName="space-y-4 p-4 sm:p-6">
@@ -331,7 +346,7 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
                   {showRows && (
                     <div className="mt-1 flex items-center gap-1.5 text-xs" style={{ color: "var(--text-secondary)" }}>
                       {sending && <span aria-hidden className="h-2 w-2 shrink-0 animate-pulse rounded-full" style={{ backgroundColor: "var(--info)", animationDuration: "1.2s" }} />}
-                      <span>{sending ? `Sending now · to ${fmtNum(total)} people` : `Sent to ${fmtNum(total)} people · ${fmtDate(c.created_at)}`}</span>
+                      <span>{sending ? `Sending now · to ${fmtNum(total)} people` : skipped > 0 ? `Went out to ${fmtNum(Math.max(0, total - skipped))} of ${fmtNum(total)} people · ${fmtNum(skipped)} skipped (not sent) · ${fmtDate(c.created_at)}` : `Sent to ${fmtNum(total)} people · ${fmtDate(c.created_at)}`}</span>
                     </div>
                   )}
                 </div>
@@ -348,7 +363,10 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
               ) : (
                 <>
                   <div className="mt-4 space-y-3.5">
-                    <FunnelRow label="Audience" sublabel="everyone this campaign went out to" count={total} total={total} bar="var(--bg-hover)" accent="var(--text-primary)" />
+                    <FunnelRow label="Audience" sublabel={skipped > 0 ? "everyone in the audience when the send started" : "everyone this campaign went out to"} count={total} total={total} bar="var(--bg-hover)" accent="var(--text-primary)" />
+                    {skipped > 0 && (
+                      <LeakRow swatch="var(--text-muted)" color="var(--text-secondary)" text={`${fmtNum(skipped)} skipped (not sent) — reasons in the recipient list`} wrap />
+                    )}
                     <FunnelRow label="Sent" sublabel="left your WhatsApp successfully" count={sent} total={total} bar="var(--info-soft)" accent="var(--info)" />
                     {failed > 0 && (
                       <LeakRow swatch="var(--danger)" color="var(--danger)" text={`${fmtNum(failed)} failed — couldn't be delivered`} />
@@ -407,12 +425,15 @@ function CampaignDetail({ id, onClose }: { id: string; onClose: () => void }) {
                 {listOpen && (
                   <div style={{ borderTop: "1px solid var(--border)" }}>
                     {data.sends.length === 0 && <div className="p-4 text-sm text-center" style={{ backgroundColor: "var(--bg-app)", color: "var(--text-muted)" }}>No recipients yet.</div>}
-                    {data.sends.map((snd, i) => (
+                    {sends.map((snd, i) => (
                       <div key={snd.id} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm" style={{ backgroundColor: "var(--bg-app)", ...(i > 0 ? { borderTop: "1px solid var(--border)" } : {}) }}>
-                        <span className="font-mono text-xs" style={{ color: "var(--text-secondary)" }}>+{snd.phone}</span>
-                        <span className="flex items-center gap-2">
+                        <span className={snd.status === "skipped" ? "min-w-0 flex-1" : "shrink-0"}>
+                          <span className="block font-mono text-xs" style={{ color: "var(--text-secondary)" }}>+{snd.phone}</span>
+                          {snd.status === "skipped" && snd.error_reason && <span className="mt-0.5 block break-words text-[11px]" style={{ color: "var(--text-secondary)" }}>{snd.error_reason}</span>}
+                        </span>
+                        <span className="flex min-w-0 items-center gap-2">
                           {snd.status === "failed" && snd.error_reason && <span className="text-[11px] truncate max-w-[180px]" style={{ color: "var(--danger)" }} title={snd.error_reason}>{snd.error_reason}</span>}
-                          <span className="text-xs font-semibold capitalize" style={{ color: SEND_COLOR[snd.status] ?? "var(--text-muted)" }}>{snd.status}</span>
+                          <span className="shrink-0 text-xs font-semibold capitalize" style={{ color: SEND_COLOR[snd.status] ?? "var(--text-muted)" }}>{snd.status}</span>
                         </span>
                       </div>
                     ))}
@@ -469,16 +490,17 @@ function FunnelRow({ label, sublabel, count, countSuffix, total, bar, accent, he
 }
 
 // A single-line "leak" annotation under a stage (failed sends, no read receipt).
-function LeakRow({ swatch, swatchBorder, color, text }: {
+function LeakRow({ swatch, swatchBorder, color, text, wrap }: {
   swatch: string;
   swatchBorder?: string;
   color: string;
   text: string;
+  wrap?: boolean; // let a line that must be read in full wrap instead of truncating
 }) {
   return (
     <div className="flex min-w-0 items-center gap-2 pl-3 text-xs" style={{ color }}>
       <span aria-hidden className="h-2 w-2 shrink-0 rounded-sm" style={{ backgroundColor: swatch, ...(swatchBorder ? { border: `1px solid ${swatchBorder}` } : {}) }} />
-      <span className="min-w-0 truncate" title={text}>{text}</span>
+      {wrap ? <span className="min-w-0">{text}</span> : <span className="min-w-0 truncate" title={text}>{text}</span>}
     </div>
   );
 }

@@ -451,7 +451,10 @@ export interface Campaign {
   sent_count: number;
   delivered_count: number;
   read_count: number;
-  failed_count: number;
+  failed_count: number; // WhatsApp/Meta failures only, never the skipped
+  // Recipients refused before WhatsApp was called (e.g. a blank with no value and no
+  // fallback). Absent when 0 and on campaigns from before it was counted.
+  skipped_count?: number;
   created_at: string;
   updated_at: string;
 }
@@ -460,7 +463,8 @@ export interface CampaignSend {
   campaign_id: string;
   phone: string;
   wa_message_id?: string;
-  status: "queued" | "sent" | "delivered" | "read" | "failed";
+  status: "queued" | "sent" | "delivered" | "read" | "failed" | "skipped";
+  // failed: WhatsApp's reason. skipped: why it was never sent (the wording Review shows).
   error_reason?: string;
   // How this recipient was messaged: a paid template, or free inside their 24-hour
   // window. Optional — absent on deploy-skew responses.
@@ -519,7 +523,8 @@ export interface CampaignAnalytics {
   sent: number;
   delivered: number;
   read: number;
-  failed: number;
+  failed: number; // excludes skipped
+  skipped?: number; // refused before WhatsApp was called; absent when 0
   // Optional: absent on deploy-skew responses — the UI treats missing as pre-attribution.
   replied?: number;
   leads?: number;

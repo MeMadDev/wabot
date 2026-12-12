@@ -22,7 +22,7 @@ var (
 
 const marketingCampaignCols = `id::text, workspace_id::text, name, coalesce(template_id::text,''), template_name, language,
 	variables, audience, status, total_count, sent_count, delivered_count, read_count, failed_count, created_at, updated_at,
-	vertical`
+	vertical, skipped_count`
 
 func scanCampaign(row interface{ Scan(...any) error }) (marketing.Campaign, error) {
 	var c marketing.Campaign
@@ -30,7 +30,7 @@ func scanCampaign(row interface{ Scan(...any) error }) (marketing.Campaign, erro
 	var created, updated time.Time
 	if err := row.Scan(&c.ID, &c.WorkspaceID, &c.Name, &c.TemplateID, &c.TemplateName, &c.Language,
 		&vars, &aud, &c.Status, &c.TotalCount, &c.SentCount, &c.DeliveredCount, &c.ReadCount, &c.FailedCount,
-		&created, &updated, &c.Vertical); err != nil {
+		&created, &updated, &c.Vertical, &c.SkippedCount); err != nil {
 		return marketing.Campaign{}, err
 	}
 	if len(vars) > 0 {
@@ -195,79 +195,6 @@ func hasAnyTag(have, want []string) bool {
 	return false
 }
 
-func (s *PostgresStore) CreateCampaignSend(snd marketing.CampaignSend) (marketing.CampaignSend, error) {
-	var id string
-	var created time.Time
-	err := s.pool.QueryRow(context.Background(),
-		`insert into marketing_campaign_sends (campaign_id, workspace_id, contact_id, phone, status)
-		 values ($1,$2,$3,$4,$5) returning id::text, created_at`,
-		snd.CampaignID, snd.WorkspaceID, nullUUID(snd.ContactID), snd.Phone, nz(snd.Status, marketing.SendQueued)).
-		Scan(&id, &created)
-	if err != nil {
-		return marketing.CampaignSend{}, err
-	}
-	snd.ID = id
-	snd.CreatedAt = created.Format(time.RFC3339)
-	if snd.Status == "" {
-		snd.Status = marketing.SendQueued
-	}
-	return snd, nil
-}
-
-// SetCampaignSendResult records a send attempt's outcome (wamid+status or
-// failed+reason) plus the transport it used (template|freeform) and refreshes the
-// parent campaign's counters.
-func (s *PostgresStore) SetCampaignSendResult(sendID, wamid, status, reason, transport string) error {
-	var campaignID string
-	err := s.pool.QueryRow(context.Background(),
-		`update marketing_campaign_sends set wa_message_id=nullif($2,''), status=$3, error_reason=$4, transport=$5
-		 where id=$1 returning campaign_id::text`, sendID, wamid, status, reason, transport).Scan(&campaignID)
-	if err != nil {
-		return err
-	}
-	return s.recomputeCampaignCounters(campaignID)
-}
-
-// sendRank orders the delivery lifecycle so the webhook never downgrades a status.
-var sendRank = map[string]int{
-	marketing.SendQueued: 0, marketing.SendSent: 1, marketing.SendDelivered: 2,
-	marketing.SendRead: 3, marketing.SendFailed: 3,
-}
-
-// UpdateCampaignSendByWAMID advances a send's status from a delivery webhook
-// (no-downgrade) and refreshes counters. ok=false when no send matches the wamid.
-func (s *PostgresStore) UpdateCampaignSendByWAMID(wamid, status, reason string) bool {
-	var id, campaignID, cur string
-	err := s.pool.QueryRow(context.Background(),
-		`select id::text, campaign_id::text, status from marketing_campaign_sends where wa_message_id=$1`, wamid).
-		Scan(&id, &campaignID, &cur)
-	if err != nil {
-		return false // not a campaign send (likely a normal bot message)
-	}
-	if sendRank[status] <= sendRank[cur] && status != marketing.SendFailed {
-		return true // matched, but this status doesn't advance — no change
-	}
-	if _, err := s.pool.Exec(context.Background(),
-		`update marketing_campaign_sends set status=$2, error_reason=case when $2='failed' then $3 else error_reason end
-		 where id=$1`, id, status, reason); err != nil {
-		return true
-	}
-	_ = s.recomputeCampaignCounters(campaignID)
-	return true
-}
-
-// recomputeCampaignCounters recomputes a campaign's roll-up counts from its sends.
-func (s *PostgresStore) recomputeCampaignCounters(campaignID string) error {
-	_, err := s.pool.Exec(context.Background(),
-		`update marketing_campaigns c set
-		   sent_count      = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status in ('sent','delivered','read')),
-		   delivered_count = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status in ('delivered','read')),
-		   read_count      = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status='read'),
-		   failed_count    = (select count(*) from marketing_campaign_sends s where s.campaign_id=c.id and s.status='failed')
-		 where c.id=$1`, campaignID)
-	return err
-}
-
 // CampaignAttributor resolves the last-touch campaign for an inbound WhatsApp
 // sender. Best-effort by contract: any error returns "" (logged warn), never
 // an error — attribution must never block a live reply.
@@ -370,29 +297,6 @@ func (s *PostgresStore) InWindowPhones(wsID, phoneNumberID string, phones []stri
 		in[p] = true
 	}
 	return in, rows.Err()
-}
-
-func (s *PostgresStore) ListCampaignSends(wsID, campaignID string) ([]marketing.CampaignSend, error) {
-	rows, err := s.pool.Query(context.Background(),
-		`select id::text, campaign_id::text, workspace_id::text, coalesce(contact_id::text,''), phone,
-		        coalesce(wa_message_id,''), status, error_reason, transport, created_at
-		   from marketing_campaign_sends where workspace_id=$1 and campaign_id=$2 order by created_at`, wsID, campaignID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []marketing.CampaignSend
-	for rows.Next() {
-		var snd marketing.CampaignSend
-		var created time.Time
-		if err := rows.Scan(&snd.ID, &snd.CampaignID, &snd.WorkspaceID, &snd.ContactID, &snd.Phone,
-			&snd.WAMessageID, &snd.Status, &snd.ErrorReason, &snd.Transport, &created); err != nil {
-			return nil, err
-		}
-		snd.CreatedAt = created.Format(time.RFC3339)
-		out = append(out, snd)
-	}
-	return out, rows.Err()
 }
 
 func marshalBindings(b []marketing.VariableBinding) []byte {

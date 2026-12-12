@@ -670,21 +670,22 @@ func mapMetaStatus(metaStatus string) string {
 // non-approved one would burn a per-recipient Meta rejection on every contact. A
 // campaign created before header and link bindings existed has none, and is refused
 // rather than sent with the template's sample values. A template-less campaign is
-// exempt. Returns false (and writes a 400) when the send must not proceed.
-func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp marketing.Campaign) bool {
+// exempt. Returns the loaded template, and false (with a 400 written) when the send
+// must not proceed.
+func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp marketing.Campaign) (marketing.Template, bool) {
 	if camp.TemplateID == "" {
-		return true
+		return marketing.Template{}, true
 	}
 	ms, ok := s.marketingStore()
 	if !ok {
-		return true
+		return marketing.Template{}, true
 	}
 	tpl, err := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
 	if reason := campaignRefusal(tpl, err, camp); reason != "" {
 		writeErr(w, http.StatusBadRequest, errors.New(reason))
-		return false
+		return marketing.Template{}, false
 	}
-	return true
+	return tpl, true
 }
 
 // errCampaignNotFound is every {id} campaign route's 404: a missing, foreign or
@@ -749,6 +750,9 @@ type campaignAnalyticsResp struct {
 	RepliesTrackedFrom *string `json:"replies_tracked_from"`
 	FreeformDelivered  int     `json:"freeform_delivered"` // Smart Send messages actually received
 	SavingsPaise       int     `json:"savings_paise"`      // freeform_delivered × the message rate
+	// Skipped is the recipients refused before Meta was called (omitted when 0);
+	// Failed does not include them.
+	Skipped int `json:"skipped,omitempty"`
 }
 
 // campaignAnalytics returns one campaign's funnel (straight off its counter
@@ -776,6 +780,7 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 		Delivered: camp.DeliveredCount,
 		Read:      camp.ReadCount,
 		Failed:    camp.FailedCount,
+		Skipped:   camp.SkippedCount,
 		Replied:   replied,
 		Leads:     leads,
 	}
@@ -971,7 +976,8 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
-	if !s.campaignTemplateReady(w, wsID, camp) {
+	tpl, ready := s.campaignTemplateReady(w, wsID, camp)
+	if !ready {
 		return
 	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, camp.Vertical) // the campaign's own mode's number
@@ -988,7 +994,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("no opted-in contacts match this audience"))
 		return
 	}
-	if s.writeBroadcastAllowanceErr(w, wsID, len(audience)) {
+	if s.writeBroadcastAllowanceErr(w, wsID, campaignWillSend(tpl, camp, audience, nil)) {
 		return
 	}
 	// Claim the campaign for sending atomically. A fresh send is valid only from
@@ -1035,7 +1041,8 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
-	if !s.campaignTemplateReady(w, wsID, camp) {
+	tpl, ready := s.campaignTemplateReady(w, wsID, camp)
+	if !ready {
 		return
 	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, camp.Vertical) // the campaign's own mode's number
@@ -1053,19 +1060,22 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Skip everyone a prior run already reached; re-attempt phones with no row or a
-	// failed/queued row.
+	// failed/queued row, and re-resolve skipped ones (their contact may be fixed).
 	sends, err := cs.ListCampaignSends(wsID, camp.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	skip := marketing.DonePhones(sends)
-	remaining := 0
+	reached := 0
+	keep := make([]string, 0, len(audience))
 	for _, c := range audience {
-		if !skip[c.Phone] {
-			remaining++
+		keep = append(keep, c.Phone)
+		if skip[c.Phone] {
+			reached++
 		}
 	}
+	remaining := campaignWillSend(tpl, camp, audience, skip)
 	if s.writeBroadcastAllowanceErr(w, wsID, remaining) {
 		return
 	}
@@ -1082,13 +1092,32 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, errors.New("this campaign can't be resumed — it hasn't started, is already sending, or has been sent"))
 		return
 	}
+	// A contact who left the audience since the last run is no longer skipped.
+	// Best-effort: the claim has already moved the campaign to sending.
+	if err := cs.DropStaleCampaignSkips(wsID, camp.ID, keep); err != nil {
+		s.log.Warn("campaign resume: stale skips not dropped", "campaign", camp.ID, "error", err)
+	}
 	s.goBackground("broadcast resume", func() { s.runCampaign(wsID, phoneNumberID, token, camp, audience, skip) })
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"status":    marketing.CampaignSending,
 		"total":     len(audience),
-		"remaining": remaining,
-		"skipped":   len(audience) - remaining,
+		"remaining": remaining, // recipients this run will send to (the allowance it needs)
+		"skipped":   reached,   // already reached by an earlier run
 	})
+}
+
+// campaignWillSend counts the audience members not in done whom the send's
+// resolver would fill (the send preview's will_send): the allowance a send or
+// resume needs, as a skipped recipient is never sent or metered.
+func campaignWillSend(tpl marketing.Template, camp marketing.Campaign, audience []marketing.Contact, done map[string]bool) int {
+	left := make([]marketing.Contact, 0, len(audience))
+	for _, c := range audience {
+		if !done[c.Phone] {
+			left = append(left, c)
+		}
+	}
+	willSend, _, _, _ := campaignSendForecast(marketing.NewCampaignFill(tpl, marketing.SplitBindings(camp.Variables)), left)
+	return willSend
 }
 
 // campaignSender is the subset of the WhatsApp client the broadcast worker needs —
@@ -1179,6 +1208,18 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 				continue
 			}
 		}
+		// A recipient the campaign cannot fill is skipped before the allowance
+		// check: nothing goes to Meta, so nothing is metered. The store keeps one
+		// skipped row per phone (the newest reason).
+		params, perr := fill.Resolve(c)
+		if perr != nil {
+			if snd, err := cs.CreateCampaignSend(marketing.CampaignSend{
+				CampaignID: camp.ID, WorkspaceID: wsID, ContactID: c.ID, Phone: c.Phone, Status: marketing.SendQueued,
+			}); err == nil {
+				_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendSkipped, perr.Error(), marketing.TransportTemplate)
+			}
+			continue
+		}
 		if meter != nil {
 			if err := meter.allow(); err != nil {
 				return err // stop before creating a row: Resume picks this contact up later
@@ -1188,11 +1229,6 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 			CampaignID: camp.ID, WorkspaceID: wsID, ContactID: c.ID, Phone: c.Phone, Status: marketing.SendQueued,
 		})
 		if err != nil {
-			continue
-		}
-		params, perr := fill.Resolve(c)
-		if perr != nil {
-			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, perr.Error(), marketing.TransportTemplate)
 			continue
 		}
 		msg := withRecipientParams(base, params)

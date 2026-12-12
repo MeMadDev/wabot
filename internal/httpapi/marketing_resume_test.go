@@ -95,6 +95,8 @@ func (f *fakeCampaignStore) CreateCampaignSend(s marketing.CampaignSend) (market
 	return s, nil
 }
 
+// SetCampaignSendResult mirrors the Postgres semantics: the row takes the
+// outcome and the phone's earlier skipped row in the campaign is deleted.
 func (f *fakeCampaignStore) SetCampaignSendResult(sendID, wamid, status, reason, transport string) error {
 	for i := range f.sends {
 		if f.sends[i].ID == sendID {
@@ -102,10 +104,35 @@ func (f *fakeCampaignStore) SetCampaignSendResult(sendID, wamid, status, reason,
 			f.sends[i].WAMessageID = wamid
 			f.sends[i].ErrorReason = reason
 			f.sends[i].Transport = transport
+			cur := f.sends[i]
+			f.dropSkips(func(s marketing.CampaignSend) bool {
+				return s.ID != cur.ID && s.CampaignID == cur.CampaignID && s.Phone == cur.Phone
+			})
 			return nil
 		}
 	}
 	return fmt.Errorf("send %s not found", sendID)
+}
+
+// DropStaleCampaignSkips mirrors the Postgres DELETE.
+func (f *fakeCampaignStore) DropStaleCampaignSkips(_, campaignID string, keep []string) error {
+	in := map[string]bool{}
+	for _, p := range keep {
+		in[p] = true
+	}
+	f.dropSkips(func(s marketing.CampaignSend) bool { return s.CampaignID == campaignID && !in[s.Phone] })
+	return nil
+}
+
+func (f *fakeCampaignStore) dropSkips(match func(marketing.CampaignSend) bool) {
+	kept := f.sends[:0]
+	for _, s := range f.sends {
+		if s.Status == marketing.SendSkipped && match(s) {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	f.sends = kept
 }
 
 // CampaignFreeformDelivered mirrors the Postgres semantics: transport='freeform' AND

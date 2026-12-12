@@ -14,13 +14,18 @@ const (
 )
 
 // Per-recipient send status (mirrors the WhatsApp delivery lifecycle; queued is our
-// pre-send state before a wamid exists).
+// pre-send state before a wamid exists). Failed is a send Meta refused or that
+// errored on the way; skipped is a recipient the campaign refused before calling
+// Meta (CampaignFill.Resolve: a blank with no value, an unsafe link value). A
+// skipped row never has a wamid, so delivery webhooks never reach it, and Resume
+// re-resolves it (the contact may have been fixed since).
 const (
 	SendQueued    = "queued"
 	SendSent      = "sent"
 	SendDelivered = "delivered"
 	SendRead      = "read"
 	SendFailed    = "failed"
+	SendSkipped   = "skipped"
 )
 
 // Transport records HOW a campaign message went out (Smart Send). 'template' is a
@@ -88,8 +93,11 @@ type Campaign struct {
 	DeliveredCount int    `json:"delivered_count"`
 	ReadCount      int    `json:"read_count"`
 	FailedCount    int    `json:"failed_count"`
-	CreatedAt      string `json:"created_at"`
-	UpdatedAt      string `json:"updated_at"`
+	// SkippedCount is the recipients refused before Meta was called, never
+	// reached in a later run (omitted when 0). FailedCount does not include them.
+	SkippedCount int    `json:"skipped_count,omitempty"`
+	CreatedAt    string `json:"created_at"`
+	UpdatedAt    string `json:"updated_at"`
 }
 
 // CampaignSend is one recipient's record within a campaign.
@@ -150,10 +158,14 @@ type CampaignStore interface {
 
 	// CreateCampaignSend inserts a queued send row and returns it (with id).
 	CreateCampaignSend(s CampaignSend) (CampaignSend, error)
-	// SetCampaignSendResult records the outcome of a send attempt (wamid+status, or
-	// failed+reason) plus the transport it used (template|freeform, Smart Send) and
-	// refreshes the parent campaign's counters.
+	// SetCampaignSendResult records the outcome of a send (wamid+status,
+	// failed+reason, or skipped+reason) plus the transport it used
+	// (template|freeform, Smart Send), deletes the phone's earlier skipped row in
+	// the campaign, and refreshes the parent campaign's counters.
 	SetCampaignSendResult(sendID, wamid, status, reason, transport string) error
+	// DropStaleCampaignSkips deletes the campaign's skipped rows for phones not
+	// in keep (a resume's re-resolved audience) and refreshes the counters.
+	DropStaleCampaignSkips(wsID, campaignID string, keep []string) error
 	// UpdateCampaignSendByWAMID advances a send's delivery status from a webhook
 	// (no downgrade) and refreshes counters. ok=false when no send matches. It never
 	// touches transport (a delivery update can't change how the message went out).

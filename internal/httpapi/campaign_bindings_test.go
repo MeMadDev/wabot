@@ -103,7 +103,7 @@ func TestCampaignSendFillsHeaderBodyURLPerRecipient(t *testing.T) {
 	rows, _ := cs.ListCampaignSends("ws", "c1")
 	var refused []string
 	for _, r := range rows {
-		if r.Status == marketing.SendFailed {
+		if r.Status == marketing.SendSkipped {
 			refused = append(refused, r.Phone+": "+r.ErrorReason)
 		}
 	}
@@ -160,7 +160,7 @@ func TestCampaignWithoutHeaderBindingNeverSends(t *testing.T) {
 		t.Fatalf("%d Graph sends for a campaign without a header binding", n)
 	}
 	rows, _ := cs.ListCampaignSends("ws", "c1")
-	if len(rows) != 1 || rows[0].Status != marketing.SendFailed || !strings.Contains(rows[0].ErrorReason, "the heading at the top") {
+	if len(rows) != 1 || rows[0].Status != marketing.SendSkipped || !strings.Contains(rows[0].ErrorReason, "the heading at the top") {
 		t.Fatalf("rows = %+v", rows)
 	}
 }
