@@ -6,7 +6,7 @@ import { supabase } from "@/lib/supabase";
 import { api, isWhatsAppConnected, primaryBot, type ApiError, type ProductPrice, type BotConfig, type Entitlement, type BillingOverview, type WhatsAppUsage } from "@/lib/api";
 import { SETUP_HREF, SUPPORT_EMAIL } from "@/lib/config";
 import MySubscription from "@/components/billing/MySubscription";
-import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, PET_SHOP_SKU, VERTICAL_PLAN_SKUS, planDisplayName, verticalPlanNote, type Product } from "@/lib/products";
+import { PRODUCTS, PRODUCT_MAP, ALL_ACCESS, PET_PLAN_ID, PET_SHOP_SKU, VERTICAL_PLAN_SKUS, planDisplayName, verticalPlanNote, type Product } from "@/lib/products";
 import { useVertical } from "@/components/VerticalProvider";
 import MetaBillingNote from "@/components/MetaBillingNote";
 import PetToolsPlanRow from "@/components/pets/PetToolsPlanRow";
@@ -17,10 +17,11 @@ import { isAdminGranted, whatsappPlan } from "@/lib/entitlements";
 import { botHref, connectHref } from "@/lib/connectWhatsApp";
 import CheckoutModal, { type CheckoutItem } from "@/components/CheckoutModal";
 import Alert from "@/components/Alert";
-import { termTotal, perMonth, termLine, savingPct, TERM_MONTHS, type Term } from "@/lib/pricing";
+import { termTotal, perMonth, termLine, savingPct, holdsPlan, saleStatus, TERM_MONTHS, type Term } from "@/lib/pricing";
 import PageHeader from "@/components/PageHeader";
 import ProductCard, { CheckIcon, IncludedList, SAVE_PILL, type Cfg } from "@/components/billing/ProductCard";
 import { navLabel } from "@/lib/nav";
+import { info, noticeFrom, type Notice } from "@/lib/billingNotices";
 import "@/lib/razorpay"; // window.Razorpay type (Checkout.js loads via <Script> below)
 
 type Period = Term;
@@ -28,37 +29,6 @@ const PERIODS = Object.keys(TERM_MONTHS) as Period[];
 // Desktop live-plan grid by plan count: one plan takes half the row, never a third
 // (full class literals so Tailwind generates them).
 const LIVE_GRID_COLS: Record<number, string> = { 1: "grid-cols-2", 2: "grid-cols-2", 3: "grid-cols-3" };
-
-/** The sticky line under the header. A refusal from the billing API (409 / 429) arrives with
- *  the server's own sentence in `error`; it is shown as a warning with a title naming what
- *  happened, a Refresh button where the server asks the owner to refresh, and the support
- *  address where it asks them to contact SmartSeller. */
-type Notice = { text: string; variant: "info" | "warning" | "error"; title?: string; refresh?: boolean; contact?: boolean };
-type BillingAction = "checkout" | "verify" | "cancel" | "other";
-
-const info = (text: string): Notice => ({ text, variant: "info" });
-
-// The Go answers each title covers (internal/httpapi):
-//   checkout 409: msgAlreadyOnAutopay, msgOpenEndedGrant, msgPaidUntil, msgIncluded*/msgIncludes* (billing_checkout_guard.go)
-//   verify 409:   msgPlanSuperseded, msgPlanCoveredByOn, msgPlanPaidTerm (billing_purchase.go), all "Contact SmartSeller"
-//   verify 429:   msgVerifyTooMany (billing.go)
-//   cancel 409:   msgPlanChangedDuringCancel (billing.go)
-const REFUSAL_TITLE: Record<BillingAction, Partial<Record<number, string>>> = {
-  checkout: { 409: "No payment needed" },
-  verify: { 409: "Payment not applied", 429: "Payment not checked yet" },
-  cancel: { 409: "Your plan changed" },
-  other: {},
-};
-
-function noticeFrom(e: unknown, action: BillingAction = "other"): Notice {
-  const err = e as ApiError;
-  const text = err?.message || "Something went wrong. Please try again.";
-  const title = err?.status ? REFUSAL_TITLE[action][err.status] : undefined;
-  if (!title) return { text, variant: "error" };
-  return { text, variant: "warning", title, refresh: action !== "checkout", contact: action === "verify" && err.status === 409 };
-}
-
-
 
 // Short pillar names for the All-Access channel chips (mirrors site Pricing).
 const SHORT: Record<string, string> = {
@@ -99,7 +69,7 @@ function ChannelChips({ chips }: { chips: Chip[] }) {
           <span aria-hidden>{c.icon}</span>
           {c.name}
           {c.soon && (
-            <span className="rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wide" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand)" }}>
+            <span className="rounded-full px-1.5 py-px text-[9px] font-bold uppercase tracking-wide" style={{ backgroundColor: "var(--brand-soft)", color: "var(--brand-text)" }}>
               Soon
             </span>
           )}
@@ -110,8 +80,11 @@ function ChannelChips({ chips }: { chips: Chip[] }) {
 }
 
 // ── All-Access CTA, per bundle state. Outlined: the page's filled button belongs to the
-// owner's own plan (Go live / Renew on its card), never to the bundle. ───────────
-const AA_BTN = "block min-h-11 w-full rounded-xl px-6 py-3 text-sm font-semibold transition-all hover:bg-(--bg-hover) disabled:opacity-60";
+// owner's own plan (Go live / Renew on its card); a held bundle due for renewal is that
+// plan, so its Renew is filled. ──────────────────────────────────────────────────
+const AA_BTN_BASE = "block min-h-11 w-full rounded-xl px-6 py-3 text-sm font-semibold transition-all disabled:opacity-60";
+const AA_BTN = `${AA_BTN_BASE} hover:bg-(--bg-hover)`;
+const AA_BTN_FILLED = `${AA_BTN_BASE} text-white hover:opacity-90`;
 
 function AllAccessCta({ state, endDate, billed, busy, canCancel, cancelScheduled, onCancel, onGo }: { state: string; endDate?: string; billed?: string; busy: boolean; canCancel?: boolean; cancelScheduled?: boolean; onCancel?: () => void; onGo: () => void }) {
   const muted = { color: "var(--text-muted)" };
@@ -139,7 +112,7 @@ function AllAccessCta({ state, endDate, billed, busy, canCancel, cancelScheduled
   if (state === "past_due") {
     return (
       <>
-        <button onClick={onGo} disabled={busy} className={AA_BTN} style={{ color: "var(--brand)", border: "1px solid var(--brand)" }}>
+        <button onClick={onGo} disabled={busy} className={AA_BTN_FILLED} style={{ backgroundColor: "var(--brand)" }}>
           {busy ? "…" : "Renew now →"}
         </button>
         <p className="mt-2 text-center text-xs" style={{ color: "var(--warn)" }}>Renewal was due {fmtDate(endDate)} — renew to keep every channel live</p>
@@ -211,7 +184,7 @@ function ComingSoonList({ products, wide = false }: { products: Product[]; wide?
 /** All-Access as an outlined card after the owner's own and live plans: stacked on
  *  phones, details left and price right from lg. Not rendered while it is coming soon. */
 function AllAccessCard(a: AaProps) {
-  const owned = a.state === "active" || a.state === "past_due";
+  const owned = holdsPlan(a.state);
   return (
     <section
       aria-label={ALL_ACCESS.name}
@@ -258,7 +231,7 @@ function AllAccessCard(a: AaProps) {
 // ── The page ────────────────────────────────────────────────────────────────────
 export default function Billing() {
   // A vertical (pet mode) shows only its own plans, no All-Access (App. B §7; founder 2026-12-10).
-  const { vertical, isPet } = useVertical();
+  const { vertical, isPet, loading: verticalLoading } = useVertical();
   const onlySkus = vertical ? (VERTICAL_PLAN_SKUS[vertical] ?? null) : null;
   const [prices, setPrices] = useState<Record<string, ProductPrice>>({});
   const [ents, setEnts] = useState<Record<string, Entitlement>>({});
@@ -271,6 +244,7 @@ export default function Billing() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [autoGo, setAutoGo] = useState<string | null>(null);
+  const [toPetPlan, setToPetPlan] = useState(false);
   const [confirm, setConfirm] = useState<CheckoutItem | null>(null);
   const [buyer, setBuyer] = useState<{ name: string; email: string }>({ name: "", email: "" });
   const [overview, setOverview] = useState<BillingOverview | null>(null);
@@ -288,6 +262,7 @@ export default function Billing() {
   useEffect(() => {
     const go = new URLSearchParams(window.location.search).get("go");
     if (go) setAutoGo(go);
+    if (window.location.hash === `#${PET_PLAN_ID}`) setToPetPlan(true);
     supabase.auth.getUser().then(({ data }) => {
       const u = data.user;
       if (u) setBuyer({ name: (u.user_metadata?.business_name as string) || "", email: u.email || "" });
@@ -440,14 +415,25 @@ export default function Billing() {
     } catch (e) { setNotice(noticeFrom(e)); setBusy(null); }
   };
 
+  // ?go=<sku> (the paywall's deep link) opens that plan's checkout. In pet mode nothing
+  // here is bought: SmartSeller Pets includes WhatsApp and starts with a free trial the
+  // owner asks for, so ?go= and #pet-plan both lead to the Pets row instead.
   useEffect(() => {
-    if (!autoGo || loading) return;
-    const aaActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
+    if ((!autoGo && !toPetPlan) || loading || verticalLoading) return;
+    if (isPet) {
+      document.getElementById(PET_PLAN_ID)?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setAutoGo(null);
+      setToPetPlan(false);
+      return;
+    }
+    setToPetPlan(false);
+    if (!autoGo) return;
+    const aaActive = holdsPlan(ents["all_access"]?.state);
     const state = aaActive ? "active" : ents[autoGo]?.state;
     if (state !== "active" && prices[autoGo]) openConfirm(autoGo);
     setAutoGo(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoGo, loading]);
+  }, [autoGo, toPetPlan, loading, verticalLoading, isPet]);
 
   // Every plan shows its effective PER-MONTH price big, with the real total and
   // saving underneath ("₹8,999 a year · one payment · save ₹2,989").
@@ -456,7 +442,9 @@ export default function Billing() {
   const bigPaise = (sku: string) => perMonth(prices[sku], period);
   const subFor = (sku: string) => termLine(prices[sku], period);
   // Only offer a billing period some buyable product actually has a price for —
-  // setting a period's price to 0 in /admin/pricing removes it from this toggle.
+  // setting a period's price to 0 in /admin/pricing removes it from this toggle. It reads
+  // the row's status, not saleStatus: a held plan counts as live there whatever its price,
+  // and a term is offered only where a price-book row really sells it.
   const priced = (sku: string, p: Period) => termTotal(prices[sku], p) > 0;
   const offered = (p: Period) =>
     p === "monthly" ||
@@ -464,7 +452,7 @@ export default function Billing() {
       (s) => prices[s]?.status === "live" && priced(s, p),
     );
   const periods = PERIODS.filter(offered);
-  const allAccessActive = ents["all_access"]?.state === "active" || ents["all_access"]?.state === "past_due";
+  const allAccessActive = holdsPlan(ents["all_access"]?.state);
   /** WhatsApp live through SmartSeller Pets (trial or active): the WhatsApp AI card says so. */
   const waPlan = whatsappPlan(Object.values(ents));
   const waIncludedBy =
@@ -476,7 +464,7 @@ export default function Billing() {
       : undefined;
   const aaState = ents["all_access"]?.state ?? "none";
   const aaPeriodPaise = priceFor("all_access");
-  const aaOwned = aaState === "active" || aaState === "past_due";
+  const aaOwned = holdsPlan(aaState);
 
   // Config status for a live product (what the owner still needs to do to actually use it).
   const configStatus = (sku: string, state: string): Cfg => {
@@ -492,23 +480,17 @@ export default function Billing() {
   };
 
   // The owner's own plan (paid, granted or due for renewal) leads, then the other live plans.
-  const ownsPlan = (sku: string) => ents[sku]?.state === "active" || ents[sku]?.state === "past_due";
-  // Live vs coming-soon partition — the price book's status wins over the code
-  // default; "hidden" products drop out of the page entirely. A SKU with no price-book
-  // row, or no positive price on any term, is not for sale: coming soon. A plan the owner
-  // holds always stays live, so Renew and Cancel never disappear with a price row.
-  const statusOf = (sku: string) => {
-    if (ownsPlan(sku)) return "live";
-    const row = prices[sku];
-    if (!row) return "coming_soon";
-    return row.status === "live" && !PERIODS.some((p) => priced(sku, p)) ? "coming_soon" : row.status;
-  };
+  const ownsPlan = (sku: string) => holdsPlan(ents[sku]?.state);
+  // Live vs coming-soon partition: the one "for sale" rule (lib/pricing saleStatus);
+  // "hidden" products drop out of the page entirely.
+  const statusOf = (sku: string) => saleStatus(prices[sku], ownsPlan(sku));
   const isSoon = (sku: string) => statusOf(sku) === "coming_soon";
   const visible = PRODUCTS.filter((p) => statusOf(p.sku) !== "hidden" && (!onlySkus || onlySkus.includes(p.sku)));
   const liveList = visible.filter((p) => !isSoon(p.sku));
   const soonList = visible.filter((p) => isSoon(p.sku));
   const ownFirst = (list: Product[]) => [...list.filter((p) => ownsPlan(p.sku)), ...list.filter((p) => !ownsPlan(p.sku))];
   const orderedLive = ownFirst(liveList);
+  const verticalCards = isPet ? orderedLive.filter((p) => p.sku !== "whatsapp" || ownsPlan("whatsapp")) : orderedLive;
   // All-Access respects its own status: while coming soon (or missing) it is not shown at
   // all, unless the owner already holds it.
   const aaSoon = statusOf("all_access") !== "live";
@@ -531,7 +513,7 @@ export default function Billing() {
   const cancelScheduledFor = (sku: string) => !!ents[sku]?.cancel_at_period_end;
   const canCancelPlan = (sku: string) => {
     const e = ents[sku];
-    return !!e && (e.state === "active" || e.state === "past_due") && e.period === "monthly" && !e.cancel_at_period_end;
+    return !!e && holdsPlan(e.state) && e.period === "monthly" && !e.cancel_at_period_end;
   };
 
   const aaProps: AaProps = {
@@ -684,10 +666,14 @@ export default function Billing() {
         </div>
       ) : onlySkus ? (
         <>
-          {/* ── A vertical: its own plan(s) beside the pet-shop tools status; no All-Access. */}
-          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
-            {isPet && <PetToolsPlanRow />}
-            {orderedLive.map((p) => productCard(p, true))}
+          {/* ── A vertical: its own plan(s) beside the pet-shop tools status; no All-Access.
+              Pet mode sells only SmartSeller Pets (WhatsApp included): the WhatsApp AI card
+              shows only to a shop that holds that plan; otherwise the Pets row says where
+              WhatsApp replies stand. Nothing is "coming soon" there. */}
+          <div className={`grid grid-cols-1 items-start gap-4 ${verticalCards.length > 0 ? "lg:grid-cols-2" : ""}`}>
+            {isPet && <PetToolsPlanRow whatsappRow={!ownsPlan("whatsapp")} />}
+            {verticalCards.map((p) => productCard(p, true))}
+            {!isPet && soonList.length > 0 && <ComingSoonList products={soonList} />}
           </div>
           <MetaBillingNote />
         </>

@@ -2,6 +2,21 @@
 // thread header, Leads/orders list). A single source so every screen agrees on
 // what a "web:<uuid>" / "ig:<igsid>" / raw WhatsApp id looks like once formatted.
 
+// The channels a customer was seen on (CustomerSummary.channels / CustomerProfile.channels),
+// as the server names them: internal/bot/profiles.go knownChannels.
+const CHANNEL_LABEL: Record<string, string> = {
+  whatsapp: "WhatsApp",
+  instagram: "Instagram",
+  website: "Website",
+  marketing: "Marketing",
+  reviews: "Reviews",
+};
+
+/** A channel's label; an unknown key shows as sent. */
+export function channelLabel(channel: string): string {
+  return CHANNEL_LABEL[channel] ?? channel;
+}
+
 // Three kinds of contact, distinguished by the wa_id prefix: WhatsApp users (the
 // bare digit id), web-widget visitors ("web:<uuid>") and Instagram DMs
 // ("ig:<id>"). Mirrors the chats page's original isWeb/isInstagram checks —

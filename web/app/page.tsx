@@ -371,7 +371,8 @@ function Dashboard() {
   // Anti-flash: the checklist/todos only paint once entitlements are known, so the
   // wrong journey never appears.
   const loaded = bots !== null && stats !== null && owned !== null && liveStatus !== null;
-  const isLive = (sku: ProductSku) => (liveStatus?.[sku] ?? PRODUCT_MAP[sku].status) === "live";
+  // For sale = lib/pricing saleStatus (via fetchLiveStatuses); a live WhatsApp plan counts as live.
+  const isLive = (sku: ProductSku) => (sku === "whatsapp" && waPaid) || (liveStatus?.[sku] ?? PRODUCT_MAP[sku].status) === "live";
   // Journey channels = owned AND live. Fall back (no owned journey channel, e.g. an
   // all_access test grant alone) to whichever commerce channels are live, so the
   // checklist is never empty and never pushes a coming-soon product.

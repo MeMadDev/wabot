@@ -10,8 +10,9 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import Alert from "@/components/Alert";
 import MetaBillingNote from "@/components/MetaBillingNote";
-import ModalSheet from "@/components/ModalSheet";
+import ModalSheet, { FOOTER_STACK } from "@/components/ModalSheet";
 import ResubscribeButton from "@/components/ResubscribeButton";
+import { useVertical } from "@/components/VerticalProvider";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
 import {
   api,
@@ -22,7 +23,10 @@ import {
   type StoredMessage,
   type TemplateCategory,
 } from "@/lib/api";
+import { isFinalRefusal, noConversationText, sendNext, type SendNext } from "@/lib/chats/templateSend";
+import { SUPPORT_EMAIL } from "@/lib/config";
 import { PET_TEMPLATES } from "@/lib/pets";
+import { PET_PLAN_HREF, PET_SHOP_SKU, planDisplayName } from "@/lib/products";
 import { fireInboxUpdated } from "@/lib/inboxEvents";
 import { languageLabel, templateTitle, variableLabels } from "@/lib/pets/templateNames";
 import type { useReplyWindow } from "./useReplyWindow";
@@ -30,8 +34,8 @@ import type { useReplyWindow } from "./useReplyWindow";
 const CLOSED_WINDOW_TEXT = "This chat is past WhatsApp's 24-hour reply window. Send an approved template.";
 const CLOSED_WINDOW_SHORT = "24-hour window closed.";
 const BILLING_HREF = "/billing";
-const BILLING_CODES = new Set(["whatsapp_not_live", "message_limit"]);
 const PARAM_INDEX = /\{\{(\d+)\}\}/;
+const SUPPORT_HREF = `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent("WhatsApp template not sent")}`;
 
 /** The bar plus its sheet; a template sent lands in the thread and refreshes the badges. */
 export function ClosedWindowComposer({
@@ -53,6 +57,7 @@ export function ClosedWindowComposer({
       <ClosedWindowBar
         phone={waId}
         optedOutText={replyWindow.optedOut}
+        noConversation={noConversationText(replyWindow.info)}
         onSendTemplate={() => setOpen(true)}
         onResubscribed={() => {
           replyWindow.setOptedOut(null);
@@ -65,7 +70,11 @@ export function ClosedWindowComposer({
           botId={botId}
           waId={waId}
           initial={replyWindow.info}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            // A send may have learnt something the bar doesn't know yet (e.g. no_conversation).
+            replyWindow.refresh();
+          }}
           onSent={(m) => {
             setOpen(false);
             fireInboxUpdated();
@@ -84,6 +93,7 @@ export function ClosedWindowComposer({
 function ClosedWindowBar({
   phone,
   optedOutText,
+  noConversation,
   onSendTemplate,
   onResubscribed,
   safeBottom,
@@ -91,6 +101,8 @@ function ClosedWindowBar({
   phone: string;
   /** Set when the customer opted out: said instead of the template offer. */
   optedOutText: string | null;
+  /** Set when the customer has never messaged this number: no template can go to them. */
+  noConversation: string | null;
   onSendTemplate: () => void;
   onResubscribed: () => void;
   /** Full-screen views pad for the phone's home indicator. */
@@ -106,16 +118,16 @@ function ClosedWindowBar({
       }}
     >
       <p className="min-w-0 flex-1 text-[13px] leading-snug" style={{ color: "var(--wa-chat-text-2)" }} role="status">
-        {optedOutText ?? (
+        {optedOutText ?? (noConversation !== null ? noConversation : (
           <>
             <span className="sm:hidden">{CLOSED_WINDOW_SHORT}</span>
             <span className="hidden sm:inline">{CLOSED_WINDOW_TEXT}</span>
           </>
-        )}
+        ))}
       </p>
       <div className="shrink-0">
         <ResubscribeButton phone={phone} optedOut={!!optedOutText} onDone={onResubscribed} />
-        {!optedOutText && (
+        {!optedOutText && noConversation === null && (
           <button type="button" onClick={onSendTemplate} className="btn btn-primary h-11 w-full sm:w-auto">
             Send a template
           </button>
@@ -161,7 +173,8 @@ export default function TemplateSendSheet({
   const [sending, setSending] = useState(false);
   // params_invalid: the server's words, and the field it names (0 = not named, all fields).
   const [fieldError, setFieldError] = useState<{ text: string; index: number } | null>(null);
-  const [error, setError] = useState<{ text: string; billing: boolean } | null>(null);
+  const [error, setError] = useState<{ text: string; next: SendNext; final: boolean } | null>(null);
+  const { isPet } = useVertical();
   const [previewOpen, setPreviewOpen] = useState(false);
 
   useEffect(() => {
@@ -178,12 +191,15 @@ export default function TemplateSendSheet({
     return () => { live = false; };
   }, [botId, waId, loadTick]);
 
-  const list = info?.templates ?? [];
+  const noConversation = noConversationText(info);
+  const list = noConversation !== null ? [] : (info?.templates ?? []);
   const picked = list.find((t) => t.id === pickedId) ?? null;
   const labels = picked ? variableLabels(picked.name, picked.variables.length) : [];
   const ready = !!picked && picked.variables.every((_, i) => (values[i] ?? "").trim() !== "");
 
   const pick = (t: InboxTemplate) => {
+    // Re-tapping the picked template keeps its values and any refusal (and Send's state).
+    if (t.id === pickedId) return;
     setPickedId(t.id);
     setValues(t.variables.map(() => ""));
     setFieldError(null);
@@ -204,25 +220,58 @@ export default function TemplateSendSheet({
         setFieldError({ text: err.message, index: Number(err.message.match(PARAM_INDEX)?.[1] ?? 0) });
       } else if (err.code === "opted_out") {
         onOptedOut(err.message);
+      } else if (err.code === "no_conversation") {
+        setInfo((i) => (i ? { ...i, has_conversation: false, no_conversation_message: err.message } : i));
       } else {
-        setError({ text: err.message, billing: err.status === 402 || BILLING_CODES.has(err.code ?? "") });
+        setError({ text: err.message, next: sendNext(err), final: isFinalRefusal(err) });
       }
     } finally {
       setSending(false);
     }
   };
 
+  // A refusal sits above Send, so it is in view at every width (the body may be scrolled).
   const footer = list.length > 0 ? (
     <>
-      <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
-      <button type="button" className="btn btn-primary" onClick={send} disabled={!ready || sending}>
-        {sending ? "Sending…" : "Send"}
-      </button>
+      {error && (
+        <div className="pb-3">
+          <Alert
+            variant="error"
+            size="sm"
+            action={
+              error.next === "billing"
+                ? isPet
+                  ? { label: `See ${planDisplayName(PET_SHOP_SKU)}`, href: PET_PLAN_HREF }
+                  : { label: "See Billing", href: BILLING_HREF }
+                : error.next === "retry"
+                  ? { label: "Try again", onClick: send }
+                  : undefined
+            }
+          >
+            {error.text}
+            {error.next === "support" && (
+              <>
+                {" "}
+                <a href={SUPPORT_HREF} className="-my-3 inline-block py-3 font-semibold leading-5 underline" style={{ color: "var(--link)" }}>
+                  Email support
+                </a>{" "}
+                <span className="whitespace-nowrap">({SUPPORT_EMAIL})</span>
+              </>
+            )}
+          </Alert>
+        </div>
+      )}
+      <div className={FOOTER_STACK}>
+        <button type="button" className="btn btn-ghost" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" onClick={send} disabled={!ready || sending || !!error?.final}>
+          {sending ? "Sending…" : "Send"}
+        </button>
+      </div>
     </>
   ) : undefined;
 
   return (
-    <ModalSheet title="Send a template" onClose={onClose} footer={footer} size="lg">
+    <ModalSheet title="Send a template" onClose={onClose} footer={footer} footerLayout="plain" size="lg">
       <div className="space-y-4">
         {!info && !loadError && (
           <p className="text-sm" style={{ color: "var(--text-muted)" }} role="status">Loading your templates…</p>
@@ -233,7 +282,13 @@ export default function TemplateSendSheet({
           </Alert>
         )}
 
-        {info && list.length === 0 && (info.pending > 0 ? (
+        {noConversation !== null && (
+          <Empty title="Waiting for this customer to write first">
+            <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>{noConversation}</p>
+          </Empty>
+        )}
+
+        {info && noConversation === null && list.length === 0 && (info.pending > 0 ? (
           <Empty title="Waiting for WhatsApp approval">
             <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>
               {info.pending === 1 ? "Your template is" : `${info.pending} templates are`} with WhatsApp for review.
@@ -359,11 +414,6 @@ export default function TemplateSendSheet({
               <p className="text-sm" style={{ color: "var(--text-muted)" }}>Pick a template to see how it reads.</p>
             )}
 
-            {error && (
-              <Alert variant="error" action={error.billing ? { label: "See Billing", href: BILLING_HREF } : undefined}>
-                {error.text}
-              </Alert>
-            )}
             <MetaBillingNote compact />
           </>
         )}

@@ -7,7 +7,9 @@
 // come from GET /api/products (product_pricing). Mirror of site/lib/products.ts
 // (separate Next app — keep in sync). See MANIFESTO_ALIGNMENT.md §4, PRODUCTS_PLAN.md, TEAM.md R1.
 
+import type { ProductPrice } from "./api";
 import { API_BASE, BRAND } from "./config";
+import { saleStatus } from "./pricing";
 import { PETS_BRAND } from "./pets";
 import type { Vertical } from "./vertical";
 
@@ -179,18 +181,22 @@ export function parseProductSkus(raw: string | null | undefined): ProductSku[] {
 
 const KNOWN_STATUS = new Set<ProductStatus>(["live", "coming_soon", "hidden"]);
 
-/** Fetch the live per-product status from the PUBLIC price book. Pre-auth safe
- *  (signup calls it), so it hits /public/plans, not /api/plans. Returns a partial
- *  map keyed by SKU (incl. "all_access"); callers fall back to the code default. */
+/** Fetch the live per-product sale status from the PUBLIC price book, through the same
+ *  rule as Billing (`saleStatus`: no row or no positive price = coming soon). Pre-auth
+ *  safe (signup calls it), so it hits /public/plans, not /api/plans. On success every
+ *  catalogue SKU plus "all_access" is in the map; a failed fetch returns {} and callers
+ *  fall back to the code default. */
 export async function fetchLiveStatuses(): Promise<Record<string, ProductStatus>> {
   try {
     const res = await fetch(`${API_BASE}/public/plans`, { cache: "no-store" });
     if (!res.ok) return {};
-    const data = (await res.json()) as { products?: { sku: string; status: string }[] };
-    const out: Record<string, ProductStatus> = {};
+    const data = (await res.json()) as { products?: ProductPrice[] };
+    const rows: Record<string, ProductPrice> = {};
     for (const r of data.products ?? []) {
-      if (r?.sku && KNOWN_STATUS.has(r.status as ProductStatus)) out[r.sku] = r.status as ProductStatus;
+      if (r?.sku && KNOWN_STATUS.has(r.status)) rows[r.sku] = r;
     }
+    const out: Record<string, ProductStatus> = {};
+    for (const sku of [...PRODUCTS.map((p) => p.sku as string), "all_access"]) out[sku] = saleStatus(rows[sku]);
     return out;
   } catch {
     return {};
@@ -209,6 +215,10 @@ export function verticalPlanNote(sku: string, vertical: Vertical | null): string
 
 /** The pet shop vertical's SKU — its own product, never in PRODUCTS (not sold self-serve). */
 export const PET_SHOP_SKU = "pet_shop";
+/** The SmartSeller Pets row on Billing (PetToolsPlanRow's id) and the link to it: where a
+ *  pet-mode paywall leads, since Pets starts with a free trial the owner asks for. */
+export const PET_PLAN_ID = "pet-plan";
+export const PET_PLAN_HREF = `/billing#${PET_PLAN_ID}`;
 
 /** A plan's display name (All-Access, SmartSeller Pets or the catalogue name) — never the raw sku. */
 export function planDisplayName(sku: string): string {

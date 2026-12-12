@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type WhatsAppUsage } from "@/lib/api";
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { PACK_CHOICES, buyMessagePacks } from "@/lib/messagePacks";
+import { GLOBAL_MODAL_LAYER } from "@/components/PaywallModal";
 
 // Opens when this month's WhatsApp messages are used up (real sends are then
 // stopped) — on load / every 5 min / on focus, or immediately when any API call
@@ -68,7 +69,7 @@ export default function MessageLimitModal() {
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+    <div className={`fixed inset-0 ${GLOBAL_MODAL_LAYER} flex items-center justify-center p-4`} role="dialog" aria-modal="true">
       <button aria-label="Close" onClick={close} className="absolute inset-0 bg-black/60 backdrop-blur-sm" />
       <div
         className="relative w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl p-6 animate-fade-up"

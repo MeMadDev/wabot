@@ -26,6 +26,10 @@ import Modal from "@/components/Modal";
 
 export type ModalSheetSize = "md" | "lg" | "wide";
 
+/** The "stack" footer's action row: full width and primary on top under 640px, a right-aligned
+ *  row from 640px. Exported for a `footerLayout="plain"` footer that adds content above it. */
+export const FOOTER_STACK = "flex flex-col-reverse gap-2 *:w-full sm:flex-row sm:justify-end sm:*:w-auto";
+
 const WIDTH: Record<ModalSheetSize, string> = {
   md: "sm:max-w-md",
   lg: "sm:max-w-2xl",
@@ -82,7 +86,7 @@ export default function ModalSheet({
       {footer && (
         <div
           className={`shrink-0 px-5 pt-3 ${
-            footerLayout === "stack" ? "flex flex-col-reverse gap-2 *:w-full sm:flex-row sm:justify-end sm:*:w-auto" : ""
+            footerLayout === "stack" ? FOOTER_STACK : ""
           }`}
           style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}
         >

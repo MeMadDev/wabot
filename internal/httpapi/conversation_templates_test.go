@@ -515,3 +515,17 @@ func TestWriteMetaSendErr(t *testing.T) {
 		t.Errorf("marketing limit = %s", w.Body)
 	}
 }
+
+// The owner-facing chat refusals, pinned word for word (ticket d979a639).
+func TestChatRefusalCopy(t *testing.T) {
+	for got, want := range map[string]string{
+		msgWhatsAppToken:  "WhatsApp has disconnected your business number, so nothing can be sent until it's reconnected.",
+		msgBotPaused:      "SmartSeller has paused this bot, so messages can't be sent from it.",
+		msgNoConversation: "This customer hasn't messaged your WhatsApp number yet. WhatsApp lets you send a template only after they message you first.",
+		msgWindowRefused:  "WhatsApp didn't accept this template for this chat right now. Wait for the customer to message you, then reply.",
+	} {
+		if got != want {
+			t.Errorf("copy:\n got %q\nwant %q", got, want)
+		}
+	}
+}

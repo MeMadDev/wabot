@@ -10,6 +10,7 @@ import StatusBadge, { GRANTED_STATE, INCLUDED_STATE, PLAN_STATE } from "@/compon
 import { isAdminGranted, whatsappPlan } from "@/lib/entitlements";
 import { TRIAL_COPY } from "@/lib/pets/trial";
 import { PET_SHOP_SKU, PRODUCTS, VERTICAL_PLAN_SKUS } from "@/lib/products";
+import { holdsPlan, saleStatus } from "@/lib/pricing";
 import { dateIST } from "@/lib/pets/format";
 import { PetPlanSummary } from "@/components/pets/PetToolsPlanRow";
 import { useVertical } from "@/components/VerticalProvider";
@@ -157,14 +158,16 @@ export default function Settings() {
     }).catch(() => {});
   }, []);
 
-  const allAccessActive = ents["all_access"] === "active" || ents["all_access"] === "past_due";
+  const allAccessActive = holdsPlan(ents["all_access"]);
   // WhatsApp AI covered by SmartSeller Pets (trial or active): "Included", no price.
   const petCover = whatsappPlan(entRows);
   const coveredByPets = petCover.via === PET_SHOP_SKU;
   // Live products first; a vertical lists only its own plans (pet mode: WhatsApp AI, after
   // SmartSeller Pets).
   const onlySkus = vertical ? VERTICAL_PLAN_SKUS[vertical] : undefined;
-  const isSoonSku = (p: (typeof PRODUCTS)[number]) => (prices[p.sku]?.status ?? p.status) === "coming_soon";
+  // Billing's rule (saleStatus); the code default only until the price book has loaded.
+  const isSoonSku = (p: (typeof PRODUCTS)[number]) =>
+    (Object.keys(prices).length > 0 ? saleStatus(prices[p.sku], holdsPlan(ents[p.sku])) : p.status) === "coming_soon";
   const productRows = PRODUCTS.filter((p) => !onlySkus || onlySkus.includes(p.sku)).sort((a, b) => Number(isSoonSku(a)) - Number(isSoonSku(b)));
 
   const saveWorkspaceName = async (e: React.FormEvent) => {
@@ -367,10 +370,10 @@ export default function Settings() {
         <div className="space-y-3">
           {isPet && <PetPlanSummary />}
           {productRows.map((p) => {
-            const soon = (prices[p.sku]?.status ?? p.status) === "coming_soon";
+            const soon = isSoonSku(p);
             const state = allAccessActive ? "active" : ents[p.sku];
             // A coming-soon product shows only "Coming soon" — never a "Testing — free" state.
-            const covered = p.sku === "whatsapp" && coveredByPets && !allAccessActive && !(state === "active" || state === "past_due");
+            const covered = p.sku === "whatsapp" && coveredByPets && !allAccessActive && !holdsPlan(state);
             const given = !soon && isAdminGranted(entRows.find((e) => e.sku === (allAccessActive ? "all_access" : p.sku)));
             const badge = covered
               ? INCLUDED_STATE

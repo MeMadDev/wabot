@@ -5,14 +5,12 @@ import Link from "next/link";
 import { AddContactModal, ImportContactsModal } from "@/components/contacts/ContactModals";
 import { api, type CustomerSummary } from "@/lib/api";
 import Alert from "@/components/Alert";
-import { identifierLabel } from "@/lib/customerDisplay";
+import { channelLabel, identifierLabel } from "@/lib/customerDisplay";
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", website: "Website", web: "Website", instagram: "Instagram", marketing: "Marketing" };
 // Chip ink + wash per channel: theme tokens that pass AA on the card in both themes.
 const CHANNEL_TONE: Record<string, { fg: string; bg: string }> = {
   whatsapp: { fg: "var(--success)", bg: "var(--success-soft)" },
   website: { fg: "var(--info)", bg: "var(--info-soft)" },
-  web: { fg: "var(--info)", bg: "var(--info-soft)" },
   marketing: { fg: "var(--brand-text)", bg: "var(--brand-soft)" },
 };
 const NEUTRAL_TONE = { fg: "var(--text-secondary)", bg: "var(--bg-hover)" };
@@ -165,7 +163,7 @@ export default function Customers() {
                         className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${i >= PHONE_CHANNEL_CHIPS ? "hidden sm:inline" : ""}`}
                         style={{ backgroundColor: tone.bg, color: tone.fg }}
                       >
-                        {CHANNEL_LABEL[ch] ?? ch}
+                        {channelLabel(ch)}
                       </span>
                     );
                   })}

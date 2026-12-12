@@ -10,6 +10,7 @@ export const TERM_MONTHS: Record<Term, number> = { monthly: 1, quarterly: 3, yea
 export const TERM_LABEL: Record<Term, string> = { monthly: "Monthly", quarterly: "3 months", yearly: "Yearly" };
 
 type PriceLike = Pick<ProductPrice, "monthly_paise" | "quarterly_paise" | "annual_paise"> | undefined;
+type SaleRow = Pick<ProductPrice, "monthly_paise" | "quarterly_paise" | "annual_paise" | "status">;
 
 /** Total charged for the term (paise); 0 = not offered. */
 export function termTotal(p: PriceLike, term: Term): number {
@@ -48,4 +49,18 @@ export function termLine(p: PriceLike, term: Term): string {
   const s = saving(p, term);
   const what = term === "quarterly" ? `${inr(t)} for 3 months` : `${inr(t)} a year`;
   return `${what} · one payment${s > 0 ? ` · save ${inr(s)}` : ""}`;
+}
+
+/** The owner holds the plan (paid, granted or due for renewal). */
+export const holdsPlan = (state?: string) => state === "active" || state === "past_due";
+
+/** Is a product for sale — the one rule for billing, dashboard, settings and signup.
+ *  A plan the owner holds is live whatever its price row says (Renew and Cancel never
+ *  disappear). Otherwise no price-book row, or a "live" row with no positive price on
+ *  any term, is coming soon; else the price book's status wins. */
+export function saleStatus(row: SaleRow | undefined, held = false): ProductPrice["status"] {
+  if (held) return "live";
+  if (!row) return "coming_soon";
+  const terms = Object.keys(TERM_MONTHS) as Term[];
+  return row.status === "live" && !terms.some((t) => termTotal(row, t) > 0) ? "coming_soon" : row.status;
 }

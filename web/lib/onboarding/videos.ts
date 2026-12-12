@@ -7,6 +7,7 @@
 // auto-open. Filling in an ID lights that step up everywhere — no other change.
 
 import { PET_AUTO_HREF } from "@/lib/pets";
+import { PET_PLAN_HREF } from "@/lib/products";
 
 export type OnboardingStepId =
   | "dashboard"
@@ -103,7 +104,7 @@ export const PET_ONBOARDING_STEPS: OnboardingStep[] = [
     blurb: "Counter bills on WhatsApp, pet profiles and replies. We switch it on for you.",
     youtubeId: "",
     duration: "",
-    deepLink: "/billing#pet-plan",
+    deepLink: PET_PLAN_HREF,
   },
   {
     id: "pet_connect",

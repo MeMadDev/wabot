@@ -133,8 +133,16 @@ func openEndedGrant(e products.Entitlement) bool {
 	return products.Live(e.State) && e.CurrentPeriodEnd == ""
 }
 
-// productName is sku's name in the live price book (the sku when absent).
+// ownerPlanNames are the names an owner knows a plan by where the price-book
+// name (an admin label) differs: the CRM's planDisplayName (web/lib/products.ts).
+var ownerPlanNames = map[products.SKU]string{products.PetShop: "SmartSeller Pets"}
+
+// productName is sku's name as the owner knows it: ownerPlanNames, else its
+// name in the live price book (the sku when absent).
 func (s *Server) productName(sku products.SKU) string {
+	if name, ok := ownerPlanNames[sku]; ok {
+		return name
+	}
 	for _, p := range s.priceBook() {
 		if p.SKU == sku && p.Name != "" {
 			return p.Name

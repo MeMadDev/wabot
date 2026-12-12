@@ -5,8 +5,8 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type CustomerProfile, type CustomerEvent, type Order } from "@/lib/api";
 import ResubscribeButton from "@/components/ResubscribeButton";
+import { channelLabel } from "@/lib/customerDisplay";
 
-const CHANNEL_LABEL: Record<string, string> = { whatsapp: "WhatsApp", instagram: "Instagram", website: "Website", marketing: "Marketing", reviews: "Reviews" };
 const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", instagram: "#E1306C", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
 
 function rupees(paise: number) {
@@ -204,7 +204,7 @@ export default function CustomerProfilePage() {
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {p.channels.map((ch) => (
                     <span key={ch} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: `${CHANNEL_COLOR[ch] ?? "#64748b"}18`, color: CHANNEL_COLOR[ch] ?? "#94a3b8" }}>
-                      {CHANNEL_LABEL[ch] ?? ch}
+                      {channelLabel(ch)}
                     </span>
                   ))}
                   {p.opt_in_status && (

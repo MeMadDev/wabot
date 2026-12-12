@@ -7,7 +7,7 @@ import { SUPPORT_EMAIL } from "@/lib/config";
 import { PET_BILL, PET_PRICING_NOTE, PILOT_MAILTO } from "@/lib/pets";
 import { dateIST } from "@/lib/pets/format";
 import { petTrialStage, TRIAL_COPY, TRIAL_STAGE, type PetTrialStage } from "@/lib/pets/trial";
-import { planDisplayName, PET_SHOP_SKU } from "@/lib/products";
+import { planDisplayName, PET_PLAN_ID, PET_SHOP_SKU } from "@/lib/products";
 import { StatusPill } from "./StatusPill";
 import { TrialRequestSheet } from "./TrialRequestForm";
 import { useTrialRequest } from "./useTrialRequest";
@@ -26,10 +26,33 @@ const STEPS: Record<PetTrialStage, Steps> = {
   more_time: { next: "talk" },
   trial: { next: { label: "New bill", href: PET_BILL } },
   active: { next: { label: "New bill", href: PET_BILL } },
-  setup: { next: { label: "Open Counter bill", href: PET_BILL }, also: "request" },
+  setup: { next: "request", also: { label: "Open Counter bill", href: PET_BILL } },
   trial_ended: { next: "more_time", also: "talk" },
   ended: { next: "talk" },
 };
+
+const PETS = planDisplayName(PET_SHOP_SKU);
+
+/** Billing's read-only "WhatsApp replies" line per stage (pet mode sells no WhatsApp plan of
+ *  its own): the pill (TRIAL_STAGE's label unless set here) and the one line under it. */
+const WA_PILL: Partial<Record<PetTrialStage, string>> = {
+  none: "Comes with your trial",
+  trial: "Included",
+  active: "Included",
+  trial_ended: "Paused",
+  ended: "Paused",
+};
+const WA_LINE: Record<PetTrialStage, (ends: string) => string> = {
+  none: () => `WhatsApp replies come with ${PETS}. They start when your free trial is switched on. Test chat is free now.`,
+  requested: () => "WhatsApp replies start when we switch on your free trial.",
+  more_time: () => "WhatsApp replies are paused until we hear back on your request.",
+  setup: () => TRIAL_COPY.messagesNotLive,
+  trial: (ends) => TRIAL_COPY.whatsappIncluded(ends),
+  active: () => TRIAL_COPY.whatsappIncludedActive,
+  trial_ended: () => "WhatsApp replies stopped when your free trial ended. Your chats are saved.",
+  ended: () => TRIAL_COPY.whatsappPaused(false),
+};
+const WA_NOTE = "No separate WhatsApp plan needed.";
 
 function useStage() {
   const v = useVertical();
@@ -69,8 +92,9 @@ export function PetPlanSummary() {
   );
 }
 
-export default function PetToolsPlanRow() {
-  const { loading, refresh, request, setRequest, stage, copy, line } = useStage();
+/** `whatsappRow`: show where WhatsApp replies stand (Billing, when the shop holds no WhatsApp plan). */
+export default function PetToolsPlanRow({ whatsappRow = false }: { whatsappRow?: boolean }) {
+  const { loading, refresh, request, setRequest, stage, copy, line, endsAt } = useStage();
   const [asking, setAsking] = useState(false);
   const row = STEPS[stage];
 
@@ -106,8 +130,8 @@ export default function PetToolsPlanRow() {
 
   return (
     <section
-      id="pet-plan"
-      className="scroll-mt-4 rounded-2xl p-5 sm:p-6"
+      id={PET_PLAN_ID}
+      className="scroll-mt-20 rounded-2xl p-5 sm:p-6 lg:scroll-mt-4"
       style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }}
       aria-labelledby="pet-tools-plan"
       aria-busy={loading}
@@ -131,6 +155,16 @@ export default function PetToolsPlanRow() {
           <p className="mt-4 text-sm leading-relaxed" style={{ color: "var(--text-secondary)" }}>
             {line}
           </p>
+          {whatsappRow && (
+            <div className="mt-4 pt-4" style={{ borderTop: "1px solid var(--border-soft)" }} aria-label="WhatsApp replies">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="text-sm font-semibold" style={{ color: "var(--text-primary)" }}>WhatsApp replies</p>
+                <StatusPill status={copy.status} label={WA_PILL[stage] ?? copy.label} />
+              </div>
+              <p className="mt-1 text-sm" style={{ color: "var(--text-secondary)" }}>{WA_LINE[stage](dateIST(endsAt))}</p>
+              <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>{WA_NOTE}</p>
+            </div>
+          )}
           {(row.next || row.also) && (
             <div className="space-y-3 pt-5">
               {step(row.next, row.next === "request" || row.next === "more_time")}

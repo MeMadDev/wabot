@@ -625,11 +625,37 @@ export interface ConversationTemplates {
   opted_out: boolean;
   /** The server's words for an opted-out customer (present when opted_out). */
   opted_out_message?: string;
+  /** The customer has messaged this number (a template can only go to such a customer).
+   *  Meaningful only when connected; absent from an older server. */
+  has_conversation?: boolean;
+  /** The server's words when connected and has_conversation is false. */
+  no_conversation_message?: string;
   connected: boolean;
   templates: InboxTemplate[];
   pending: number;
   rejected: number;
 }
+
+/** The `code` on a refused POST .../conversations/{waId}/template: 409 unless noted
+ *  (402 whatsapp_not_live / message_limit, 400 params_invalid / invalid_request,
+ *  429 rate_limited, 502 send_failed). Only send_failed is worth sending again. */
+export type TemplateSendCode =
+  | "send_failed"
+  | "undeliverable"
+  | "template_missing"
+  | "whatsapp_token_invalid"
+  | "window_refused"
+  | "window_closed"
+  | "no_conversation"
+  | "opted_out"
+  | "bot_paused"
+  | "template_not_sendable"
+  | "params_invalid"
+  | "invalid_request"
+  | "marketing_limit"
+  | "rate_limited"
+  | "whatsapp_not_live"
+  | "message_limit";
 
 // PauseState is the per-conversation auto-reply switch. bot_paused = a human took
 // over (the AI won't auto-reply here); paused_at (RFC3339) anchors the fixed-12h
