@@ -169,6 +169,8 @@ export default function Automations() {
   );
 }
 
+const NEEDS_NEW_TEMPLATE = "This order update can't send: its template has a blank in the heading or link. Pick a different template.";
+
 /* ── One lifecycle stage ──────────────────────────────────────────────────── */
 function StageCard({
   meta, automation, template, drafts, connectHref, isLast,
@@ -253,6 +255,15 @@ function StageCard({
     finally { setStatusBusy(false); }
   };
 
+  // The template has a blank an order update can't fill; the server skips it at send.
+  const needsNewTemplate = automation.needs_new_template ? (
+    <div className="mt-2">
+      <Alert variant="warning" size="sm" action={{ label: "Pick a different template", onClick: openPicker }}>
+        {NEEDS_NEW_TEMPLATE}
+      </Alert>
+    </div>
+  ) : null;
+
   const renderStatus = (compact: boolean) => {
     const hasTemplate = !!automation.template_id;
     const st: TemplateStatus | "none" = hasTemplate ? (template?.meta_status ?? "draft") : "none";
@@ -309,6 +320,7 @@ function StageCard({
               {primary.label} →
             </button>
           )}
+          {needsNewTemplate && <div className="w-full">{needsNewTemplate}</div>}
         </div>
       );
     }
@@ -316,7 +328,7 @@ function StageCard({
     return (
       <div className="space-y-2">
         <div className="flex flex-wrap items-center gap-2">{pill}</div>
-        <p className="text-xs leading-relaxed" style={{ color: st === "rejected" ? "var(--danger)" : "var(--text-muted)" }}>{line}</p>
+        {needsNewTemplate ?? <p className="text-xs leading-relaxed" style={{ color: st === "rejected" ? "var(--danger)" : "var(--text-muted)" }}>{line}</p>}
         {statusErr && <Alert variant="error" size="sm" dismissible onDismiss={() => setStatusErr(null)}>{statusErr}</Alert>}
         <div className="flex flex-wrap gap-2">
           {actions.map((a) => (

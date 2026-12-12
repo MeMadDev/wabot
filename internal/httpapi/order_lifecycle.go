@@ -218,7 +218,9 @@ func orderNoun(o bot.Order) string {
 
 // sendOrderTemplate sends an automation's approved UTILITY template for an order (the
 // out-of-window path). It no-ops with a logged skip when the template is missing,
-// unapproved, or the number isn't connected. Fills {{n}} body params from the order.
+// unapproved, has a header or link variable (saved before saveAutomation refused
+// those: an order fills body variables only), or the number isn't connected. Fills
+// {{n}} body params from the order.
 func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation) {
 	ms, ok := s.marketingStore()
 	conn, ok2 := s.marketingConn()
@@ -229,6 +231,11 @@ func (s *Server) sendOrderTemplate(ctx context.Context, wsID string, order bot.O
 	tpl, err := ms.GetMarketingTemplate(wsID, bot.VerticalNone, auto.TemplateID)
 	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
 		s.log.Info("order lifecycle skip: template unavailable or unapproved", "event", auto.Event, "order", order.ID)
+		return
+	}
+	if marketing.HasHeaderOrLinkVariable(tpl) {
+		s.log.Warn("order lifecycle skip: template has a header or link variable an order cannot fill",
+			"event", auto.Event, "order", order.ID, "template", tpl.ID)
 		return
 	}
 	phoneNumberID, token, _, connected := conn.MarketingCreds(wsID, order.Vertical)

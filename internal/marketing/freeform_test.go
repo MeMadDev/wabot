@@ -51,6 +51,8 @@ func TestFreeformMirror(t *testing.T) {
 		name        string
 		tpl         Template
 		params      []string
+		header      []string // header {{1}} value
+		urls        []string // dynamic link values
 		wantOK      bool
 		want        outbound.Message
 		wantInvalid bool // caller's msg.Validate() must reject it (→ template)
@@ -68,10 +70,16 @@ func TestFreeformMirror(t *testing.T) {
 			want:   outbound.Message{Type: outbound.TypeText, Body: "*Welcome*\n\nOrder ready"},
 		},
 		{
-			name:   "text header {{1}} filled with HeaderSample",
-			tpl:    Template{HeaderFormat: HeaderText, Header: "Hi {{1}}", HeaderSample: "there", Body: "Body"},
+			name:   "text header {{1}} filled with the recipient's value, never HeaderSample",
+			tpl:    Template{HeaderFormat: HeaderText, Header: "Hi {{1}}", HeaderSample: "Priya", Body: "Body"},
+			header: []string{"Asha"},
 			wantOK: true,
-			want:   outbound.Message{Type: outbound.TypeText, Body: "*Hi there*\n\nBody"},
+			want:   outbound.Message{Type: outbound.TypeText, Body: "*Hi Asha*\n\nBody"},
+		},
+		{
+			name:   "text header {{1}} with no value → not mirrorable (no sample fallback)",
+			tpl:    Template{HeaderFormat: HeaderText, Header: "Hi {{1}}", HeaderSample: "Priya", Body: "Body"},
+			wantOK: false,
 		},
 		{
 			name:   "body variables substituted",
@@ -149,10 +157,16 @@ func TestFreeformMirror(t *testing.T) {
 			want:   outbound.Message{Type: outbound.TypeText, Body: "Body\n\nShop: https://shop.com"},
 		},
 		{
-			name:   "dynamic url button → URLExample substituted",
+			name:   "dynamic url button → the recipient's value, never URLExample",
 			tpl:    Template{Body: "Body", Buttons: []TemplateButton{urlBtn("Track", "https://t.co/{{1}}", "abc123")}},
+			urls:   []string{"ord42"},
 			wantOK: true,
-			want:   outbound.Message{Type: outbound.TypeText, Body: "Body\n\nTrack: https://t.co/abc123"},
+			want:   outbound.Message{Type: outbound.TypeText, Body: "Body\n\nTrack: https://t.co/ord42"},
+		},
+		{
+			name:   "dynamic url button with no value → not mirrorable",
+			tpl:    Template{Body: "Body", Buttons: []TemplateButton{urlBtn("Track", "https://t.co/{{1}}", "abc123")}},
+			wantOK: false,
 		},
 		{
 			name:   "phone button → appended line",
@@ -167,8 +181,8 @@ func TestFreeformMirror(t *testing.T) {
 			want:   outbound.Message{Type: outbound.TypeText, Body: "Body\n\nUse code: SAVE20"},
 		},
 		{
-			name: "quick reply + cta button → buttons with cta line appended",
-			tpl:  Template{Body: "Body", Buttons: []TemplateButton{qr("Yes"), urlBtn("Shop", "https://shop.com", "")}},
+			name:   "quick reply + cta button → buttons with cta line appended",
+			tpl:    Template{Body: "Body", Buttons: []TemplateButton{qr("Yes"), urlBtn("Shop", "https://shop.com", "")}},
 			wantOK: true,
 			want: outbound.Message{Type: outbound.TypeButtons, BodyText: "Body\n\nShop: https://shop.com",
 				Buttons: []outbound.Button{{ID: "qr_0", Title: "Yes"}}},
@@ -189,7 +203,7 @@ func TestFreeformMirror(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := FreeformMirror(c.tpl, c.params)
+			got, ok := FreeformMirrorParams(c.tpl, TemplateParams{Header: c.header, Body: c.params, URL: c.urls})
 			if ok != c.wantOK {
 				t.Fatalf("ok = %v, want %v (msg %+v)", ok, c.wantOK, got)
 			}
@@ -209,5 +223,18 @@ func TestFreeformMirror(t *testing.T) {
 				t.Errorf("mirror =\n  %+v\nwant\n  %+v", got, c.want)
 			}
 		})
+	}
+}
+
+// FreeformMirror (the inbox path) has body values only, so a header or link
+// variable makes the template unmirrorable rather than filled with its sample.
+func TestFreeformMirrorBodyOnlyRefusesSamples(t *testing.T) {
+	for _, tpl := range []Template{
+		{HeaderFormat: HeaderText, Header: "Hi {{1}}", HeaderSample: "Priya", Body: "x"},
+		{Body: "x", Buttons: []TemplateButton{urlBtn("Go", "https://a/{{1}}", "https://a/s")}},
+	} {
+		if m, ok := FreeformMirror(tpl, nil); ok {
+			t.Errorf("mirrored %+v", m)
+		}
 	}
 }

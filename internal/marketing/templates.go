@@ -402,6 +402,14 @@ func validateButtons(buttons []TemplateButton) error {
 			if len(vars) > 1 || (len(vars) == 1 && !strings.HasSuffix(strings.TrimSpace(b.URL), "}}")) {
 				return errors.New("a URL button may have one variable, only at the end of the link")
 			}
+			if len(vars) == 1 {
+				switch slot, _ := linkPosition(b.URL); slot {
+				case linkUnanchored:
+					return errors.New(errLinkUnanchored)
+				case linkFragment:
+					return errors.New(errLinkFragment)
+				}
+			}
 			if len(vars) == 1 && strings.TrimSpace(b.URLExample) == "" {
 				return errors.New("a dynamic URL button needs a sample URL")
 			}

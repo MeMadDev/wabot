@@ -1,20 +1,58 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Modal from "@/components/Modal";
 import Alert from "@/components/Alert";
 import TemplatePreview from "@/components/broadcasts/TemplatePreview";
-import { api, apiErrorText, segmentTitle, type Campaign, type CampaignSendPreview, type MarketingTemplate, type VariableBinding, type ApiError } from "@/lib/api";
+import { api, apiErrorText, segmentTitle, type ApiError, type Campaign, type CampaignSendExample, type CampaignSendPreview, type MarketingTemplate } from "@/lib/api";
+import { SLOTS, describeBinding, slotLabel, templateNeeds, type SlotBindings } from "@/lib/campaignVariables";
+import { formatPhone } from "@/lib/customerDisplay";
 
-// Human-readable description of what each {{n}} resolves to at send time.
-function bindingLabel(b: VariableBinding): string {
-  switch (b.kind) {
-    case "name": return "Contact's name";
-    case "phone": return "Contact's phone";
-    case "literal": return b.value ? `"${b.value}"` : "(empty)";
-    case "attribute": return `Contact field: ${b.value || "?"}`;
-    default: return b.value ? `"${b.value}"` : b.kind;
-  }
+const SKIP_NOTE = "This contact won't get the message.";
+
+// The link as a person reads it (a Hindi value, not %E0%A4…); the send uses the encoded one.
+function readableLink(link: string): string {
+  try { return decodeURI(link); } catch { return link; }
+}
+
+
+function exampleTitle(ex: CampaignSendExample): string {
+  const who = ex.contact_name.trim() || formatPhone(ex.phone);
+  if (ex.kind === "skipped") return `Example of a contact who'll be skipped (${who})`;
+  if (ex.kind === "no_name") return `Example for a contact without a name (${formatPhone(ex.phone)})`;
+  return `Example for ${who}`;
+}
+
+// One recipient's message as the server will build it (never the approval samples).
+function MessageExample({ template, example }: { template: MarketingTemplate; example: CampaignSendExample }) {
+  return (
+    <div className="space-y-2">
+      <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>{exampleTitle(example)}</p>
+      {example.skipped ? (
+        <Alert variant="warning" size="sm">
+          {SKIP_NOTE}
+          {example.skip_reason && <span className="mt-0.5 block opacity-80">{example.skip_reason}</span>}
+        </Alert>
+      ) : (
+        <div className="rounded-xl p-4 sm:p-5" style={{ backgroundColor: "#0B141A" }}>
+          <TemplatePreview
+            headerFormat={template.header_format ?? ""}
+            headerText={example.header ?? ""}
+            headerMediaURL={template.header_media_url ?? ""}
+            body={example.body}
+            samples={[]}
+            footer={template.footer ?? ""}
+            buttons={template.buttons ?? []}
+          />
+          {example.link != null && (
+            <p className="mx-auto mt-2 max-w-[260px] break-all text-[11px]" style={{ color: "rgba(255,255,255,0.6)" }}>
+              Link opens {readableLink(example.link)}
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  );
 }
 
 // The savings line shown when some of the audience is inside their 24-hour chat
@@ -34,9 +72,9 @@ function savingsLine(p: CampaignSendPreview): string {
     : `${p.in_window} of ${p.count} people are in their 24-hour chat window — we'll message them free.`;
 }
 
-// The pre-send confirmation for a draft broadcast: a filled preview, what every
-// variable will become, and the live opted-in audience count — so an owner sees
-// exactly what goes out before it does.
+// The pre-send confirmation for a draft broadcast: the message as real recipients will
+// get it (resolved by the server with the send's own rules), what every variable
+// becomes, and the live opted-in audience count.
 export default function SendReviewModal({ campaign, onClose, onSent }: {
   campaign: Campaign;
   onClose: () => void;
@@ -44,16 +82,25 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
 }) {
   const [template, setTemplate] = useState<MarketingTemplate | null>(null);
   const [loaded, setLoaded] = useState(false); // template fetch has settled
-  // One call yields both the audience count and the freeform savings estimate.
+  // One call yields the audience count, the savings estimate and the examples.
   const [preview, setPreview] = useState<CampaignSendPreview | null>(null);
+  const [previewDone, setPreviewDone] = useState(false);
+  const [previewErr, setPreviewErr] = useState<string | null>(null);
   const count = preview?.count ?? null;
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  // A 400 from the send: the campaign can't go out as it is, so Send stays off.
+  const [refused, setRefused] = useState<string | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
-  const tags = campaign.audience?.tags ?? [];
+  const tags = useMemo(() => campaign.audience?.tags ?? [], [campaign.audience?.tags]);
   const seg = segmentTitle(campaign.audience?.segment);
-  const bindings = campaign.variables ?? [];
+  const bindings: SlotBindings = useMemo(() => ({
+    header: campaign.header_variables ?? [],
+    body: campaign.variables ?? [],
+    url: campaign.url_variables ?? [],
+  }), [campaign]);
 
   useEffect(() => {
     let live = true;
@@ -66,12 +113,18 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
       })
       .catch((e) => { if (live) setErr((e as Error).message); })
       .finally(() => { if (live) setLoaded(true); });
-    api.campaignSendPreview(campaign.id)
+    api.campaignSendPreview(campaign.id, { examples: true })
       .then((r) => { if (live) setPreview(r); })
-      .catch((e: ApiError) => { if (live && e.code === "broadcasts_not_in_mode") setErr(apiErrorText(e)); });
+      .catch((e: ApiError) => {
+        if (!live) return;
+        setPreviewErr(e.code === "broadcasts_not_in_mode" ? apiErrorText(e) : "Couldn't check this campaign. Try again.");
+      })
+      .finally(() => { if (live) setPreviewDone(true); });
     return () => { live = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campaign.id]);
+  }, [campaign.id, campaign.template_id]);
+
+  const examples = preview?.examples;
+  const refusal = refused ?? (preview?.examples_refusal || null);
 
   // Focus + Tab-trap within the dialog (reuses the ConfirmDiscard pattern).
   useEffect(() => {
@@ -81,19 +134,27 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
     if (e.key !== "Tab") return;
     const nodes = panelRef.current?.querySelectorAll<HTMLElement>("button:not([disabled])");
     if (!nodes || nodes.length === 0) return;
-    const first = nodes[0];
+    const firstNode = nodes[0];
     const last = nodes[nodes.length - 1];
-    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    if (e.shiftKey && document.activeElement === firstNode) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); firstNode.focus(); }
   };
 
+  // Who the send will actually message; the rest are skipped for skip_reasons.
+  const reach = preview?.will_send ?? null;
+  const skipping = preview?.will_skip ?? 0;
+  const reasons = preview?.skip_reasons ?? [];
+  const otherSkips = preview?.skip_reasons_other ?? Math.max(0, skipping - reasons.reduce((n, r) => n + r.count, 0));
   const emptyAudience = count === 0;
-  const canSend = !busy && count != null && count > 0;
+  const blocked = !!refusal || reach === 0 || emptyAudience;
+  const canSend = !busy && !!template && !blocked && reach != null && reach > 0;
   const primaryLabel = busy
     ? "Sending…"
-    : count == null
-      ? "Send"
-      : `Send to ${count} contact${count === 1 ? "" : "s"}`;
+    : blocked
+      ? "Can't send"
+      : reach == null
+        ? "Send"
+        : `Send to ${reach} contact${reach === 1 ? "" : "s"}`;
 
   const doSend = async () => {
     setBusy(true); setErr(null); // busy immediately = double-fire guard
@@ -101,10 +162,17 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
       await api.sendCampaign(campaign.id);
       onSent();
     } catch (e) {
-      setErr(apiErrorText(e));
-      setBusy(false); // keep the modal open so the owner can retry
+      if ((e as ApiError).status === 400) {
+        setRefused(apiErrorText(e));
+        bodyRef.current?.scrollTo({ top: 0 });
+      }
+      else setErr(apiErrorText(e)); // keep the modal open so the owner can retry
+      setBusy(false);
     }
   };
+
+  const need = template ? templateNeeds(template) : null;
+  const rows = need ? SLOTS.flatMap((slot) => bindings[slot].slice(0, need[slot]).map((b, i) => ({ key: `${slot}${i}`, label: slotLabel(slot, i, need[slot]), b }))) : [];
 
   return (
     <Modal
@@ -128,8 +196,8 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
         </div>
 
         {/* Body */}
-        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:p-6">
-          {!loaded ? (
+        <div ref={bodyRef} className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:p-6">
+          {!loaded || !previewDone ? (
             <div className="space-y-3">
               <div className="skeleton-line w-full" style={{ height: 160 }} />
               <p className="text-sm" style={{ color: "var(--text-muted)" }}>Checking your audience…</p>
@@ -138,42 +206,45 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
             <Alert variant="error" size="sm">{err ?? "Couldn't load this template."}</Alert>
           ) : (
             <>
-              {/* Filled preview — exactly what the customer receives */}
-              <div className="rounded-xl p-5" style={{ backgroundColor: "#0B141A" }}>
-                <p className="mb-3 text-[10px] font-semibold uppercase tracking-wider" style={{ color: "rgba(255,255,255,0.4)" }}>Preview</p>
-                <TemplatePreview
-                  headerFormat={template.header_format ?? ""}
-                  headerText={template.header ?? ""}
-                  headerMediaURL={template.header_media_url ?? ""}
-                  body={template.body}
-                  samples={template.variable_samples ?? []}
-                  footer={template.footer ?? ""}
-                  buttons={template.buttons ?? []}
-                />
-              </div>
+              {refusal && <Alert variant="error" size="sm">{refusal}</Alert>}
+              {previewErr && <Alert variant="error" size="sm">{previewErr}</Alert>}
 
-              {/* Variable bindings — what each {{n}} becomes per contact */}
-              {bindings.length > 0 && (
-                <div className="space-y-1.5 rounded-xl p-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
-                  <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>Variables</p>
-                  {bindings.map((b, i) => (
-                    <div key={i} className="flex items-center gap-2 text-sm">
-                      <span className="shrink-0 rounded px-1.5 py-0.5 font-mono text-xs" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}>{`{{${i + 1}}}`}</span>
-                      <span aria-hidden style={{ color: "var(--text-muted)" }}>→</span>
-                      <span className="min-w-0 break-words" style={{ color: "var(--text-secondary)" }}>{bindingLabel(b)}</span>
+              {/* What real recipients get, resolved by the server */}
+              {examples?.map((ex) => <MessageExample key={ex.kind} template={template} example={ex} />)}
+              {preview && !examples && !refusal && (
+                <p className="text-xs" style={{ color: "var(--text-muted)" }}>An example message isn&apos;t available right now. What fills each blank is listed below.</p>
+              )}
+
+              {rows.length > 0 && (
+                <div className="space-y-2 rounded-xl p-3" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)" }}>
+                  <p className="text-xs font-semibold" style={{ color: "var(--text-muted)" }}>What fills each blank</p>
+                  {rows.map((r) => (
+                    <div key={r.key} className="grid grid-cols-1 gap-0.5 text-sm sm:grid-cols-[11rem_minmax(0,1fr)] sm:gap-3">
+                      <span className="text-xs sm:text-sm" style={{ color: "var(--text-muted)" }}>{r.label}</span>
+                      <span className="min-w-0 break-words" style={{ color: "var(--text-primary)" }}>{describeBinding(r.b)}</span>
                     </div>
                   ))}
                 </div>
               )}
 
               {/* Audience */}
-              {emptyAudience ? (
+              {count != null && !refusal && (emptyAudience ? (
                 <Alert variant="warning">No opted-in contacts match these tags — nothing will send.</Alert>
+              ) : skipping > 0 ? (
+                <Alert variant="warning">
+                  Will reach {reach} of {count} contact{count === 1 ? "" : "s"}. {skipping} will be skipped:
+                  {(reasons.length > 0 || otherSkips > 0) && (
+                    <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                      {reasons.map((r) => <li key={r.reason}>{r.reason} ({r.count})</li>)}
+                      {otherSkips > 0 && <li>and {otherSkips} more</li>}
+                    </ul>
+                  )}
+                </Alert>
               ) : (
-                <Alert variant="info">Will reach {count == null ? "…" : count} opted-in contact{count === 1 ? "" : "s"}.</Alert>
-              )}
+                <Alert variant="info">Will reach {count} opted-in contact{count === 1 ? "" : "s"}.</Alert>
+              ))}
               {/* Freeform savings — only when some of the audience is in their 24-hour window. */}
-              {preview && preview.freeform_eligible && preview.in_window > 0 && (
+              {preview && !refusal && preview.freeform_eligible && preview.in_window > 0 && (
                 <Alert variant="success" size="sm">{savingsLine(preview)}</Alert>
               )}
               <p className="text-xs" style={{ color: "var(--text-muted)" }}>
@@ -187,21 +258,8 @@ export default function SendReviewModal({ campaign, onClose, onSent }: {
 
         {/* Footer */}
         <div className="flex flex-col-reverse gap-2 px-5 pt-3 sm:flex-row sm:flex-wrap sm:justify-end sm:px-6" style={{ borderTop: "1px solid var(--border-soft)", paddingBottom: "max(1rem, env(safe-area-inset-bottom))" }}>
-          <button
-            data-autofocus
-            onClick={onClose}
-            disabled={busy}
-            className="min-h-11 rounded-lg px-4 text-sm font-medium disabled:opacity-50"
-            style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)", border: "1px solid var(--border)" }}
-          >
-            Cancel
-          </button>
-          <button
-            onClick={doSend}
-            disabled={!canSend}
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-50"
-            style={{ backgroundColor: "var(--brand)" }}
-          >
+          <button data-autofocus onClick={onClose} disabled={busy} className="btn btn-ghost">Cancel</button>
+          <button onClick={doSend} disabled={!canSend} className="btn btn-primary">
             {busy && (
               <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2} aria-hidden>
                 <path strokeLinecap="round" d="M12 3a9 9 0 109 9" />

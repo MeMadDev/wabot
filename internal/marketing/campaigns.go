@@ -47,10 +47,17 @@ const (
 
 // VariableBinding maps one template variable ({{1}}, {{2}}, …, in order) to a
 // source. For BindAttribute, Value is the attribute key; for BindLiteral, Value is
-// the literal text.
+// the literal text. Fallback fills a name or attribute binding that is blank for a
+// contact. Slot is which part of the template it fills (campaign_params.go). It
+// is stored but never on the wire: the CRM sends and reads one list per slot
+// (variables, header_variables, url_variables), Packed sets Slot from the list a
+// binding came in (overwriting any slot the request carried), and MarshalJSON
+// clears it.
 type VariableBinding struct {
-	Kind  string `json:"kind"`
-	Value string `json:"value,omitempty"`
+	Kind     string `json:"kind"`
+	Value    string `json:"value,omitempty"`
+	Fallback string `json:"fallback,omitempty"`
+	Slot     string `json:"slot,omitempty"`
 }
 
 // AudienceFilter selects recipients. Always opted-in contacts, then narrowed by ONE
@@ -97,38 +104,6 @@ type CampaignSend struct {
 	ErrorReason string `json:"error_reason,omitempty"`
 	Transport   string `json:"transport"` // template | freeform (Smart Send)
 	CreatedAt   string `json:"created_at"`
-}
-
-// ResolveVariables produces the ordered template body parameters ({{1}}..{{n}}) for
-// one contact from the campaign's bindings. A field binding that resolves empty
-// stays empty — the caller decides how to handle it (WhatsApp rejects empty params,
-// so such a recipient is recorded as failed rather than sent).
-func ResolveVariables(bindings []VariableBinding, c Contact) []string {
-	out := make([]string, len(bindings))
-	for i, b := range bindings {
-		switch b.Kind {
-		case BindName:
-			out[i] = c.Name
-		case BindPhone:
-			out[i] = c.Phone
-		case BindAttribute:
-			out[i] = c.Attributes[b.Value]
-		default: // BindLiteral
-			out[i] = b.Value
-		}
-	}
-	return out
-}
-
-// HasEmptyParam reports whether any resolved parameter is blank (WhatsApp rejects
-// empty template parameters — used to fail such a recipient before calling Meta).
-func HasEmptyParam(params []string) bool {
-	for _, p := range params {
-		if p == "" {
-			return true
-		}
-	}
-	return false
 }
 
 // DonePhones returns the set of recipient phones already reached in a good terminal

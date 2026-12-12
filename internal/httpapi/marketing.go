@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/ids"
@@ -375,10 +376,28 @@ func (s *Server) saveTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	saved, err := ms.SaveMarketingTemplate(wsID, modeFromCtx(r.Context()), t)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeTemplateSaveErr(w, err, t.Name)
 		return
 	}
 	writeJSON(w, http.StatusOK, saved)
+}
+
+// templateNameUniq is the unique index on a template name per workspace
+// (migration 0003).
+const templateNameUniq = "marketing_templates_ws_name_uniq"
+
+// pgUniqueViolation is Postgres's SQLSTATE for a unique index violation.
+const pgUniqueViolation = "23505"
+
+// writeTemplateSaveErr answers a failed template save: a name already used in
+// the workspace is a 409 the owner can fix, anything else a 500.
+func writeTemplateSaveErr(w http.ResponseWriter, err error, name string) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolation && pgErr.ConstraintName == templateNameUniq {
+		writeErr(w, http.StatusConflict, fmt.Errorf("You already have a template called %q. Use a different name.", name))
+		return
+	}
+	writeErr(w, http.StatusInternalServerError, err)
 }
 
 // codeTemplateManaged: the template belongs to a platform pack (source pet_pack).
@@ -440,7 +459,7 @@ func (s *Server) registerExistingTemplate(w http.ResponseWriter, r *http.Request
 	}
 	saved, err := ms.SaveMarketingTemplate(wsID, modeFromCtx(r.Context()), t)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
+		writeTemplateSaveErr(w, err, t.Name)
 		return
 	}
 	if err := ms.SetMarketingTemplateMeta(wsID, saved.ID, saved.Name, marketing.TemplateApproved, ""); err != nil {
@@ -645,11 +664,13 @@ func mapMetaStatus(metaStatus string) string {
 
 // ── Campaigns ────────────────────────────────────────────────────────────────
 
-// campaignTemplateReady gates a broadcast on its wired template still being approved.
-// A campaign is created against an approved template, but a template can be rejected
-// or removed on Meta's side afterwards; sending against a non-approved one would burn
-// a per-recipient Meta rejection on every contact. A template-less campaign is exempt.
-// Returns false (and writes a 400) when the send must not proceed.
+// campaignTemplateReady gates a broadcast on its wired template still being approved
+// and every template variable (header, body, link) having a binding. A template can be
+// rejected or removed on Meta's side after the campaign was created; sending against a
+// non-approved one would burn a per-recipient Meta rejection on every contact. A
+// campaign created before header and link bindings existed has none, and is refused
+// rather than sent with the template's sample values. A template-less campaign is
+// exempt. Returns false (and writes a 400) when the send must not proceed.
 func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp marketing.Campaign) bool {
 	if camp.TemplateID == "" {
 		return true
@@ -659,12 +680,17 @@ func (s *Server) campaignTemplateReady(w http.ResponseWriter, wsID string, camp 
 		return true
 	}
 	tpl, err := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
-	if err != nil || tpl.MetaStatus != marketing.TemplateApproved {
-		writeErr(w, http.StatusBadRequest, errors.New("This campaign's template is still waiting for WhatsApp approval."))
+	if reason := campaignRefusal(tpl, err, camp); reason != "" {
+		writeErr(w, http.StatusBadRequest, errors.New(reason))
 		return false
 	}
 	return true
 }
+
+// errCampaignNotFound is every {id} campaign route's 404: a missing, foreign or
+// malformed id, never the store's own error text (a non-uuid id is a raw
+// Postgres error).
+const errCampaignNotFound = errorString("campaign not found")
 
 func (s *Server) listCampaigns(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
@@ -693,7 +719,7 @@ func (s *Server) getCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
 	sends, _ := cs.ListCampaignSends(wsID, camp.ID)
@@ -736,7 +762,7 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
 	replied, leads, err := cs.CampaignAttributionCounts(camp.ID)
@@ -770,17 +796,23 @@ func (s *Server) campaignAnalytics(w http.ResponseWriter, r *http.Request) {
 // campaignSendPreviewResp estimates a campaign's Smart Send outcome before launch:
 // the opted-in audience size, how many are currently in the free-form window, whether
 // the template can be mirrored at all, and the resulting estimated savings.
+//
+// The embedded detail is set only for ?examples=1, so the response without it
+// stays byte-identical (mode golden mkt_send_preview).
 type campaignSendPreviewResp struct {
 	Count            int  `json:"count"`
 	InWindow         int  `json:"in_window"`
 	FreeformEligible bool `json:"freeform_eligible"`
 	EstSavingsPaise  int  `json:"est_savings_paise"`
 	RatePaise        int  `json:"rate_paise"`
+	*sendPreviewDetail
 }
 
 // campaignSendPreview returns the pre-send Smart Send estimate for one campaign
 // (workspace-scoped, same gate as getCampaign). in_window/est_savings are 0 when the
 // template can't be mirrored free-form; rate_paise is always the configured rate.
+// With ?examples=1 it adds sendPreviewDetail: example messages and how many
+// recipients the send would reach or refuse.
 func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
 	ms, ok2 := s.marketingStore()
@@ -791,7 +823,7 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
 	audience, err := cs.ListOptedInContacts(wsID, camp.Vertical, camp.Audience)
@@ -806,6 +838,9 @@ func (s *Server) campaignSendPreview(w http.ResponseWriter, r *http.Request) {
 	rate := s.marketingRate()
 	eligible := terr == nil && tpl.ID != "" && marketing.FreeformEligible(tpl)
 	resp := campaignSendPreviewResp{Count: len(audience), FreeformEligible: eligible, RatePaise: rate}
+	if r.URL.Query().Get("examples") == "1" {
+		resp.sendPreviewDetail = buildSendPreviewDetail(r.Context(), cs, wsID, camp, tpl, terr, audience)
+	}
 	if resp.FreeformEligible {
 		if ws, wok := cs.(marketing.WindowStore); wok {
 			if conn, cok := s.marketingConn(); cok {
@@ -850,15 +885,19 @@ func (s *Server) previewAudience(w http.ResponseWriter, r *http.Request) {
 }
 
 type campaignReq struct {
-	Name       string                      `json:"name"`
-	TemplateID string                      `json:"template_id"`
-	Tags       []string                    `json:"tags"`
-	Segment    string                      `json:"segment"` // a dynamic audience segment; wins over tags
-	Variables  []marketing.VariableBinding `json:"variables"`
+	Name       string   `json:"name"`
+	TemplateID string   `json:"template_id"`
+	Tags       []string `json:"tags"`
+	Segment    string   `json:"segment"` // a dynamic audience segment; wins over tags
+	// One binding per variable, in order: body {{1}}..{{n}}, the text header's
+	// {{1}}, the dynamic link button's {{1}}.
+	Variables       []marketing.VariableBinding `json:"variables"`
+	HeaderVariables []marketing.VariableBinding `json:"header_variables"`
+	URLVariables    []marketing.VariableBinding `json:"url_variables"`
 }
 
-// createCampaign drafts a campaign against an APPROVED template. The variable
-// bindings must match the template's variable count.
+// createCampaign drafts a campaign against an APPROVED template. Every template
+// variable (header, body, link) must have a usable binding.
 func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 	cs, ok := s.marketingCampaignStore()
 	ms, ok2 := s.marketingStore()
@@ -881,9 +920,9 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("the template must be approved before you can send it"))
 		return
 	}
-	need := marketing.TemplateVariableCount(tpl.Body)
-	if len(body.Variables) != need {
-		writeErr(w, http.StatusBadRequest, fmt.Errorf("this template needs %d variable value(s)", need))
+	bindings := marketing.CampaignBindings{Header: body.HeaderVariables, Body: body.Variables, URL: body.URLVariables}
+	if err := marketing.CheckCampaignBindings(tpl, bindings); err != nil {
+		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
 	if body.Segment != "" && !marketing.ValidSegment(body.Segment) {
@@ -896,7 +935,7 @@ func (s *Server) createCampaign(w http.ResponseWriter, r *http.Request) {
 		TemplateID:   tpl.ID,
 		TemplateName: metaName,
 		Language:     tpl.Language,
-		Variables:    body.Variables,
+		Variables:    bindings.Packed(),
 		Audience:     marketing.AudienceFilter{Tags: body.Tags, Segment: body.Segment},
 		Status:       marketing.CampaignDraft,
 	})
@@ -929,7 +968,7 @@ func (s *Server) sendCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
 	if !s.campaignTemplateReady(w, wsID, camp) {
@@ -993,7 +1032,7 @@ func (s *Server) resumeCampaign(w http.ResponseWriter, r *http.Request) {
 	}
 	camp, err := cs.GetMarketingCampaign(wsID, modeFromCtx(r.Context()), chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, http.StatusNotFound, errCampaignNotFound)
 		return
 	}
 	if !s.campaignTemplateReady(w, wsID, camp) {
@@ -1080,7 +1119,8 @@ func (s *Server) runCampaign(wsID, phoneNumberID, token string, camp marketing.C
 	if !ok || !ok2 || client == nil {
 		return
 	}
-	// Load the template for its header media + button params (same for everyone).
+	// Load the template for its header media + copy code (same for everyone); its
+	// variables are filled per recipient.
 	tpl, _ := ms.GetMarketingTemplate(wsID, camp.Vertical, camp.TemplateID)
 	base := buildBaseTemplateMessage(camp.TemplateName, camp.Language, tpl)
 
@@ -1126,6 +1166,7 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 	skip map[string]bool, eligible bool, inWindow map[string]bool, interval time.Duration, meter campaignMeter) error {
 	ctx := context.Background()
 	optOuts, _ := cs.(modeOptOutReader)
+	fill := marketing.NewCampaignFill(tpl, marketing.SplitBindings(camp.Variables))
 	for _, c := range audience {
 		if skip[c.Phone] {
 			continue
@@ -1149,34 +1190,29 @@ func sendCampaignBatch(cs marketing.CampaignStore, sender campaignSender, base w
 		if err != nil {
 			continue
 		}
-		params := marketing.ResolveVariables(camp.Variables, c)
-		if marketing.HasEmptyParam(params) {
-			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, "missing a personalisation value for this contact", marketing.TransportTemplate)
+		params, perr := fill.Resolve(c)
+		if perr != nil {
+			_ = cs.SetCampaignSendResult(snd.ID, "", marketing.SendFailed, perr.Error(), marketing.TransportTemplate)
 			continue
 		}
+		msg := withRecipientParams(base, params)
 
 		transport := marketing.TransportTemplate
 		var wamid string
 		var serr error
 		if eligible && inWindow[c.Phone] {
-			if mirror, ok := marketing.FreeformMirror(tpl, params); ok && mirror.Validate() == nil {
+			if mirror, ok := marketing.FreeformMirrorParams(tpl, params); ok && mirror.Validate() == nil {
 				transport = marketing.TransportFreeform
 				wamid, serr = sender.SendAs(ctx, token, phoneNumberID, c.Phone, mirror)
 				if serr != nil {
 					// Free-form failed — retry once with the paid template this run.
 					transport = marketing.TransportTemplate
-					msg := base
-					msg.BodyParams = params
 					wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
 				}
 			} else {
-				msg := base
-				msg.BodyParams = params
 				wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
 			}
 		} else {
-			msg := base
-			msg.BodyParams = params
 			wamid, serr = sender.SendTemplate(ctx, token, phoneNumberID, c.Phone, msg)
 		}
 
@@ -1237,9 +1273,11 @@ func (s *Server) writeBroadcastAllowanceErr(w http.ResponseWriter, wsID string, 
 	return writeSendGateErr(w, err)
 }
 
-// buildBaseTemplateMessage builds a TemplateMessage with the header media + button
-// params from a template (everything except per-recipient body params). Shared by
-// campaign sends and order automations.
+// buildBaseTemplateMessage builds a TemplateMessage with the header media, the
+// copy code and the button positions from a template: the parts that are the
+// same for every recipient. A header text or link value is per recipient
+// (withRecipientParams), never the template's sample. Shared by campaign sends
+// and order automations.
 func buildBaseTemplateMessage(metaName, language string, tpl marketing.Template) whatsapp.TemplateMessage {
 	m := whatsapp.TemplateMessage{Name: metaName, Language: language}
 	switch tpl.HeaderFormat {
@@ -1249,31 +1287,50 @@ func buildBaseTemplateMessage(metaName, language string, tpl marketing.Template)
 		m.HeaderVideoURL = tpl.HeaderMediaURL
 	case marketing.HeaderDocument:
 		m.HeaderDocURL = tpl.HeaderMediaURL
-	case marketing.HeaderText:
-		if marketing.TemplateVariableCount(tpl.Header) == 1 {
-			m.HeaderTextParam = tpl.HeaderSample
+	}
+	for i, b := range tpl.Buttons {
+		switch {
+		case b.Type == marketing.ButtonCopyCode:
+			m.CopyCode, m.CopyCodeIndex = b.Code, i
+		case marketing.DynamicURLButton(b):
+			m.URLButtonIndex = i
 		}
 	}
-	for _, b := range tpl.Buttons {
-		if b.Type == marketing.ButtonURL && marketing.TemplateVariableCount(b.URL) == 1 {
-			m.URLButtonParam = b.URLExample
-		}
-		if b.Type == marketing.ButtonCopyCode {
-			m.CopyCode = b.Code
-		}
+	return m
+}
+
+// withRecipientParams is base filled with one recipient's resolved values.
+// CheckCampaignBindings allows at most one header and one link variable.
+func withRecipientParams(base whatsapp.TemplateMessage, p marketing.TemplateParams) whatsapp.TemplateMessage {
+	m := base
+	m.BodyParams = p.Body
+	if len(p.Header) > 0 {
+		m.HeaderTextParam = p.Header[0]
+	}
+	if len(p.URL) > 0 {
+		m.URLButtonParam = p.URL[0]
 	}
 	return m
 }
 
 // ── Automations (M3) ─────────────────────────────────────────────────────────
 
+// automationView is an automation as the CRM lists it. NeedsNewTemplate: its
+// template has a header or link variable, which an order update cannot fill, so
+// it is skipped at send (sendOrderTemplate) until the owner picks another one.
+type automationView struct {
+	marketing.Automation
+	NeedsNewTemplate bool `json:"needs_new_template,omitempty"`
+}
+
 // listAutomations returns one entry per event (AutomationEvents), merging any saved
 // config so unconfigured events show as disabled defaults.
 func (s *Server) listAutomations(w http.ResponseWriter, r *http.Request) {
 	as, ok := s.marketingAutomationStore()
+	ms, ok2 := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
-	if !ok || wsID == "" {
-		writeJSON(w, http.StatusOK, []marketing.Automation{})
+	if !ok || !ok2 || wsID == "" {
+		writeJSON(w, http.StatusOK, []automationView{})
 		return
 	}
 	saved, err := as.ListMarketingAutomations(wsID)
@@ -1285,18 +1342,23 @@ func (s *Server) listAutomations(w http.ResponseWriter, r *http.Request) {
 	for _, a := range saved {
 		byEvent[a.Event] = a
 	}
-	out := make([]marketing.Automation, 0, len(marketing.AutomationEvents))
+	out := make([]automationView, 0, len(marketing.AutomationEvents))
 	for _, ev := range marketing.AutomationEvents {
 		if a, found := byEvent[ev]; found {
-			out = append(out, withDefaultBody(a))
+			v := automationView{Automation: withDefaultBody(a)}
+			if a.TemplateID != "" {
+				tpl, terr := ms.GetMarketingTemplate(wsID, bot.VerticalNone, a.TemplateID)
+				v.NeedsNewTemplate = terr == nil && marketing.HasHeaderOrLinkVariable(tpl)
+			}
+			out = append(out, v)
 		} else {
 			// Unconfigured lifecycle stages are ON by default with the seeded copy —
 			// the editor reflects the message the customer actually receives today.
-			out = append(out, marketing.Automation{
+			out = append(out, automationView{Automation: marketing.Automation{
 				WorkspaceID: wsID, Event: ev, Enabled: true,
 				FreeformBody: marketing.DefaultAutomationBody(ev, "order"),
 				Variables:    []marketing.VariableBinding{},
-			})
+			}})
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -1358,6 +1420,10 @@ func (s *Server) saveAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 		if tpl.MetaStatus != marketing.TemplateApproved {
 			writeErr(w, http.StatusBadRequest, errors.New("the template must be approved first"))
+			return
+		}
+		if marketing.HasHeaderOrLinkVariable(tpl) {
+			writeErr(w, http.StatusBadRequest, errors.New("order updates fill only the blanks in the message: pick a template with no blank in the heading at the top or in the link in the button"))
 			return
 		}
 		if need := marketing.TemplateVariableCount(tpl.Body); len(body.Variables) != need {

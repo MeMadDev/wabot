@@ -53,22 +53,29 @@ func FreeformEligible(t Template) bool {
 	return true
 }
 
-// FreeformMirror builds the free-form outbound message that mirrors t for one
-// recipient, substituting the body variables with bodyParams (the same values the
-// template path fills). It is pure substitution of stored, Meta-approved fields —
-// it can never introduce content the template doesn't have. ok=false means the
-// mirror can't be built faithfully (an ineligible shape, or a body variable with no
-// value) and the caller must fall back to the paid template. The caller ALSO runs
-// msg.Validate() afterwards, which rejects any post-substitution overflow (e.g. a
-// caption or button body over the WhatsApp limit) → template.
+// FreeformMirror is FreeformMirrorParams with body values only: a template with
+// a header or link variable is refused (ok=false), never filled from its samples.
+func FreeformMirror(t Template, bodyParams []string) (outbound.Message, bool) {
+	return FreeformMirrorParams(t, TemplateParams{Body: bodyParams})
+}
+
+// FreeformMirrorParams builds the free-form outbound message that mirrors t for
+// one recipient, substituting the header, body and link variables with p (the
+// same values the template path fills). It is pure substitution of stored,
+// Meta-approved fields — it can never introduce content the template doesn't
+// have. ok=false means the mirror can't be built faithfully (an ineligible shape,
+// or any variable with no value) and the caller must fall back to the paid
+// template. The caller ALSO runs msg.Validate() afterwards, which rejects any
+// post-substitution overflow (e.g. a caption or button body over the WhatsApp
+// limit) → template.
 //
 // Exactly one message is produced — one wamid, one send row; a mirror never splits.
 // Message type: quick replies present → buttons; else image header → image; else text.
-func FreeformMirror(t Template, bodyParams []string) (outbound.Message, bool) {
+func FreeformMirrorParams(t Template, p TemplateParams) (outbound.Message, bool) {
 	if !FreeformEligible(t) {
 		return outbound.Message{}, false
 	}
-	body := fillVars(t.Body, bodyParams)
+	body := fillVars(t.Body, p.Body)
 	if templateVarRe.MatchString(body) {
 		return outbound.Message{}, false // an unfilled {{n}} — no faithful mirror
 	}
@@ -77,9 +84,16 @@ func FreeformMirror(t Template, bodyParams []string) (outbound.Message, bool) {
 	// image itself (no prefix); no header adds nothing.
 	prefix := ""
 	if t.HeaderFormat == HeaderText {
-		prefix = "*" + fillVars(t.Header, []string{t.HeaderSample}) + "*\n\n"
+		header := fillVars(t.Header, p.Header)
+		if templateVarRe.MatchString(header) {
+			return outbound.Message{}, false
+		}
+		prefix = "*" + header + "*\n\n"
 	}
-	cta := ctaLines(t.Buttons)
+	cta, ok := ctaLines(t.Buttons, p.URL)
+	if !ok {
+		return outbound.Message{}, false
+	}
 
 	var quick []outbound.Button
 	for _, b := range t.Buttons {
@@ -122,22 +136,32 @@ func assemble(prefix, body, footer string, cta []string) string {
 }
 
 // ctaLines renders each non-quick-reply button as one appended text line, in the
-// template's button order. A URL button's {{1}} is filled with its example (the
-// value the template path sends); a copy-code button is mirrored verbatim so the
+// template's button order. Each dynamic URL button's {{1}} takes the next value
+// of urlParams (the value the template path sends); ok=false when one is left
+// unfilled. A copy-code button is mirrored verbatim so the
 // recipient can long-press to copy (founder decision — not a reason for ineligibility).
-func ctaLines(buttons []TemplateButton) []string {
+func ctaLines(buttons []TemplateButton, urlParams []string) ([]string, bool) {
 	var lines []string
+	next := 0
 	for _, b := range buttons {
 		switch b.Type {
 		case ButtonURL:
-			lines = append(lines, b.Text+": "+fillVars(b.URL, []string{b.URLExample}))
+			url := b.URL
+			if DynamicURLButton(b) {
+				if next >= len(urlParams) {
+					return nil, false
+				}
+				url = fillVars(b.URL, urlParams[next:next+1])
+				next++
+			}
+			lines = append(lines, b.Text+": "+url)
 		case ButtonPhone:
 			lines = append(lines, b.Text+": "+b.PhoneNumber)
 		case ButtonCopyCode:
 			lines = append(lines, "Use code: "+b.Code)
 		}
 	}
-	return lines
+	return lines, true
 }
 
 // fillVars replaces each {{n}} in text with params[n-1]. An index with no matching

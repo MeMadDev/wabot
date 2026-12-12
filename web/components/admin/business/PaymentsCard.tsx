@@ -49,7 +49,7 @@ function RefundOwedRow({ b }: { b: BillingRecord }) {
             </span>
           </div>
           <p className="mt-1 text-xs" style={{ color: "var(--text-secondary)" }}>
-            Paid but not applied: the product was already paid for a longer term. Refund it in Razorpay.
+            Paid but not applied: a newer plan replaced it, a plan that includes it was still billing, or the product was already paid ahead. Refund it in Razorpay.
           </p>
           <p className="mt-1 text-xs" style={{ color: "var(--text-muted)" }}>
             {b.razorpay_ref && (

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 )
 
@@ -19,10 +18,6 @@ type TemplateParamsError struct{ Reason string }
 
 func (e *TemplateParamsError) Error() string        { return ErrTemplateParams.Error() + ": " + e.Reason }
 func (e *TemplateParamsError) Is(target error) bool { return target == ErrTemplateParams }
-
-// maxParamSpaces: Meta rejects a template parameter with more than four
-// consecutive spaces (error 132018), as it does a newline or a tab.
-const maxParamSpaces = 4
 
 // InboxTemplateShape reports whether t's shape can be sent from a chat, whatever
 // its review state: an owner template (never a platform pack row, whose keys the
@@ -59,39 +54,6 @@ func InboxSendable(t Template) bool {
 	return t.MetaStatus == TemplateApproved && InboxTemplateShape(t)
 }
 
-// invisibleRune reports the characters a value may not carry: control
-// characters (NUL, tab, newline, next-line, DEL …), format characters (category
-// Cf: zero-width marks, bidi controls, BOM, soft hyphen …) and the line and
-// paragraph separators. They hide or reorder text in the customer's chat, or
-// break the send.
-func invisibleRune(r rune) bool {
-	return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
-}
-
-// checkParam returns why one trimmed value is refused ("" = fine).
-func checkParam(p string, n int) string {
-	if p == "" {
-		return fmt.Sprintf("fill in value {{%d}}", n)
-	}
-	if strings.IndexFunc(p, invisibleRune) >= 0 {
-		return fmt.Sprintf("value {{%d}} can't contain line breaks, tabs or hidden characters", n)
-	}
-	if templateVarRe.MatchString(p) {
-		return fmt.Sprintf("value {{%d}} can't contain {{…}}", n)
-	}
-	run := 0
-	for _, r := range p {
-		if !unicode.IsSpace(r) {
-			run = 0
-			continue
-		}
-		if run++; run > maxParamSpaces {
-			return fmt.Sprintf("value {{%d}} has too many spaces in a row", n)
-		}
-	}
-	return ""
-}
-
 // CheckTemplateParams validates the owner's values for t's body variables and
 // returns them trimmed: one value per variable, each passing checkParam, and the
 // substituted body within MaxBodyText.
@@ -103,7 +65,7 @@ func CheckTemplateParams(t Template, params []string) ([]string, error) {
 	out := make([]string, len(params))
 	for i, p := range params {
 		out[i] = strings.TrimSpace(p)
-		if reason := checkParam(out[i], i+1); reason != "" {
+		if reason := checkParam(out[i], valueLabel(i+1)); reason != "" {
 			return nil, &TemplateParamsError{reason}
 		}
 	}

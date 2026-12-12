@@ -430,6 +430,8 @@ export type VariableKind =
 export interface VariableBinding {
   kind: VariableKind;
   value?: string;
+  // Campaigns: what a name/field binding sends when this contact's value is blank.
+  fallback?: string;
 }
 export interface Campaign {
   id: string;
@@ -438,7 +440,9 @@ export interface Campaign {
   template_id: string;
   template_name: string;
   language: string;
-  variables: VariableBinding[];
+  variables: VariableBinding[]; // body {{1}}..{{n}}
+  header_variables?: VariableBinding[]; // the text header's {{1}}; absent when none
+  url_variables?: VariableBinding[]; // the dynamic link button's {{1}}; absent when none
   // segment (a smart-audience id) is set on Brain-wired / smart-audience campaigns; tags
   // is the manual path. The two are mutually exclusive (segment wins server-side).
   audience: { tags?: string[]; segment?: string };
@@ -473,6 +477,30 @@ export interface CampaignSendPreview {
   freeform_eligible: boolean;
   est_savings_paise: number;
   rate_paise: number;
+  // Only with campaignSendPreview(id, { examples: true }). An old draft the send would
+  // refuse gets [] plus examples_refusal (the send's own words).
+  examples?: CampaignSendExample[];
+  examples_refusal?: string;
+  // Also only with examples: of `count`, how many the send will message and how many it
+  // will skip, with the commonest skip reasons (up to 5); skip_reasons_other = the
+  // skipped contacts those reasons don't cover.
+  will_send?: number;
+  will_skip?: number;
+  skip_reasons?: { reason: string; count: number }[];
+  skip_reasons_other?: number;
+}
+// One recipient's message exactly as the send builds it (the send's resolver, send
+// order, opt-outs). header is null without a text header, link without a link blank;
+// a skipped recipient has skipped + skip_reason and no text.
+export interface CampaignSendExample {
+  kind: "first" | "no_name" | "skipped"; // in this order; at most one of each
+  contact_name: string;
+  phone: string;
+  header: string | null;
+  body: string;
+  link: string | null;
+  skipped: boolean;
+  skip_reason: string;
 }
 // Response of resuming a stopped ('partial'/'failed') campaign: the worker relaunches
 // (status → 'sending'), skipping the `skipped` contacts already reached, re-attempting
@@ -517,6 +545,9 @@ export interface Automation {
   freeform_body: string;
   template_id: string; // optional approved template for out-of-window sends ("" = none)
   variables: VariableBinding[];
+  // Its template has a blank in the heading or link, which an order update cannot
+  // fill, so the server skips it at send until another template is picked.
+  needs_new_template?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -2318,14 +2349,18 @@ export const api = {
     req<{ campaign: Campaign; sends: CampaignSend[] }>(`/api/marketing/campaigns/${id}`),
   campaignAnalytics: (id: string) =>
     req<CampaignAnalytics>(`/api/marketing/campaigns/${id}/analytics`),
-  createCampaign: (body: { name: string; template_id: string; tags?: string[]; segment?: string; variables: VariableBinding[] }) =>
-    req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  createCampaign: (body: {
+    name: string; template_id: string; tags?: string[]; segment?: string;
+    variables: VariableBinding[]; header_variables?: VariableBinding[]; url_variables?: VariableBinding[];
+  }) => req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
+  // The mode's contacts; the New campaign form reads their field names.
+  listMarketingContacts: () => req<MarketingContact[]>("/api/marketing/contacts"),
   // segment (a smart-audience id) replaces tags when set — the backend enforces "segment
   // wins", and an invalid segment → 400. Blank segment = the tag path (blank tags = all).
   previewAudience: (tags: string[], segment?: string) =>
     req<{ count: number }>("/api/marketing/campaigns/preview", { method: "POST", body: JSON.stringify(segment ? { segment } : { tags }) }),
-  campaignSendPreview: (id: string) =>
-    req<CampaignSendPreview>(`/api/marketing/campaigns/${id}/send-preview`),
+  campaignSendPreview: (id: string, opts?: { examples?: boolean }) =>
+    req<CampaignSendPreview>(`/api/marketing/campaigns/${id}/send-preview${opts?.examples ? "?examples=1" : ""}`),
   sendCampaign: (id: string) =>
     req<{ status: string; total: number }>(`/api/marketing/campaigns/${id}/send`, { method: "POST" }),
   // Restart a stopped ('partial'/'failed') broadcast, skipping contacts already reached.

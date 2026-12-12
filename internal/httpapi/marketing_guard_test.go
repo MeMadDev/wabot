@@ -59,7 +59,7 @@ func TestSendCampaignApprovedTemplateGuard(t *testing.T) {
 		cs.campaigns["c1"] = &marketing.Campaign{
 			ID: "c1", WorkspaceID: "wsA", TemplateID: "t1", Status: marketing.CampaignDraft,
 			// A name binding + a nameless contact makes the detached worker record a
-			// failed send WITHOUT a network call (HasEmptyParam short-circuits).
+			// failed send WITHOUT a network call (CampaignFill.Resolve refuses it).
 			Variables: []marketing.VariableBinding{{Kind: marketing.BindName}},
 			Audience:  marketing.AudienceFilter{Segment: string(marketing.SegmentLapsedBuyers30d)},
 		}

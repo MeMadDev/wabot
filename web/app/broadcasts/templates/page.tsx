@@ -23,6 +23,7 @@ import { useVertical } from "@/components/VerticalProvider";
 import PageHeader from "@/components/PageHeader";
 import MetaBillingNote from "@/components/MetaBillingNote";
 import { PET_TEMPLATE_STATUS } from "@/lib/pets/templates";
+import { variableIndices } from "@/lib/campaignVariables";
 import PetTemplateSamples from "@/components/pets/PetTemplateSamples";
 import PetAutoMessages from "@/components/pets/PetAutoMessages";
 import { getPetTemplateSamples, type PetTemplateSample } from "@/lib/petApi";
@@ -67,12 +68,6 @@ const BUTTON_TYPES: { value: ButtonType; label: string; icon: string }[] = [
   { value: "phone_number", label: "Call phone number", icon: "📞" },
   { value: "copy_code", label: "Copy offer code", icon: "🏷️" },
 ];
-
-function variableIndices(text: string): number[] {
-  const seen = new Set<number>();
-  for (const m of text.matchAll(/\{\{\s*(\d+)\s*\}\}/g)) seen.add(Number(m[1]));
-  return [...seen].sort((a, b) => a - b);
-}
 
 // Validate the body the same way the server does, returning a human hint or null.
 function bodyError(body: string): string | null {
@@ -408,15 +403,19 @@ function BuilderModal({ template, prefill, onClose, onSaved }: { template?: Mark
       onClose={onClose}
       size="wide"
       bodyClassName="grid grid-cols-1 lg:grid-cols-[1fr_360px]"
+      footerLayout="plain"
       footer={<>
-        <button onClick={onClose} className="btn btn-ghost">Cancel</button>
-        <button onClick={() => save(false)} disabled={busy || !canSave} className="btn btn-secondary">Save draft</button>
-        <button onClick={() => save(true)} disabled={busy || !canSave} className="btn btn-primary">{busy ? "Submitting…" : "Save & submit"}</button>
+        {/* A refusal sits above the buttons, so it is in view wherever the form is scrolled. */}
+        {err && <div className="mb-3"><Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert></div>}
+        <div className="flex flex-col-reverse gap-2 *:w-full sm:flex-row sm:justify-end sm:*:w-auto">
+          <button onClick={onClose} className="btn btn-ghost">Cancel</button>
+          <button onClick={() => save(false)} disabled={busy || !canSave} className="btn btn-secondary">Save draft</button>
+          <button onClick={() => save(true)} disabled={busy || !canSave} className="btn btn-primary">{busy ? "Submitting…" : "Save & submit"}</button>
+        </div>
       </>}
     >
       {/* Form */}
       <div className="space-y-5 overflow-y-auto px-5 py-4 sm:p-6">
-        {err && <Alert variant="error" size="sm" dismissible onDismiss={() => setErr(null)}>{err}</Alert>}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Name" hint="lowercase, _ only">

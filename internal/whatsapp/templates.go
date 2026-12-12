@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -165,8 +166,10 @@ type TemplateMessage struct {
 	HeaderDocURL    string   // media header (document)
 	HeaderTextParam string   // value for a header text {{1}}
 	BodyParams      []string // values for body {{1}}..{{n}}
-	URLButtonParam  string   // dynamic-URL button suffix value (first URL button)
+	URLButtonParam  string   // value for the dynamic-URL button's {{1}}
+	URLButtonIndex  int      // that button's position in the template's buttons
 	CopyCode        string   // value for a copy-code button
+	CopyCodeIndex   int      // that button's position in the template's buttons
 }
 
 // SendTemplate sends an APPROVED template message to one recipient, resolving the
@@ -197,12 +200,13 @@ func (c *Client) SendTemplate(ctx context.Context, token, phoneNumberID, to stri
 		}
 		components = append(components, map[string]any{"type": "body", "parameters": params})
 	}
-	// Button parameters (dynamic URL suffix / copy code), indexed in button order.
+	// Button parameters: Meta's "index" is the button's position among ALL the
+	// template's buttons (quick replies and static links included).
 	if m.URLButtonParam != "" {
-		components = append(components, map[string]any{"type": "button", "sub_type": "url", "index": "0", "parameters": []map[string]string{{"type": "text", "text": m.URLButtonParam}}})
+		components = append(components, map[string]any{"type": "button", "sub_type": "url", "index": strconv.Itoa(m.URLButtonIndex), "parameters": []map[string]string{{"type": "text", "text": m.URLButtonParam}}})
 	}
 	if m.CopyCode != "" {
-		components = append(components, map[string]any{"type": "button", "sub_type": "copy_code", "index": "0", "parameters": []map[string]string{{"type": "coupon_code", "coupon_code": m.CopyCode}}})
+		components = append(components, map[string]any{"type": "button", "sub_type": "copy_code", "index": strconv.Itoa(m.CopyCodeIndex), "parameters": []map[string]string{{"type": "coupon_code", "coupon_code": m.CopyCode}}})
 	}
 	tmpl := map[string]any{
 		"name":     m.Name,
