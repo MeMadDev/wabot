@@ -43,19 +43,25 @@ func ParsePricePaise(display string) (paise int64, ok bool) {
 	if m == nil {
 		return 0, false
 	}
-	whole, err := strconv.ParseInt(strings.ReplaceAll(m[1], ",", ""), 10, 64)
-	if err != nil || whole > maxParsedPaise/100 {
-		return 0, false
-	}
-	frac := int64(0)
-	if m[2] != "" {
-		frac, _ = strconv.ParseInt((m[2] + "0")[:2], 10, 64)
-	}
 	mult, ok := priceMultipliers[m[3]]
 	if !ok {
 		return 0, false
 	}
-	base := whole*100 + frac
+	return toPaise(m[1], m[2], mult)
+}
+
+// toPaise reads whole rupees (commas are grouping only) and up to two
+// fraction digits, times mult; ok=false past maxParsedPaise.
+func toPaise(whole, frac string, mult int64) (int64, bool) {
+	w, err := strconv.ParseInt(strings.ReplaceAll(whole, ",", ""), 10, 64)
+	if err != nil || w > maxParsedPaise/100 || mult <= 0 {
+		return 0, false
+	}
+	f := int64(0)
+	if frac != "" {
+		f, _ = strconv.ParseInt((frac + "0")[:2], 10, 64)
+	}
+	base := w*100 + f
 	if base > maxParsedPaise/mult {
 		return 0, false
 	}

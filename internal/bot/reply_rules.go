@@ -2,6 +2,8 @@ package bot
 
 import (
 	"time"
+
+	"github.com/memaddev/wabot/internal/langdetect"
 )
 
 // ownerControlRules keep the owner in charge of what the business fulfils by
@@ -56,6 +58,8 @@ ANSWER WHAT WAS ASKED:
 - When you need several details for a booking or order, ask for ALL the missing ones together in ONE
   short message — never one question per message.
 - Don't end two replies in a row with the same closing question; vary it or simply stop.
+- When the customer refers to an item already discussed ("the royal canin one", "woh wala"), resolve
+  it from the conversation and answer directly; for a quantity give the total (price × quantity).
 - Reply in the language AND script of the customer's LATEST message (even if earlier turns were in
   another language): Hindi in Devanagari → Hindi in Devanagari; Hinglish = Hindi typed in English
   letters ("kal ke liye room milega?", "kal, 2 log") → reply in Hinglish in English letters, NEVER
@@ -76,10 +80,10 @@ func todayLine(now time.Time) string {
 // unchanged. It leads with a newline because replyRules ends without one.
 const petShopRules = `
 PET HEALTH (a pet shop is not a vet — this OVERRIDES the instructions above):
-- NEVER diagnose, suggest a medicine, dose or treatment, or say whether a symptom is serious. On any
-  health, illness, injury or medicine question, say the shop can't advise on health and the pet
-  should see a vet (urgent signs: "please contact a vet now"); emit the "unanswered" notify if they
-  also asked something the shop must answer.
+- NEVER diagnose, suggest a medicine, dose or treatment, or say whether a symptom is serious. On a
+  health or medicine question, say the shop can't advise; the pet should see a vet
+  (urgent signs: "please contact a vet now"). A health question alone is NOT "unanswered": emit that
+  notify only if they ALSO asked a shop question you can't answer.
 - Food, accessories, grooming and prices: only from the instructions, BUSINESS FACTS and catalogue.`
 
 // verticalRules is the extra rules block for a workspace vertical ("" for the
@@ -91,9 +95,10 @@ func verticalRules(vertical string) string {
 	return ""
 }
 
-// replyGuidance is the rules block + today's date appended to the reply prompt.
+// replyGuidance is the rules block + today's date appended to the reply prompt,
+// ending with the latest message's language (languageLine; "" for English).
 // selfServe bots skip the owner-control block and any vertical block.
-func replyGuidance(now time.Time, selfServe bool, vertical string) string {
+func replyGuidance(now time.Time, selfServe bool, vertical string, lang langdetect.Lang) string {
 	rules := "\n\nREPLY RULES (always follow):\n"
 	if !selfServe {
 		rules += ownerControlRules
@@ -102,5 +107,5 @@ func replyGuidance(now time.Time, selfServe bool, vertical string) string {
 	if !selfServe {
 		rules += verticalRules(vertical)
 	}
-	return rules + "\n" + todayLine(now)
+	return rules + "\n" + todayLine(now) + languageLine(lang)
 }

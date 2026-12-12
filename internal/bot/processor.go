@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/knowledge"
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
-	"github.com/memaddev/wabot/internal/petshop"
 	"github.com/memaddev/wabot/internal/scrape"
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
@@ -86,6 +86,9 @@ type Inbound struct {
 	// ReplyToID is the upstream id of the message this one replies to ("" if
 	// none): WhatsApp sets it on every button/list tap.
 	ReplyToID string
+	// TemplateReply marks a tap on a template's quick-reply button (WhatsApp
+	// type "button"): Body is the button text, InteractiveID its payload.
+	TemplateReply bool
 }
 
 // InboundSender delivers one outbound message for a channel and returns the
@@ -411,11 +414,6 @@ func (p *Processor) ManualReplyMedia(ctx context.Context, from SendFrom, to, kin
 // shared logic — dedup, the reply engine, notify/sendable split, persistence —
 // lives in HandleInbound, which Instagram (a later ticket) reuses unchanged.
 func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
-	// Template quick-reply taps are only routed for the pet shop's own buttons;
-	// every other one is dropped unprocessed, as before they were parsed at all.
-	if msg.TemplateReply && !strings.HasPrefix(msg.InteractiveID, petshop.ButtonPrefix) {
-		return
-	}
 	b := p.registry.Lookup(msg.PhoneNumberID)
 	if b == nil {
 		p.log.Warn("no bot for phone_number_id", "phone_number_id", msg.PhoneNumberID)
@@ -458,6 +456,7 @@ func (p *Processor) Handle(ctx context.Context, msg whatsapp.ParsedMessage) {
 		InteractiveID: msg.InteractiveID,
 		MediaKind:     msg.MediaKind,
 		ReplyToID:     msg.ReplyToID,
+		TemplateReply: msg.TemplateReply,
 	}, ChannelWhatsApp, send)
 }
 
@@ -657,7 +656,7 @@ func (p *Processor) campaignAttribution(b *Bot, in Inbound, channel string) stri
 	if channel != ChannelWhatsApp || b.WorkspaceID == "" {
 		return ""
 	}
-	if isWholeMessageStop(in) {
+	if isStopRequest(in) {
 		return ""
 	}
 	attr, ok := p.convos.(CampaignAttributor)
@@ -851,46 +850,60 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	// Give the AI the template catalog + product catalogue so it can reference
 	// them by name; the server substitutes exact content.
 	facts := p.loadFacts(b)
-	systemPrompt := b.SystemPrompt + knowledge.PromptSection(facts) + b.templateCatalog() + productInstructions(prods)
+	factsSection := knowledge.PromptSection(facts)
+	systemPrompt := b.SystemPrompt + factsSection + b.templateCatalog() + productInstructions(prods)
 
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, systemPrompt+replyGuidance(time.Now(), b.SelfServe, verticalFor(b)), prior, body)
+	lang := langdetect.Detect(body)
+	system := systemPrompt + replyGuidance(time.Now(), b.SelfServe, verticalFor(b), lang)
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, system, prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
 		return []outbound.Message{outbound.Text(fallbackReply)}, sourceFallback, tokens, err
 	}
 	msgs = dropRawImages(msgs, p.log)
+	// Price safety: the model's own words may quote only catalogue or owner
+	// amounts anchored to this conversation (price_guard.go); 0 tokens unless
+	// it invented one.
+	guard := newPriceGuard(prods, func() []string { return append(b.templateTexts(), b.SystemPrompt, factsSection) })
+	msgs, gtokens := p.enforcePrices(ctx, b, guard, system, prior, body, msgs)
+	tokens += gtokens
 	msgs = b.expandTemplates(msgs, p.log)
 	msgs = expandProducts(msgs, prods, p.log)
 	// Deterministic backstop: strip any verbatim ai_notes span the model may have
 	// been coaxed into echoing (prompt-injection extraction) before it can reach a
 	// customer. Runs against the same catalogue used for expansion; 0 tokens.
 	msgs = scrubAINotes(msgs, prods)
+	msgs, source, rtokens := p.finishReply(ctx, b, guard, factsSection, lang, prior, body, msgs)
+	return msgs, source, tokens + rtokens, nil
+}
 
-	// A `notify` is an internal staff signal (flagged, never sent), so a batch that
-	// expanded down to notify-only — or to nothing — leaves the customer with no
-	// visible reply. This happens when the AI references a template/product that has
-	// since been deleted, or emits a raw image (all dropped above). Recover ONCE in
-	// plain-text-only mode before resorting to the fallback, so a stale prompt
-	// reference never surfaces to the customer as an error. Bounded: recovery runs at
-	// most once; a still-empty result falls back.
-	source := "llm"
+// finishReply makes sure the customer sees a reply. A `notify` is an internal
+// staff signal (flagged, never sent), so a batch that expanded down to
+// notify-only, or to nothing, leaves the customer with no visible reply. This
+// happens when the AI references a template/product that has since been
+// deleted, or emits a raw image (dropped by generateReply). Recover ONCE in
+// plain-text-only mode before resorting to the fallback, so a stale prompt
+// reference never surfaces to the customer as an error. Bounded: recovery runs
+// at most once; a still-empty result falls back.
+func (p *Processor) finishReply(ctx context.Context, b *Bot, guard *priceGuard, factsSection string, lang langdetect.Lang, prior []llm.Message, body string, msgs []outbound.Message) ([]outbound.Message, string, int) {
+	source, tokens := "llm", 0
 	if !hasVisibleMessage(msgs) && hasUnanswered(msgs) {
 		// The model rightly didn't guess but forgot to tell the customer — say so honestly.
 		msgs = append(msgs, outbound.Text(honestCheckReplyFor(body)))
 		source = "unanswered"
 	}
 	if !hasVisibleMessage(msgs) {
-		recovered, rtokens := p.recoverPlainText(ctx, b, facts, prior, body)
-		tokens += rtokens
+		recovered, rtokens := p.recoverPriced(ctx, b, guard, factsSection, lang, prior, body)
+		tokens = rtokens
 		msgs = append(msgs, recovered...)
 		source = "recovery"
 	}
 	if !hasVisibleMessage(msgs) {
 		// Still nothing the customer can see — send the safe fallback (any surviving
 		// notify still flags staff) so the customer is never left hanging.
-		return append(msgs, outbound.Text(fallbackReply)), sourceFallback, tokens, nil
+		return append(msgs, outbound.Text(fallbackReply)), sourceFallback, tokens
 	}
-	return msgs, source, tokens, nil
+	return msgs, source, tokens
 }
 
 // hasVisibleMessage reports whether the batch contains at least one
@@ -927,8 +940,8 @@ func dropNotify(msgs []outbound.Message) []outbound.Message {
 // so any indirection it emits anyway is stripped rather than resurrected. Returns
 // the recovered (customer-visible or empty) messages + tokens used; a generation
 // error yields no messages and the caller falls back.
-func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, facts []knowledge.Fact, prior []llm.Message, body string) ([]outbound.Message, int) {
-	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+knowledge.PromptSection(facts)+recoveryPromptSuffix+replyGuidance(time.Now(), b.SelfServe, verticalFor(b)), prior, body)
+func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, factsSection string, lang langdetect.Lang, prior []llm.Message, body string) ([]outbound.Message, int) {
+	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, b.SystemPrompt+factsSection+recoveryPromptSuffix+replyGuidance(time.Now(), b.SelfServe, verticalFor(b), lang), prior, body)
 	if err != nil {
 		p.log.Error("plain-text recovery failed, using fallback", "error", err, "bot", b.Name)
 		return nil, tokens

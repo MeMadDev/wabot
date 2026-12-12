@@ -1,0 +1,27 @@
+# Everyday English words that read as two or three short words run together
+# ("car"+"pet"). A joined catalogue name never matches one of these
+# (price_words.go). Lower case; several words a line.
+carpet carpets today tonight tomorrow together without within into onto upon
+inside outside another however whatever whenever wherever somebody nobody anybody
+everybody someone anyone everyone something nothing anything everything somewhere
+nowhere anywhere everywhere cannot maybe already also although always became because
+become before behind below beside between beyond himself herself itself myself yourself
+ourselves themselves forget forgot forgive understand overall overcome overnight
+background backyard bathroom bedroom bedside bathtub bookshelf cupboard doorbell
+doorstep download upload downtown upstairs downstairs uptown update upgrade upset
+weekend weekday daytime nighttime lifetime meantime sometime sometimes anytime
+online offline outline input output outdoor indoor inform income outcome
+airport airline aircraft airbag birthday breakfast lunchtime dinnertime teatime
+football baseball basketball handball handbag handmade homemade homework housework
+notebook notepad password passport keyboard keypad laptop desktop headphone headphones
+earphone earphones smartphone popcorn pancake cupcake cheesecake seafood sunflower
+sunlight sunshine sunset sunrise sunday rainbow raincoat snowman snowfall waterproof
+watermelon toothpaste toothbrush hairbrush haircut hairstyle eyebrow eyelash
+fireplace firework fireworks workshop workplace marketplace showroom showcase
+playground playtime grandfather grandmother grandson granddaughter
+newspaper wallpaper pineapple butterfly grasshopper ladybug starfish goldfish
+carpool carport cargo cartoon
+carton carrot carrier pancakes therefore thereby whereas wherein herein
+mankind manpower manmade maintain mainland landmark landline milestone
+office officer offset offshore onset pathway railway highway doorway hallway stairway
+gateway takeaway giveaway runway subway anyway anyways halfway always

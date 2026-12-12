@@ -12,7 +12,9 @@ func TestIsStopKeyword(t *testing.T) {
 		{"STOP", true},
 		{"  Stop  ", true},
 		{"unsubscribe", true},
-		{"cancel", true},
+		{"cancel", false}, // an order or a booking, not an opt-out (QA round 6)
+		{"Cancel", false},
+		{"stop sending", true},
 		{"opt out", true},
 		{"opt   out", true}, // collapsed internal whitespace
 		{"optout", true},
@@ -27,7 +29,16 @@ func TestIsStopKeyword(t *testing.T) {
 		{"mat bhejo", true},
 		{"message mat bhejo", true},
 		{"unsubscribe karo", true},
-		{"nahi chahiye", true},
+		// Round 4 phrases (typed and tapped alike); "not interested" is the founder's call.
+		{"Stop offers", true},
+		{"stop sending offers", true},
+		{"Stop Messages", true},
+		{"unsubscribe me", true},
+		{"stop karo", true},
+		{"बंद करो", true},
+		{"नहीं चाहिए", false}, // a decline: opts out only after a promotion (IsDeclineKeyword)
+		{"nahi chahiye", false},
+		{"not interested", false},
 		// Negatives: substring must NOT match (the core safety property).
 		{"please don't stop the order", false},
 		{"can you cancel my order #12?", false},
@@ -56,6 +67,31 @@ func TestIsStartKeyword(t *testing.T) {
 		}
 		if IsStartKeyword(in) && IsStopKeyword(in) {
 			t.Errorf("%q is both a STOP and a START keyword", in)
+		}
+	}
+}
+
+func TestIsDeclineKeyword(t *testing.T) {
+	for in, want := range map[string]bool{
+		"nahi chahiye": true, "Nahi Chahiye": true, "nahin chahiye": true, "नहीं चाहिए": true, "नही चाहिए": true,
+		"stop": false, "nahi chahiye ye wala": false, "mujhe nahi chahiye tha par": false, "": false,
+	} {
+		if got := IsDeclineKeyword(in); got != want {
+			t.Errorf("IsDeclineKeyword(%q) = %v, want %v", in, got, want)
+		}
+	}
+}
+
+func TestIsTemplateStopButton(t *testing.T) {
+	for in, want := range map[string]bool{
+		"Stop promotions": true, "STOP_PROMOTIONS": true, "stop-promotions": true, "STOP": true,
+		"Unsubscribe": true, "opt out": true, "band karo": true, "Nahi chahiye": true,
+		"stop offers": true, "Stop sending offers": true, "STOP MESSAGES": true, "unsubscribe me": true,
+		"Stop karo": true, "बंद करो": true, "नहीं चाहिए": true, "Stop sending": true, "Not interested": false,
+		"Cancel": false, "CANCEL": false, "Shop now": false, "Stop reminders": false, "": false,
+	} {
+		if got := IsTemplateStopButton(in); got != want {
+			t.Errorf("IsTemplateStopButton(%q) = %v, want %v", in, got, want)
 		}
 	}
 }

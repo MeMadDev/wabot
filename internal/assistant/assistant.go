@@ -28,8 +28,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/llm"
 )
 
@@ -413,49 +413,16 @@ const (
 	LangHinglish = "Hinglish (Hindi written in Latin letters)"
 )
 
-// Romanized-Hindi marker words. Strong markers almost never appear in English;
-// weak ones double as Indian names or English fragments ("Abhi", "Raha", "KO",
-// "kar wash"), so they only count alongside a strong one.
-var (
-	hinglishStrong = wordSet("kya", "kaise", "kaisa", "kyun", "kyon", "kyu", "nahi", "nahin", "hai", "hain",
-		"mera", "meri", "mere", "mujhe", "kitne", "kitna", "bache", "aaj", "karna", "karun", "karu",
-		"chahiye", "kaun", "aur", "batao", "bataiye", "kab", "kahan", "kuch", "bhejun", "bheju",
-		"bhejna", "mein", "hoga", "yeh", "dikhao", "karo")
-	hinglishWeak = wordSet("abhi", "raha", "rahi", "rahe", "kaha", "ka", "ki", "ko", "se", "ye", "kar",
-		"wala", "wali")
-)
-
-func wordSet(ws ...string) map[string]bool {
-	m := make(map[string]bool, len(ws))
-	for _, w := range ws {
-		m[w] = true
-	}
-	return m
-}
-
-// DetectLanguage classifies the CURRENT question so Meera mirrors it: any
-// Devanagari → Hindi; Latin text with a strong Hindi marker plus one more marker
-// (strong or weak), or a strong marker in a ≤3-word question → Hinglish;
-// otherwise English. Deterministic on purpose — leaving it to the model let
+// DetectLanguage classifies the CURRENT question so Meera mirrors it, with the
+// detector the WhatsApp reply path uses (internal/langdetect); a question with
+// no letters is English. Deterministic on purpose: leaving it to the model let
 // earlier Hinglish turns and the Hindi-heavy prompt pull English questions into
 // Hindi.
 func DetectLanguage(msg string) string {
-	for _, r := range msg {
-		if unicode.Is(unicode.Devanagari, r) {
-			return LangHindi
-		}
-	}
-	words := strings.FieldsFunc(strings.ToLower(msg), func(r rune) bool { return !unicode.IsLetter(r) })
-	strong, weak := 0, 0
-	for _, w := range words {
-		switch {
-		case hinglishStrong[w]:
-			strong++
-		case hinglishWeak[w]:
-			weak++
-		}
-	}
-	if strong >= 1 && (strong+weak >= 2 || len(words) <= 3) {
+	switch langdetect.Detect(msg) {
+	case langdetect.Hindi:
+		return LangHindi
+	case langdetect.Hinglish:
 		return LangHinglish
 	}
 	return LangEnglish

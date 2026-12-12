@@ -27,6 +27,7 @@ verified: 2026-12-10 (package list from `ls internal cmd`; one-liners from each 
 | `products` | Our SKUs, price-book types, entitlement states, `Satisfies` (single source for "is it live") | backend |
 | `knowledge` | Teach your bot: facts, unanswered questions, industry checklists | backend |
 | `assistant` | Meera in the CRM: read-only tools, `kb.md`, `kb_pets.md` | backend |
+| `langdetect` | One Hinglish/Hindi/English detector, shared by bot and assistant | backend |
 | `petshop` | Pet vertical domain: counter-bill pricing, receipt parameters, templates | backend |
 | `trial` | Free-trial requests and the admin-granted timed trial (in flight) | backend |
 | `subjects`, `consent`, `scheduler` | Vertical building blocks: what a record is about (a pet), messaging consent, the outbound message queue and send window | backend + db |

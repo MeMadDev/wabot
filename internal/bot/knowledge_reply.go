@@ -1,10 +1,8 @@
 package bot
 
 import (
-	"strings"
-	"unicode"
-
 	"github.com/memaddev/wabot/internal/knowledge"
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -19,30 +17,14 @@ const (
 	honestCheckReplyHinglish = "Hum team se check karke aapko jaldi batate hain 🙏"
 )
 
-// hinglishMarkers are common romanized-Hindi words; one in a Latin-script
-// message is a strong enough signal for a holding reply.
-var hinglishMarkers = map[string]bool{
-	"kya": true, "hai": true, "hain": true, "ka": true, "ki": true, "ke": true, "ko": true,
-	"mujhe": true, "chahiye": true, "kitna": true, "kitne": true, "kitni": true, "haan": true,
-	"han": true, "nahi": true, "nahin": true, "kab": true, "kahan": true, "kaise": true,
-	"aap": true, "aapka": true, "aapke": true, "milega": true, "milegi": true, "bhai": true,
-	"karna": true, "karo": true, "kar": true, "batao": true, "bataiye": true, "hoga": true,
-}
-
-// honestCheckReplyFor picks the holding reply in the customer's language:
-// Devanagari → Hindi; Latin with a Hinglish marker → Hinglish; else English.
+// honestCheckReplyFor picks the holding reply in the customer's language
+// (langdetect); unknown falls back to English.
 func honestCheckReplyFor(customerMsg string) string {
-	for _, r := range customerMsg {
-		if unicode.Is(unicode.Devanagari, r) {
-			return honestCheckReplyHindi
-		}
-	}
-	for _, w := range strings.FieldsFunc(strings.ToLower(customerMsg), func(r rune) bool {
-		return !unicode.IsLetter(r)
-	}) {
-		if hinglishMarkers[w] {
-			return honestCheckReplyHinglish
-		}
+	switch langdetect.Detect(customerMsg) {
+	case langdetect.Hindi:
+		return honestCheckReplyHindi
+	case langdetect.Hinglish:
+		return honestCheckReplyHinglish
 	}
 	return honestCheckReply
 }

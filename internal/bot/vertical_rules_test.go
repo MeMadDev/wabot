@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/memaddev/wabot/internal/langdetect"
 )
 
 func petBot() *Bot {
@@ -27,16 +29,16 @@ func TestReplyGuidance_NoVerticalIsByteIdentical(t *testing.T) {
 	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
 	head := "\n\nREPLY RULES (always follow):\n"
 	tail := "\n" + todayLine(now)
-	if got, want := replyGuidance(now, false, VerticalNone), head+ownerControlRules+replyRules+tail; got != want {
+	if got, want := replyGuidance(now, false, VerticalNone, langdetect.English), head+ownerControlRules+replyRules+tail; got != want {
 		t.Error("generic guidance changed")
 	}
-	if got, want := replyGuidance(now, true, VerticalNone), head+replyRules+tail; got != want {
+	if got, want := replyGuidance(now, true, VerticalNone, langdetect.English), head+replyRules+tail; got != want {
 		t.Error("self-serve guidance changed")
 	}
-	if replyGuidance(now, false, "clinic") != replyGuidance(now, false, VerticalNone) {
+	if replyGuidance(now, false, "clinic", langdetect.English) != replyGuidance(now, false, VerticalNone, langdetect.English) {
 		t.Error("a vertical without a rule pack must add nothing")
 	}
-	if got, want := replyGuidance(now, false, VerticalPetShop), head+ownerControlRules+replyRules+petShopRules+tail; got != want {
+	if got, want := replyGuidance(now, false, VerticalPetShop, langdetect.English), head+ownerControlRules+replyRules+petShopRules+tail; got != want {
 		t.Error("pet shop guidance must be the generic guidance plus petShopRules")
 	}
 }
@@ -61,7 +63,8 @@ func TestReplyPrompt_PetShopCarriesNoMedicalAdviceRule(t *testing.T) {
 	sys := capturedPrompt(t, petBot())
 	for _, want := range []string{
 		"PET HEALTH", "NEVER diagnose", "medicine, dose or treatment", "whether a symptom is serious",
-		"should see a vet", `"please contact a vet now"`, `"unanswered" notify`,
+		"should see a vet", `"please contact a vet now"`, `A health question alone is NOT "unanswered"`,
+		"notify only if they ALSO asked a shop question",
 		"only from the instructions, BUSINESS FACTS and catalogue",
 		"OWNER STAYS IN CONTROL", "SHOW the prices first",
 	} {
@@ -84,7 +87,7 @@ func TestReplyPrompt_PetShopCarriesNoMedicalAdviceRule(t *testing.T) {
 func TestRecoveryPrompt_PetShopCarriesRule(t *testing.T) {
 	llmFake := &promptCapture{response: `{"messages":[{"type":"text","body":"ok"}]}`}
 	p := &Processor{llm: llmFake, log: quietLogger()}
-	p.recoverPlainText(context.Background(), petBot(), nil, nil, "my dog is sick")
+	p.recoverPlainText(context.Background(), petBot(), "", langdetect.English, nil, "my dog is sick")
 	if len(llmFake.systems) != 1 || !strings.Contains(llmFake.systems[0], "PET HEALTH") {
 		t.Error("recovery prompt must carry the pet rule")
 	}
@@ -99,7 +102,7 @@ func TestReplyPrompt_SelfServeSkipsVerticalRules(t *testing.T) {
 		t.Error("self-serve bot must not get the pet or owner-control rules")
 	}
 	now := time.Now()
-	if replyGuidance(now, true, VerticalPetShop) != replyGuidance(now, true, VerticalNone) {
+	if replyGuidance(now, true, VerticalPetShop, langdetect.English) != replyGuidance(now, true, VerticalNone, langdetect.English) {
 		t.Error("self-serve guidance must ignore the vertical")
 	}
 }
@@ -148,5 +151,40 @@ func TestConfigMetaPrompt_PetShopPlaybook(t *testing.T) {
 	}
 	if !strings.Contains(configMetaPrompt, "- Clinic / dentist / doctor:") {
 		t.Error("clinic entry must remain")
+	}
+}
+
+// The guidance ends with the latest message's language for Hindi and Hinglish
+// (deterministic, ~15 tokens); English and unknown add nothing.
+func TestReplyGuidance_LatestMessageLanguage(t *testing.T) {
+	now := time.Date(2026, 12, 10, 9, 0, 0, 0, time.UTC)
+	base := replyGuidance(now, false, VerticalPetShop, langdetect.English)
+	if replyGuidance(now, false, VerticalPetShop, langdetect.Unknown) != base {
+		t.Error("unknown language must add nothing")
+	}
+	cases := map[langdetect.Lang]string{
+		langdetect.Hinglish: "\nLATEST MESSAGE LANGUAGE: Hinglish (Hindi in English letters) — reply in Hinglish.",
+		langdetect.Hindi:    "\nLATEST MESSAGE LANGUAGE: Hindi (Devanagari) — reply in Hindi in Devanagari.",
+	}
+	for lang, line := range cases {
+		if got := replyGuidance(now, false, VerticalPetShop, lang); got != base+line {
+			t.Errorf("lang %d: guidance must be the English guidance plus %q, got tail %q", lang, line, got[len(got)-80:])
+		}
+	}
+	// End to end: a Roman-script Hinglish message puts the line last in the reply prompt's rules.
+	llmFake := &promptCapture{response: `{"messages":[{"type":"text","body":"ok"}]}`}
+	p := &Processor{llm: llmFake, log: quietLogger()}
+	replyForTest(p, context.Background(), petBot(), "Shop kitne baje khulta hai sunday ko?", false, nil)
+	if len(llmFake.systems) != 1 || !strings.Contains(llmFake.systems[0], todayLine(time.Now())+cases[langdetect.Hinglish]) {
+		t.Error("a Hinglish message must end the reply guidance with the Hinglish line")
+	}
+}
+
+// L3: an item already discussed is resolved from context, with price × quantity.
+func TestReplyRules_ResolveDiscussedItem(t *testing.T) {
+	for _, want := range []string{"refers to an item already discussed", "answer directly", "total (price × quantity)"} {
+		if !strings.Contains(replyRules, want) {
+			t.Errorf("replyRules missing %q", want)
+		}
 	}
 }

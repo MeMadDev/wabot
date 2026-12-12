@@ -11,12 +11,17 @@ import (
 // so a message like "please don't stop the order" does NOT opt anyone out.
 var stopKeywords = map[string]bool{
 	// English
-	"stop":        true,
-	"unsubscribe": true,
-	"cancel":      true,
-	"opt out":     true,
-	"optout":      true,
-	"remove me":   true,
+	"stop":                true,
+	"unsubscribe":         true,
+	"opt out":             true,
+	"optout":              true,
+	"remove me":           true,
+	"stop offers":         true,
+	"stop sending offers": true,
+	"stop messages":       true,
+	"unsubscribe me":      true,
+	"stop sending":        true,
+	"stop promotions":     true,
 	// Hindi / Hinglish
 	"band karo":         true,
 	"band":              true,
@@ -26,7 +31,26 @@ var stopKeywords = map[string]bool{
 	"mat bhejo":         true,
 	"message mat bhejo": true,
 	"unsubscribe karo":  true,
-	"nahi chahiye":      true,
+	"stop karo":         true,
+	"बंद करो":           true,
+}
+
+// declineKeywords say "I don't want it": an opt-out only as the answer to a
+// promotion (a template button, or text right after a campaign), otherwise a
+// normal reply about the item just offered. Plain "cancel" is neither: it
+// usually means an order or a booking.
+var declineKeywords = map[string]bool{
+	"nahi chahiye":  true,
+	"nahin chahiye": true,
+	"nhi chahiye":   true,
+	"नहीं चाहिए":    true,
+	"नही चाहिए":     true,
+}
+
+// IsDeclineKeyword reports whether the whole message is a bare "don't want
+// it" (same normalisation as IsStopKeyword).
+func IsDeclineKeyword(body string) bool {
+	return declineKeywords[normalizeKeyword(body)]
 }
 
 // IsStopKeyword reports whether the whole message is an opt-out request. The body
@@ -34,6 +58,17 @@ var stopKeywords = map[string]bool{
 // space before an EXACT (never substring) match against the curated set.
 func IsStopKeyword(body string) bool {
 	return stopKeywords[normalizeKeyword(body)]
+}
+
+// IsTemplateStopButton reports whether a template quick-reply button (its
+// text or its payload) is an opt-out: a STOP phrase (Meta's "Stop promotions"
+// included) or a decline ("Nahi chahiye"), since a template button is only
+// ever on a message we sent. "Cancel" is neither, so a booking template's
+// Cancel button never opts out. Underscores and hyphens read as spaces, so a
+// "STOP_PROMOTIONS" payload counts.
+func IsTemplateStopButton(s string) bool {
+	k := normalizeKeyword(strings.NewReplacer("_", " ", "-", " ").Replace(s))
+	return stopKeywords[k] || declineKeywords[k]
 }
 
 // normalizeKeyword lower-cases and collapses all whitespace (leading, trailing,

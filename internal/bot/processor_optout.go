@@ -2,10 +2,14 @@ package bot
 
 import (
 	"context"
+	"errors"
+	"strings"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/obs"
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/petshop"
 )
 
 // WhatsApp STOP / START keywords, per mode (founder 2026-12-10): a STOP to a
@@ -16,14 +20,35 @@ import (
 // automatic order updates (order_lifecycle.go). Pets: broadcasts, counter-bill
 // receipts (petshop_receipts.go), the reminders consent question and reminders
 // (scheduler; the reminders consent is revoked too). Bot replies continue.
+// Each says how to come back (START) and comes in the customer's language.
 const (
-	optOutConfirmProducts = "You're unsubscribed — you won't get any more promotions or order updates from us on this number. Reply anytime if you need help. 🙏"
-	optOutConfirmPets     = "You're unsubscribed — you won't get any more promotions, receipts or reminders from us on this number. Reply anytime if you need help. 🙏"
+	optOutConfirmProducts = "You're unsubscribed — you won't get any more promotions or order updates from us on this number. Reply START anytime to subscribe again. 🙏"
+	optOutConfirmPets     = "You're unsubscribed — you won't get any more promotions, receipts or reminders from us on this number. Reply START anytime to subscribe again. 🙏"
+
+	optOutConfirmProductsHinglish = "Aap unsubscribed hain — is number se ab promotions ya order updates nahi aayenge. Dobara judne ke liye START bhejein. 🙏"
+	optOutConfirmPetsHinglish     = "Aap unsubscribed hain — is number se ab promotions, receipts ya reminders nahi aayenge. Dobara judne ke liye START bhejein. 🙏"
+
+	optOutConfirmProductsHindi = "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन या ऑर्डर अपडेट नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏"
+	optOutConfirmPetsHindi     = "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन, रसीद या रिमाइंडर नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏"
 )
 
-// optOutConfirmFor is the STOP acknowledgement for the receiving bot's mode.
-func optOutConfirmFor(vertical string) string {
-	if vertical == VerticalPetShop {
+// optOutConfirmFor is the English STOP acknowledgement for the receiving bot's mode.
+func optOutConfirmFor(vertical string) string { return optOutConfirmIn(vertical, langdetect.English) }
+
+// optOutConfirmIn is the STOP acknowledgement for the mode, in the language
+// the customer wrote the STOP in (a tapped English button gets English).
+func optOutConfirmIn(vertical string, lang langdetect.Lang) string {
+	pets := vertical == VerticalPetShop
+	switch {
+	case lang == langdetect.Hindi && pets:
+		return optOutConfirmPetsHindi
+	case lang == langdetect.Hindi:
+		return optOutConfirmProductsHindi
+	case lang == langdetect.Hinglish && pets:
+		return optOutConfirmPetsHinglish
+	case lang == langdetect.Hinglish:
+		return optOutConfirmProductsHinglish
+	case pets:
 		return optOutConfirmPets
 	}
 	return optOutConfirmProducts
@@ -50,7 +75,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 	if channel != ChannelWhatsApp || b.WorkspaceID == "" || p.optOut == nil {
 		return false
 	}
-	if !isWholeMessageStop(in) {
+	if !isStopRequest(in) && !p.declinesPromotion(ctx, b, in) {
 		return false
 	}
 	phone := marketing.NormalizePhone(in.SenderID)
@@ -72,7 +97,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 		return false // couldn't record it — fall through rather than lie to the user
 	}
 	p.revokeScheduledOnOptOut(ctx, b, phone)
-	p.sendKeywordAck(ctx, b, in, channel, send, optOutConfirmFor(b.Vertical))
+	p.sendKeywordAck(ctx, b, in, channel, send, optOutConfirmIn(b.Vertical, langdetect.Detect(in.Body)))
 	p.log.Info("whatsapp opt-out recorded via stop", "bot", b.Name, "vertical", b.Vertical, "from", phoneTail(in.SenderID))
 	return true
 }
@@ -124,6 +149,10 @@ func phoneTail(phone string) string { return obs.MaskPhone(phone, obs.PhoneLog) 
 // sendKeywordAck sends and records the one-line STOP / START acknowledgement.
 func (p *Processor) sendKeywordAck(ctx context.Context, b *Bot, in Inbound, channel string, send InboundSender, text string) {
 	msgID, err := send(ctx, outbound.Text(text))
+	if errors.Is(err, ErrWhatsAppNotLive) || errors.Is(err, ErrMessageLimitReached) {
+		p.log.Warn("opt-out keyword ack not sent: workspace cannot send", "error", err, "to", phoneTail(in.SenderID))
+		return // the opt-out itself is already recorded; the plan gate refusing the ack is expected
+	}
 	if err != nil {
 		p.log.Error("opt-out keyword ack send failed", "error", err, "to", phoneTail(in.SenderID))
 		return
@@ -156,12 +185,48 @@ func (p *Processor) revokeScheduledOnOptOut(ctx context.Context, b *Bot, phone s
 	}
 }
 
-// isWholeMessageStop reports whether this inbound is a whole free-text STOP
-// message. An interactive tap's Body is the button/list-row TITLE (a common
-// label like "Cancel"), so it never counts — treating it as STOP would silently
-// opt the customer out and swallow the tap, mirroring the interactive-skip
-// generateReply applies to template matching. Shared by the opt-out handler and the
-// campaign-attribution guard so the interactive exemption can't drift.
-func isWholeMessageStop(in Inbound) bool {
-	return !in.Interactive && marketing.IsStopKeyword(in.Body)
+// isStopRequest reports whether this inbound asks to opt out: a whole
+// free-text STOP message, a template quick-reply tap whose button text or
+// payload is an opt-out (marketing.IsTemplateStopButton), or an interactive
+// tap titled with a STOP phrase of two words or more ("Stop offers"). A
+// one-word interactive title ("Stop", "Cancel") is a common label, so it
+// never counts: treating it as STOP would silently opt the customer out and
+// swallow the tap. Shared by the opt-out handler and the campaign-attribution
+// guard so the rules can't drift.
+func isStopRequest(in Inbound) bool {
+	switch {
+	case strings.HasPrefix(in.InteractiveID, petshop.ButtonPrefix):
+		return false // pet consent taps (pet:* payloads) belong to petConsentGate
+	case in.TemplateReply:
+		return marketing.IsTemplateStopButton(in.Body) || marketing.IsTemplateStopButton(in.InteractiveID)
+	case in.Interactive:
+		return strings.Contains(strings.TrimSpace(in.Body), " ") && marketing.IsStopKeyword(in.Body)
+	}
+	return marketing.IsStopKeyword(in.Body)
+}
+
+// campaignTouch is the optional store seam (PostgresStore implements it) that
+// tells whether the last thing this number sent the contact was a campaign.
+type campaignTouch interface {
+	LastOutboundWasCampaign(ctx context.Context, wsID, botID, waID string) (bool, error)
+}
+
+// declinesPromotion: a bare "nahi chahiye" typed as the answer to a campaign
+// (the last outbound message to the contact) opts out; after anything else it
+// is a normal reply about the item just offered.
+// Errors and stores without the seam answer false (a normal reply).
+func (p *Processor) declinesPromotion(ctx context.Context, b *Bot, in Inbound) bool {
+	if in.Interactive || !marketing.IsDeclineKeyword(in.Body) {
+		return false
+	}
+	ct, ok := p.optOut.(campaignTouch)
+	if !ok {
+		return false
+	}
+	yes, err := ct.LastOutboundWasCampaign(ctx, b.WorkspaceID, b.ID, in.SenderID)
+	if err != nil {
+		p.log.Error("last outbound lookup failed", "bot", b.Name, "error", err)
+		return false
+	}
+	return yes
 }

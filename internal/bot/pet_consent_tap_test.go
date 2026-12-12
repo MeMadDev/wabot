@@ -221,24 +221,20 @@ func TestRecordPetConsentTap(t *testing.T) {
 	}
 }
 
-// A template quick-reply tap is routed only when it carries a pet payload; any
-// other one is dropped before the bot is even looked up (unchanged behaviour for
-// every existing workspace — such taps were never parsed before).
-func TestHandleDropsNonPetTemplateTaps(t *testing.T) {
-	var logs strings.Builder
-	p := quietProcessor(newFakeConvos())
-	p.log = slog.New(slog.NewTextHandler(&logs, nil))
-	p.registry = &Registry{byPhoneID: map[string]*Bot{}, byBotID: map[string]*Bot{}}
-	tap := func(payload string) whatsapp.ParsedMessage {
-		return whatsapp.ParsedMessage{PhoneNumberID: "PNID", From: "919820012345", Body: "Shop now", MessageID: "m-" + payload,
-			Interactive: true, InteractiveID: payload, TemplateReply: true}
-	}
-	p.Handle(context.Background(), tap("Shop now"))
-	if strings.Contains(logs.String(), "no bot for phone_number_id") {
-		t.Fatal("a non-pet template tap reached bot routing")
-	}
-	p.Handle(context.Background(), tap(petshop.ButtonRemindStop))
-	if !strings.Contains(logs.String(), "no bot for phone_number_id") {
-		t.Fatal("a pet template tap was dropped")
+// Every template quick-reply tap reaches bot routing: a pet payload for the
+// consent gate, any other one (a broadcast or reminder button) as the
+// customer's message. Dropping the second kind lost the reply, kept the chat
+// out of needs-reply and left the 24-hour window closed (QA 968fc5c5).
+func TestHandleRoutesEveryTemplateTap(t *testing.T) {
+	for _, payload := range []string{"Shop now", petshop.ButtonRemindStop} {
+		var logs strings.Builder
+		p := quietProcessor(newFakeConvos())
+		p.log = slog.New(slog.NewTextHandler(&logs, nil))
+		p.registry = &Registry{byPhoneID: map[string]*Bot{}, byBotID: map[string]*Bot{}}
+		p.Handle(context.Background(), whatsapp.ParsedMessage{PhoneNumberID: "PNID", From: "919820012345", Body: "Shop now",
+			MessageID: "m-" + payload, Interactive: true, InteractiveID: payload, TemplateReply: true})
+		if !strings.Contains(logs.String(), "no bot for phone_number_id") {
+			t.Errorf("template tap %q was dropped before bot routing", payload)
+		}
 	}
 }

@@ -147,7 +147,7 @@ func newE2E(t *testing.T, provider *replyLLM, bots ...bot.BotConfig) *e2eHarness
 
 func liveBot() bot.BotConfig {
 	return bot.BotConfig{ID: "kurta-house", Name: "Kurta House", PhoneNumberID: e2ePhoneID,
-		SystemPrompt: "You are the assistant for Kurta House, a clothing shop."}
+		SystemPrompt: "You are the assistant for Kurta House, a clothing shop. Kurtas start at ₹799."}
 }
 
 func inboundBody(phoneID, from, msgID, text string) []byte {
