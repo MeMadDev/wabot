@@ -227,6 +227,7 @@ func (w *Writer) run() {
 			for i := range reqs {
 				reqs[i].Body = Redact(reqs[i].Body)
 				reqs[i].RespBody = Redact(reqs[i].RespBody)
+				reqs[i].clean()
 			}
 			if err := w.store.InsertRequestLogs(ctx, reqs); err != nil {
 				w.log.Warn("flush request logs", "error", err, "rows", len(reqs))
@@ -237,6 +238,7 @@ func (w *Writer) run() {
 			for i := range outs {
 				outs[i].ReqBody = Redact(outs[i].ReqBody)
 				outs[i].RespBody = Redact(outs[i].RespBody)
+				outs[i].clean()
 			}
 			if err := w.store.InsertOutboundLogs(ctx, outs); err != nil {
 				w.log.Warn("flush outbound logs", "error", err, "rows", len(outs))
@@ -244,6 +246,9 @@ func (w *Writer) run() {
 			outs = outs[:0]
 		}
 		if len(ais) > 0 {
+			for i := range ais {
+				ais[i].clean()
+			}
 			if err := w.store.InsertAICallLogs(ctx, ais); err != nil {
 				w.log.Warn("flush ai logs", "error", err, "rows", len(ais))
 			}
@@ -273,56 +278,6 @@ func (w *Writer) run() {
 		}
 	}
 }
-
-// ── Body capture helpers (shared by inbound middleware + outbound RoundTripper) ──
-
-// BodyCap is the max stored size of any captured request/response body. The full
-// body is still read (so it can be forwarded); only the STORED copy is truncated.
-const BodyCap = 8 * 1024
-
-// CapBody truncates to BodyCap. Redaction is deliberately NOT done here — it runs
-// later in the background consumer (Writer.run), keeping the request hot path to
-// just a slice + enqueue. Returns "" for empty input.
-func CapBody(b []byte) string {
-	if len(b) == 0 {
-		return ""
-	}
-	if len(b) > BodyCap {
-		b = b[:BodyCap]
-	}
-	return string(b)
-}
-
-// CaptureContentType reports whether a body of this content-type is worth storing
-// (skip binary uploads/downloads — images, video, octet-stream, multipart).
-func CaptureContentType(ct string) bool {
-	ct = strings.ToLower(ct)
-	if ct == "" {
-		return true // many JSON posts omit it; capture and let the cap bound it
-	}
-	for _, skip := range []string{"multipart/form-data", "application/octet-stream", "image/", "video/", "audio/", "application/pdf", "application/zip"} {
-		if strings.Contains(ct, skip) {
-			return false
-		}
-	}
-	return true
-}
-
-// CapWriter is an io.Writer that retains only the first BodyCap bytes (used to Tee
-// a response without buffering the whole thing). Writes never fail.
-type CapWriter struct{ buf bytes.Buffer }
-
-func (c *CapWriter) Write(p []byte) (int, error) {
-	if remaining := BodyCap - c.buf.Len(); remaining > 0 {
-		if len(p) > remaining {
-			c.buf.Write(p[:remaining])
-		} else {
-			c.buf.Write(p)
-		}
-	}
-	return len(p), nil // report full length so the real writer isn't shortchanged
-}
-func (c *CapWriter) String() string { return c.buf.String() }
 
 // ── Outbound RoundTripper ────────────────────────────────────────────────────────
 
