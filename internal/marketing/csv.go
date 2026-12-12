@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sort"
 	"strings"
 )
 
@@ -17,14 +18,16 @@ var phoneHeaders = map[string]bool{
 var nameHeaders = map[string]bool{
 	"name": true, "customer": true, "customer name": true, "full name": true,
 }
+var tagHeaders = map[string]bool{"tags": true, "tag": true}
 
 // ParseContactsCSV maps an uploaded CSV into contacts. The header row is required;
-// one column must be a recognised phone column. The name column is optional; every
-// OTHER column becomes an attribute (e.g. "first_name", "order_id") available as a
-// template variable. Each row's phone is normalized — invalid/blank phones are
-// skipped with a warning (never silently dropped). Duplicate phones within the
-// file collapse to the last occurrence. defaultStatus is the opt-in status applied
-// to every imported row (Unknown unless the seller attests consent).
+// one column must be a recognised phone column. The name and tags columns are
+// optional (tags: comma or semicolon separated); every OTHER column becomes an
+// attribute (e.g. "first_name", "order_id") available as a template variable.
+// Each row's phone is normalized — invalid/blank phones are skipped with a warning
+// (never silently dropped). Duplicate phones within the file merge into one
+// contact (later non-empty values win, tags add up). defaultStatus is the opt-in
+// status applied to every imported row (Unknown unless the seller attests consent).
 //
 // Pure function (no DB) so it's fully unit-tested. The caller persists the result
 // via Store.ImportMarketingContacts.
@@ -40,7 +43,7 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 		return nil, nil, errors.New("the file is empty")
 	}
 	header := rows[0]
-	phoneCol, nameCol := -1, -1
+	phoneCol, nameCol, tagCol := -1, -1, -1
 	for i, h := range header {
 		key := strings.ToLower(strings.TrimSpace(h))
 		switch {
@@ -48,6 +51,8 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 			phoneCol = i
 		case nameCol < 0 && nameHeaders[key]:
 			nameCol = i
+		case tagCol < 0 && tagHeaders[key]:
+			tagCol = i
 		}
 	}
 	if phoneCol < 0 {
@@ -82,8 +87,11 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 		if nameCol >= 0 && nameCol < len(row) {
 			c.Name = row[nameCol]
 		}
+		if tagCol >= 0 && tagCol < len(row) {
+			c.Tags = SplitTags(row[tagCol])
+		}
 		for i, h := range header {
-			if i == phoneCol || i == nameCol || i >= len(row) {
+			if i == phoneCol || i == nameCol || i == tagCol || i >= len(row) {
 				continue
 			}
 			key := strings.TrimSpace(h)
@@ -99,11 +107,34 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 			continue
 		}
 		if idx, dup := seen[clean.Phone]; dup {
-			out[idx] = clean // later row wins
+			out[idx] = mergeContact(out[idx], clean)
 			continue
 		}
 		seen[clean.Phone] = len(out)
 		out = append(out, clean)
 	}
 	return out, warnings, nil
+}
+
+// mergeContact folds a later CSV row for the same phone into an earlier one: a
+// non-empty name and attribute values win, tags add up. New attribute keys (in
+// key order) only fill the slots left under MaxAttrPerRow.
+func mergeContact(prev, next Contact) Contact {
+	if next.Name != "" {
+		prev.Name = next.Name
+	}
+	keys := make([]string, 0, len(next.Attributes))
+	for k := range next.Attributes {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if _, had := prev.Attributes[k]; had || len(prev.Attributes) < MaxAttrPerRow {
+			prev.Attributes[k] = next.Attributes[k]
+		}
+	}
+	if next.Tags != nil {
+		prev.Tags = MergeTags(prev.Tags, next.Tags)
+	}
+	return prev
 }

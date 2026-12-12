@@ -89,7 +89,7 @@ export function ImportContactsModal({ onClose, onDone }: { onClose: () => void; 
         {!result ? (
           <>
             <p className="text-sm" style={{ color: "var(--text-muted)" }}>
-              Your file needs a <span className="font-semibold">phone</span> column. A <span className="font-semibold">name</span> column is optional; any other columns are saved as details you can use in templates later.{" "}
+              Your file needs a <span className="font-semibold">phone</span> column. A <span className="font-semibold">name</span> column is optional. A <span className="font-semibold">tags</span> (or <span className="font-semibold">tag</span>) column becomes tags: separate several with commas or semicolons. Any other columns are saved as details you can use in templates later.{" "}
               <a href="/samples/contacts-sample.csv" download className="font-semibold hover:underline" style={{ color: "var(--brand)" }}>Download sample CSV</a>
             </p>
             {err && <ErrorLine>{err}</ErrorLine>}

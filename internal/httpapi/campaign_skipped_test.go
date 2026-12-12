@@ -64,7 +64,8 @@ type skipHarness struct {
 
 func (h skipHarness) upsert(phone, name, order string, tags ...string) {
 	h.t.Helper()
-	c := marketing.Contact{Phone: phone, Name: name, OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceManual, Tags: tags}
+	// Tags non-nil, so an upsert with none clears them (a nil slice keeps them).
+	c := marketing.Contact{Phone: phone, Name: name, OptInStatus: marketing.OptedIn, OptInSource: marketing.SourceManual, Tags: append([]string{}, tags...)}
 	if order != "" {
 		c.Attributes = map[string]string{"order": order}
 	}

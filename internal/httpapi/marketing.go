@@ -137,17 +137,35 @@ func (s *Server) listContacts(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, contacts)
 }
 
-// contactReq is the body for adding/editing one contact by hand.
+// contactReq is the body for adding/editing one contact by hand. On an existing
+// phone it merges: an omitted (or null) "tags" keeps the stored tags while a
+// sent list, even [], replaces them; attributes merge, where a null value
+// deletes that key and a blank one keeps it; an empty name and an omitted or
+// "unknown" opt_in_status change nothing.
 type contactReq struct {
-	Phone       string            `json:"phone"`
-	Name        string            `json:"name"`
-	OptInStatus string            `json:"opt_in_status"`
-	Tags        []string          `json:"tags"`
-	Attributes  map[string]string `json:"attributes"`
+	Phone       string             `json:"phone"`
+	Name        string             `json:"name"`
+	OptInStatus string             `json:"opt_in_status"`
+	Tags        []string           `json:"tags"`
+	Attributes  map[string]*string `json:"attributes"`
 }
 
-// saveContact upserts one contact (manual add/edit). Honours the passed opt-in
-// status (explicit-control path). Phone is normalized + validated server-side.
+// attrs splits the sent attributes into values to set and keys to delete (null).
+func (b contactReq) attrs() (set map[string]string, remove []string) {
+	set = make(map[string]string, len(b.Attributes))
+	for k, v := range b.Attributes {
+		if v == nil {
+			remove = append(remove, k)
+		} else {
+			set[k] = *v
+		}
+	}
+	return set, remove
+}
+
+// saveContact upserts one contact (manual add/edit, merge rules on contactReq).
+// An explicit opted_in or opted_out applies; an opt-out is never lifted here.
+// Phone is normalized + validated server-side.
 func (s *Server) saveContact(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -160,13 +178,15 @@ func (s *Server) saveContact(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	set, remove := body.attrs()
 	c, valid := marketing.CleanContact(marketing.Contact{
-		Phone:       body.Phone,
-		Name:        body.Name,
-		OptInStatus: marketing.OptInStatus(body.OptInStatus),
-		OptInSource: marketing.SourceManual,
-		Tags:        body.Tags,
-		Attributes:  body.Attributes,
+		Phone:            body.Phone,
+		Name:             body.Name,
+		OptInStatus:      marketing.OptInStatus(body.OptInStatus),
+		OptInSource:      marketing.SourceManual,
+		Tags:             body.Tags,
+		Attributes:       set,
+		RemoveAttributes: remove,
 	})
 	if !valid {
 		writeErr(w, http.StatusBadRequest, errors.New("a valid phone number is required"))

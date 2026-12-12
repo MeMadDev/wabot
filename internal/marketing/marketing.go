@@ -60,7 +60,11 @@ const (
 
 // Contact is one phone number in a workspace's marketing audience. Distinct from
 // a storefront `customer` (a login account): a contact is just a number + consent
-// + arbitrary attributes (CSV columns) used to fill template variables.
+// + arbitrary attributes (CSV columns) used to fill template variables. On a save
+// of an existing phone, nil Tags keeps the stored tags and a non-nil slice (even
+// empty) replaces them; a CSV import only ever adds tags. Attributes merge: the
+// keys in RemoveAttributes are deleted, a sent value wins, a stored key is kept,
+// and new keys only fill the slots left under MaxAttrPerRow.
 type Contact struct {
 	ID              string            `json:"id"`
 	WorkspaceID     string            `json:"workspace_id"`
@@ -73,6 +77,8 @@ type Contact struct {
 	LastContactedAt string            `json:"last_contacted_at,omitempty"`
 	CreatedAt       string            `json:"created_at"`
 	UpdatedAt       string            `json:"updated_at"`
+	// RemoveAttributes are attribute keys a save deletes (a JSON null).
+	RemoveAttributes []string `json:"-"`
 }
 
 // ImportResult summarises a CSV import: how many contacts were newly added vs.
@@ -95,15 +101,15 @@ type Store interface {
 
 	// ListMarketingContacts returns the mode's contacts, newest first.
 	ListMarketingContacts(wsID, vertical string) ([]Contact, error)
-	// UpsertMarketingContact inserts or (on a matching workspace+phone) updates a
-	// single contact and tags its customer with the mode, returning the stored
-	// row. Phone must already be normalized.
+	// UpsertMarketingContact inserts or (on a matching workspace+phone) merges
+	// (see Contact) a single contact and tags its customer with the mode,
+	// returning the stored row. Phone must already be normalized.
 	UpsertMarketingContact(wsID, vertical string, c Contact) (Contact, error)
 	// DeleteMarketingContact removes one contact of the mode by id;
 	// ErrOptOutLocked for a customer's own WhatsApp STOP.
 	DeleteMarketingContact(wsID, vertical, id string) error
 	// ImportMarketingContacts upserts a batch (CSV import) into the mode; existing
-	// phones are updated, new ones added. Returns the add/update/skip counts.
+	// phones are merged (see Contact), new ones added. Returns the add/update/skip counts.
 	ImportMarketingContacts(wsID, vertical string, contacts []Contact) (ImportResult, error)
 
 	// ── Templates (M1) ──────────────────────────────────────────────────────
@@ -179,7 +185,8 @@ func NormalizePhone(raw string) string {
 }
 
 // CleanContact normalizes a contact for storage: trims/caps name, normalizes the
-// phone, defaults an invalid opt-in status to Unknown, and bounds tags/attributes.
+// phone, defaults an invalid opt-in status to Unknown (which never lowers a stored
+// status), and bounds tags/attributes.
 // Returns ok=false when the phone is unusable (the contact must be skipped).
 func CleanContact(c Contact) (Contact, bool) {
 	c.Phone = NormalizePhone(c.Phone)
@@ -192,22 +199,8 @@ func CleanContact(c Contact) (Contact, bool) {
 	}
 	c.Tags = boundTags(c.Tags)
 	c.Attributes = boundAttrs(c.Attributes)
+	c.RemoveAttributes = boundAttrKeys(c.RemoveAttributes)
 	return c, true
-}
-
-func boundTags(in []string) []string {
-	out := make([]string, 0, len(in))
-	for _, t := range in {
-		t = capString(strings.TrimSpace(t), MaxTag)
-		if t == "" {
-			continue
-		}
-		out = append(out, t)
-		if len(out) >= MaxTags {
-			break
-		}
-	}
-	return out
 }
 
 func boundAttrs(in map[string]string) map[string]string {
@@ -221,6 +214,17 @@ func boundAttrs(in map[string]string) map[string]string {
 		out[k] = v
 		if len(out) >= MaxAttrPerRow {
 			break
+		}
+	}
+	return out
+}
+
+// boundAttrKeys trims and caps attribute keys, dropping blanks.
+func boundAttrKeys(in []string) []string {
+	var out []string
+	for _, k := range in {
+		if k = capString(strings.TrimSpace(k), MaxAttrKey); k != "" {
+			out = append(out, k)
 		}
 	}
 	return out
