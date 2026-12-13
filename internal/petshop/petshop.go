@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -121,8 +122,11 @@ func ParseConsentTap(id string) ConsentTap {
 	return TapNone
 }
 
-// Fixed customer copy (no LLM). The ask is a separate in-window message, never
-// part of the receipt template, so the receipt stays a plain utility message.
+// Fixed customer copy (no LLM), in English, Hinglish and Hindi (Marathi reads
+// Hindi, other languages English). The ask is a separate in-window message,
+// never part of the receipt template, so the receipt stays a plain utility
+// message. "Stop reminders" is quoted in English: it is the reminder
+// template's own button.
 const (
 	consentAskBody  = "Would you like %s to remind you here on WhatsApp when it's time to restock or for your pet's care? You can stop anytime."
 	ConsentYesReply = "Done! We'll remind you when it's time. Tap \"Stop reminders\" on any reminder to stop."
@@ -130,24 +134,41 @@ const (
 	fallbackShop    = "our shop"
 )
 
-// ConsentAsk is the in-window "Want reminders?" question with the two buttons.
-func ConsentAsk(shop string) outbound.Message {
-	return outbound.PlatformButtons(fmt.Sprintf(consentAskBody, shopName(shop)),
-		outbound.Button{ID: ButtonRemindYes, Title: "Yes, remind me"},
-		outbound.Button{ID: ButtonRemindNo, Title: "No thanks"})
+var (
+	consentAskCopy = langdetect.Copy{
+		langdetect.English:  consentAskBody,
+		langdetect.Hinglish: "Kya aap chahenge ki %s aapko yahin WhatsApp par yaad dilaye, jab saamaan dobara lena ho ya aapke pet ki care ka samay ho? Aap kabhi bhi band kar sakte hain.",
+		langdetect.Hindi:    "क्या आप चाहेंगे कि %s आपको यहीं WhatsApp पर याद दिलाए, जब सामान दोबारा लेना हो या आपके पालतू की देखभाल का समय हो? आप कभी भी बंद कर सकते हैं।",
+	}
+	consentYesButton = langdetect.Copy{langdetect.English: "Yes, remind me", langdetect.Hinglish: "Haan, yaad dilayein", langdetect.Hindi: "हाँ, याद दिलाएँ"}
+	consentNoButton  = langdetect.Copy{langdetect.English: "No thanks", langdetect.Hinglish: "Nahi, shukriya", langdetect.Hindi: "नहीं, धन्यवाद"}
+	consentYesCopy   = langdetect.Copy{
+		langdetect.English:  ConsentYesReply,
+		langdetect.Hinglish: "Ho gaya! Samay aane par hum aapko yaad dilayenge. Band karne ke liye kisi bhi reminder par \"Stop reminders\" tap karein.",
+		langdetect.Hindi:    "हो गया! समय आने पर हम आपको याद दिलाएँगे। बंद करने के लिए किसी भी रिमाइंडर पर \"Stop reminders\" टैप करें।",
+	}
+	consentNoCopy = langdetect.Copy{
+		langdetect.English:  ConsentNoReply,
+		langdetect.Hinglish: "Theek hai, koi reminder nahi. Aapke bills yahin aate rahenge.",
+		langdetect.Hindi:    "ठीक है, कोई रिमाइंडर नहीं। आपके बिल यहीं आते रहेंगे।",
+	}
+	fallbackShopCopy = langdetect.Copy{langdetect.English: fallbackShop, langdetect.Hinglish: "hamari shop", langdetect.Hindi: "हमारी दुकान"}
+)
+
+// ConsentAsk is the in-window "Want reminders?" question with the two buttons, in lang.
+func ConsentAsk(shop string, lang langdetect.Lang) outbound.Message {
+	if shop = ReceiptShopName(shop); shop == "" {
+		shop = fallbackShopCopy.In(lang)
+	}
+	return outbound.PlatformButtons(fmt.Sprintf(consentAskCopy.In(lang), shop),
+		outbound.Button{ID: ButtonRemindYes, Title: consentYesButton.In(lang)},
+		outbound.Button{ID: ButtonRemindNo, Title: consentNoButton.In(lang)})
 }
 
-// ConsentReply is the fixed acknowledgement for a consent tap.
-func ConsentReply(t ConsentTap) string {
+// ConsentReply is the fixed acknowledgement for a consent tap, in lang.
+func ConsentReply(t ConsentTap, lang langdetect.Lang) string {
 	if t == TapGrant {
-		return ConsentYesReply
+		return consentYesCopy.In(lang)
 	}
-	return ConsentNoReply
-}
-
-func shopName(s string) string {
-	if s = ReceiptShopName(s); s == "" {
-		return fallbackShop
-	}
-	return s
+	return consentNoCopy.In(lang)
 }

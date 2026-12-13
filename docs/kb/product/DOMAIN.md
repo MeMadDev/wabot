@@ -38,7 +38,11 @@ marked (general) are common platform knowledge, not checked against Meta on this
 
 ## Indian small-business reality
 - **Language:** owners and customers write Hindi, English and Hinglish, often in one message.
-  The bot mirrors the customer's language.
+  The bot replies in the customer's language: the AI's own text follows the latest message (13
+  scripts detected in code, `internal/langdetect`); fixed lines (acks, labels, fallback, default
+  order updates) come in English, Hinglish or Hindi, Marathi reads Hindi, other languages read
+  English, and they keep the conversation's language after a short English word or a tap. Owner
+  text is never translated. Decision: `docs/kb/decisions/LOG.md` 2026-12-13.
 - **Phone first:** most owners use the CRM on a phone at the counter. 360–390 px is the main width.
 - **Price lists** live on paper, photos and PDFs; that is why "scan a price list" exists.
 - **Payments:** UPI and cash at the counter; online payments go through Razorpay. Money is

@@ -164,7 +164,7 @@ func TestReplyGuidance_LatestMessageLanguage(t *testing.T) {
 	}
 	cases := map[langdetect.Lang]string{
 		langdetect.Hinglish: "\nLATEST MESSAGE LANGUAGE: Hinglish (Hindi in English letters) — reply in Hinglish.",
-		langdetect.Hindi:    "\nLATEST MESSAGE LANGUAGE: Hindi (Devanagari) — reply in Hindi in Devanagari.",
+		langdetect.Hindi:    "\nLATEST MESSAGE LANGUAGE: Hindi (Devanagari) — reply in Hindi in Devanagari." + ownTextLine,
 	}
 	for lang, line := range cases {
 		if got := replyGuidance(now, false, VerticalPetShop, lang); got != base+line {

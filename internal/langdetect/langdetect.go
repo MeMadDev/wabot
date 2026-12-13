@@ -1,7 +1,8 @@
 // Package langdetect tells, in code and at zero tokens, which language a
-// customer or owner message is in: English, Hindi (Devanagari) or Hinglish
-// (Hindi typed in English letters). The WhatsApp reply path (internal/bot) and
-// Meera (internal/assistant) share it so the two never drift apart.
+// customer or owner message is in: English, Hinglish (Hindi typed in English
+// letters), or an Indian language read from its script (Hindi, Marathi, Tamil,
+// …). The WhatsApp reply path (internal/bot) and Meera (internal/assistant)
+// share it so the two never drift apart.
 package langdetect
 
 import (
@@ -17,7 +18,17 @@ const (
 	Unknown  Lang = iota // no letters: a number, an emoji, empty
 	English              // Latin letters, no Hinglish signal
 	Hinglish             // Hindi typed in English letters
-	Hindi                // any Devanagari
+	Hindi                // Devanagari without a Marathi marker (Nepali stays Hindi)
+	Marathi              // Devanagari with a Marathi marker and no Hindi-only word
+	Bengali              // Bengali script: Bengali or Assamese
+	Gujarati
+	Punjabi // Gurmukhi script
+	Tamil
+	Telugu
+	Kannada
+	Malayalam
+	Odia
+	Urdu // Arabic script: usually Urdu, can be Kashmiri or Sindhi
 )
 
 // Romanized-Hindi marker words. Strong markers almost never appear in English.
@@ -62,7 +73,9 @@ func WordSet(ws ...string) map[string]bool {
 	return m
 }
 
-// Detect classifies one message: any Devanagari → Hindi; no letters → Unknown;
+// Detect classifies one message: a message with letters of an Indian script (or
+// Arabic) takes the script with the most letters, Devanagari split into Hindi
+// and Marathi (devanagari); no letters → Unknown;
 // Latin text with a strong marker plus one more marker (strong or weak), or a
 // strong marker in a question ("Whiskas cat food hai?") or in a message of at
 // most three words → Hinglish; else English. Two kinds of marker are doubted:
@@ -74,16 +87,10 @@ func WordSet(ws ...string) map[string]bool {
 // ("Mera Order Kab Aayega"). In a message with no English function word, a
 // postposition before a commerce word is a strong marker ("Litter ka rate?").
 func Detect(msg string) Lang {
-	hasLetter := false
-	for _, r := range msg {
-		if unicode.Is(unicode.Devanagari, r) {
-			return Hindi
-		}
-		if unicode.IsLetter(r) {
-			hasLetter = true
-		}
+	if l, ok := byScript(msg); ok {
+		return l
 	}
-	if !hasLetter {
+	if !strings.ContainsFunc(msg, unicode.IsLetter) {
 		return Unknown
 	}
 	words := strings.FieldsFunc(msg, func(r rune) bool { return !unicode.IsLetter(r) })

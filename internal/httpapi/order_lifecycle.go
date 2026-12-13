@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/marketing"
 )
 
@@ -27,16 +28,17 @@ func (s *Server) sendOrderLifecycleMessage(ctx context.Context, wsID string, ord
 
 // orderLifecycleTransport is the send seam, so the idempotency + window-routing logic
 // in deliverOrderLifecycle is unit-testable without a live WhatsApp client. *Server
-// wires the real free-form (ManualReply) and approved-template paths.
+// wires the real free-form (notifyCustomer → SystemReply) and approved-template
+// paths. b is the mode's connected bot (nil: none), looked up once per send.
 type orderLifecycleTransport interface {
-	freeform(ctx context.Context, wsID, vertical, phone, text string)
+	freeform(ctx context.Context, wsID, vertical string, b *bot.BotConfig, phone, text string)
 	template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation)
 }
 
 type serverLifecycleTransport struct{ s *Server }
 
-func (t serverLifecycleTransport) freeform(ctx context.Context, wsID, vertical, phone, text string) {
-	t.s.notifyCustomer(ctx, wsID, vertical, phone, text)
+func (t serverLifecycleTransport) freeform(ctx context.Context, wsID, vertical string, b *bot.BotConfig, phone, text string) {
+	t.s.notifyCustomer(ctx, wsID, vertical, b, phone, text)
 }
 
 func (t serverLifecycleTransport) template(ctx context.Context, wsID string, order bot.Order, auto marketing.Automation) {
@@ -105,16 +107,20 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 	// 4. Window route. In window → the owner's free-form copy (no fee). Out of window →
 	// the approved UTILITY template (paid); never free-form (Meta disallows it out of
 	// window). No approved template out of window → a logged skip, not a fallback.
+	// The owner's own words go out exactly as written; our seeded copy follows the
+	// customer's language (decisions LOG 2026-12-13).
 	if s.orderContactInWindow(wsID, order.Vertical, phone) {
-		body := strings.TrimSpace(auto.FreeformBody)
-		if body == "" {
-			body = marketing.DefaultAutomationBody(event, orderNoun(order))
+		b := s.connectedBot(wsID, order.Vertical)
+		body, lang := strings.TrimSpace(auto.FreeformBody), langdetect.English
+		if marketing.IsDefaultAutomationBody(event, body) {
+			lang = s.customerLanguage(b, phone)
+			body = marketing.DefaultAutomationBodyIn(event, orderNoun(order), lang)
 		}
-		text := marketing.RenderLifecycleBody(body, s.lifecycleTokens(ctx, wsID, order, body))
+		text := marketing.RenderLifecycleBody(body, s.lifecycleTokens(ctx, wsID, order, body, lang))
 		if strings.TrimSpace(text) == "" {
 			return
 		}
-		tx.freeform(ctx, wsID, order.Vertical, phone, text)
+		tx.freeform(ctx, wsID, order.Vertical, b, phone, text)
 		return
 	}
 	if auto.TemplateID == "" {
@@ -168,9 +174,11 @@ func (s *Server) orderContactInWindow(wsID, vertical, phone string) bool {
 // Every value is pre-formatted by code (money as a ₹ string) — the LLM never sees it.
 // review_link + store_name are resolved only when the body references them (they cost
 // a query/API call); tracking_link is always present so its line drops cleanly.
-func (s *Server) lifecycleTokens(ctx context.Context, wsID string, order bot.Order, body string) map[string]string {
+// lang picks the stand-in for a missing name ("there" in English); an owner's own
+// body is always rendered with English.
+func (s *Server) lifecycleTokens(ctx context.Context, wsID string, order bot.Order, body string, lang langdetect.Lang) map[string]string {
 	v := map[string]string{
-		marketing.TokenCustomerName: firstName(order.CustomerName),
+		marketing.TokenCustomerName: firstNameIn(order.CustomerName, lang),
 		marketing.TokenOrderNumber:  marketing.OrderNumber(order.ID),
 		marketing.TokenAmount:       formatINR(order.Amount),
 		// Populated by "approve & ship" (B1): a shipped order carries its courier

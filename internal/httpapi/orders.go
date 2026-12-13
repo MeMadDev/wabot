@@ -401,8 +401,11 @@ func (s *Server) finalizePaidOrder(order bot.Order) {
 			slog.Error("stock decrement failed", "order", order.ID, "err", err)
 		}
 	}
-	wsID, vertical, phone, msg := order.WorkspaceID, order.Vertical, order.CustomerPhone, orderPaidMessage(order)
-	s.goBackground("order paid notification", func() { s.notifyCustomer(context.Background(), wsID, vertical, phone, msg) })
+	s.goBackground("order paid notification", func() {
+		b := s.connectedBot(order.WorkspaceID, order.Vertical)
+		msg := orderPaidMessage(order, s.customerLanguage(b, order.CustomerPhone))
+		s.notifyCustomer(context.Background(), order.WorkspaceID, order.Vertical, b, order.CustomerPhone, msg)
+	})
 }
 
 // publicOrderStatus returns an order's status for the confirmation page.
@@ -659,54 +662,6 @@ func (s *Server) updateOrderStatus(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, order)
 }
 
-// ── WhatsApp customer notification ───────────────────────────────────────────
-
-// notifyCustomer sends a free-form WhatsApp message to the customer using the
-// connected bot of the given mode (the order's). Best-effort: it logs and returns on
-// any problem (no connected bot in that mode, send failure, 24h-window rejection —
-// OQ-9). Never blocks the order flow and never sends from the other mode's number.
-func (s *Server) notifyCustomer(ctx context.Context, wsID, vertical, phone, text string) {
-	phone = strings.TrimSpace(phone)
-	if phone == "" || text == "" || s.processor == nil {
-		return
-	}
-	b := s.connectedBot(wsID, vertical)
-	if b == nil {
-		s.log.Info("order notify skipped: not_connected", "workspace", wsID, "vertical", vertical)
-		return
-	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	// ManualReply applies the plan + allowance gate and counts the message.
-	if err := s.processor.ManualReply(ctx, b.SendFrom(), phone, text); err != nil {
-		s.log.Warn("order WhatsApp notify not sent", "workspace", wsID, "error", err)
-	}
-}
-
-// connectedBot returns the first bot with a WhatsApp number in one mode of the
-// workspace (nil if that mode has none — never another mode's bot).
-func (s *Server) connectedBot(wsID, vertical string) *bot.BotConfig {
-	bots, err := s.store.ListByWorkspace(wsID, vertical)
-	if err != nil {
-		return nil
-	}
-	for i := range bots {
-		if bots[i].PhoneNumberID != "" {
-			return &bots[i]
-		}
-	}
-	return nil
-}
-
-func orderPaidMessage(o bot.Order) string {
-	noun := "order"
-	if o.Kind == "booking" {
-		noun = "booking"
-	}
-	return fmt.Sprintf("✅ Hi %s, we've received your %s and payment of %s. Thank you! We'll keep you posted here on WhatsApp.",
-		firstName(o.CustomerName), noun, formatINR(o.Amount))
-}
-
 // appBase returns the CRM origin for customer-facing links; unwired (tests, dev)
 // falls back to the production default.
 func (s *Server) appBase() string {
@@ -714,17 +669,6 @@ func (s *Server) appBase() string {
 		return u
 	}
 	return config.DefaultAppBaseURL
-}
-
-func firstName(name string) string {
-	name = strings.TrimSpace(name)
-	if i := strings.IndexByte(name, ' '); i > 0 {
-		return name[:i]
-	}
-	if name == "" {
-		return "there"
-	}
-	return name
 }
 
 // formatINR renders paise as a ₹ string (e.g. 179900 → "₹1,799").

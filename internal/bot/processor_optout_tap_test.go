@@ -134,7 +134,7 @@ func TestDeclineOptsOutOnlyAfterCampaign(t *testing.T) {
 // restart.
 func TestStopConfirmLanguage(t *testing.T) {
 	for body, want := range map[string]string{
-		"STOP": optOutConfirmProducts, "stop karo": optOutConfirmProductsHinglish, "बंद करो": optOutConfirmProductsHindi,
+		"STOP": optOutConfirmProducts[langdetect.English], "stop karo": optOutConfirmProducts[langdetect.Hinglish], "बंद करो": optOutConfirmProducts[langdetect.Hindi],
 	} {
 		p, _, sent, send := keywordProcessor(t)
 		p.HandleInbound(context.Background(), modeBot(VerticalNone), Inbound{SenderID: "919876543210", Body: body, MessageID: "s"}, ChannelWhatsApp, send)
@@ -147,15 +147,15 @@ func TestStopConfirmLanguage(t *testing.T) {
 		lang     langdetect.Lang
 		want     string
 	}{
-		{VerticalNone, langdetect.English, optOutConfirmProducts}, {VerticalPetShop, langdetect.English, optOutConfirmPets},
-		{VerticalNone, langdetect.Hinglish, optOutConfirmProductsHinglish}, {VerticalPetShop, langdetect.Hinglish, optOutConfirmPetsHinglish},
-		{VerticalNone, langdetect.Hindi, optOutConfirmProductsHindi}, {VerticalPetShop, langdetect.Hindi, optOutConfirmPetsHindi},
+		{VerticalNone, langdetect.English, optOutConfirmProducts[langdetect.English]}, {VerticalPetShop, langdetect.English, optOutConfirmPets[langdetect.English]},
+		{VerticalNone, langdetect.Hinglish, optOutConfirmProducts[langdetect.Hinglish]}, {VerticalPetShop, langdetect.Hinglish, optOutConfirmPets[langdetect.Hinglish]},
+		{VerticalNone, langdetect.Hindi, optOutConfirmProducts[langdetect.Hindi]}, {VerticalPetShop, langdetect.Hindi, optOutConfirmPets[langdetect.Hindi]},
 	} {
 		if got := optOutConfirmIn(c.vertical, c.lang); got != c.want {
 			t.Errorf("optOutConfirmIn(%q, %v) = %q, want %q", c.vertical, c.lang, got, c.want)
 		}
 	}
-	for _, s := range []string{optOutConfirmProducts, optOutConfirmPets, optOutConfirmProductsHinglish, optOutConfirmPetsHinglish, optOutConfirmProductsHindi, optOutConfirmPetsHindi} {
+	for _, s := range []string{optOutConfirmProducts[langdetect.English], optOutConfirmPets[langdetect.English], optOutConfirmProducts[langdetect.Hinglish], optOutConfirmPets[langdetect.Hinglish], optOutConfirmProducts[langdetect.Hindi], optOutConfirmPets[langdetect.Hindi]} {
 		if !strings.Contains(s, "START") {
 			t.Errorf("confirmation %q does not say how to restart", s)
 		}

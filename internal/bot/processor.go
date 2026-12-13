@@ -17,10 +17,6 @@ import (
 	"github.com/memaddev/wabot/internal/whatsapp"
 )
 
-// fallbackReply is sent when the generator can't produce a valid reply after
-// the correction loop, so the user is never left hanging.
-const fallbackReply = "Sorry, I'm having a little trouble right now 🙏 Let me connect you with a teammate who can help."
-
 // sourceFallback is the reply source when the customer got fallbackReply.
 const sourceFallback = "fallback"
 
@@ -40,11 +36,6 @@ func fallbackNote(aiErr error, customerMsg string) string {
 // withholds the template and product vocabulary so the model can't re-reference
 // the very indirection that just vanished; it must answer in plain words.
 const recoveryPromptSuffix = "\n\nIMPORTANT: reply in plain, warm text only — do NOT use any template, product card, catalogue, or image; they are unavailable. Answer the customer's message directly."
-
-// mediaAckTemplate is the deterministic acknowledgement for an inbound media
-// message (%s = the human-readable kind, e.g. "voice note"). We don't process
-// media in v1, so a human is flagged and the customer is never left on read.
-const mediaAckTemplate = "Thanks — got your %s 🙏 A team member will take a look and reply here shortly."
 
 // pauseTimeout bounds a per-conversation staff pause when the workspace's own
 // window can't be read (file mode, degraded lookup): after a human takes over a
@@ -264,14 +255,9 @@ func HasWhatsAppNumber(phoneNumberID string) bool {
 // short-circuit with ErrChannelNotReplyable — there is no WhatsApp destination to
 // send to.
 func (p *Processor) ManualReply(ctx context.Context, from SendFrom, to, text string) error {
-	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
-		return ErrChannelNotReplyable
-	}
-	wamid, err := p.sendMetered(ctx, from, to, outbound.Text(text))
-	if err != nil {
+	if err := p.sendText(ctx, from, to, text); err != nil {
 		return err
 	}
-	p.convos.RecordOutbound(from.BotID, to, text, wamid, ChannelWhatsApp)
 	p.afterManualSend(from.BotID, to, "reply")
 	return nil
 }
@@ -381,7 +367,7 @@ const (
 // fetches our stored copy), so no media-id upload is needed. Non-WhatsApp peers
 // (web widget, Instagram DM) short-circuit with ErrChannelNotReplyable.
 func (p *Processor) ManualReplyMedia(ctx context.Context, from SendFrom, to, kind, url, filename string, size int64, mime, caption string) error {
-	if strings.HasPrefix(to, "web:") || strings.HasPrefix(to, "ig:") {
+	if notWhatsAppPeer(to) {
 		return ErrChannelNotReplyable
 	}
 	var msg outbound.Message
@@ -554,7 +540,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		return
 	}
 
-	replies, source, aiErr := p.reply(ctx, b, in)
+	replies, source, lang, aiErr := p.reply(ctx, b, in)
 	if len(replies) == 0 {
 		p.log.Warn("no reply produced, skipping send", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID))
 		return
@@ -591,7 +577,7 @@ func (p *Processor) HandleInbound(ctx context.Context, b *Bot, in Inbound, chann
 		p.convos.RecordOutbound(b.ID, in.SenderID, transcript([]outbound.Message{m}), msgID, channel)
 		types = append(types, string(m.Type))
 	}
-	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID), "source", source, "types", types, "ms", time.Since(start).Milliseconds())
+	p.log.Info("replied", "bot", b.Name, "channel", channel, "from", phoneTail(in.SenderID), "source", source, "lang", lang.String(), "types", types, "ms", time.Since(start).Milliseconds())
 }
 
 // resolveCustomerName folds a WhatsApp push name into the spine profile
@@ -679,13 +665,14 @@ func (p *Processor) handleInboundMedia(ctx context.Context, b *Bot, in Inbound, 
 		return false
 	}
 	p.convos.Flag(b.ID, in.SenderID, "enquiry", "Customer sent a "+in.MediaKind, "", campaignID)
-	ack := fmt.Sprintf(mediaAckTemplate, in.MediaKind)
+	lang := p.inboundLang(b, in)
+	ack := mediaAck(in.MediaKind, lang)
 	if msgID, err := send(ctx, outbound.Text(ack)); err != nil {
 		p.log.Error("media ack send failed", "error", err, "channel", channel, "to", phoneTail(in.SenderID))
 	} else {
 		p.convos.RecordOutbound(b.ID, in.SenderID, ack, msgID, channel)
 	}
-	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "from", phoneTail(in.SenderID))
+	p.log.Info("inbound media acknowledged", "bot", b.Name, "channel", channel, "kind", in.MediaKind, "lang", lang.String(), "from", phoneTail(in.SenderID))
 	return true
 }
 
@@ -702,7 +689,7 @@ func (p *Processor) catalogueMoreGate(ctx context.Context, b *Bot, in Inbound, c
 	if !ok {
 		return false
 	}
-	page, built := buildCataloguePage(p.loadCatalogue(b), category, offset)
+	page, built := buildCataloguePage(p.loadCatalogue(b), category, offset, p.inboundLang(b, in))
 	if !built {
 		return false // catalogue emptied since the list was sent — let the LLM reply
 	}
@@ -781,10 +768,9 @@ func (p *Processor) SetConversationPaused(botID, waID string, paused bool) error
 }
 
 // reply resolves the bot's response for one inbound message, pulling conversation
-// context from the persisted history and recording token usage. It delegates the
-// actual generation to the channel-agnostic Reply core, so it is itself
-// channel-neutral.
-func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.Message, string, error) {
+// context from the persisted history and recording token usage. It delegates to
+// the channel-agnostic generateReplyIn, so it is itself channel-neutral.
+func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.Message, string, langdetect.Lang, error) {
 	history := p.convos.History(b.ID, in.SenderID)
 	// History already includes the just-recorded user message as its last item;
 	// pass the prior turns as context and the latest message separately.
@@ -792,11 +778,12 @@ func (p *Processor) reply(ctx context.Context, b *Bot, in Inbound) ([]outbound.M
 	if len(history) > 0 {
 		prior = history[:len(history)-1]
 	}
-	msgs, source, tokens, err := p.generateReply(ctx, b, in.Body, in.Interactive, prior)
+	fixed := turnLang(in.Body, in.Interactive, prior)
+	msgs, source, tokens, err := p.generateReplyIn(ctx, b, in.Body, in.Interactive, prior, fixed)
 	if tokens > 0 {
 		p.convos.AddUsage(b.ID, tokens)
 	}
-	return msgs, source, err
+	return msgs, source, fixed, err
 }
 
 // loadCatalogue returns the products the bot should reference. Phase F.5:
@@ -827,6 +814,11 @@ func (p *Processor) loadCatalogue(b *Bot) []Product {
 // when the reply is real, or when the fallback came from an empty expansion);
 // the caller decides whether to record usage.
 func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message) ([]outbound.Message, string, int, error) {
+	return p.generateReplyIn(ctx, b, body, interactive, prior, turnLang(body, interactive, prior))
+}
+
+// generateReplyIn is generateReply with the fixed-line language decided (turnLang).
+func (p *Processor) generateReplyIn(ctx context.Context, b *Bot, body string, interactive bool, prior []llm.Message, fixed langdetect.Lang) ([]outbound.Message, string, int, error) {
 	// Live prices: fill {{price.*}} tokens from the admin price book (Meera).
 	b = p.withPrices(b)
 	// Button/list taps are mid-conversation choices — let the LLM advance the
@@ -853,12 +845,18 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	factsSection := knowledge.PromptSection(facts)
 	systemPrompt := b.SystemPrompt + factsSection + b.templateCatalog() + productInstructions(prods)
 
+	// fixed is the language of our own fixed lines and labels (the
+	// conversation's); lang steers the model: the latest message alone, except
+	// that a tap's text is our own label, so a tap follows the conversation.
 	lang := langdetect.Detect(body)
+	if interactive {
+		lang = fixed
+	}
 	system := systemPrompt + replyGuidance(time.Now(), b.SelfServe, verticalFor(b), lang)
 	msgs, tokens, err := generateValidated(ctx, p.llm, p.log, system, prior, body)
 	if err != nil {
 		p.log.Error("validated generation failed, using fallback", "error", err, "bot", b.Name)
-		return []outbound.Message{outbound.Text(fallbackReply)}, sourceFallback, tokens, err
+		return []outbound.Message{outbound.Text(fallbackReplyCopy.In(fixed))}, sourceFallback, tokens, err
 	}
 	msgs = dropRawImages(msgs, p.log)
 	// Price safety: the model's own words may quote only catalogue or owner
@@ -868,12 +866,12 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 	msgs, gtokens := p.enforcePrices(ctx, b, guard, system, prior, body, msgs)
 	tokens += gtokens
 	msgs = b.expandTemplates(msgs, p.log)
-	msgs = expandProducts(msgs, prods, p.log)
+	msgs = expandProducts(msgs, prods, fixed, p.log)
 	// Deterministic backstop: strip any verbatim ai_notes span the model may have
 	// been coaxed into echoing (prompt-injection extraction) before it can reach a
 	// customer. Runs against the same catalogue used for expansion; 0 tokens.
-	msgs = scrubAINotes(msgs, prods)
-	msgs, source, rtokens := p.finishReply(ctx, b, guard, factsSection, lang, prior, body, msgs)
+	msgs = scrubAINotes(msgs, prods, fixed)
+	msgs, source, rtokens := p.finishReply(ctx, b, guard, factsSection, lang, fixed, prior, body, msgs)
 	return msgs, source, tokens + rtokens, nil
 }
 
@@ -885,11 +883,11 @@ func (p *Processor) generateReply(ctx context.Context, b *Bot, body string, inte
 // plain-text-only mode before resorting to the fallback, so a stale prompt
 // reference never surfaces to the customer as an error. Bounded: recovery runs
 // at most once; a still-empty result falls back.
-func (p *Processor) finishReply(ctx context.Context, b *Bot, guard *priceGuard, factsSection string, lang langdetect.Lang, prior []llm.Message, body string, msgs []outbound.Message) ([]outbound.Message, string, int) {
+func (p *Processor) finishReply(ctx context.Context, b *Bot, guard *priceGuard, factsSection string, lang, fixed langdetect.Lang, prior []llm.Message, body string, msgs []outbound.Message) ([]outbound.Message, string, int) {
 	source, tokens := "llm", 0
 	if !hasVisibleMessage(msgs) && hasUnanswered(msgs) {
 		// The model rightly didn't guess but forgot to tell the customer — say so honestly.
-		msgs = append(msgs, outbound.Text(honestCheckReplyFor(body)))
+		msgs = append(msgs, outbound.Text(honestCheckCopy.In(fixed)))
 		source = "unanswered"
 	}
 	if !hasVisibleMessage(msgs) {
@@ -901,7 +899,7 @@ func (p *Processor) finishReply(ctx context.Context, b *Bot, guard *priceGuard, 
 	if !hasVisibleMessage(msgs) {
 		// Still nothing the customer can see — send the safe fallback (any surviving
 		// notify still flags staff) so the customer is never left hanging.
-		return append(msgs, outbound.Text(fallbackReply)), sourceFallback, tokens
+		return append(msgs, outbound.Text(fallbackReplyCopy.In(fixed))), sourceFallback, tokens
 	}
 	return msgs, source, tokens
 }
@@ -948,7 +946,7 @@ func (p *Processor) recoverPlainText(ctx context.Context, b *Bot, factsSection s
 	}
 	msgs = dropRawImages(msgs, p.log)
 	msgs = b.expandTemplates(msgs, p.log)
-	msgs = expandProducts(msgs, nil, p.log)
+	msgs = expandProducts(msgs, nil, lang, p.log)
 	return dropNotify(msgs), tokens
 }
 
@@ -1085,7 +1083,7 @@ func transcript(msgs []outbound.Message) string {
 			for i, b := range m.Buttons {
 				opts[i] = b.Title
 			}
-			parts = append(parts, m.BodyText+" [options: "+strings.Join(opts, ", ")+"]")
+			parts = append(parts, m.BodyText+optionsOpen+strings.Join(opts, optionSep)+optionsClose)
 		case outbound.TypeList:
 			var opts []string
 			for _, s := range m.Sections {
@@ -1093,7 +1091,7 @@ func transcript(msgs []outbound.Message) string {
 					opts = append(opts, r.Title)
 				}
 			}
-			parts = append(parts, m.BodyText+" [options: "+strings.Join(opts, ", ")+"]")
+			parts = append(parts, m.BodyText+optionsOpen+strings.Join(opts, optionSep)+optionsClose)
 		}
 	}
 	return strings.TrimSpace(strings.Join(parts, "\n"))

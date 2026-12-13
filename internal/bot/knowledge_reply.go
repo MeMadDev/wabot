@@ -17,16 +17,17 @@ const (
 	honestCheckReplyHinglish = "Hum team se check karke aapko jaldi batate hain 🙏"
 )
 
-// honestCheckReplyFor picks the holding reply in the customer's language
-// (langdetect); unknown falls back to English.
+var honestCheckCopy = langdetect.Copy{
+	langdetect.English:  honestCheckReply,
+	langdetect.Hinglish: honestCheckReplyHinglish,
+	langdetect.Hindi:    honestCheckReplyHindi,
+}
+
+// honestCheckReplyFor picks the holding reply in the language of one message
+// (the price hold line uses it; the reply path reads honestCheckCopy in the
+// conversation's language). Marathi gets Hindi; every other language English.
 func honestCheckReplyFor(customerMsg string) string {
-	switch langdetect.Detect(customerMsg) {
-	case langdetect.Hindi:
-		return honestCheckReplyHindi
-	case langdetect.Hinglish:
-		return honestCheckReplyHinglish
-	}
-	return honestCheckReply
+	return honestCheckCopy.In(langdetect.Detect(customerMsg))
 }
 
 // SetKnowledgeStore attaches the facts + unanswered-question store. nil (file

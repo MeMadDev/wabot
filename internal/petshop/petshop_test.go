@@ -2,12 +2,14 @@ package petshop
 
 import (
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/marketing"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/scheduler"
@@ -247,7 +249,7 @@ func TestReceiptShopName(t *testing.T) {
 			t.Errorf("ReceiptShopName(%q) = %q, want %q", in, got, want)
 		}
 	}
-	if got := ConsentAsk("").BodyText; !strings.Contains(got, fallbackShop) {
+	if got := ConsentAsk("", langdetect.English).BodyText; !strings.Contains(got, fallbackShop) {
 		t.Fatalf("consent ask with no name = %q", got)
 	}
 }
@@ -274,7 +276,7 @@ func TestReceiptStatesAndPhones(t *testing.T) {
 }
 
 func TestConsentButtons(t *testing.T) {
-	ask := ConsentAsk("Happy Paws")
+	ask := ConsentAsk("Happy Paws", langdetect.English)
 	if _, err := ask.BuildPayload("919820012345"); err != nil {
 		t.Fatalf("consent ask can't be sent: %v", err)
 	}
@@ -291,7 +293,7 @@ func TestConsentButtons(t *testing.T) {
 		ParseConsentTap(ButtonRemindNo) != TapRevoke || ParseConsentTap("cat_more:10") != TapNone {
 		t.Fatal("ParseConsentTap")
 	}
-	if ConsentReply(TapGrant) == ConsentReply(TapRevoke) {
+	if ConsentReply(TapGrant, langdetect.English) == ConsentReply(TapRevoke, langdetect.English) {
 		t.Fatal("replies must differ")
 	}
 }
@@ -373,5 +375,36 @@ func TestSubmittablePurposes(t *testing.T) {
 	}
 	if Submittable("") || Submittable("offers") {
 		t.Error("an unknown purpose is submittable")
+	}
+}
+
+// The consent ask and its replies come in English, Hinglish or Hindi; Marathi
+// reads Hindi, any other language English, and every button fits WhatsApp.
+func TestConsentCopyLanguages(t *testing.T) {
+	ask := ConsentAsk("", langdetect.Hindi)
+	if !strings.Contains(ask.BodyText, "हमारी दुकान") || ask.Buttons[0].Title != "हाँ, याद दिलाएँ" || ask.Buttons[1].Title != "नहीं, धन्यवाद" {
+		t.Errorf("Hindi ask = %q %+v", ask.BodyText, ask.Buttons)
+	}
+	if got := ConsentAsk("Happy Paws", langdetect.Marathi); got.BodyText != ConsentAsk("Happy Paws", langdetect.Hindi).BodyText {
+		t.Errorf("Marathi ask must be the Hindi one, got %q", got.BodyText)
+	}
+	if got := ConsentAsk("Happy Paws", langdetect.Tamil); got.BodyText != fmt.Sprintf(consentAskBody, "Happy Paws") {
+		t.Errorf("Tamil ask must be English, got %q", got.BodyText)
+	}
+	if got := ConsentAsk("Happy Paws", langdetect.Hinglish); got.Buttons[0].Title != "Haan, yaad dilayein" || !strings.Contains(got.BodyText, "Happy Paws") {
+		t.Errorf("Hinglish ask = %q %+v", got.BodyText, got.Buttons)
+	}
+	if ConsentReply(TapGrant, langdetect.Hindi) != consentYesCopy[langdetect.Hindi] || ConsentReply(TapRevoke, langdetect.Hinglish) != consentNoCopy[langdetect.Hinglish] {
+		t.Error("consent replies must follow the language")
+	}
+	for _, lang := range []langdetect.Lang{langdetect.English, langdetect.Hinglish, langdetect.Hindi} {
+		for _, c := range []langdetect.Copy{consentAskCopy, consentYesButton, consentNoButton, consentYesCopy, consentNoCopy, fallbackShopCopy} {
+			if c[lang] == "" {
+				t.Errorf("%v entry missing in %v", lang, c)
+			}
+		}
+		if _, err := ConsentAsk(strings.Repeat("Paws ", 10), lang).BuildPayload("919820012345"); err != nil {
+			t.Errorf("%v ask can't be sent: %v", lang, err)
+		}
 	}
 }

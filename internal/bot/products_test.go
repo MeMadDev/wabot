@@ -5,6 +5,7 @@ import (
 	"testing"
 	"unicode/utf8"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -62,12 +63,12 @@ func TestHTTPSImageURL(t *testing.T) {
 func TestBuildProductCard_ImageForHTTPSElseText(t *testing.T) {
 	// Any https image → image card (renders in the test chat; WhatsApp send
 	// uploads it / falls back to text there).
-	img := buildProductCard(Product{Name: "Gulaabo", ImageURL: "https://cdn/saree.webp"})
+	img := buildProductCard(Product{Name: "Gulaabo", ImageURL: "https://cdn/saree.webp"}, langdetect.English)
 	if img.Type != outbound.TypeImage {
 		t.Fatalf("https image should be an image card, got %s", img.Type)
 	}
 	// No usable image → text card carrying the details.
-	card := buildProductCard(Product{Name: "Gulaabo", Price: "Rs. 1,999", Description: "Best seller", BuyURL: "https://shop/x"})
+	card := buildProductCard(Product{Name: "Gulaabo", Price: "Rs. 1,999", Description: "Best seller", BuyURL: "https://shop/x"}, langdetect.English)
 	if card.Type != outbound.TypeText {
 		t.Fatalf("missing image should be a text card, got %s", card.Type)
 	}

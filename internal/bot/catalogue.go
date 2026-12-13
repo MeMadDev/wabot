@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/textcap"
 )
@@ -33,6 +34,22 @@ const (
 	// maxCatMoreCategoryBytes bounds the category encoded into the cursor id so
 	// catmore_<offset>_<base64(category)> always fits outbound.MaxRowID (200).
 	maxCatMoreCategoryBytes = 96
+)
+
+// Customer-facing list labels per language (Hinglish and Hindi; Marathi reads
+// Hindi, others English). WhatsApp limits: TestCatalogueLabelsFitWhatsApp.
+var (
+	catMoreSectionCopy    = langdetect.Copy{langdetect.English: catMoreSection, langdetect.Hinglish: "Aur", langdetect.Hindi: "और"}
+	seeMoreRowTitleCopy   = langdetect.Copy{langdetect.English: seeMoreRowTitle, langdetect.Hinglish: "Aur items dekhein", langdetect.Hindi: "और आइटम देखें"}
+	catalogueBodyTapCopy  = langdetect.Copy{langdetect.English: catalogueBodyTap, langdetect.Hinglish: "Yeh rahi hamari range — dekhne ke liye kisi ek par tap karein:", langdetect.Hindi: "यह रही हमारी रेंज — देखने के लिए किसी एक पर टैप करें:"}
+	catalogueBodyMoreCopy = langdetect.Copy{langdetect.English: catalogueBodyMore, langdetect.Hinglish: "Hamari range se aur — kisi ek par tap karein:", langdetect.Hindi: "हमारी रेंज से और — किसी एक पर टैप करें:"}
+	categoryBodyCopy      = langdetect.Copy{langdetect.English: "%s — tap one to see it:", langdetect.Hinglish: "%s — dekhne ke liye kisi ek par tap karein:", langdetect.Hindi: "%s — देखने के लिए किसी एक पर टैप करें:"}
+	ourRangeCopy          = langdetect.Copy{langdetect.English: "Our range", langdetect.Hinglish: "Hamari range", langdetect.Hindi: "हमारी रेंज"}
+	moreCountCopy         = langdetect.Copy{langdetect.English: "+%d more", langdetect.Hinglish: "+%d aur", langdetect.Hindi: "+%d और"}
+	viewCatalogueCopy     = langdetect.Copy{langdetect.English: "View catalogue", langdetect.Hinglish: "Catalogue dekhein", langdetect.Hindi: "कैटलॉग देखें"}
+	categoriesBodyCopy    = langdetect.Copy{langdetect.English: "What are you looking for? Tap a category:", langdetect.Hinglish: "Aap kya dhoondh rahe hain? Ek category chunein:", langdetect.Hindi: "आप क्या ढूँढ रहे हैं? एक कैटेगरी चुनें:"}
+	browseCategoriesCopy  = langdetect.Copy{langdetect.English: "Browse categories", langdetect.Hinglish: "Categories dekhein", langdetect.Hindi: "कैटेगरी देखें"}
+	categoriesTitleCopy   = langdetect.Copy{langdetect.English: "Categories", langdetect.Hindi: "कैटेगरी"}
 )
 
 // catMoreRowID encodes a "See more" cursor (the NEXT offset + the category being
@@ -105,7 +122,8 @@ func shouldSteerToCategories(prods []Product) bool {
 // cursor; a final page = up to 10 product rows, no cursor). A stale offset past
 // the end nudges back to the final page rather than showing nothing. Returns
 // false only when there are no matching active products at all.
-func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbound.Message, bool) {
+// Labels are in lang.
+func buildCataloguePage(prods []Product, onlyCategory string, offset int, lang langdetect.Lang) (outbound.Message, bool) {
 	onlyCategory = strings.TrimSpace(onlyCategory)
 	if offset < 0 {
 		offset = 0
@@ -147,7 +165,7 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 	for _, p := range matched[offset:end] {
 		cat := p.Category
 		if cat == "" {
-			cat = "Our range"
+			cat = ourRangeCopy.In(lang)
 		}
 		if _, ok := bySection[cat]; !ok {
 			order = append(order, cat)
@@ -164,26 +182,26 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 	}
 	if seeMore {
 		secs = append(secs, outbound.Section{
-			Title: catMoreSection,
+			Title: catMoreSectionCopy.In(lang),
 			Rows: []outbound.Row{{
 				ID:          catMoreRowID(end, onlyCategory),
-				Title:       seeMoreRowTitle,
-				Description: fmt.Sprintf("+%d more", total-end),
+				Title:       seeMoreRowTitleCopy.In(lang),
+				Description: fmt.Sprintf(moreCountCopy.In(lang), total-end),
 			}},
 		})
 	}
 
-	body := catalogueBodyTap
+	body := catalogueBodyTapCopy.In(lang)
 	switch {
 	case offset > 0:
-		body = catalogueBodyMore
+		body = catalogueBodyMoreCopy.In(lang)
 	case onlyCategory != "":
-		body = fmt.Sprintf("%s — tap one to see it:", onlyCategory)
+		body = fmt.Sprintf(categoryBodyCopy.In(lang), onlyCategory)
 	}
 	m := outbound.Message{
 		Type:     outbound.TypeList,
 		BodyText: body,
-		ListCTA:  "View catalogue",
+		ListCTA:  viewCatalogueCopy.In(lang),
 		Sections: secs,
 	}
 	outbound.UniqueTitles(&m)
@@ -193,7 +211,7 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int) (outbo
 // buildCategories makes an interactive list of the product categories (tapping a
 // category title sends it back to the AI, which then shows that category's items).
 // Returns false when there are fewer than 2 real categories (nothing to browse by).
-func buildCategories(prods []Product) (outbound.Message, bool) {
+func buildCategories(prods []Product, lang langdetect.Lang) (outbound.Message, bool) {
 	var order []string
 	seen := map[string]bool{}
 	for _, p := range prods {
@@ -225,9 +243,9 @@ func buildCategories(prods []Product) (outbound.Message, bool) {
 	}
 	m := outbound.Message{
 		Type:     outbound.TypeList,
-		BodyText: "What are you looking for? Tap a category:",
-		ListCTA:  "Browse categories",
-		Sections: []outbound.Section{{Title: "Categories", Rows: rows}},
+		BodyText: categoriesBodyCopy.In(lang),
+		ListCTA:  browseCategoriesCopy.In(lang),
+		Sections: []outbound.Section{{Title: categoriesTitleCopy.In(lang), Rows: rows}},
 	}
 	outbound.UniqueTitles(&m)
 	return m, true

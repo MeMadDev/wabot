@@ -1,6 +1,6 @@
 # WhatsApp bot (webhook → reply)
 
-verified: 2026-12-10 (routes, files and function names checked in the code; the flow was not run)
+verified: 2026-12-13 (reply-language: files and functions checked in the code; flow run by QA against a local server with a fake model)
 
 ## What it does, for whom
 An AI assistant answers a business's customers on the business's own WhatsApp number: prices
@@ -56,11 +56,21 @@ WhatsApp limits (§6), message allowance (§2), plan prices (§1) in `docs/kb/pr
 - One number = one bot. Inbound messages are deduplicated (Meta retries).
 - Background work goes through `internal/safego`; a panic must not kill the process.
 - Tenants never see each other's chats.
+- Every message to a customer is in their language (`docs/kb/product/DOMAIN.md`): fixed lines
+  live in `langdetect.Copy` tables (`internal/bot/reply_copy.go`, `catalogue.go`,
+  `processor_optout.go`, `internal/marketing/lifecycle.go`); the conversation language is
+  `langdetect.ForConversation` over `customerTurns` (taps on our own options never count).
+- Automatic sends (order paid, order updates) go through `Processor.SystemReply`
+  (`internal/bot/system_send.go`): it never pauses the AI, and it refuses a customer who sent
+  STOP in that mode (fails closed). Staff replies (`ManualReply`) pause the AI and are not blocked.
 
 ## Tests and evals
 - Offline end to end: `go test ./internal/httpapi/ -run TestWebhook` → `internal/httpapi/webhook_e2e_test.go`
 - Reply rules and matching: `go test ./internal/bot/` (DB-gated tests need your own test database).
-- Live evals (need a working `GEMINI_API_KEY`): `TestLiveHotelEval`, `TestLiveGemini` in `internal/bot/`.
+- Live evals (need a working `GEMINI_API_KEY`): `TestLiveHotelEval`, `TestLiveGemini`,
+  `TestLiveLanguageEval` (13 languages × 3 runs, pass rate logged) in `internal/bot/`.
+- Reply language: `go test ./internal/bot/ -run 'Copy|Language|CustomerTurns|SystemReply'`,
+  `go test ./internal/httpapi/ -run 'Language|NotifyCustomer'` (DB test `TestOrderMessagesLanguageDB`).
 
 ## Known gaps
 - A real second business number has never been onboarded end to end (`docs/plans/PHASE1_LAUNCH.md` §5).

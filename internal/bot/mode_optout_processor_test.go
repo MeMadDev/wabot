@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -61,7 +62,7 @@ func TestStartClearsOnlyThatMode(t *testing.T) {
 	if !optOut.modes[optOut.modeKey("ws-1", VerticalNone, "919876543210")] {
 		t.Fatal("START to the Pets number cleared the Products STOP")
 	}
-	if len(*sent) != 1 || (*sent)[0].Body != optInConfirm {
+	if len(*sent) != 1 || (*sent)[0].Body != optInConfirm[langdetect.English] {
 		t.Fatalf("sends = %+v, want one opt-in confirmation", *sent)
 	}
 }
@@ -96,7 +97,7 @@ func TestStartWhileLegacyBlocks(t *testing.T) {
 		if !p.handleStartKeyword(context.Background(), modeBot(VerticalPetShop), Inbound{SenderID: "919876543210", Body: "start", MessageID: "g"}, ChannelWhatsApp, send) {
 			t.Fatalf("modeStop=%v: legacy START fell through to a normal reply", modeStop)
 		}
-		if len(*sent) != 1 || (*sent)[0].Body != optInLegacyBlocked {
+		if len(*sent) != 1 || (*sent)[0].Body != optInLegacyBlocked[langdetect.English] {
 			t.Fatalf("modeStop=%v: sends = %+v, want the legacy line", modeStop, *sent)
 		}
 		if optOut.status[optOut.key("ws-1", "919876543210")] != "opted_out" {
@@ -108,8 +109,8 @@ func TestStartWhileLegacyBlocks(t *testing.T) {
 // D4: the STOP acknowledgement names what that mode's STOP stops.
 func TestStopConfirmIsModeAware(t *testing.T) {
 	for _, c := range []struct{ vertical, want string }{
-		{VerticalNone, optOutConfirmProducts},
-		{VerticalPetShop, optOutConfirmPets},
+		{VerticalNone, optOutConfirmProducts[langdetect.English]},
+		{VerticalPetShop, optOutConfirmPets[langdetect.English]},
 	} {
 		p, _, sent, send := keywordProcessor(t)
 		p.HandleInbound(context.Background(), modeBot(c.vertical), Inbound{SenderID: "919876543210", Body: "STOP", MessageID: "s"}, ChannelWhatsApp, send)
@@ -117,8 +118,8 @@ func TestStopConfirmIsModeAware(t *testing.T) {
 			t.Fatalf("mode %q: sends = %+v, want %q", c.vertical, *sent, c.want)
 		}
 	}
-	if !strings.Contains(optOutConfirmPets, "receipts") || !strings.Contains(optOutConfirmPets, "reminders") ||
-		strings.Contains(optOutConfirmProducts, "receipts") || strings.Contains(optOutConfirmProducts, "reminders") {
+	if !strings.Contains(optOutConfirmPets[langdetect.English], "bills") || !strings.Contains(optOutConfirmPets[langdetect.English], "reminders") ||
+		strings.Contains(optOutConfirmProducts[langdetect.English], "bills") || strings.Contains(optOutConfirmProducts[langdetect.English], "reminders") {
 		t.Fatal("STOP copy does not match what each mode's STOP suppresses")
 	}
 }

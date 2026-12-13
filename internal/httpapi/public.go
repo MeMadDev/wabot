@@ -14,14 +14,22 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/textcap"
 )
 
 const (
 	maxPublicInputLen = 1000     // cap a single public message
 	maxPublicChatBody = 16 << 10 // the JSON envelope: text (escaped, up to 6× its bytes) + session
-	publicCapReply    = "Sorry, this assistant is taking a break (daily limit reached). Please try again later. 🙏"
 )
+
+// publicCapReply answers a widget visitor once the bot's daily cap is reached,
+// in the language of the visitor's message.
+var publicCapReply = langdetect.Copy{
+	langdetect.English:  "Sorry, this assistant is taking a break (daily limit reached). Please try again later. 🙏",
+	langdetect.Hinglish: "Sorry, yeh assistant abhi break par hai (aaj ki limit poori ho gayi). Thodi der baad phir try kijiye. 🙏",
+	langdetect.Hindi:    "माफ़ कीजिए, यह असिस्टेंट अभी ब्रेक पर है (आज की लिमिट पूरी हो गई)। कृपया थोड़ी देर बाद फिर कोशिश करें। 🙏",
+}
 
 // publicRL bounds public requests per client IP (best-effort; the client IP can
 // be obscured behind proxies). publicBotRL bounds requests PER BOT, which can't
@@ -140,7 +148,7 @@ func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
 		if n, err := us.ReservePublicSlot(id); err == nil && n > bot.PublicDailyMessageCap {
 			writeJSON(w, http.StatusOK, map[string]any{
 				"session":  session,
-				"messages": []renderMsg{{Type: "text", Text: publicCapReply}},
+				"messages": []renderMsg{{Type: "text", Text: publicCapReply.In(langdetect.Detect(body.Text))}},
 			})
 			return
 		}

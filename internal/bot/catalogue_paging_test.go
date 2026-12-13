@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 )
 
@@ -110,7 +111,7 @@ func TestParseCatMoreID_HostileInput(t *testing.T) {
 }
 
 func TestBuildCataloguePage_ExactlyTenIsSinglePage(t *testing.T) {
-	m, ok := buildCataloguePage(makeProducts(10, ""), "", 0)
+	m, ok := buildCataloguePage(makeProducts(10, ""), "", 0, langdetect.English)
 	if !ok {
 		t.Fatal("expected a page for 10 items")
 	}
@@ -129,7 +130,7 @@ func TestBuildCataloguePage_PagesBeyondTen(t *testing.T) {
 	prods := makeProducts(25, "")
 
 	// First page: 9 products + 1 See-more, cursor points at offset 9, welcoming body.
-	first, ok := buildCataloguePage(prods, "", 0)
+	first, ok := buildCataloguePage(prods, "", 0, langdetect.English)
 	if !ok {
 		t.Fatal("expected first page")
 	}
@@ -155,7 +156,7 @@ func TestBuildCataloguePage_PagesBeyondTen(t *testing.T) {
 	}
 
 	// Second page from that cursor: another 9 + See-more, continuation body.
-	second, _ := buildCataloguePage(prods, "", off)
+	second, _ := buildCataloguePage(prods, "", off, langdetect.English)
 	if second.BodyText != catalogueBodyMore {
 		t.Errorf("continuation body = %q, want %q", second.BodyText, catalogueBodyMore)
 	}
@@ -169,7 +170,7 @@ func TestBuildCataloguePage_PagesBeyondTen(t *testing.T) {
 	}
 
 	// Final page: items 19-25 (7 rows), no See-more.
-	last, _ := buildCataloguePage(prods, "", off2)
+	last, _ := buildCataloguePage(prods, "", off2, langdetect.English)
 	if got := countRowsIn(last); got != 7 {
 		t.Errorf("final page should have 7 rows, got %d", got)
 	}
@@ -182,7 +183,7 @@ func TestBuildCataloguePage_CategoryFilterAndOffset(t *testing.T) {
 	// 12 in "Sarees", 12 in "Kurtas". A category page only sees its own items.
 	prods := append(makeProducts(12, "Sarees"), makeProducts(12, "Kurtas")...)
 
-	page, ok := buildCataloguePage(prods, "sarees", 0) // case-insensitive filter
+	page, ok := buildCataloguePage(prods, "sarees", 0, langdetect.English) // case-insensitive filter
 	if !ok {
 		t.Fatal("expected a Sarees page")
 	}
@@ -206,7 +207,7 @@ func TestBuildCataloguePage_CategoryFilterAndOffset(t *testing.T) {
 		t.Errorf("Sarees cursor = (%d,%q), want (9,%q)", off, cat, "sarees")
 	}
 	// Following the cursor shows the remaining 3 Sarees, no See-more.
-	page2, _ := buildCataloguePage(prods, cat, off)
+	page2, _ := buildCataloguePage(prods, cat, off, langdetect.English)
 	if got := countRowsIn(page2); got != 3 {
 		t.Errorf("Sarees page 2 should have 3 rows, got %d", got)
 	}
@@ -219,7 +220,7 @@ func TestBuildCataloguePage_StaleOffsetNudgesToTail(t *testing.T) {
 	prods := makeProducts(15, "")
 	// An offset well past the end (items changed since the list was sent) must not
 	// panic or return empty — it nudges to the last full page.
-	m, ok := buildCataloguePage(prods, "", 9999)
+	m, ok := buildCataloguePage(prods, "", 9999, langdetect.English)
 	if !ok {
 		t.Fatal("stale offset should still produce a page")
 	}
@@ -235,10 +236,10 @@ func TestBuildCataloguePage_StaleOffsetNudgesToTail(t *testing.T) {
 }
 
 func TestBuildCataloguePage_NoActiveReturnsFalse(t *testing.T) {
-	if _, ok := buildCataloguePage([]Product{{Name: "x", Active: false}}, "", 0); ok {
+	if _, ok := buildCataloguePage([]Product{{Name: "x", Active: false}}, "", 0, langdetect.English); ok {
 		t.Error("no active products should return ok=false")
 	}
-	if _, ok := buildCataloguePage(makeProducts(5, "Sarees"), "Kurtas", 0); ok {
+	if _, ok := buildCataloguePage(makeProducts(5, "Sarees"), "Kurtas", 0, langdetect.English); ok {
 		t.Error("a category with no matches should return ok=false")
 	}
 }
@@ -249,7 +250,7 @@ func TestBuildCataloguePage_DedupesClippedNames(t *testing.T) {
 		{ID: 1, Name: "Banarasi Silk Saree Royal Blue", Active: true},
 		{ID: 2, Name: "Banarasi Silk Saree Royal Bluebell", Active: true},
 	}
-	m, ok := buildCataloguePage(prods, "", 0)
+	m, ok := buildCataloguePage(prods, "", 0, langdetect.English)
 	if !ok {
 		t.Fatal("expected a catalogue")
 	}
@@ -307,12 +308,12 @@ func TestProductInstructions_NoNoteBannerWithoutNotes(t *testing.T) {
 func TestBuildProductCard_NeverContainsAINotes(t *testing.T) {
 	const secret = "SECRET-MARGIN-NOTE"
 	// Text card (no usable image).
-	text := buildProductCard(Product{Name: "Serum", Price: "₹1,799", Description: "Public copy", AINotes: secret})
+	text := buildProductCard(Product{Name: "Serum", Price: "₹1,799", Description: "Public copy", AINotes: secret}, langdetect.English)
 	if strings.Contains(text.Body, secret) {
 		t.Errorf("text card leaked ai_notes: %q", text.Body)
 	}
 	// Image card carries the caption — it must not leak either.
-	img := buildProductCard(Product{Name: "Serum", Price: "₹1,799", Description: "Public copy", AINotes: secret, ImageURL: "https://cdn/x.jpg"})
+	img := buildProductCard(Product{Name: "Serum", Price: "₹1,799", Description: "Public copy", AINotes: secret, ImageURL: "https://cdn/x.jpg"}, langdetect.English)
 	if strings.Contains(img.ImageCaption, secret) {
 		t.Errorf("image caption leaked ai_notes: %q", img.ImageCaption)
 	}
@@ -323,7 +324,7 @@ func TestScrubAINotes_RedactsEchoedNote(t *testing.T) {
 	note := "Best margin item — push it hard on dry-skin asks"
 	prods := []Product{{Name: "Serum", AINotes: note, Active: true}}
 	msgs := []outbound.Message{outbound.Text("Sure! " + note + " Want me to add it?")}
-	got := scrubAINotes(msgs, prods)
+	got := scrubAINotes(msgs, prods, langdetect.English)
 	if strings.Contains(got[0].Body, "margin") {
 		t.Errorf("note not redacted: %q", got[0].Body)
 	}
@@ -336,7 +337,7 @@ func TestScrubAINotes_RedactsEchoedNote(t *testing.T) {
 func TestScrubAINotes_CaseInsensitive(t *testing.T) {
 	prods := []Product{{Name: "X", AINotes: "Our supplier is ACME Traders", Active: true}}
 	msgs := []outbound.Message{outbound.Text("well, our supplier is acme traders, apparently")}
-	got := scrubAINotes(msgs, prods)
+	got := scrubAINotes(msgs, prods, langdetect.English)
 	if strings.Contains(strings.ToLower(got[0].Body), "acme") {
 		t.Errorf("case-insensitive echo not redacted: %q", got[0].Body)
 	}
@@ -346,7 +347,7 @@ func TestScrubAINotes_CaseInsensitive(t *testing.T) {
 func TestScrubAINotes_EmptiedBecomesFallback(t *testing.T) {
 	note := "internal-only margin guidance here"
 	prods := []Product{{Name: "X", AINotes: note, Active: true}}
-	got := scrubAINotes([]outbound.Message{outbound.Text(note)}, prods)
+	got := scrubAINotes([]outbound.Message{outbound.Text(note)}, prods, langdetect.English)
 	if got[0].Body != aiNotesScrubFallback {
 		t.Errorf("emptied reply should be the fallback, got %q", got[0].Body)
 	}
@@ -356,7 +357,7 @@ func TestScrubAINotes_EmptiedBecomesFallback(t *testing.T) {
 func TestScrubAINotes_NormalReplyUntouched(t *testing.T) {
 	prods := []Product{{Name: "Serum", AINotes: "Best margin item push it hard", Active: true}}
 	original := "Sure! The Hydra Serum is ₹1,799 and great for dry skin."
-	got := scrubAINotes([]outbound.Message{outbound.Text(original)}, prods)
+	got := scrubAINotes([]outbound.Message{outbound.Text(original)}, prods, langdetect.English)
 	if got[0].Body != original {
 		t.Errorf("normal reply altered: %q", got[0].Body)
 	}
@@ -371,7 +372,7 @@ func TestScrubAINotes_ShortEmptyOrInactiveNeverTriggers(t *testing.T) {
 		{Name: "Z", AINotes: "hidden discontinued clearance note", Active: false}, // inactive
 	}
 	original := "Here's a gift idea — our hidden discontinued clearance note stock!"
-	got := scrubAINotes([]outbound.Message{outbound.Text(original)}, prods)
+	got := scrubAINotes([]outbound.Message{outbound.Text(original)}, prods, langdetect.English)
 	if got[0].Body != original {
 		t.Errorf("short/empty/inactive notes over-redacted: %q", got[0].Body)
 	}

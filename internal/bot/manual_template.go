@@ -80,11 +80,8 @@ func (p *Processor) ManualTemplate(ctx context.Context, in TemplateSend) (string
 	if !canonicalWaID(in.To) || !in.HasConversation {
 		return "", ErrNoConversation
 	}
-	switch out, err := p.OptedOutOfMode(ctx, in.WorkspaceID, in.Vertical, in.To); {
-	case err != nil:
-		return "", fmt.Errorf("%w: %v", ErrOptOutCheck, err)
-	case out:
-		return "", ErrOptedOut
+	if err := p.optOutGate(ctx, in.WorkspaceID, in.Vertical, in.To); err != nil {
+		return "", err
 	}
 	if in.Template == nil || !marketing.InboxSendable(*in.Template) {
 		return "", ErrTemplateNotSendable

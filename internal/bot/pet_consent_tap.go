@@ -52,7 +52,7 @@ func (p *Processor) petConsentGate(ctx context.Context, b *Bot, in Inbound, chan
 		p.log.Info("pet consent tap not applied (not a pet shop customer, or not a reply to our message)", "bot", b.Name)
 		return true
 	}
-	reply := petshop.ConsentReply(tap)
+	reply := petshop.ConsentReply(tap, p.inboundLang(b, in))
 	if msgID, serr := send(ctx, outbound.Text(reply)); serr != nil {
 		p.log.Warn("pet consent ack not sent", "bot", b.Name, "error", serr)
 	} else {
@@ -119,11 +119,12 @@ func grantedStates() []string {
 }
 
 // SendConsentAsk sends the in-window "Want reminders?" question (two pet consent
-// buttons) from the bot's number. Plan + allowance gated and counted like every
-// real send; unlike a staff reply it does not pause the bot on the thread.
+// buttons) from the bot's number, in the customer's language (CustomerLanguage).
+// Plan + allowance gated and counted like every real send; unlike a staff reply
+// it does not pause the bot on the thread.
 // WhatsApp rejects it outside the 24-hour window, so callers check that first.
 func (p *Processor) SendConsentAsk(ctx context.Context, from SendFrom, to, shop string) error {
-	msg := petshop.ConsentAsk(shop)
+	msg := petshop.ConsentAsk(shop, p.CustomerLanguage(from.BotID, to))
 	if err := msg.ValidateSend(); err != nil {
 		return whatsapp.NotSent(err)
 	}

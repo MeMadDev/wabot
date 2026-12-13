@@ -29,7 +29,15 @@ func hasText(msgs []outbound.Message, want string) bool {
 	return false
 }
 
-func isFallback(msgs []outbound.Message) bool { return hasText(msgs, fallbackReply) }
+// isFallback reports a fallback line in any language.
+func isFallback(msgs []outbound.Message) bool {
+	for _, line := range fallbackReplyCopy {
+		if hasText(msgs, line) {
+			return true
+		}
+	}
+	return false
+}
 
 // The reported bug: the AI-generated prompt refers to a "greeting" template the
 // owner has since deleted, so expandTemplates drops the only message and the

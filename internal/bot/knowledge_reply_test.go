@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/memaddev/wabot/internal/knowledge"
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/outbound"
 )
@@ -186,15 +187,15 @@ func TestUnitRenderedInCatalogueText(t *testing.T) {
 	if !strings.Contains(instr, "- Deluxe Room (₹3,499 per night)") || !strings.Contains(instr, "- Tea (₹20)") {
 		t.Errorf("productInstructions = %s", instr)
 	}
-	card := buildProductCard(prods[0])
+	card := buildProductCard(prods[0], langdetect.English)
 	if card.Type != outbound.TypeImage || !strings.Contains(card.ImageCaption, "Deluxe Room — ₹3,499 per night") || card.ImageLink == "" {
 		t.Errorf("card = %+v (photo + unit price expected)", card)
 	}
-	page, ok := buildCataloguePage(prods, "", 0)
+	page, ok := buildCataloguePage(prods, "", 0, langdetect.English)
 	if !ok || page.Sections[0].Rows[0].Description != "₹3,499 per night" {
 		t.Errorf("catalogue row = %+v", page)
 	}
-	gallery := buildProductCard(Product{Name: "Suite", Images: []string{"http://insecure/x.jpg", "https://cdn.example/suite.jpg"}})
+	gallery := buildProductCard(Product{Name: "Suite", Images: []string{"http://insecure/x.jpg", "https://cdn.example/suite.jpg"}}, langdetect.English)
 	if gallery.Type != outbound.TypeImage || gallery.ImageLink != "https://cdn.example/suite.jpg" {
 		t.Errorf("gallery-only product card = %+v, want the first https gallery photo", gallery)
 	}

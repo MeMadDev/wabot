@@ -418,16 +418,10 @@ const (
 // detector the WhatsApp reply path uses (internal/langdetect); a question with
 // no letters is English. Deterministic on purpose: leaving it to the model let
 // earlier Hinglish turns and the Hindi-heavy prompt pull English questions into
-// Hindi.
-func DetectLanguage(msg string) string {
-	switch langdetect.Detect(msg) {
-	case langdetect.Hindi:
-		return LangHindi
-	case langdetect.Hinglish:
-		return LangHinglish
-	}
-	return LangEnglish
-}
+// Hindi. Marathi is answered in Hindi, any other language in English.
+func DetectLanguage(msg string) string { return meeraLanguage.In(langdetect.Detect(msg)) }
+
+var meeraLanguage = langdetect.Copy{langdetect.English: LangEnglish, langdetect.Hindi: LangHindi, langdetect.Hinglish: LangHinglish}
 
 func systemPrompt(req Request, tools []Tool, lang string) string {
 	names := make([]string, 0, len(tools))

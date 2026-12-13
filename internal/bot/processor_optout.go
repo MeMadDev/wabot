@@ -17,50 +17,48 @@ import (
 
 // STOP acknowledgements, one per mode, naming exactly what a STOP to that mode's
 // number suppresses. Products: broadcasts (marketing.go campaign send) and the
-// automatic order updates (order_lifecycle.go). Pets: broadcasts, counter-bill
-// receipts (petshop_receipts.go), the reminders consent question and reminders
+// automatic order updates (order_lifecycle.go). Pets: broadcasts, counter bills
+// (petshop_receipts.go), the reminders consent question and reminders
 // (scheduler; the reminders consent is revoked too). Bot replies continue.
-// Each says how to come back (START) and comes in the customer's language.
-const (
-	optOutConfirmProducts = "You're unsubscribed — you won't get any more promotions or order updates from us on this number. Reply START anytime to subscribe again. 🙏"
-	optOutConfirmPets     = "You're unsubscribed — you won't get any more promotions, receipts or reminders from us on this number. Reply START anytime to subscribe again. 🙏"
-
-	optOutConfirmProductsHinglish = "Aap unsubscribed hain — is number se ab promotions ya order updates nahi aayenge. Dobara judne ke liye START bhejein. 🙏"
-	optOutConfirmPetsHinglish     = "Aap unsubscribed hain — is number se ab promotions, receipts ya reminders nahi aayenge. Dobara judne ke liye START bhejein. 🙏"
-
-	optOutConfirmProductsHindi = "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन या ऑर्डर अपडेट नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏"
-	optOutConfirmPetsHindi     = "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन, रसीद या रिमाइंडर नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏"
+// Each says how to come back (START) and comes in the conversation's language.
+var (
+	optOutConfirmProducts = langdetect.Copy{
+		langdetect.English:  "You're unsubscribed — you won't get any more promotions or order updates from us on this number. Reply START anytime to subscribe again. 🙏",
+		langdetect.Hinglish: "Aap unsubscribed hain — is number se ab promotions ya order updates nahi aayenge. Dobara judne ke liye START bhejein. 🙏",
+		langdetect.Hindi:    "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन या ऑर्डर अपडेट नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏",
+	}
+	optOutConfirmPets = langdetect.Copy{
+		langdetect.English:  "You're unsubscribed — you won't get any more promotions, bills or reminders from us on this number. Reply START anytime to subscribe again. 🙏",
+		langdetect.Hinglish: "Aap unsubscribed hain — is number se ab promotions, bills ya reminders nahi aayenge. Dobara judne ke liye START bhejein. 🙏",
+		langdetect.Hindi:    "आपको अनसब्सक्राइब कर दिया गया है — इस नंबर से अब प्रमोशन, बिल या रिमाइंडर नहीं आएँगे। दोबारा जुड़ने के लिए START भेजें। 🙏",
+	}
 )
 
-// optOutConfirmFor is the English STOP acknowledgement for the receiving bot's mode.
-func optOutConfirmFor(vertical string) string { return optOutConfirmIn(vertical, langdetect.English) }
-
-// optOutConfirmIn is the STOP acknowledgement for the mode, in the language
-// the customer wrote the STOP in (a tapped English button gets English).
+// optOutConfirmIn is the STOP acknowledgement for the mode in the
+// conversation's language (Processor.inboundLang: a bare "STOP" or a tapped
+// "Stop promotions" in a Hindi chat gets Hindi).
 func optOutConfirmIn(vertical string, lang langdetect.Lang) string {
-	pets := vertical == VerticalPetShop
-	switch {
-	case lang == langdetect.Hindi && pets:
-		return optOutConfirmPetsHindi
-	case lang == langdetect.Hindi:
-		return optOutConfirmProductsHindi
-	case lang == langdetect.Hinglish && pets:
-		return optOutConfirmPetsHinglish
-	case lang == langdetect.Hinglish:
-		return optOutConfirmProductsHinglish
-	case pets:
-		return optOutConfirmPets
+	if vertical == VerticalPetShop {
+		return optOutConfirmPets.In(lang)
 	}
-	return optOutConfirmProducts
+	return optOutConfirmProducts.In(lang)
 }
 
 // optInConfirm is the one-time acknowledgement sent when a contact who STOPped
 // this number texts a START keyword and is subscribed again.
-const optInConfirm = "You're subscribed again — you'll get our updates on this number. Reply STOP anytime to unsubscribe. 🙏"
+var optInConfirm = langdetect.Copy{
+	langdetect.English:  "You're subscribed again — you'll get our updates on this number. Reply STOP anytime to unsubscribe. 🙏",
+	langdetect.Hinglish: "Aap dobara subscribed hain — is number par hamare updates aayenge. Unsubscribe karne ke liye kabhi bhi STOP bhejein. 🙏",
+	langdetect.Hindi:    "आप फिर से सब्सक्राइब हो गए हैं — इस नंबर पर हमारे अपडेट आएँगे। अनसब्सक्राइब करने के लिए कभी भी STOP भेजें। 🙏",
+}
 
 // optInLegacyBlocked answers START from a contact still opted out by the legacy
 // all-mode flag (before modes existed), which only staff can lift.
-const optInLegacyBlocked = "You're still unsubscribed from this shop's messages. Please ask the shop to turn them back on. 🙏"
+var optInLegacyBlocked = langdetect.Copy{
+	langdetect.English:  "You're still unsubscribed from this shop's messages. Please ask the shop to turn them back on. 🙏",
+	langdetect.Hinglish: "Aap abhi bhi is shop ke messages se unsubscribed hain. Inhe dobara chalu karwane ke liye shop se baat kijiye. 🙏",
+	langdetect.Hindi:    "आप अभी भी इस दुकान के मैसेज से अनसब्सक्राइब हैं। इन्हें फिर से चालू करवाने के लिए दुकान से कहिए। 🙏",
+}
 
 // handleStopKeyword auto-unsubscribes a WhatsApp sender who texts a STOP keyword
 // (English/Hindi/Hinglish) from this number's MODE (b.Vertical: founder
@@ -97,7 +95,7 @@ func (p *Processor) handleStopKeyword(ctx context.Context, b *Bot, in Inbound, c
 		return false // couldn't record it — fall through rather than lie to the user
 	}
 	p.revokeScheduledOnOptOut(ctx, b, phone)
-	p.sendKeywordAck(ctx, b, in, channel, send, optOutConfirmIn(b.Vertical, langdetect.Detect(in.Body)))
+	p.sendKeywordAck(ctx, b, in, channel, send, optOutConfirmIn(b.Vertical, p.inboundLang(b, in)))
 	p.log.Info("whatsapp opt-out recorded via stop", "bot", b.Name, "vertical", b.Vertical, "from", phoneTail(in.SenderID))
 	return true
 }
@@ -132,13 +130,13 @@ func (p *Processor) handleStartKeyword(ctx context.Context, b *Bot, in Inbound, 
 	}
 	switch {
 	case still: // only the legacy all-mode flag can still block here
-		p.sendKeywordAck(ctx, b, in, channel, send, optInLegacyBlocked)
+		p.sendKeywordAck(ctx, b, in, channel, send, optInLegacyBlocked.In(p.inboundLang(b, in)))
 		p.log.Info("start keyword from a legacy all-mode opt-out, not lifted", "bot", b.Name, "vertical", b.Vertical, "from", phoneTail(in.SenderID), "mode_stop_cleared", removed)
 		return true
 	case !removed:
 		return false
 	}
-	p.sendKeywordAck(ctx, b, in, channel, send, optInConfirm)
+	p.sendKeywordAck(ctx, b, in, channel, send, optInConfirm.In(p.inboundLang(b, in)))
 	p.log.Info("whatsapp opt-out cleared via start", "bot", b.Name, "vertical", b.Vertical, "from", phoneTail(in.SenderID))
 	return true
 }

@@ -107,7 +107,7 @@ type fakeTransport struct {
 	to        []string // recipient phone of every send, in order
 }
 
-func (t *fakeTransport) freeform(_ context.Context, _, _, phone, text string) {
+func (t *fakeTransport) freeform(_ context.Context, _, _ string, _ *bot.BotConfig, phone, text string) {
 	t.freeforms = append(t.freeforms, text)
 	t.to = append(t.to, phone)
 }

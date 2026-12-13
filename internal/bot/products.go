@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/textcap"
 )
@@ -224,7 +225,8 @@ func categoryCount(prods []Product) int {
 
 // expandProducts replaces TypeCatalogue / TypeProduct placeholders with real
 // messages built from the bot's products (server-substituted, exact).
-func expandProducts(msgs []outbound.Message, prods []Product, log *slog.Logger) []outbound.Message {
+// lang is the language of the list labels and the card's "Order:" label.
+func expandProducts(msgs []outbound.Message, prods []Product, lang langdetect.Lang, log *slog.Logger) []outbound.Message {
 	out := make([]outbound.Message, 0, len(msgs))
 	for _, m := range msgs {
 		switch m.Type {
@@ -233,22 +235,22 @@ func expandProducts(msgs []outbound.Message, prods []Product, log *slog.Logger) 
 			// catalogue, steer to the category menu instead of a flat first page
 			// (founder decision). A specific ask ({"category":X}) is never steered.
 			if m.Category == "" && shouldSteerToCategories(prods) {
-				if cats, ok := buildCategories(prods); ok {
+				if cats, ok := buildCategories(prods, lang); ok {
 					out = append(out, cats)
 					continue
 				}
 			}
-			if cat, ok := buildCataloguePage(prods, m.Category, 0); ok {
+			if cat, ok := buildCataloguePage(prods, m.Category, 0, lang); ok {
 				out = append(out, cat)
 			} else {
 				log.Warn("catalogue requested but no products", "category", m.Category)
 			}
 		case outbound.TypeCategories:
-			if cats, ok := buildCategories(prods); ok {
+			if cats, ok := buildCategories(prods, lang); ok {
 				out = append(out, cats)
 			} else {
 				// No real categories — fall back to the full catalogue.
-				if cat, ok := buildCataloguePage(prods, "", 0); ok {
+				if cat, ok := buildCataloguePage(prods, "", 0, lang); ok {
 					out = append(out, cat)
 				}
 			}
@@ -258,7 +260,7 @@ func expandProducts(msgs []outbound.Message, prods []Product, log *slog.Logger) 
 				log.Warn("ai referenced unknown product", "name", m.ProductName)
 				continue
 			}
-			out = append(out, buildProductCard(*p))
+			out = append(out, buildProductCard(*p, lang))
 		default:
 			out = append(out, m)
 		}
@@ -286,6 +288,15 @@ const (
 	aiNotesScrubFallback = "Sorry, I can't share that — but I'm happy to help with your products or your order 🙏"
 )
 
+var aiNotesScrubFallbackCopy = langdetect.Copy{
+	langdetect.English:  aiNotesScrubFallback,
+	langdetect.Hinglish: "Sorry, yeh jaankari hum share nahi kar sakte — products ya aapke order mein koi madad chahiye toh batayein 🙏",
+	langdetect.Hindi:    "माफ़ कीजिए, यह जानकारी हम शेयर नहीं कर सकते — प्रोडक्ट या आपके ऑर्डर में कोई मदद चाहिए तो बताइए 🙏",
+}
+
+// orderLinkLabel prefixes a product card's buy link. Hinglish uses the English word.
+var orderLinkLabel = langdetect.Copy{langdetect.English: "Order:", langdetect.Hindi: "ऑर्डर:"}
+
 // scrubAINotes is a deterministic, code-level backstop against a customer
 // extracting a product's PRIVATE ai_notes via prompt injection (the prompt label
 // is only a soft guard). Before free-form AI TEXT is sent, any verbatim
@@ -295,7 +306,7 @@ const (
 // notes. It runs on the customer reply path only (Reply), never staff ManualReply
 // (human-written text). Whole-value match + the length floor keep it from
 // mangling a normal reply.
-func scrubAINotes(msgs []outbound.Message, prods []Product) []outbound.Message {
+func scrubAINotes(msgs []outbound.Message, prods []Product, lang langdetect.Lang) []outbound.Message {
 	re := scrubNotesRegex(prods)
 	if re == nil {
 		return msgs
@@ -309,7 +320,7 @@ func scrubAINotes(msgs []outbound.Message, prods []Product) []outbound.Message {
 			continue // no note span present — leave the reply exactly as written
 		}
 		if cleaned = strings.Join(strings.Fields(cleaned), " "); cleaned == "" {
-			cleaned = aiNotesScrubFallback
+			cleaned = aiNotesScrubFallbackCopy.In(lang)
 		}
 		msgs[i].Body = cleaned
 	}
@@ -356,7 +367,7 @@ func scrubNotesRegex(prods []Product) *regexp.Regexp {
 // sendableImageURL) — so a product card always gets through. It carries only the
 // PUBLIC description; p.AINotes is deliberately omitted — it is private seller
 // guidance for the AI prompt and must never reach the customer.
-func buildProductCard(p Product) outbound.Message {
+func buildProductCard(p Product, lang langdetect.Lang) outbound.Message {
 	caption := p.Name
 	if price := p.PriceWithUnit(); price != "" {
 		caption += " — " + price
@@ -365,7 +376,7 @@ func buildProductCard(p Product) outbound.Message {
 		caption += "\n" + p.Description
 	}
 	if p.BuyURL != "" {
-		caption += "\nOrder: " + p.BuyURL
+		caption += "\n" + orderLinkLabel.In(lang) + " " + p.BuyURL
 	}
 	if img := p.primaryImage(); img != "" {
 		return outbound.Image(img, outbound.Clip(caption, outbound.MaxCaption))

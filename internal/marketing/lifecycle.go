@@ -3,6 +3,8 @@ package marketing
 import (
 	"fmt"
 	"strings"
+
+	"github.com/memaddev/wabot/internal/langdetect"
 )
 
 // Order-lifecycle free-form messaging (WhatsApp pillar B2). The in-window body is
@@ -89,6 +91,120 @@ func DefaultAutomationBody(event, noun string) string {
 		return fmt.Sprintf("Hi {customer_name}, your %s {order_number} has been cancelled. If this wasn't expected, reply here and we'll help.", noun)
 	}
 	return ""
+}
+
+// defaultBodyCopy holds the Hinglish and Hindi seeded copy per event, one line for
+// an order and one for a booking (Hindi nouns differ in gender: "आपका ऑर्डर",
+// "आपकी बुकिंग"). English comes from DefaultAutomationBody, so its wording stays
+// the single source. Tokens and the droppable {tracking_link} / {review_link}
+// lines are the same as in English.
+var defaultBodyCopy = map[string]struct{ order, booking langdetect.Copy }{
+	EventOrderConfirmed: {
+		order: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapka order confirm ho gaya hai ✅",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर कन्फ़र्म हो गया है ✅",
+		},
+		booking: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapki booking confirm ho gayi hai ✅",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग कन्फ़र्म हो गई है ✅",
+		},
+	},
+	EventOrderShipped: {
+		order: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapka order raste mein hai 🚚\n{tracking_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर रास्ते में है 🚚\n{tracking_link}",
+		},
+		booking: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapki booking raste mein hai 🚚\n{tracking_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग रास्ते में है 🚚\n{tracking_link}",
+		},
+	},
+	EventOrderOutForDelivery: {
+		order: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapka order aaj delivery ke liye nikal gaya hai 🛵\n{tracking_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर आज डिलीवरी के लिए निकल गया है 🛵\n{tracking_link}",
+		},
+		booking: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapki booking aaj delivery ke liye nikal gayi hai 🛵\n{tracking_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग आज डिलीवरी के लिए निकल गई है 🛵\n{tracking_link}",
+		},
+	},
+	EventOrderDelivered: {
+		order: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapka order deliver ho gaya hai 🎉\n\nPasand aaya? Rating dene ke liye tap kijiye — bas 10 second lagenge: {review_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर डिलीवर हो गया है 🎉\n\nपसंद आया? रेटिंग देने के लिए टैप करें — सिर्फ़ 10 सेकंड लगेंगे: {review_link}",
+		},
+		booking: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapki booking poori ho gayi hai 🎉\n\nPasand aaya? Rating dene ke liye tap kijiye — bas 10 second lagenge: {review_link}",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग पूरी हो गई है 🎉\n\nपसंद आया? रेटिंग देने के लिए टैप करें — सिर्फ़ 10 सेकंड लगेंगे: {review_link}",
+		},
+	},
+	EventOrderCancelled: {
+		order: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapka order {order_number} cancel ho gaya hai. Agar aisa nahi hona tha, toh yahin reply kijiye, hum madad karenge.",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर {order_number} रद्द हो गया है। अगर ऐसा नहीं होना था, तो यहीं जवाब दें, हम मदद करेंगे।",
+		},
+		booking: langdetect.Copy{
+			langdetect.Hinglish: "Namaste {customer_name}, aapki booking {order_number} cancel ho gayi hai. Agar aisa nahi hona tha, toh yahin reply kijiye, hum madad karenge.",
+			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग {order_number} रद्द हो गई है। अगर ऐसा नहीं होना था, तो यहीं जवाब दें, हम मदद करेंगे।",
+		},
+	},
+}
+
+// orderPaidCopy is the payment confirmation, one line for an order and one for
+// a booking (the shape of defaultBodyCopy, English included: it has no other
+// home). Arguments: greeting name, amount.
+var orderPaidCopy = struct{ order, booking langdetect.Copy }{
+	order: langdetect.Copy{
+		langdetect.English:  "✅ Hi %s, we've received your order and payment of %s. Thank you! We'll keep you posted here on WhatsApp.",
+		langdetect.Hinglish: "✅ Namaste %s, aapka order aur %s ka payment humein mil gaya hai. Thank you! Aage ki update hum yahin WhatsApp par denge.",
+		langdetect.Hindi:    "✅ नमस्ते %s, आपका ऑर्डर और %s का भुगतान हमें मिल गया है। धन्यवाद! आगे की जानकारी हम यहीं WhatsApp पर देंगे।",
+	},
+	booking: langdetect.Copy{
+		langdetect.English:  "✅ Hi %s, we've received your booking and payment of %s. Thank you! We'll keep you posted here on WhatsApp.",
+		langdetect.Hinglish: "✅ Namaste %s, aapki booking aur %s ka payment humein mil gaya hai. Thank you! Aage ki update hum yahin WhatsApp par denge.",
+		langdetect.Hindi:    "✅ नमस्ते %s, आपकी बुकिंग और %s का भुगतान हमें मिल गया है। धन्यवाद! आगे की जानकारी हम यहीं WhatsApp पर देंगे।",
+	},
+}
+
+// OrderPaidMessage is the payment confirmation for noun ("order" or "booking")
+// in lang, greeting name with the amount already formatted (a ₹ string).
+func OrderPaidMessage(noun, name, amount string, lang langdetect.Lang) string {
+	c := orderPaidCopy.order
+	if noun == "booking" {
+		c = orderPaidCopy.booking
+	}
+	return fmt.Sprintf(c.In(lang), name, amount)
+}
+
+// DefaultAutomationBodyIn is the seeded copy for an event in the customer's
+// language: English (DefaultAutomationBody) unless a Hinglish or Hindi line
+// exists; Marathi reads the Hindi line, every other language reads English.
+func DefaultAutomationBodyIn(event, noun string, lang langdetect.Lang) string {
+	en := DefaultAutomationBody(event, noun)
+	c, ok := defaultBodyCopy[event]
+	if !ok || en == "" {
+		return en
+	}
+	tr := c.order
+	if noun == "booking" {
+		tr = c.booking
+	}
+	return langdetect.Copy{
+		langdetect.English:  en,
+		langdetect.Hinglish: tr[langdetect.Hinglish],
+		langdetect.Hindi:    tr[langdetect.Hindi],
+	}.In(lang)
+}
+
+// IsDefaultAutomationBody reports whether a stored free-form body is our seeded
+// copy rather than the owner's own words: empty, or byte-equal (after trimming)
+// to the English default for either noun. The editor shows the default and
+// saves what it shows, so toggling a stage or attaching a template stores the
+// default unedited; such a stage still follows the customer's language.
+func IsDefaultAutomationBody(event, body string) bool {
+	body = strings.TrimSpace(body)
+	return body == "" || body == DefaultAutomationBody(event, "order") || body == DefaultAutomationBody(event, "booking")
 }
 
 // OrderNotificationLedger is the exactly-once guard for order-lifecycle messages
