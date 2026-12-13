@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/memaddev/wabot/internal/importer"
 	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/outbound"
 	"github.com/memaddev/wabot/internal/textcap"
@@ -173,7 +174,7 @@ func buildCataloguePage(prods []Product, onlyCategory string, offset int, lang l
 		bySection[cat] = append(bySection[cat], outbound.Row{
 			ID:          fmt.Sprintf("prod_%d", p.ID),
 			Title:       outbound.Clip(p.Name, outbound.MaxRowTitle),
-			Description: outbound.Clip(p.PriceWithUnit(), outbound.MaxRowDesc),
+			Description: outbound.Clip(p.customerPriceLabel(), outbound.MaxRowDesc),
 		})
 	}
 	secs := make([]outbound.Section, 0, len(order)+1)
@@ -249,4 +250,28 @@ func buildCategories(prods []Product, lang langdetect.Lang) (outbound.Message, b
 	}
 	outbound.UniqueTitles(&m)
 	return m, true
+}
+
+// customerPriceLabel is the price a customer reads on a list row or product
+// card. A price that starts with a digit and that ParsePricePaise reads as one
+// amount is reworded as ₹ with Indian grouping, keeping its value ("28" → "₹28",
+// "25k" → "₹25,000", "1.5 lakh" → "₹1,50,000", "499 only" and "499/-" → "₹499").
+// Anything else (a ₹/Rs/INR prefix, "on request", "100-200") is shown as
+// written. PriceWithUnit stays untouched: the AI prompt and the price guard
+// still see the owner's wording.
+func (p Product) customerPriceLabel() string {
+	label := p.PriceWithUnit()
+	price := strings.TrimSpace(p.Price)
+	if price == "" || price[0] < '0' || price[0] > '9' {
+		return label
+	}
+	paise, ok := ParsePricePaise(price)
+	if !ok {
+		return label
+	}
+	formatted := importer.FormatINR(paise)
+	if formatted == "" {
+		return label
+	}
+	return formatted + strings.TrimPrefix(label, price)
 }

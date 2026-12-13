@@ -369,7 +369,7 @@ func scrubNotesRegex(prods []Product) *regexp.Regexp {
 // guidance for the AI prompt and must never reach the customer.
 func buildProductCard(p Product, lang langdetect.Lang) outbound.Message {
 	caption := p.Name
-	if price := p.PriceWithUnit(); price != "" {
+	if price := p.customerPriceLabel(); price != "" {
 		caption += " — " + price
 	}
 	if p.Description != "" {
