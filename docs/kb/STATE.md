@@ -54,9 +54,7 @@ middleware (`answerPreflight`) plus `TestPreflightEveryRoute`.
   (sends stay blocked). (START not re-creating cancelled reminders: confirmed, LOG 2026-12-11.)
 - Local `GEMINI_API_KEY` is the rotated dead key: the local live-eval suites are BLOCKED until a new
   key is in `.env` (the price guard was checked on the live Test chat with the real model instead).
-- Decisions to confirm (2026-12-12): an attested contact import raises "unknown" to opted-in;
-  bare "nahi chahiye" opts out only after a recent campaign; "not interested" and typed Cancel do
-  not opt out; pet billing hides the WhatsApp card unless held.
+- Decision still to confirm: pet billing hides the WhatsApp card unless held (contact-import consent, opt-out phrases and paid-term extension confirmed 2026-12-13, decisions LOG).
 - Pets price (not published). Instagram App Review · Vercel primary domain → `smartseller.in`.
 - Live gate never run: a real second WhatsApp number end to end (PHASE1_LAUNCH §5).
 - Hooks: `.claude/hooks/guard-bash.sh` is committed, not wired in settings.
