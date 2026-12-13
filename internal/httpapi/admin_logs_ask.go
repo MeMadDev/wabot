@@ -12,6 +12,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/bot"
 	"github.com/memaddev/wabot/internal/obs"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Ask-AI over the logs (ADMIN_TASKS_LOGGING_PLAN.md Part B): the admin asks a
@@ -23,11 +24,14 @@ type logQueryRunner interface {
 	RunReadOnlyLogQuery(ctx context.Context, sql string) (bot.QueryResult, error)
 }
 
-// clip truncates s to n runes for compact prompt context.
+// maxLogsQuestionBytes caps an admin's logs question before it reaches the LLM.
+const maxLogsQuestionBytes = 500
+
+// clip caps s to n bytes (on a character boundary) for compact prompt context.
 func clip(s string, n int) string {
 	s = strings.TrimSpace(s)
 	if len(s) > n {
-		return s[:n] + "…"
+		return textcap.Bytes(s, n) + "…"
 	}
 	return s
 }
@@ -180,9 +184,7 @@ func (s *Server) adminLogsAsk(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errorString("question required"))
 		return
 	}
-	if len(q) > 500 {
-		q = q[:500]
-	}
+	q = textcap.Bytes(q, maxLogsQuestionBytes)
 
 	// Build a compact conversation preamble (last few turns) so follow-ups like
 	// "list these" resolve against the prior question/query.

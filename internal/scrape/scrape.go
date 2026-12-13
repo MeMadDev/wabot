@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Result is the extracted content of a site.
@@ -134,11 +136,7 @@ func Site(ctx context.Context, raw string) (*Result, error) {
 		}
 	}
 
-	text := strings.Join(textParts, "\n\n")
-	if len(text) > maxText {
-		text = text[:maxText]
-	}
-	res.Text = text
+	res.Text = textcap.Bytes(strings.Join(textParts, "\n\n"), maxText)
 	if strings.TrimSpace(res.Text) == "" {
 		return nil, fmt.Errorf("no readable content found at %s", raw)
 	}

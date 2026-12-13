@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // improvePromptRL caps the LLM prompt-improvement endpoint per workspace (cost backstop).
@@ -75,15 +76,9 @@ func (s *Server) improvePrompt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Server-cap every field that flows into the LLM (cost + prompt-injection surface).
-	if len(body.BusinessName) > maxImproveName {
-		body.BusinessName = body.BusinessName[:maxImproveName]
-	}
-	if len(body.DraftPrompt) > maxImproveDraft {
-		body.DraftPrompt = body.DraftPrompt[:maxImproveDraft]
-	}
-	if len(body.ChangeRequest) > maxImproveChange {
-		body.ChangeRequest = body.ChangeRequest[:maxImproveChange]
-	}
+	body.BusinessName = textcap.Bytes(body.BusinessName, maxImproveName)
+	body.DraftPrompt = textcap.Bytes(body.DraftPrompt, maxImproveDraft)
+	body.ChangeRequest = textcap.Bytes(body.ChangeRequest, maxImproveChange)
 
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()

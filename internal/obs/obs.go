@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/memaddev/wabot/internal/safego"
@@ -153,7 +154,11 @@ type Writer struct {
 	reqCh   chan RequestLog
 	outCh   chan OutboundLog
 	aiCh    chan AICallLog
-	dropped int64
+	dropped atomic.Int64 // rows refused because a buffer was full
+	lost    atomic.Int64 // rows a flush could not store (flush.go)
+
+	// totals last logged by reportUnstored; only the run goroutine touches them.
+	reportedDropped, reportedLost int64
 }
 
 // NewWriter starts the background flusher. bufSize is the per-stream channel size.
@@ -183,7 +188,7 @@ func (w *Writer) WriteRequest(r RequestLog) {
 	select {
 	case w.reqCh <- r:
 	default:
-		w.dropped++
+		w.dropped.Add(1)
 	}
 }
 
@@ -195,7 +200,7 @@ func (w *Writer) WriteOutbound(o OutboundLog) {
 	select {
 	case w.outCh <- o:
 	default:
-		w.dropped++
+		w.dropped.Add(1)
 	}
 }
 
@@ -207,7 +212,7 @@ func (w *Writer) WriteAI(a AICallLog) {
 	select {
 	case w.aiCh <- a:
 	default:
-		w.dropped++
+		w.dropped.Add(1)
 	}
 }
 
@@ -220,8 +225,7 @@ func (w *Writer) run() {
 	const maxBatch = 200
 
 	flush := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
+		defer w.reportUnstored()
 		if len(reqs) > 0 {
 			// Redact here (background), not on the request hot path.
 			for i := range reqs {
@@ -229,9 +233,7 @@ func (w *Writer) run() {
 				reqs[i].RespBody = Redact(reqs[i].RespBody)
 				reqs[i].clean()
 			}
-			if err := w.store.InsertRequestLogs(ctx, reqs); err != nil {
-				w.log.Warn("flush request logs", "error", err, "rows", len(reqs))
-			}
+			flushStream(w, "request logs", reqs, w.store.InsertRequestLogs)
 			reqs = reqs[:0]
 		}
 		if len(outs) > 0 {
@@ -240,18 +242,14 @@ func (w *Writer) run() {
 				outs[i].RespBody = Redact(outs[i].RespBody)
 				outs[i].clean()
 			}
-			if err := w.store.InsertOutboundLogs(ctx, outs); err != nil {
-				w.log.Warn("flush outbound logs", "error", err, "rows", len(outs))
-			}
+			flushStream(w, "outbound logs", outs, w.store.InsertOutboundLogs)
 			outs = outs[:0]
 		}
 		if len(ais) > 0 {
 			for i := range ais {
 				ais[i].clean()
 			}
-			if err := w.store.InsertAICallLogs(ctx, ais); err != nil {
-				w.log.Warn("flush ai logs", "error", err, "rows", len(ais))
-			}
+			flushStream(w, "ai logs", ais, w.store.InsertAICallLogs)
 			ais = ais[:0]
 		}
 	}

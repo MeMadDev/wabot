@@ -16,6 +16,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/llm"
 	"github.com/memaddev/wabot/internal/scrape"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // ProductRef is the minimal catalogue info the generator needs. The httpapi
@@ -396,11 +397,7 @@ func writeProductsBlock(b *strings.Builder, products []ProductRef) {
 // ownerDescription returns the owner's free-text description, capped (anti-abuse
 // + token budget) and trimmed.
 func ownerDescription(in GenerateInput) string {
-	desc := in.Description
-	if len(desc) > maxDescription {
-		desc = desc[:maxDescription]
-	}
-	return strings.TrimSpace(desc)
+	return strings.TrimSpace(textcap.Bytes(in.Description, maxDescription))
 }
 
 // finalizeComposed applies the post-compose invariants shared by call 1 and the

@@ -40,6 +40,7 @@ verified: 2026-12-10 (package list from `ls internal cmd`; one-liners from each 
 | `customer` | Storefront buyer accounts per store (NOT the customer spine) | backend |
 | `config` | Every environment variable read | backend |
 | `safego`, `safehttp`, `ids`, `obs`, `store`, `activation`, `devflow` | Panic-safe background work; SSRF-hardened client; id validation; request/AI/outbound logs; file-mode conversation log; onboarding milestones; the ticket board | backend |
+| `textcap` | Cut text to a byte budget on a character boundary (`Bytes`, `TrimPartial`); every byte cap on text goes through it, never `s[:n]` (customer-visible labels counted in characters use `outbound.Clip`) | backend |
 
 `cmd/server` (entrypoint) · `cmd/ticket` (ticket board write path) · `cmd/syncbots` (file bot
 prompt/templates → one workspace's unbound bot; `-workspace -bots` required; refuses Meera and bound bots) · `cmd/backfillprofiles` (spine backfill).

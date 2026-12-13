@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/memaddev/wabot/internal/obs"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Inbound request logging (ADMIN_TASKS_LOGGING_PLAN.md Part B).
@@ -77,7 +78,7 @@ func (s *Server) logInbound(next http.Handler, w http.ResponseWriter, r *http.Re
 		LatencyMS: int(time.Since(start).Milliseconds()),
 		BytesOut:  ww.BytesWritten(),
 		IP:        clientIP(r),
-		UserAgent: trim(r.UserAgent(), 256),
+		UserAgent: textcap.Bytes(r.UserAgent(), maxUserAgentBytes),
 		Source:    source,
 		Body:      reqBody,
 	}
@@ -171,9 +172,5 @@ type prefixedBody struct {
 	io.Closer
 }
 
-func trim(s string, n int) string {
-	if len(s) > n {
-		return s[:n]
-	}
-	return s
-}
+// maxUserAgentBytes caps the stored User-Agent header.
+const maxUserAgentBytes = 256

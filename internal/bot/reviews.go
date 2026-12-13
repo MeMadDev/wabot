@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Review is one customer's rating (+ optional text) of a product. Reviews are
@@ -32,6 +34,12 @@ type ReviewStore interface {
 	RatingsByWorkspace(wsID string) (map[int64]ProductRating, error)
 }
 
+// Stored review text budgets, in bytes (cut on a character boundary).
+const (
+	maxReviewAuthorBytes = 80
+	maxReviewBodyBytes   = 1000
+)
+
 var _ ReviewStore = (*PostgresStore)(nil)
 
 // CreateReview inserts a review (rating clamped to 1–5, text trimmed).
@@ -42,14 +50,8 @@ func (s *PostgresStore) CreateReview(wsID string, r Review) (Review, error) {
 	if r.Rating > 5 {
 		r.Rating = 5
 	}
-	r.Author = strings.TrimSpace(r.Author)
-	if len(r.Author) > 80 {
-		r.Author = r.Author[:80]
-	}
-	r.Body = strings.TrimSpace(r.Body)
-	if len(r.Body) > 1000 {
-		r.Body = r.Body[:1000]
-	}
+	r.Author = textcap.Bytes(strings.TrimSpace(r.Author), maxReviewAuthorBytes)
+	r.Body = textcap.Bytes(strings.TrimSpace(r.Body), maxReviewBodyBytes)
 	var at time.Time
 	err := s.pool.QueryRow(context.Background(),
 		`insert into reviews (workspace_id, product_id, author, rating, body)

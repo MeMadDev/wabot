@@ -15,6 +15,7 @@ import (
 	"github.com/memaddev/wabot/internal/products"
 	"github.com/memaddev/wabot/internal/reputation"
 	"github.com/memaddev/wabot/internal/scrape"
+	"github.com/memaddev/wabot/internal/textcap"
 	"github.com/memaddev/wabot/internal/website"
 )
 
@@ -180,9 +181,7 @@ func (s *Server) generateWebsite(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(body.Description) > maxWebsiteDescription {
-		body.Description = body.Description[:maxWebsiteDescription]
-	}
+	body.Description = textcap.Bytes(body.Description, maxWebsiteDescription)
 	// The site MODE (§5.1): "" = store, "landing" = a WhatsApp-lead business page.
 	// NormalizeKind fails closed to store on any unexpected value.
 	kind := website.NormalizeKind(body.Kind)

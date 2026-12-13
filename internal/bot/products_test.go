@@ -76,16 +76,16 @@ func TestBuildProductCard_ImageForHTTPSElseText(t *testing.T) {
 	}
 }
 
-func TestTruncate_DoesNotSplitRunes(t *testing.T) {
-	// "₹" is 3 bytes; cutting at 2 bytes must not emit an invalid fragment.
-	s := "₹999 premium"
-	for max := 0; max <= len(s); max++ {
-		got := truncate(s, max)
-		if !utf8.ValidString(got) {
-			t.Fatalf("truncate(%q, %d) = %q is not valid UTF-8", s, max, got)
-		}
-		if len(got) > max {
-			t.Fatalf("truncate(%q, %d) = %q exceeds max bytes", s, max, got)
-		}
+// A description and seller note with ₹ across their byte caps reach the prompt
+// as valid UTF-8, cut before the split character.
+func TestProductInstructions_CapsOnCharacter(t *testing.T) {
+	desc := strings.Repeat("d", 199) + "₹999 premium"
+	notes := strings.Repeat("n", 299) + "₹50 off"
+	got := productInstructions([]Product{{Name: "Kurta", Description: desc, AINotes: notes, Active: true}})
+	if !utf8.ValidString(got) {
+		t.Fatalf("prompt is not valid UTF-8:\n%q", got)
+	}
+	if !strings.Contains(got, ": "+strings.Repeat("d", 199)+" (SELLER NOTE: "+strings.Repeat("n", 299)+")") {
+		t.Fatalf("caps not cut before ₹:\n%s", got)
 	}
 }

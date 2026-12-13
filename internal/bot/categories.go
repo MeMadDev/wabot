@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Category is one entry in a workspace mode's ordered category list (the optional top
@@ -34,12 +36,11 @@ var ErrCategoryNameTaken = errors.New("a category with this name already exists"
 
 var _ CategoryStore = (*PostgresStore)(nil)
 
+// maxCategoryNameBytes caps a category name (cut on a character boundary).
+const maxCategoryNameBytes = 60
+
 func cleanCategoryName(s string) string {
-	s = strings.TrimSpace(s)
-	if len(s) > 60 {
-		s = s[:60]
-	}
-	return s
+	return textcap.Bytes(strings.TrimSpace(s), maxCategoryNameBytes)
 }
 
 // ListCategories returns one mode's categories in display order.

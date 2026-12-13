@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // ErrNotFound is returned by workspace-scoped mutations when the target row isn't
@@ -169,13 +170,13 @@ func productInstructions(prods []Product) string {
 		// fits a customer's need (e.g. "which one is good for dry skin?"). Kept on
 		// one line and trimmed so a long blurb can't blow up the prompt.
 		if d := strings.TrimSpace(p.Description); d != "" {
-			line += ": " + truncate(oneLine(d), 200)
+			line += ": " + textcap.Bytes(oneLine(d), 200)
 		}
 		// Append the PRIVATE seller notes AFTER the description. These feed the AI
 		// only (never the card) — the convention is explained once in the preamble
 		// below, so per item we just tag them to keep prompt tokens lean.
 		if notes := strings.TrimSpace(p.AINotes); notes != "" {
-			line += " (SELLER NOTE: " + truncate(oneLine(notes), 300) + ")"
+			line += " (SELLER NOTE: " + textcap.Bytes(oneLine(notes), 300) + ")"
 			hasNotes = true
 		}
 		b.WriteString(line + "\n")
@@ -399,22 +400,6 @@ func httpsImageURL(s string) bool {
 	}
 	u, err := url.Parse(s)
 	return err == nil && u.Scheme == "https" && u.Host != ""
-}
-
-// truncate caps a string to max bytes WITHOUT splitting a multi-byte UTF-8 rune
-// (product descriptions/prices contain ₹, accents, emoji). The result is ≤ max
-// bytes — for ids and prompt snippets; customer-visible text uses outbound.Clip
-// (WhatsApp counts characters).
-func truncate(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	b := []byte(s)
-	// back off to the start of the rune that straddles the cut
-	for max > 0 && !utf8.RuneStart(b[max]) {
-		max--
-	}
-	return string(b[:max])
 }
 
 // oneLine collapses newlines/tabs to single spaces so a multi-line product

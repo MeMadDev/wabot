@@ -171,7 +171,7 @@ func mapToIGMessage(msg outbound.Message) igMessage {
 			for _, b := range msg.Buttons {
 				qrs = append(qrs, igQuickReply{
 					ContentType: "text",
-					Title:       truncate(b.Title, quickReplyTitleMax),
+					Title:       outbound.Clip(b.Title, quickReplyTitleMax),
 					Payload:     b.ID,
 				})
 			}
@@ -288,12 +288,4 @@ func (c *Client) postRaw(ctx context.Context, igAccountID, token string, body an
 	}
 	_ = json.Unmarshal(respBody, &out)
 	return out.MessageID, nil
-}
-
-// truncate shortens s to at most n bytes (IG titles are short ASCII labels).
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n]
 }

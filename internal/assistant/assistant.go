@@ -31,6 +31,7 @@ import (
 
 	"github.com/memaddev/wabot/internal/langdetect"
 	"github.com/memaddev/wabot/internal/llm"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 //go:embed kb.md
@@ -269,7 +270,7 @@ func runTool(ctx context.Context, t Tool) string {
 	}
 	s := string(b)
 	if len(s) > MaxToolResult {
-		s = s[:MaxToolResult] + "…(truncated)"
+		s = textcap.Bytes(s, MaxToolResult) + "…(truncated)"
 	}
 	return s
 }

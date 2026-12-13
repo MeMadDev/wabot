@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/memaddev/wabot/internal/bot"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 const (
@@ -125,9 +126,7 @@ func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, errors.New("text is required"))
 		return
 	}
-	if len(body.Text) > maxPublicInputLen {
-		body.Text = truncateRunes(body.Text, maxPublicInputLen)
-	}
+	body.Text = textcap.Bytes(body.Text, maxPublicInputLen)
 
 	session := body.Session
 	if !validSessionID(session) {
@@ -157,18 +156,6 @@ func (s *Server) publicChat(w http.ResponseWriter, r *http.Request) {
 		"session":  session,
 		"messages": renderMessages(msgs),
 	})
-}
-
-// truncateRunes caps s to max bytes without splitting a multibyte rune.
-func truncateRunes(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	b := []byte(s)
-	for max > 0 && b[max]&0xC0 == 0x80 {
-		max--
-	}
-	return string(b[:max])
 }
 
 // clientIP returns a best-effort client IP for per-IP rate limiting. It uses the

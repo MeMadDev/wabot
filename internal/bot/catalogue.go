@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/memaddev/wabot/internal/outbound"
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // This file builds the interactive WhatsApp lists a customer browses — the paged
@@ -41,7 +42,7 @@ func catMoreRowID(offset int, category string) string {
 	if offset < 0 {
 		offset = 0
 	}
-	enc := base64.RawURLEncoding.EncodeToString([]byte(truncate(category, maxCatMoreCategoryBytes)))
+	enc := base64.RawURLEncoding.EncodeToString([]byte(textcap.Bytes(category, maxCatMoreCategoryBytes)))
 	return fmt.Sprintf("%s%d_%s", catMorePrefix, offset, enc)
 }
 
@@ -218,7 +219,7 @@ func buildCategories(prods []Product) (outbound.Message, bool) {
 			break
 		}
 		rows = append(rows, outbound.Row{
-			ID:    "cat_" + truncate(c, outbound.MaxRowID-len("cat_")),
+			ID:    "cat_" + textcap.Bytes(c, outbound.MaxRowID-len("cat_")),
 			Title: outbound.Clip(c, outbound.MaxRowTitle),
 		})
 	}

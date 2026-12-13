@@ -3,7 +3,8 @@ package obs
 import (
 	"bytes"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // Body capture helpers, shared by the inbound middleware and the outbound
@@ -18,20 +19,7 @@ const BodyCap = 8 * 1024
 // later in the background consumer (Writer.run), keeping the request hot path to
 // just a slice + enqueue.
 func CapBody(b []byte) string {
-	return string(dropPartialRune(b[:min(len(b), BodyCap)]))
-}
-
-// dropPartialRune drops a UTF-8 character cut short at the end of b.
-func dropPartialRune(b []byte) []byte {
-	for i := len(b) - 1; i >= 0 && i > len(b)-utf8.UTFMax; i-- {
-		if utf8.RuneStart(b[i]) {
-			if !utf8.FullRune(b[i:]) {
-				return b[:i]
-			}
-			break
-		}
-	}
-	return b
+	return string(textcap.TrimPartial(b[:min(len(b), BodyCap)]))
 }
 
 // CaptureContentType reports whether a body of this content-type is worth storing
@@ -65,4 +53,4 @@ func (c *CapWriter) Write(p []byte) (int, error) {
 	return len(p), nil // report full length so the real writer isn't shortchanged
 }
 
-func (c *CapWriter) String() string { return string(dropPartialRune(c.buf.Bytes())) }
+func (c *CapWriter) String() string { return string(textcap.TrimPartial(c.buf.Bytes())) }

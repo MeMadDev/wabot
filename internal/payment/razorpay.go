@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"github.com/memaddev/wabot/internal/textcap"
 )
 
 // razorpayAPI is the base of every Razorpay REST call.
@@ -307,9 +309,7 @@ func validSignature(msg, signature, secret string) bool {
 	return hmac.Equal([]byte(hex.EncodeToString(mac.Sum(nil))), []byte(signature))
 }
 
-func snippet(b []byte) string {
-	if len(b) > 300 {
-		return string(b[:300])
-	}
-	return string(b)
-}
+// maxErrSnippetBytes caps how much of a Razorpay error body goes into our error.
+const maxErrSnippetBytes = 300
+
+func snippet(b []byte) string { return textcap.Bytes(string(b), maxErrSnippetBytes) }
