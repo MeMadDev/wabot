@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"sort"
 	"strings"
 )
 
@@ -20,27 +19,96 @@ var nameHeaders = map[string]bool{
 }
 var tagHeaders = map[string]bool{"tags": true, "tag": true}
 
-// ParseContactsCSV maps an uploaded CSV into contacts. The header row is required;
+// consentHeaders are column titles (lower case, then consentKey) that look like
+// consent. They import as plain attributes: consent comes only from the
+// import's consent tick, so the import says so (ConsentColumnNotice).
+var consentHeaders = map[string]bool{
+	"opt_in_status": true, "status": true, "consent": true, "opted_in": true,
+	"opt_in": true, "optin": true, "whatsapp_consent": true, "subscribed": true,
+}
+
+// consentKey spells spaces and hyphens as "_" so "Opt-In Status" matches.
+var consentKey = strings.NewReplacer(" ", "_", "-", "_")
+
+// maxNamedColumns caps the column names listed in one notice.
+const maxNamedColumns = 5
+
+// ConsentColumnNotice is the import warning for a consent-looking column; kept
+// is false when the column fell past the MaxAttrPerRow detail columns read.
+func ConsentColumnNotice(column string, kept bool) string {
+	if kept {
+		return fmt.Sprintf("column %q was kept as a contact detail, not as consent: consent comes only from the consent tick on this import", column)
+	}
+	return fmt.Sprintf("column %q was ignored (only the first %d detail columns are read), and it is not consent: consent comes only from the consent tick on this import", column, MaxAttrPerRow)
+}
+
+// IgnoredColumnsNotice reports rows that had values in detail columns past the
+// first MaxAttrPerRow; those values were not imported.
+func IgnoredColumnsNotice(rows int, columns []string) string {
+	named := strings.Join(quoteAll(columns[:min(len(columns), maxNamedColumns)]), ", ")
+	if extra := len(columns) - maxNamedColumns; extra > 0 {
+		named += fmt.Sprintf(" and %d more", extra)
+	}
+	return fmt.Sprintf("%d rows had values in columns past the first %d detail columns (%s); those values were not imported", rows, MaxAttrPerRow, named)
+}
+
+// MergedRowsNotice reports rows sharing a phone number, merged into contacts.
+func MergedRowsNotice(rows, contacts int) string {
+	return fmt.Sprintf("%d rows share a phone number and were merged into %d contacts", rows, contacts)
+}
+
+// FullNotice reports new details not added to contacts that already had
+// MaxAttrPerRow details.
+func FullNotice(contacts, details int) string {
+	return fmt.Sprintf("%d new details were not added to %d contacts that already have %d details", details, contacts, MaxAttrPerRow)
+}
+
+func quoteAll(in []string) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = fmt.Sprintf("%q", s)
+	}
+	return out
+}
+
+// CSVImport is a parsed contacts CSV. Skips are the per-row warnings for rows
+// left out (each one counts as skipped); Notices are file-level warnings that
+// skip nothing.
+type CSVImport struct {
+	Contacts []Contact
+	Skips    []string
+	Notices  []string
+}
+
+// attrColumn is a CSV column read as an attribute.
+type attrColumn struct {
+	index int
+	key   string
+}
+
+// ReadContactsCSV maps an uploaded CSV into contacts. The header row is required;
 // one column must be a recognised phone column. The name and tags columns are
 // optional (tags: comma or semicolon separated); every OTHER column becomes an
-// attribute (e.g. "first_name", "order_id") available as a template variable.
-// Each row's phone is normalized — invalid/blank phones are skipped with a warning
-// (never silently dropped). Duplicate phones within the file merge into one
-// contact (later non-empty values win, tags add up). defaultStatus is the opt-in
-// status applied to every imported row (Unknown unless the seller attests consent).
+// attribute (e.g. "first_name", "order_id") available as a template variable,
+// up to the first MaxAttrPerRow detail columns (see Contact). Each row's phone is
+// normalized — invalid/blank phones are skipped with a warning (never silently
+// dropped). Duplicate phones within the file merge into one contact (later
+// non-empty values win, tags add up). defaultStatus is the opt-in status applied
+// to every imported row (Unknown unless the seller attests consent). Notices
+// report consent-looking columns, ignored column values and merged rows.
 //
 // Pure function (no DB) so it's fully unit-tested. The caller persists the result
 // via Store.ImportMarketingContacts.
-func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]Contact, []string, error) {
+func ReadContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) (CSVImport, error) {
 	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = -1 // tolerate ragged rows (short rows are handled per-cell)
 	cr.TrimLeadingSpace = true
 	rows, err := cr.ReadAll()
 	if err != nil {
-		return nil, nil, fmt.Errorf("could not read CSV: %w", err)
+		return CSVImport{}, fmt.Errorf("could not read CSV: %w", err)
 	}
 	if len(rows) == 0 {
-		return nil, nil, errors.New("the file is empty")
+		return CSVImport{}, errors.New("the file is empty")
 	}
 	header := rows[0]
 	phoneCol, nameCol, tagCol := -1, -1, -1
@@ -56,15 +124,39 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 		}
 	}
 	if phoneCol < 0 {
-		return nil, nil, errors.New(`no phone column found — add a header named "phone" (or "mobile"/"number")`)
+		return CSVImport{}, errors.New(`no phone column found — add a header named "phone" (or "mobile"/"number")`)
 	}
 	if !defaultStatus.Valid() {
 		defaultStatus = OptInUnknown
 	}
 
+	// The detail columns read: the first MaxAttrPerRow distinct keys, in column order.
+	var notices, ignoredNames []string
+	var read, ignored []attrColumn
+	keys := map[string]bool{}
+	for i, h := range header {
+		key, _, _ := cleanAttr(h, "")
+		if i == phoneCol || i == nameCol || i == tagCol || key == "" {
+			continue
+		}
+		kept := keys[key] || len(keys) < MaxAttrPerRow
+		if kept {
+			keys[key] = true
+			read = append(read, attrColumn{i, key})
+		} else {
+			ignored = append(ignored, attrColumn{i, key})
+			ignoredNames = append(ignoredNames, strings.TrimSpace(h))
+		}
+		if consentHeaders[consentKey.Replace(strings.ToLower(key))] {
+			notices = append(notices, ConsentColumnNotice(strings.TrimSpace(h), kept))
+		}
+	}
+
 	out := make([]Contact, 0, len(rows)-1)
 	seen := make(map[string]int, len(rows)-1) // normalized phone -> index in out
+	rowsPerPhone := make(map[string]int, len(rows)-1)
 	var warnings []string
+	cutRows := 0
 	for ri, row := range rows[1:] {
 		lineNo := ri + 2 // 1-based, +1 for the header row
 		if len(out) >= MaxImportRows {
@@ -90,22 +182,22 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 		if tagCol >= 0 && tagCol < len(row) {
 			c.Tags = SplitTags(row[tagCol])
 		}
-		for i, h := range header {
-			if i == phoneCol || i == nameCol || i == tagCol || i >= len(row) {
-				continue
+		for _, col := range read {
+			if col.index < len(row) {
+				if _, val, ok := cleanAttr(col.key, row[col.index]); ok {
+					c.Attributes[col.key] = val
+				}
 			}
-			key := strings.TrimSpace(h)
-			val := strings.TrimSpace(row[i])
-			if key == "" || val == "" {
-				continue
-			}
-			c.Attributes[key] = val
 		}
 		clean, ok := CleanContact(c)
 		if !ok {
 			warnings = append(warnings, fmt.Sprintf("row %d: skipped — %q is not a valid phone number", lineNo, strings.TrimSpace(rawPhone)))
 			continue
 		}
+		if hasValue(row, ignored) {
+			cutRows++
+		}
+		rowsPerPhone[clean.Phone]++
 		if idx, dup := seen[clean.Phone]; dup {
 			out[idx] = mergeContact(out[idx], clean)
 			continue
@@ -113,25 +205,41 @@ func ParseContactsCSV(r io.Reader, source string, defaultStatus OptInStatus) ([]
 		seen[clean.Phone] = len(out)
 		out = append(out, clean)
 	}
-	return out, warnings, nil
+	if cutRows > 0 {
+		notices = append(notices, IgnoredColumnsNotice(cutRows, ignoredNames))
+	}
+	mergedRows, mergedInto := 0, 0
+	for _, n := range rowsPerPhone {
+		if n > 1 {
+			mergedRows += n
+			mergedInto++
+		}
+	}
+	if mergedInto > 0 {
+		notices = append(notices, MergedRowsNotice(mergedRows, mergedInto))
+	}
+	return CSVImport{Contacts: out, Skips: warnings, Notices: notices}, nil
+}
+
+// hasValue is true when the row has a non-blank cell in any of cols.
+func hasValue(row []string, cols []attrColumn) bool {
+	for _, col := range cols {
+		if col.index < len(row) && strings.TrimSpace(row[col.index]) != "" {
+			return true
+		}
+	}
+	return false
 }
 
 // mergeContact folds a later CSV row for the same phone into an earlier one: a
-// non-empty name and attribute values win, tags add up. New attribute keys (in
-// key order) only fill the slots left under MaxAttrPerRow.
+// non-empty name and attribute values win, tags add up. Both rows hold only the
+// columns ReadContactsCSV reads, so the union stays within MaxAttrPerRow.
 func mergeContact(prev, next Contact) Contact {
 	if next.Name != "" {
 		prev.Name = next.Name
 	}
-	keys := make([]string, 0, len(next.Attributes))
-	for k := range next.Attributes {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		if _, had := prev.Attributes[k]; had || len(prev.Attributes) < MaxAttrPerRow {
-			prev.Attributes[k] = next.Attributes[k]
-		}
+	for k, v := range next.Attributes {
+		prev.Attributes[k] = v
 	}
 	if next.Tags != nil {
 		prev.Tags = MergeTags(prev.Tags, next.Tags)

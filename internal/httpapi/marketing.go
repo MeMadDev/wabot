@@ -26,7 +26,7 @@ import (
 const campaignSendInterval = 300 * time.Millisecond
 
 // maxContactsCSV bounds a contact import. The whole request is capped (memory +
-// abuse); ParseContactsCSV further caps at marketing.MaxImportRows.
+// abuse); ReadContactsCSV further caps at marketing.MaxImportRows.
 const maxContactsCSV = 5 << 20 // 5 MB
 
 // marketingStore returns the marketing persistence if supported (Postgres only).
@@ -118,7 +118,9 @@ func (s *Server) marketingConn() (marketing.Connection, bool) {
 	return c, ok
 }
 
-// listContacts returns the workspace's marketing contacts (newest first).
+// listContacts returns the workspace's marketing contacts (newest first). With
+// ?phone (any spelling) it is a lookup: the mode's contact with exactly that
+// normalized phone, as a list of 0 or 1; an unusable phone finds none.
 func (s *Server) listContacts(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -126,7 +128,16 @@ func (s *Server) listContacts(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, []marketing.Contact{})
 		return
 	}
-	contacts, err := ms.ListMarketingContacts(wsID, modeFromCtx(r.Context()))
+	var contacts []marketing.Contact
+	var err error
+	if q := r.URL.Query(); q.Has("phone") {
+		lookup, canLookup := s.store.(marketing.ContactLookup)
+		if phone := marketing.NormalizePhone(q.Get("phone")); canLookup && phone != "" {
+			contacts, err = lookup.FindMarketingContact(wsID, modeFromCtx(r.Context()), phone)
+		}
+	} else {
+		contacts, err = ms.ListMarketingContacts(wsID, modeFromCtx(r.Context()))
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -140,11 +151,11 @@ func (s *Server) listContacts(w http.ResponseWriter, r *http.Request) {
 // contactReq is the body for adding/editing one contact by hand. On an existing
 // phone it merges: an omitted (or null) "tags" keeps the stored tags while a
 // sent list, even [], replaces them; attributes merge, where a null value
-// deletes that key and a blank one keeps it; an empty name and an omitted or
-// "unknown" opt_in_status change nothing.
+// deletes that key and a blank one keeps it; a null name clears the name, while
+// an omitted or empty one and an omitted or "unknown" opt_in_status change nothing.
 type contactReq struct {
 	Phone       string             `json:"phone"`
-	Name        string             `json:"name"`
+	Name        nullableString     `json:"name"`
 	OptInStatus string             `json:"opt_in_status"`
 	Tags        []string           `json:"tags"`
 	Attributes  map[string]*string `json:"attributes"`
@@ -181,7 +192,8 @@ func (s *Server) saveContact(w http.ResponseWriter, r *http.Request) {
 	set, remove := body.attrs()
 	c, valid := marketing.CleanContact(marketing.Contact{
 		Phone:            body.Phone,
-		Name:             body.Name,
+		Name:             body.Name.Value,
+		ClearName:        body.Name.Null,
 		OptInStatus:      marketing.OptInStatus(body.OptInStatus),
 		OptInSource:      marketing.SourceManual,
 		Tags:             body.Tags,
@@ -223,7 +235,9 @@ func (s *Server) deleteContact(w http.ResponseWriter, r *http.Request) {
 // importContacts ingests a CSV (multipart "file"). A "consent" form field set to
 // "true" means the seller attests these contacts opted in → they import as
 // opted_in; otherwise they import as unknown (and must opt in before any campaign
-// can reach them). Returns add/update/skip counts + per-row warnings.
+// can reach them). Returns add/update/skip counts + warnings: notices that skip
+// nothing (consent-looking or ignored columns, merged rows, contacts already
+// full of details) first, then one per skipped row.
 func (s *Server) importContacts(w http.ResponseWriter, r *http.Request) {
 	ms, ok := s.marketingStore()
 	wsID := workspaceFromCtx(r.Context())
@@ -248,18 +262,22 @@ func (s *Server) importContacts(w http.ResponseWriter, r *http.Request) {
 		status = marketing.OptedIn
 	}
 
-	contacts, warnings, err := marketing.ParseContactsCSV(file, marketing.SourceImport, status)
+	parsed, err := marketing.ReadContactsCSV(file, marketing.SourceImport, status)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	res, err := ms.ImportMarketingContacts(wsID, modeFromCtx(r.Context()), contacts)
+	res, err := ms.ImportMarketingContacts(wsID, modeFromCtx(r.Context()), parsed.Contacts)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	res.Skipped = len(warnings)
-	res.Warnings = warnings
+	res.Skipped = len(parsed.Skips)
+	res.Warnings = parsed.Notices
+	if res.FullContacts > 0 {
+		res.Warnings = append(res.Warnings, marketing.FullNotice(res.FullContacts, res.FullDetails))
+	}
+	res.Warnings = append(res.Warnings, parsed.Skips...)
 	writeJSON(w, http.StatusOK, res)
 }
 

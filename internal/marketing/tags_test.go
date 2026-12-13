@@ -49,12 +49,13 @@ func TestCleanContactKeepsNilTagsDistinct(t *testing.T) {
 
 // QA 2026-12-12: a "tags" column was stored as an attribute. It maps to tags
 // (comma or semicolon, trimmed, deduped); duplicate phones merge their rows.
-func TestParseContactsCSVTagsColumn(t *testing.T) {
+func TestReadContactsCSVTagsColumn(t *testing.T) {
 	in := "phone,name,branch,Tags\n" +
 		"9822210001,Kavya NoBranch,Indirapuram,\"bulk, vip;bulk\"\n" +
 		"9822210002,Meena,,\n" +
 		"9822210001,,Noida,diwali\n"
-	cs, warnings, err := ParseContactsCSV(strings.NewReader(in), SourceImport, OptInUnknown)
+	p, err := ReadContactsCSV(strings.NewReader(in), SourceImport, OptInUnknown)
+	cs, warnings := p.Contacts, p.Skips
 	if err != nil || len(warnings) != 0 || len(cs) != 2 {
 		t.Fatalf("parse = %+v %v %v", cs, warnings, err)
 	}
@@ -72,15 +73,16 @@ func TestParseContactsCSVTagsColumn(t *testing.T) {
 		t.Errorf("blank cells = %+v", meena)
 	}
 	// "tag" is accepted too.
-	cs, _, _ = ParseContactsCSV(strings.NewReader("phone,tag\n9822210003,vip\n"), SourceImport, OptInUnknown)
+	p, _ = ReadContactsCSV(strings.NewReader("phone,tag\n9822210003,vip\n"), SourceImport, OptInUnknown)
+	cs = p.Contacts
 	if len(cs) != 1 || !reflect.DeepEqual(cs[0].Tags, []string{"vip"}) || len(cs[0].Attributes) != 0 {
 		t.Errorf("tag column = %+v", cs)
 	}
 }
 
-// Duplicate rows for one phone never merge past MaxAttrPerRow: the first row's
-// keys stay, a later row only fills the free slots or updates a kept key.
-func TestParseContactsCSVDuplicateRowsAttrCap(t *testing.T) {
+// Duplicate rows for one phone never merge past MaxAttrPerRow: only the first
+// MaxAttrPerRow detail columns are read, and a later row updates their values.
+func TestReadContactsCSVDuplicateRowsAttrCap(t *testing.T) {
 	var head, row1, row2 []string
 	for i := 0; i < MaxAttrPerRow; i++ {
 		head = append(head, fmt.Sprintf("a%02d", i))
@@ -93,7 +95,8 @@ func TestParseContactsCSVDuplicateRowsAttrCap(t *testing.T) {
 		row2 = append(row2, "2")
 	}
 	in := "phone," + strings.Join(head, ",") + "\n9822210001," + strings.Join(row1, ",") + "\n9822210001," + strings.Join(row2, ",") + "\n"
-	cs, _, err := ParseContactsCSV(strings.NewReader(in), SourceImport, OptInUnknown)
+	p, err := ReadContactsCSV(strings.NewReader(in), SourceImport, OptInUnknown)
+	cs := p.Contacts
 	if err != nil || len(cs) != 1 {
 		t.Fatalf("parse = %v %v", cs, err)
 	}

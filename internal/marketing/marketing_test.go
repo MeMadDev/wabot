@@ -48,7 +48,7 @@ func TestCleanContactSkipsInvalidPhone(t *testing.T) {
 	}
 }
 
-func TestParseContactsCSV(t *testing.T) {
+func TestReadContactsCSV(t *testing.T) {
 	in := `Name,Phone,first_name,order_id
 Priya,9876543210,Priya,A100
 Ravi,+91 90000 00001,Ravi,
@@ -56,7 +56,8 @@ Ravi,+91 90000 00001,Ravi,
 BadRow,12,X,Y
 Dup,9876543210,PriyaUpdated,A999
 `
-	contacts, warnings, err := ParseContactsCSV(strings.NewReader(in), SourceImport, OptedIn)
+	p, err := ReadContactsCSV(strings.NewReader(in), SourceImport, OptedIn)
+	contacts, warnings := p.Contacts, p.Skips
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -92,8 +93,8 @@ Dup,9876543210,PriyaUpdated,A999
 	}
 }
 
-func TestParseContactsCSV_NoPhoneColumn(t *testing.T) {
-	_, _, err := ParseContactsCSV(strings.NewReader("name,email\nA,a@x.com\n"), SourceImport, OptInUnknown)
+func TestReadContactsCSV_NoPhoneColumn(t *testing.T) {
+	_, err := ReadContactsCSV(strings.NewReader("name,email\nA,a@x.com\n"), SourceImport, OptInUnknown)
 	if err == nil {
 		t.Fatal("expected an error when no phone column is present")
 	}
@@ -101,7 +102,7 @@ func TestParseContactsCSV_NoPhoneColumn(t *testing.T) {
 
 // TestSampleContactsCSVFile pins the downloadable sample (web/public/samples/
 // contacts-sample.csv — the "Download sample CSV" link next to both Import
-// buttons) to what ParseContactsCSV actually accepts. If the parser's column
+// buttons) to what ReadContactsCSV actually accepts. If the parser's column
 // contract changes, this fails and the sample must be updated with it.
 func TestSampleContactsCSVFile(t *testing.T) {
 	f, err := os.Open("../../web/public/samples/contacts-sample.csv")
@@ -110,12 +111,13 @@ func TestSampleContactsCSVFile(t *testing.T) {
 	}
 	defer f.Close()
 
-	contacts, warnings, err := ParseContactsCSV(f, SourceImport, OptedIn)
+	p, err := ReadContactsCSV(f, SourceImport, OptedIn)
+	contacts, warnings := p.Contacts, append(p.Notices, p.Skips...)
 	if err != nil {
 		t.Fatalf("sample must parse cleanly: %v", err)
 	}
 	if len(warnings) != 0 {
-		t.Fatalf("sample must have zero skipped rows, got warnings: %v", warnings)
+		t.Fatalf("sample must have zero warnings, got: %v", warnings)
 	}
 	if len(contacts) != 3 {
 		t.Fatalf("contacts = %d, want 3", len(contacts))

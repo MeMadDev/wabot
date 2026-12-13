@@ -19,7 +19,7 @@ import (
 // attribute. A save or import of an existing phone now merges, and never lowers
 // or lifts consent. Driven through the real router, as the CRM calls it.
 
-func contactsImport(t *testing.T, h http.Handler, csv string, consent bool) {
+func contactsImport(t *testing.T, h http.Handler, csv string, consent bool) marketing.ImportResult {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -36,6 +36,11 @@ func contactsImport(t *testing.T, h http.Handler, csv string, consent bool) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("import = %d %s", w.Code, w.Body)
 	}
+	var res marketing.ImportResult
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 func contactByPhone(t *testing.T, h http.Handler, phone string) marketing.Contact {

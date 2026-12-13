@@ -11,6 +11,7 @@ package marketing
 
 import (
 	"errors"
+	"sort"
 	"strings"
 )
 
@@ -62,9 +63,16 @@ const (
 // a storefront `customer` (a login account): a contact is just a number + consent
 // + arbitrary attributes (CSV columns) used to fill template variables. On a save
 // of an existing phone, nil Tags keeps the stored tags and a non-nil slice (even
-// empty) replaces them; a CSV import only ever adds tags. Attributes merge: the
-// keys in RemoveAttributes are deleted, a sent value wins, a stored key is kept,
-// and new keys only fill the slots left under MaxAttrPerRow.
+// empty) replaces them; a CSV import only ever adds tags. A blank Name keeps the
+// stored name unless ClearName is set. Attributes merge: the keys in
+// RemoveAttributes are deleted, a sent value wins, a stored key is kept, and new
+// keys only fill the slots left under MaxAttrPerRow.
+//
+// Where more than MaxAttrPerRow attributes compete, the cut is deterministic: a
+// CSV import reads only the first MaxAttrPerRow detail columns, in column order
+// (ReadContactsCSV); everywhere else (a save, new keys onto stored ones) the
+// first keys in byte-sorted order win (Go's
+// sort.Strings, SQL `collate "C"`).
 type Contact struct {
 	ID              string            `json:"id"`
 	WorkspaceID     string            `json:"workspace_id"`
@@ -79,15 +87,28 @@ type Contact struct {
 	UpdatedAt       string            `json:"updated_at"`
 	// RemoveAttributes are attribute keys a save deletes (a JSON null).
 	RemoveAttributes []string `json:"-"`
+	// ClearName empties the stored name (a save's JSON null name).
+	ClearName bool `json:"-"`
 }
 
 // ImportResult summarises a CSV import: how many contacts were newly added vs.
-// updated (matched an existing phone), plus per-row warnings for skipped rows.
+// updated (matched an existing phone), how many rows were skipped, and warnings
+// (file-level notices, then one line per skipped row).
 type ImportResult struct {
 	Added    int      `json:"added"`
 	Updated  int      `json:"updated"`
 	Skipped  int      `json:"skipped"`
 	Warnings []string `json:"warnings,omitempty"`
+	// FullContacts existing contacts lost FullDetails new details in total
+	// because they already had MaxAttrPerRow (set by the store, see FullNotice).
+	FullContacts int `json:"-"`
+	FullDetails  int `json:"-"`
+}
+
+// ContactLookup finds the mode's contact for one normalized phone: an exact
+// match, returned as a list of 0 or 1 in the ListMarketingContacts shape.
+type ContactLookup interface {
+	FindMarketingContact(wsID, vertical, phone string) ([]Contact, error)
 }
 
 // Store is the marketing persistence surface (Postgres). Methods are pillar-named
@@ -103,7 +124,9 @@ type Store interface {
 	ListMarketingContacts(wsID, vertical string) ([]Contact, error)
 	// UpsertMarketingContact inserts or (on a matching workspace+phone) merges
 	// (see Contact) a single contact and tags its customer with the mode,
-	// returning the stored row. Phone must already be normalized.
+	// returning the stored row. Phone must already be normalized. It is the
+	// owner's own edit: a sent or cleared name also becomes the name on the
+	// customer's profile (an import only fills an empty profile name).
 	UpsertMarketingContact(wsID, vertical string, c Contact) (Contact, error)
 	// DeleteMarketingContact removes one contact of the mode by id;
 	// ErrOptOutLocked for a customer's own WhatsApp STOP.
@@ -203,20 +226,31 @@ func CleanContact(c Contact) (Contact, bool) {
 	return c, true
 }
 
+// boundAttrs cleans attributes (see cleanAttr) and keeps at most MaxAttrPerRow,
+// cut in sorted key order (see Contact).
 func boundAttrs(in map[string]string) map[string]string {
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		k = capString(strings.TrimSpace(k), MaxAttrKey)
-		v = capString(strings.TrimSpace(v), MaxAttrValue)
-		if k == "" || v == "" {
-			continue
-		}
-		out[k] = v
+	keys := make([]string, 0, len(in))
+	for k := range in {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	out := make(map[string]string, min(len(in), MaxAttrPerRow))
+	for _, k := range keys {
 		if len(out) >= MaxAttrPerRow {
 			break
 		}
+		if ck, cv, ok := cleanAttr(k, in[k]); ok {
+			out[ck] = cv
+		}
 	}
 	return out
+}
+
+// cleanAttr trims and caps one attribute; ok is false when key or value is blank.
+func cleanAttr(k, v string) (string, string, bool) {
+	k = capString(strings.TrimSpace(k), MaxAttrKey)
+	v = capString(strings.TrimSpace(v), MaxAttrValue)
+	return k, v, k != "" && v != ""
 }
 
 // boundAttrKeys trims and caps attribute keys, dropping blanks.

@@ -2324,12 +2324,15 @@ export const api = {
     return out.url;
   },
   // ── Marketing — contacts (M0) ───────────────────────────────────────────────
+  // Merges into an existing phone: an omitted key or "" keeps the stored value; name null
+  // clears it; an attribute set to null deletes that detail; tags [] clears them.
+  // Consent is never lowered by a save.
   saveContact: (c: {
     phone: string;
-    name?: string;
+    name?: string | null;
     opt_in_status?: OptInStatus;
     tags?: string[];
-    attributes?: Record<string, string>;
+    attributes?: Record<string, string | null>;
   }) => req<MarketingContact>("/api/marketing/contacts", { method: "POST", body: JSON.stringify(c) }),
 
   // ── Marketing — connection (WABA id) ────────────────────────────────────────
@@ -2360,6 +2363,14 @@ export const api = {
   }) => req<Campaign>("/api/marketing/campaigns", { method: "POST", body: JSON.stringify(body) }),
   // The mode's contacts; the New campaign form reads their field names.
   listMarketingContacts: () => req<MarketingContact[]>("/api/marketing/contacts"),
+  // The mode's contact for one phone, or null. Matched again here on exact digits, so a
+  // backend that ignores ?phone= and returns the whole list still yields the right row.
+  getMarketingContact: async (phone: string): Promise<MarketingContact | null> => {
+    const digits = (s: string) => s.replace(/\D/g, "");
+    const want = digits(phone);
+    const list = await req<MarketingContact[] | null>(`/api/marketing/contacts?phone=${encodeURIComponent(phone)}`);
+    return (want && (list ?? []).find((c) => digits(c.phone) === want)) || null;
+  },
   // segment (a smart-audience id) replaces tags when set — the backend enforces "segment
   // wins", and an invalid segment → 400. Blank segment = the tag path (blank tags = all).
   previewAudience: (tags: string[], segment?: string) =>

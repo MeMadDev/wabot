@@ -20,13 +20,14 @@ const contactStatusKept = `(` + contactOptedOut + ` or excluded.opt_in_status in
 	string(marketing.OptInUnknown) + `', marketing_contacts.opt_in_status))`
 
 // contactMergeSQL is the ON CONFLICT update shared by a save and an import: a
-// name only when given, attributes per contactAttrsSQL, consent per
-// contactStatusKept. tagsSQL is the tags expression.
+// name only when given (cleared when $11, a save's null name, is true),
+// attributes per contactAttrsSQL, consent per contactStatusKept. tagsSQL is the
+// tags expression.
 func contactMergeSQL(tagsSQL string) string {
 	return `insert into marketing_contacts (workspace_id, phone, name, opt_in_status, opt_in_source, tags, attributes)
 		 values ($1,$2,$3,$4,$5,$6,$7)
 		 on conflict (workspace_id, phone) do update set
-		   name = case when excluded.name <> '' then excluded.name else marketing_contacts.name end,
+		   name = case when $11::boolean then '' when excluded.name <> '' then excluded.name else marketing_contacts.name end,
 		   opt_in_status = case when ` + contactStatusKept + ` then marketing_contacts.opt_in_status else excluded.opt_in_status end,
 		   opt_in_source = case when ` + contactStatusKept + ` then marketing_contacts.opt_in_source else excluded.opt_in_source end,
 		   tags = ` + tagsSQL + `,
@@ -35,13 +36,14 @@ func contactMergeSQL(tagsSQL string) string {
 
 // contactAttrsSQL merges attributes: the stored object minus the keys in $9
 // (deleted by a save), then a sent value wins for a stored key, and new keys
-// (in key order) fill only the slots left under $10 (marketing.MaxAttrPerRow).
+// (in byte order, as Go's sort.Strings) fill only the slots left under $10
+// (marketing.MaxAttrPerRow).
 const contactAttrsSQL = `(with base as (select coalesce(marketing_contacts.attributes, '{}'::jsonb) - $9::text[] as b)
 		   select base.b || coalesce((select jsonb_object_agg(n.key, n.value) from (
 		            select e.key, e.value from jsonb_each(excluded.attributes) e where base.b ? e.key
 		            union all
 		            (select e.key, e.value from jsonb_each(excluded.attributes) e where not (base.b ? e.key)
-		              order by e.key
+		              order by e.key collate "C"
 		              limit greatest($10::int - (select count(*) from jsonb_object_keys(base.b)), 0))) n), '{}'::jsonb)
 		     from base)`
 
@@ -61,20 +63,54 @@ const importTagsSQL = `(select coalesce(jsonb_agg(u.t order by u.first), '[]'::j
 // add). On a matching (workspace, phone) it merges (contactMergeSQL): nil Tags
 // keeps the stored tags, a non-nil slice replaces them; an explicit opted_in or
 // opted_out applies, but an opt-out is never lifted. The customer is tagged
-// with the mode. Phone must already be normalized. RemoveAttributes deletes keys,
-// on any row (a STOP-locked one included): it never touches consent.
+// with the mode. Phone must already be normalized. RemoveAttributes deletes keys
+// and ClearName empties the name, on any row (a STOP-locked one included):
+// neither touches consent. A sent or cleared name is the owner's edit, so it
+// also becomes the customer profile's name (setProfileName).
 func (s *PostgresStore) UpsertMarketingContact(wsID, vertical string, c marketing.Contact) (marketing.Contact, error) {
-	row := s.pool.QueryRow(context.Background(),
+	ctx := context.Background()
+	row := s.pool.QueryRow(ctx,
 		contactMergeSQL(upsertTagsSQL)+` returning `+marketingContactCols,
 		wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
 		marshalJSONArray(c.Tags), marshalJSONObject(c.Attributes), c.Tags != nil,
-		removeKeys(c.RemoveAttributes), marketing.MaxAttrPerRow)
+		removeKeys(c.RemoveAttributes), marketing.MaxAttrPerRow, c.ClearName)
 	saved, err := scanMarketingContact(row)
-	if err == nil {
-		// Unified spine: link this contact to the one customer profile (best-effort).
-		s.linkContactProfile(wsID, vertical, saved.ID, saved.Phone, saved.Name)
+	if err != nil {
+		return saved, err
 	}
-	return saved, err
+	// Unified spine: link this contact to the one customer profile (best-effort).
+	s.linkContactProfile(wsID, vertical, saved.ID, saved.Phone, saved.Name)
+	if c.Name != "" || c.ClearName {
+		if err := s.setProfileName(ctx, wsID, saved.Phone, saved.Name); err != nil {
+			return saved, err
+		}
+	}
+	return saved, nil
+}
+
+// setProfileName gives the workspace's profile for phone the owner's name for
+// the contact, so the Customers page shows what the owner typed.
+func (s *PostgresStore) setProfileName(ctx context.Context, wsID, phone, name string) error {
+	_, err := s.pool.Exec(ctx,
+		`update customer_profiles set name=$3, updated_at=now()
+		  where workspace_id=$1 and phone_normalized=$2 and name is distinct from $3`, wsID, phone, name)
+	return err
+}
+
+var _ marketing.ContactLookup = (*PostgresStore)(nil)
+
+// FindMarketingContact is the mode's contact for one normalized phone (an
+// exact match), as ListMarketingContacts shows it: 0 or 1 contacts.
+func (s *PostgresStore) FindMarketingContact(wsID, vertical, phone string) ([]marketing.Contact, error) {
+	ctx := context.Background()
+	out, err := scanContacts(s.pool.Query(ctx,
+		`select `+marketingContactCols+` from marketing_contacts
+		  where workspace_id=$1 and phone=$3 and `+profileInModeSQL("marketing_contacts.customer_profile_id", "$2"),
+		wsID, vertical, phone))
+	if err != nil {
+		return nil, err
+	}
+	return s.withModeOptOuts(ctx, wsID, vertical, out)
 }
 
 // ImportMarketingContacts batch-upserts a CSV import inside one transaction. New
@@ -82,7 +118,8 @@ func (s *PostgresStore) UpsertMarketingContact(wsID, vertical string, c marketin
 // tags are ADDED to the stored ones. An opted_out contact is never flipped back
 // (compliance: a re-upload must not resurrect a withdrawn consent;
 // MARKETING_PLAN §8) and an un-attested import never lowers an opted_in. Every
-// imported customer is tagged with the mode. Returns add/update counts.
+// imported customer is tagged with the mode. Returns add/update counts and the
+// new details an existing contact could not take (FullContacts/FullDetails).
 func (s *PostgresStore) ImportMarketingContacts(wsID, vertical string, contacts []marketing.Contact) (marketing.ImportResult, error) {
 	ctx := context.Background()
 	tx, err := s.pool.Begin(ctx)
@@ -93,14 +130,17 @@ func (s *PostgresStore) ImportMarketingContacts(wsID, vertical string, contacts 
 
 	var res marketing.ImportResult
 	phones := make([]string, 0, len(contacts))
-	q := contactMergeSQL(importTagsSQL) + ` returning (xmax = 0)` // xmax=0 ⇒ a fresh insert, not an update
+	// xmax=0 ⇒ a fresh insert, not an update; dropped = sent keys the row lacks.
+	q := contactMergeSQL(importTagsSQL) + ` returning (xmax = 0),
+		(select count(*) from jsonb_object_keys($7::jsonb) k where not (marketing_contacts.attributes ? k))`
 	for _, c := range contacts {
 		phones = append(phones, c.Phone)
 		var inserted bool
+		var dropped int
 		err := tx.QueryRow(ctx, q,
 			wsID, c.Phone, c.Name, string(c.OptInStatus), c.OptInSource,
 			marshalJSONArray(c.Tags), marshalJSONObject(c.Attributes), marketing.MaxTags,
-			[]string{}, marketing.MaxAttrPerRow).Scan(&inserted)
+			[]string{}, marketing.MaxAttrPerRow, false).Scan(&inserted, &dropped)
 		if err != nil {
 			return marketing.ImportResult{}, err
 		}
@@ -108,6 +148,10 @@ func (s *PostgresStore) ImportMarketingContacts(wsID, vertical string, contacts 
 			res.Added++
 		} else {
 			res.Updated++
+		}
+		if dropped > 0 {
+			res.FullContacts++
+			res.FullDetails += dropped
 		}
 	}
 	// Unified spine: fold the whole batch into customer_profiles inside the SAME

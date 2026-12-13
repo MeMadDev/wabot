@@ -140,7 +140,7 @@ export const articles: HelpArticle[] = [
     title: "Send a WhatsApp broadcast",
     summary: "Reach past customers with an approved template — build an audience, get it approved, and send.",
     keywords: "broadcast broadcasts campaign template approval audience opt in contacts customers offers reach send bulk marketing",
-    updated: "2026-07-17",
+    updated: "2026-12-13",
     sections: [
       {
         id: "what-broadcasts-do",
@@ -157,7 +157,7 @@ export const articles: HelpArticle[] = [
         body: (
           <>
             <Steps>
-              <Step title="Build your audience">Your opted-in <strong>Customers</strong> are your audience. Import contacts from a CSV or add them by hand, each with opt-in consent.</Step>
+              <Step title="Build your audience">Your opted-in <strong>Customers</strong> are your audience. Import contacts from a CSV or add them by hand, each with opt-in consent. To fix one, open them in <strong>Customers</strong> and tap <strong>WhatsApp contact details</strong>: change the name, or tap × beside a detail to remove it.</Step>
               <Step title="Create a template">On the <strong>Templates</strong> tab, design a message and submit it to WhatsApp for approval.</Step>
               <Step title="Send a campaign">On the <strong>Campaigns</strong> tab, pick an approved template and audience, and send — with delivery tracking.</Step>
             </Steps>

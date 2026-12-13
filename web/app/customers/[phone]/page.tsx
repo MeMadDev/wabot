@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { api, type CustomerProfile, type CustomerEvent, type Order } from "@/lib/api";
 import ResubscribeButton from "@/components/ResubscribeButton";
+import { EditContactModal } from "@/components/contacts/ContactModals";
 import { channelLabel } from "@/lib/customerDisplay";
 
 const CHANNEL_COLOR: Record<string, string> = { whatsapp: "#25D366", instagram: "#E1306C", website: "#3b82f6", marketing: "#5448d9", reviews: "#f59e0b" };
@@ -116,6 +117,7 @@ export default function CustomerProfilePage() {
 
   // Writable 360: edit name/email + merge a duplicate profile into this one.
   const [editing, setEditing] = useState(false);
+  const [contactOpen, setContactOpen] = useState(false);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [mergePhone, setMergePhone] = useState("");
@@ -188,6 +190,10 @@ export default function CustomerProfilePage() {
         </div>
       )}
 
+      {contactOpen && (
+        <EditContactModal phone={phone} onClose={() => setContactOpen(false)} onSaved={() => { setContactOpen(false); load(); }} />
+      )}
+
       {!p && !err ? (
         <div className="rounded-2xl h-40 animate-pulse" style={{ backgroundColor: "var(--bg-card)", border: "1px solid var(--border)" }} />
       ) : p ? (
@@ -216,6 +222,9 @@ export default function CustomerProfilePage() {
                     <span key={t} className="rounded-full px-2 py-0.5 text-[11px]" style={{ backgroundColor: "var(--bg-hover)", color: "var(--text-secondary)" }}>#{t}</span>
                   ))}
                 </div>
+                <button type="button" onClick={() => setContactOpen(true)} className="mt-2 inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-semibold" style={{ color: "var(--text-secondary)", border: "1px solid var(--border)" }}>
+                  WhatsApp contact details
+                </button>
               </div>
               <div className="flex w-full shrink-0 flex-col gap-1.5 sm:w-auto sm:items-end">
                 <div className="flex items-center gap-2">
