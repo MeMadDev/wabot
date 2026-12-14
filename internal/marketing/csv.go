@@ -49,18 +49,26 @@ func IgnoredColumnsNotice(rows int, columns []string) string {
 	if extra := len(columns) - maxNamedColumns; extra > 0 {
 		named += fmt.Sprintf(" and %d more", extra)
 	}
-	return fmt.Sprintf("%d rows had values in columns past the first %d detail columns (%s); those values were not imported", rows, MaxAttrPerRow, named)
+	return fmt.Sprintf("%s had values in columns past the first %d detail columns (%s); those values were not imported", counted(rows, "row", "rows"), MaxAttrPerRow, named)
 }
 
 // MergedRowsNotice reports rows sharing a phone number, merged into contacts.
 func MergedRowsNotice(rows, contacts int) string {
-	return fmt.Sprintf("%d rows share a phone number and were merged into %d contacts", rows, contacts)
+	return fmt.Sprintf("%d rows share a phone number and were merged into %s", rows, counted(contacts, "contact", "contacts"))
 }
 
 // FullNotice reports new details not added to contacts that already had
 // MaxAttrPerRow details.
 func FullNotice(contacts, details int) string {
-	return fmt.Sprintf("%d new details were not added to %d contacts that already have %d details", details, contacts, MaxAttrPerRow)
+	return fmt.Sprintf("%s not added to %s %d details", counted(details, "new detail was", "new details were"), counted(contacts, "contact that already has", "contacts that already have"), MaxAttrPerRow)
+}
+
+// counted is n followed by the singular or plural phrase.
+func counted(n int, one, many string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, many)
 }
 
 func quoteAll(in []string) []string {

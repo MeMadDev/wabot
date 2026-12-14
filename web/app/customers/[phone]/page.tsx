@@ -206,7 +206,7 @@ export default function CustomerProfilePage() {
               </div>
               <div className="min-w-0 flex-1">
                 <h1 className="text-xl font-bold" style={{ color: "var(--text-primary)" }}>{p.name || p.phone}</h1>
-                <p className="text-sm" style={{ color: "var(--text-muted)" }}>{p.phone}</p>
+                {p.name && <p className="text-sm" style={{ color: "var(--text-muted)" }}>{p.phone}</p>}
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">
                   {p.channels.map((ch) => (
                     <span key={ch} className="rounded-full px-2 py-0.5 text-[11px] font-semibold" style={{ backgroundColor: `${CHANNEL_COLOR[ch] ?? "#64748b"}18`, color: CHANNEL_COLOR[ch] ?? "#94a3b8" }}>

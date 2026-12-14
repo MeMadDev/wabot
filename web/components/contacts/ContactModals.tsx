@@ -252,13 +252,21 @@ export function ImportContactsModal({ onClose, onDone }: { onClose: () => void; 
             </div>
             {!!result.warnings?.length && (
               <div className="max-h-40 overflow-y-auto rounded-xl p-3 text-xs space-y-1" style={{ backgroundColor: "var(--bg-app)", border: "1px solid var(--border)", color: "var(--text-muted)" }}>
-                {result.warnings.map((wn, i) => <div key={i}>• {wn}</div>)}
+                {skipReasonsFirst(result.warnings, result.skipped).map((wn, i) => <div key={i}>• {wn}</div>)}
               </div>
             )}
           </>
         )}
     </ModalSheet>
   );
+}
+
+// The import API lists file notices first and the skipped-row reasons last
+// (one per skipped count); show the reasons first so a small phone sees why
+// rows were skipped without scrolling the box.
+function skipReasonsFirst(warnings: string[], skipped: number): string[] {
+  const split = warnings.length - Math.min(Math.max(skipped, 0), warnings.length);
+  return [...warnings.slice(split), ...warnings.slice(0, split)];
 }
 
 const inputStyle: React.CSSProperties = {
