@@ -63,6 +63,7 @@ func TestDefaultAutomationBody(t *testing.T) {
 		"shipped no track":  {EventOrderShipped, "order", "Hi Asha, your order is on its way 🚚"},
 		"ofd no track":      {EventOrderOutForDelivery, "order", "Hi Asha, your order is out for delivery today 🛵"},
 		"delivered no rev":  {EventOrderDelivered, "order", "Hi Asha, your order has been delivered 🎉"},
+		"booking complete":  {EventOrderDelivered, "booking", "Hi Asha, your booking is complete 🎉"},
 		"cancelled order":   {EventOrderCancelled, "order", "Hi Asha, your order AB12 has been cancelled. If this wasn't expected, reply here and we'll help."},
 		"cancelled booking": {EventOrderCancelled, "booking", "Hi Asha, your booking AB12 has been cancelled. If this wasn't expected, reply here and we'll help."},
 	}
@@ -80,6 +81,31 @@ func TestDefaultAutomationBody(t *testing.T) {
 		want := "Hi Asha, your order has been delivered 🎉\n\nEnjoyed it? Tap to rate us — it takes 10 seconds: https://app/review/wsA"
 		if got != want {
 			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("a completed booking carries the review ask", func(t *testing.T) {
+		got := RenderLifecycleBody(DefaultAutomationBody(EventOrderDelivered, "booking"), fullTokens())
+		want := "Hi Asha, your booking is complete 🎉\n\nEnjoyed it? Tap to rate us — it takes 10 seconds: https://app/review/wsA"
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	})
+
+	t.Run("only shipping stages are skipped for a booking", func(t *testing.T) {
+		for _, c := range []struct {
+			event string
+			skip  bool
+		}{
+			{EventOrderConfirmed, false}, {EventOrderShipped, true}, {EventOrderOutForDelivery, true},
+			{EventOrderDelivered, false}, {EventOrderCancelled, false},
+		} {
+			if got := SkippedForBooking(c.event); got != c.skip {
+				t.Errorf("%s: skipped = %v, want %v", c.event, got, c.skip)
+			}
+			if got := DefaultAutomationBody(c.event, "booking") == ""; got != c.skip {
+				t.Errorf("%s: booking default empty = %v, want %v", c.event, got, c.skip)
+			}
 		}
 	})
 

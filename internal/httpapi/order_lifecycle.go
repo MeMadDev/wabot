@@ -45,8 +45,8 @@ func (t serverLifecycleTransport) template(ctx context.Context, wsID string, ord
 	t.s.sendOrderTemplate(ctx, wsID, order, auto)
 }
 
-// deliverOrderLifecycle is the testable core: claim exactly-once, honour opt-out,
-// resolve the owner's automation, and route by the 24h window. tx performs the actual
+// deliverOrderLifecycle is the testable core: resolve the owner's automation, claim
+// exactly-once, honour opt-out, and route by the 24h window. tx performs the actual
 // send. The order's phone may be typed any way ("98765 43210"); opt-outs, the
 // window and both sends are keyed by WhatsApp's wa_id, so it is normalized once
 // here and only that value is used below.
@@ -62,6 +62,23 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 		return
 	}
 	order.CustomerPhone = phone
+
+	// The owner's automation (editable copy + optional approved template). A booking
+	// stage that means nothing for an appointment (shipped, out for delivery) sends
+	// only the owner's own words: with our seeded copy it is skipped here, before the
+	// claim, so it leaves no ledger row, no send and no count.
+	auto := marketing.Automation{WorkspaceID: wsID, Event: event}
+	if as, ok := s.marketingAutomationStore(); ok {
+		if a, err := as.GetMarketingAutomation(wsID, event); err == nil {
+			auto = a
+		}
+	}
+	body := strings.TrimSpace(auto.FreeformBody)
+	ownWords := !marketing.IsDefaultAutomationBody(event, body)
+	if orderNoun(order) == "booking" && marketing.SkippedForBooking(event) && !ownWords {
+		s.log.Info("order lifecycle skip: stage has no meaning for a booking", "event", event, "order", order.ID)
+		return
+	}
 
 	// 1. Exactly-once. Claim BEFORE any send so a re-fired courier webhook or a
 	// re-saved status can never double-send. No ledger (file mode) → no guard, dev only.
@@ -91,15 +108,8 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 		}
 	}
 
-	// 3. Resolve the owner's automation (editable copy + optional approved template).
-	// An unconfigured event defaults ON with the seeded copy, so a workspace that never
-	// opened the editor still gets the message; a saved row can switch a stage off.
-	auto := marketing.Automation{WorkspaceID: wsID, Event: event}
-	if as, ok := s.marketingAutomationStore(); ok {
-		if a, err := as.GetMarketingAutomation(wsID, event); err == nil {
-			auto = a
-		}
-	}
+	// 3. An unconfigured event defaults ON with the seeded copy, so a workspace that
+	// never opened the editor still gets the message; a saved row can switch a stage off.
 	if !lifecycleEnabled(auto) {
 		return
 	}
@@ -111,8 +121,8 @@ func (s *Server) deliverOrderLifecycle(ctx context.Context, wsID string, order b
 	// customer's language (decisions LOG 2026-12-13).
 	if s.orderContactInWindow(wsID, order.Vertical, phone) {
 		b := s.connectedBot(wsID, order.Vertical)
-		body, lang := strings.TrimSpace(auto.FreeformBody), langdetect.English
-		if marketing.IsDefaultAutomationBody(event, body) {
+		lang := langdetect.English
+		if !ownWords {
 			lang = s.customerLanguage(b, phone)
 			body = marketing.DefaultAutomationBodyIn(event, orderNoun(order), lang)
 		}

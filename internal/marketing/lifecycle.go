@@ -74,9 +74,14 @@ func lineDropped(line string, values map[string]string) bool {
 // the original hard-coded status messages so behaviour never regresses for owners who
 // never open the editor. noun is "order" or "booking" (see the settings default =
 // "order"); the delivered body's review-ask line drops when {review_link} is empty.
+// A booking has no default for a stage that means nothing for an appointment
+// (SkippedForBooking), so nothing is sent for it unless the owner wrote their own.
 func DefaultAutomationBody(event, noun string) string {
 	if noun == "" {
 		noun = "order"
+	}
+	if noun == "booking" && SkippedForBooking(event) {
+		return ""
 	}
 	switch event {
 	case EventOrderConfirmed:
@@ -86,18 +91,33 @@ func DefaultAutomationBody(event, noun string) string {
 	case EventOrderOutForDelivery:
 		return fmt.Sprintf("Hi {customer_name}, your %s is out for delivery today 🛵\n{tracking_link}", noun)
 	case EventOrderDelivered:
-		return fmt.Sprintf("Hi {customer_name}, your %s has been delivered 🎉\n\nEnjoyed it? Tap to rate us — it takes 10 seconds: {review_link}", noun)
+		if noun == "booking" {
+			return "Hi {customer_name}, your booking is complete 🎉\n\n" + reviewAskEnglish
+		}
+		return fmt.Sprintf("Hi {customer_name}, your %s has been delivered 🎉\n\n%s", noun, reviewAskEnglish)
 	case EventOrderCancelled:
 		return fmt.Sprintf("Hi {customer_name}, your %s {order_number} has been cancelled. If this wasn't expected, reply here and we'll help.", noun)
 	}
 	return ""
 }
 
+// reviewAskEnglish closes the delivered (or completed booking) message; its line
+// drops when {review_link} is empty.
+const reviewAskEnglish = "Enjoyed it? Tap to rate us — it takes 10 seconds: {review_link}"
+
+// SkippedForBooking reports whether a lifecycle stage has no meaning for an
+// appointment (shipped, out for delivery): a booking gets no seeded message for
+// it, only the owner's own words when they wrote some (decisions LOG 2026-12-14).
+func SkippedForBooking(event string) bool {
+	return event == EventOrderShipped || event == EventOrderOutForDelivery
+}
+
 // defaultBodyCopy holds the Hinglish and Hindi seeded copy per event, one line for
 // an order and one for a booking (Hindi nouns differ in gender: "आपका ऑर्डर",
 // "आपकी बुकिंग"). English comes from DefaultAutomationBody, so its wording stays
 // the single source. Tokens and the droppable {tracking_link} / {review_link}
-// lines are the same as in English.
+// lines are the same as in English. Shipped and out for delivery have no booking
+// line (SkippedForBooking).
 var defaultBodyCopy = map[string]struct{ order, booking langdetect.Copy }{
 	EventOrderConfirmed: {
 		order: langdetect.Copy{
@@ -114,19 +134,11 @@ var defaultBodyCopy = map[string]struct{ order, booking langdetect.Copy }{
 			langdetect.Hinglish: "Namaste {customer_name}, aapka order raste mein hai 🚚\n{tracking_link}",
 			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर रास्ते में है 🚚\n{tracking_link}",
 		},
-		booking: langdetect.Copy{
-			langdetect.Hinglish: "Namaste {customer_name}, aapki booking raste mein hai 🚚\n{tracking_link}",
-			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग रास्ते में है 🚚\n{tracking_link}",
-		},
 	},
 	EventOrderOutForDelivery: {
 		order: langdetect.Copy{
 			langdetect.Hinglish: "Namaste {customer_name}, aapka order aaj delivery ke liye nikal gaya hai 🛵\n{tracking_link}",
 			langdetect.Hindi:    "नमस्ते {customer_name}, आपका ऑर्डर आज डिलीवरी के लिए निकल गया है 🛵\n{tracking_link}",
-		},
-		booking: langdetect.Copy{
-			langdetect.Hinglish: "Namaste {customer_name}, aapki booking aaj delivery ke liye nikal gayi hai 🛵\n{tracking_link}",
-			langdetect.Hindi:    "नमस्ते {customer_name}, आपकी बुकिंग आज डिलीवरी के लिए निकल गई है 🛵\n{tracking_link}",
 		},
 	},
 	EventOrderDelivered: {

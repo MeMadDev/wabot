@@ -15,12 +15,21 @@ var tokenRE = regexp.MustCompile(`\{[a-z_]+\}`)
 
 // Every stage has a Hinglish and a Hindi line per noun, carrying exactly the
 // English tokens on the same line numbers (so a droppable link line drops the
-// same way), and the rendered message fits a WhatsApp text.
+// same way), and the rendered message fits a WhatsApp text. A booking has no
+// line in any language for shipped and out for delivery.
 func TestDefaultAutomationBodyInEveryLanguage(t *testing.T) {
 	events := []string{EventOrderConfirmed, EventOrderShipped, EventOrderOutForDelivery, EventOrderDelivered, EventOrderCancelled}
 	for _, ev := range events {
 		for _, noun := range []string{"order", "booking"} {
 			en := DefaultAutomationBody(ev, noun)
+			if noun == "booking" && (ev == EventOrderShipped || ev == EventOrderOutForDelivery) {
+				for _, lang := range []langdetect.Lang{langdetect.English, langdetect.Hinglish, langdetect.Hindi, langdetect.Marathi} {
+					if got := DefaultAutomationBodyIn(ev, noun, lang); got != "" || en != "" {
+						t.Errorf("%s/booking %v = %q (English %q), want none", ev, lang, got, en)
+					}
+				}
+				continue
+			}
 			if got := DefaultAutomationBodyIn(ev, noun, langdetect.English); got != en {
 				t.Errorf("%s/%s English = %q, want the English default %q", ev, noun, got, en)
 			}
@@ -92,7 +101,8 @@ func TestIsDefaultAutomationBody(t *testing.T) {
 		{"blank", EventOrderShipped, "  \n ", true},
 		{"saved default", EventOrderShipped, DefaultAutomationBody(EventOrderShipped, "order"), true},
 		{"saved default, padded", EventOrderShipped, " " + DefaultAutomationBody(EventOrderShipped, "order") + "\n", true},
-		{"booking default", EventOrderShipped, DefaultAutomationBody(EventOrderShipped, "booking"), true},
+		{"booking default", EventOrderDelivered, DefaultAutomationBody(EventOrderDelivered, "booking"), true},
+		{"order default on a booking stage", EventOrderDelivered, DefaultAutomationBody(EventOrderDelivered, "order"), true},
 		{"another stage's default", EventOrderShipped, DefaultAutomationBody(EventOrderConfirmed, "order"), false},
 		{"one character changed", EventOrderShipped, DefaultAutomationBody(EventOrderShipped, "order") + "!", false},
 		{"owner words", EventOrderShipped, "Your parcel left the shop, {customer_name}", false},
